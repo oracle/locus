@@ -336,6 +336,14 @@ class ToolContextFactory(BaseModel):
     #: every executed call is recorded as it returns, and a replaying run is
     #: served the record instead of running the call again.
     ledger: RunLedger | None = Field(default=None, exclude=True, repr=False)
+    #: Results of calls that had finished when the consumer stopped reading
+    #: the batch (an interrupt) and so were never yielded, as
+    #: ``(input_index, result)``. A concurrent executor leaves them here
+    #: rather than dropping them: those calls ran, and a caller that treated
+    #: them as cancelled would run them a second time.
+    undelivered: list[tuple[int, ToolResult]] = Field(
+        default_factory=list, exclude=True, repr=False
+    )
 
     def create(self, tool_call: ToolCall, tool_name: str) -> ToolContext:
         """Create a context for a tool call."""
@@ -604,6 +612,14 @@ class ConcurrentExecutor(ToolExecutor):
                 # ``return_exceptions=True`` swallows the CancelledError
                 # bubbles so cleanup never raises into the caller.
                 await asyncio.gather(*tasks, return_exceptions=True)
+            # A call that had already finished when the consumer stopped is
+            # not a cancelled call: it ran. Its result is handed over instead
+            # of being dropped with the queue.
+            if ctx_factory is not None:
+                while not queue.empty():
+                    input_idx, item = queue.get_nowait()
+                    if item is not _STOP:
+                        ctx_factory.undelivered.append((input_idx, item))
 
     async def _execute_one(
         self,
