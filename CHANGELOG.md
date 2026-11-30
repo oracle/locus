@@ -8,6 +8,29 @@ policy.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A turn of several tool calls with one held comes back whole.** A model
+  turn that made three calls, the second held for approval, paused with the
+  other two calls' results nowhere: the loop returned at the held call and
+  dropped what its siblings had returned. `resume(..., perform_dangling=True)`
+  then performed the first call without a result, which was not the held one:
+  a call that had already run ran again, the approved call was never
+  performed, and the model was asked with one result for three calls. Now:
+  - the turn pauses with the results of the calls that finished, in the
+    checkpoint;
+  - `resume` performs the call the hold names, then runs the calls of that
+    turn the pause cut short, in the turn's order, so the model is asked with
+    a result for every call it made;
+  - a second call of the turn that needs a person pauses the thread again, on
+    it, with everything before it kept (`resume` yields the `InterruptEvent`);
+  - under the concurrent executor, a call held for approval no longer cancels
+    the siblings already running beside it: a sibling cancelled mid-flight
+    may have done its work with nothing to show for it. `ask_user` still
+    stops the batch, and so does a hold under the sequential executor, where
+    the calls after it have not started. A sibling that had finished when the
+    batch stopped keeps its result (`ToolContextFactory.undelivered`).
+
 ## [6.8.1] - 2026-11-26
 
 ### Fixed
