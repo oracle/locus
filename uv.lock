@@ -3279,7 +3279,7 @@ wheels = [
 
 [[package]]
 name = "locus-sdk"
-version = "6.8.1"
+version = "6.8.2"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },

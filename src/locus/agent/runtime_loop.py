@@ -79,7 +79,7 @@ from locus.memory.scoped import pinned_checkpointer, pinned_scope
 from locus.models.base import ModelResponse
 from locus.observability.mechanisms import LEAKED_TOOL_CALLS, record_mechanism
 from locus.tools.context import _progress_sink
-from locus.tools.executor import ToolContextFactory, ToolExecutor
+from locus.tools.executor import ConcurrentExecutor, ToolContextFactory, ToolExecutor
 from locus.tools.integrity import signer_for
 from locus.tools.registry import ToolRegistry
 
@@ -481,6 +481,21 @@ def _durable(state: AgentState) -> AgentState:
     if len(scrubbed) != len(state.metadata):
         state = state.model_copy(update={"metadata": scrubbed})
     return state
+
+
+def _is_approval_hold(result: ToolResult) -> bool:
+    """Whether ``result`` is the interrupt marker of a call held for approval."""
+    import json  # noqa: PLC0415
+
+    from locus.control.holds import hold_from_interrupt  # noqa: PLC0415
+
+    try:
+        payload = json.loads(result.content or "")
+    except ValueError:
+        return False
+    if not isinstance(payload, dict) or not payload.get("__interrupt__"):
+        return False
+    return hold_from_interrupt(result.tool_call_id, result.name, payload) is not None
 
 
 def _with_pending_hold(
@@ -1732,6 +1747,20 @@ class AgentRuntimeMixin:
                                 batched_result.content
                                 and '"__interrupt__": true' in batched_result.content
                             ):
+                                # A call held for approval does not stop its
+                                # siblings when they already run beside it:
+                                # the hold is a decision about that one call,
+                                # and a sibling cancelled mid-flight may have
+                                # done its work with nothing to show for it.
+                                # They finish, and the turn pauses with their
+                                # results. A question (``ask_user``) stops the
+                                # batch, as it always did; so does a hold under
+                                # an executor that runs one call at a time,
+                                # where the calls after it have not started.
+                                if _is_approval_hold(batched_result) and isinstance(
+                                    self._executor, ConcurrentExecutor
+                                ):
+                                    continue
                                 interrupted_slot_idx = slot_idx
                                 break
                     except Exception as e:  # noqa: BLE001 — ``_execute_one`` already traps user-tool exceptions; this catches a failure of the executor itself (registry blow-up, ctx_factory error) so a single bad call doesn't abort the whole turn.
@@ -1746,41 +1775,38 @@ class AgentRuntimeMixin:
                                     duration_ms=batch_duration,
                                 )
                     finally:
-                        if merged is not results_stream:
+                        if merged is not results_stream or interrupted_slot_idx is not None:
                             # Cancels a pull still in flight after an
                             # interrupt ``break`` — the in-flight siblings
-                            # with it — and closes the executor stream.
+                            # with it — and closes the executor stream, now
+                            # and not when the generator is collected: what
+                            # the siblings left is read just below.
                             with contextlib.suppress(Exception):
                                 await merged.aclose()  # type: ignore[attr-defined]
 
-                    # Synthesize "cancelled by sibling interrupt" results
-                    # for slots whose tasks were cancelled (the interrupt
-                    # break happened before they completed). Folded as
-                    # ``kind="cancel"`` so Phase 3 treats them identically
-                    # to hook-cancelled calls — Start/Complete pair emits,
-                    # state records the cancellation, no after-hook fires.
+                    # A sibling that had finished when the interrupt stopped
+                    # the batch ran: its result is kept and folded like any
+                    # other, so the paused turn carries it and ``resume``
+                    # does not run the call again.
+                    if interrupted_slot_idx is not None:
+                        for input_idx, finished in ctx_factory.undelivered:
+                            slot = slots[to_execute_indices[input_idx]]
+                            if slot["result"] is None:
+                                slot["result"] = finished
+                                if self.config.tool_event_order == "completion":
+                                    yield _complete_event(finished)
+
+                    # A slot whose task the interrupt cut short (the break
+                    # came before it completed) did not run. It gets no
+                    # result: the turn pauses with that call unanswered, and
+                    # ``resume`` runs it once the paused call is answered. A
+                    # "cancelled" result here would tell the model the call
+                    # had returned, and nothing would ever run it.
                     if interrupted_slot_idx is not None:
                         for slot_idx in to_execute_indices:
                             slot = slots[slot_idx]
-                            if slot["result"] is not None:
-                                continue
-                            tc = slot["tool_call"]
-                            cancelled_result = ToolResult(
-                                tool_call_id=tc.id,
-                                name=tc.name,
-                                content="Cancelled: sibling tool requested interrupt",
-                                error=None,
-                                duration_ms=0.0,
-                            )
-                            cancelled_execution = ToolExecution(
-                                tool_name=tc.name,
-                                tool_call_id=tc.id,
-                                arguments=slot["arguments"],
-                                result=cancelled_result.content,
-                            )
-                            slot["result"] = cancelled_result
-                            slot["execution"] = cancelled_execution
-                            slot["kind"] = "cancel"
+                            if slot["result"] is None:
+                                slot["kind"] = "unrun"
 
                 # ``tool_call_integrity="abort"``: a refused call ends the run
                 # once its siblings have finished.
@@ -1788,11 +1814,15 @@ class AgentRuntimeMixin:
                     rc.integrity.raise_pending_abort()
 
                 # Phase 3 — per-result fold, in tool_call order.
+                paused_on: tuple[ToolResult, dict[str, Any]] | None = None
                 for slot in slots:
                     tool_call = slot["tool_call"]
                     modified_args = slot["arguments"]
                     kind = slot["kind"]
                     result = slot["result"]
+
+                    if kind == "unrun":
+                        continue
 
                     if kind == "cancel":
                         tool_results.append(result)
@@ -1836,38 +1866,25 @@ class AgentRuntimeMixin:
                         yield _complete_event(result, result=result.content, duration_ms=0.0)
                         continue
 
-                    # Interrupt marker from ``ask_user``. Sibling calls in
-                    # this batch have already executed in parallel — we
-                    # still pause here, leaving them un-folded into state.
-                    # An interrupt is rare and ``ask_user`` is the only
-                    # tool that emits it; we trust users not to fan it
-                    # out alongside high-cost siblings.
+                    # Interrupt marker (``ask_user``, a gated tool held for
+                    # approval). The turn pauses on this call, but not here:
+                    # its siblings that finished are folded first, like any
+                    # other result, so the paused state carries them. A turn
+                    # that returned at this point lost every result but the
+                    # ones before it in order, and a sibling ran twice or
+                    # never. A second interrupt in the same batch is left
+                    # unanswered and is paused on in its turn by ``resume``.
                     if result.content and '"__interrupt__": true' in result.content:
                         import json as _json
 
                         try:
                             interrupt_data = _json.loads(result.content)
-                            if interrupt_data.get("__interrupt__"):
-                                state = _with_pending_hold(state, result, interrupt_data)
-                                self._park_interrupt(rc, state)
-                                # Checkpoint BEFORE yielding: a consumer that
-                                # stops iterating on the interrupt (an HTTP
-                                # layer parking the run) never resumes this
-                                # generator, so the finally-side save would
-                                # only run at GC — too late if the process
-                                # dies while paused.
-                                if self.config.checkpointer and thread_id:
-                                    await self._checkpoint_interrupt(rc, state, thread_id)
-                                yield InterruptEvent(
-                                    question=interrupt_data.get("question", ""),
-                                    options=interrupt_data.get("options"),
-                                    fields=interrupt_data.get("fields"),
-                                    interrupt_id=result.tool_call_id,
-                                    metadata=interrupt_data.get("metadata") or {},
-                                )
-                                return  # Pause the generator
-                        except (ValueError, KeyError):
-                            pass
+                        except ValueError:
+                            interrupt_data = None
+                        if isinstance(interrupt_data, dict) and interrupt_data.get("__interrupt__"):
+                            if paused_on is None:
+                                paused_on = (result, interrupt_data)
+                            continue
 
                     # Cap oversized tool results so they don't blow the
                     # model's context window. When ``tool_result_store`` is
@@ -2010,6 +2027,26 @@ class AgentRuntimeMixin:
                 # Add tool results to messages
                 for result in tool_results:
                     state = state.with_message(Message.tool(result))
+
+                if paused_on is not None:
+                    held_result, interrupt_data = paused_on
+                    state = _with_pending_hold(state, held_result, interrupt_data)
+                    self._park_interrupt(rc, state)
+                    # Checkpoint BEFORE yielding: a consumer that stops
+                    # iterating on the interrupt (an HTTP layer parking the
+                    # run) never resumes this generator, so the finally-side
+                    # save would only run at GC — too late if the process
+                    # dies while paused.
+                    if self.config.checkpointer and thread_id:
+                        await self._checkpoint_interrupt(rc, state, thread_id)
+                    yield InterruptEvent(
+                        question=interrupt_data.get("question", ""),
+                        options=interrupt_data.get("options"),
+                        fields=interrupt_data.get("fields"),
+                        interrupt_id=held_result.tool_call_id,
+                        metadata=interrupt_data.get("metadata") or {},
+                    )
+                    return  # Pause the generator
 
                 # Inject verification reminder if write-like tools were used
                 if self.config.verify_tools:

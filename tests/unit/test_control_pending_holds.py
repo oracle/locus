@@ -263,3 +263,198 @@ def test_only_an_approval_interrupt_is_a_hold() -> None:
         "",
         None,
     )
+
+
+# --- a turn of several calls, one of them held ------------------------------------------------
+
+
+def _turn(*calls: tuple[str, str, dict[str, Any]]) -> Any:
+    """One model turn that makes several calls: ``(id, tool, arguments)`` each."""
+    from locus.core.messages import Message, ToolCall
+    from locus.models.base import ModelResponse
+
+    return ModelResponse(
+        message=Message.assistant(
+            content="", tool_calls=[ToolCall(id=i, name=n, arguments=a) for i, n, a in calls]
+        ),
+        usage={"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        stop_reason="tool_calls",
+    )
+
+
+def _team(model: ScriptedModel, ran: list[str], tmp_path: Path, *, together: bool = True) -> Agent:
+    """An agent with two plain tools and two gated ones, over one checkpoint and one store."""
+
+    @tool
+    def lookup_account(account_id: str) -> str:
+        """Look an account up."""
+        ran.append("lookup_account")
+        return f"{account_id}: gold"
+
+    @tool
+    def calculate_sla_credit(account_id: str) -> str:
+        """Work out the credit an account is owed."""
+        ran.append("calculate_sla_credit")
+        return f"{account_id}: 4800"
+
+    @tool
+    def apply_credit(account_id: str, usd: float) -> str:
+        """Credit an account."""
+        ran.append("apply_credit")
+        return f"credited {usd} to {account_id}"
+
+    @tool
+    def close_ticket(account_id: str) -> str:
+        """Close the account's ticket."""
+        ran.append("close_ticket")
+        return f"closed the ticket of {account_id}"
+
+    def gated(inner: Tool) -> Tool:
+        return gate_tool(
+            inner,
+            policy=ControlPolicy(
+                require_verification_score=0.0, require_human_for=frozenset({"production"})
+            ),
+            action=lambda name, kwargs: Action(
+                name=name, asset=str(kwargs["account_id"]), environment="production"
+            ),
+            approval=FileApprovals(tmp_path / "approvals.json"),
+            on_refusal="interrupt",
+            principal="svc-billing",
+        )
+
+    return Agent(
+        model=model,
+        tools=[lookup_account, calculate_sla_credit, gated(apply_credit), gated(close_ticket)],
+        checkpointer=FileCheckpointer(tmp_path / "checkpoints"),
+        max_iterations=10,
+        reflexion=False,
+        grounding=False,
+        tool_execution="concurrent" if together else "sequential",
+    )
+
+
+async def _approve(tmp_path: Path, thread: str = "t1") -> PendingHold:
+    from locus.control import approval_store
+
+    [hold] = await pending_holds(FileCheckpointer(tmp_path / "checkpoints"), thread)
+    approval_store(hold.store).decide(hold.approval_id, "approved", by="lead@example.com")
+    return hold
+
+
+def _results(model: ScriptedModel) -> list[tuple[str | None, str]]:
+    """The tool results the model was last asked with, as ``(call id, content)``."""
+    return [
+        (m.tool_call_id, str(m.content))
+        for m in model.received_messages[-1]
+        if m.role.value == "tool"
+    ]
+
+
+ACCOUNT = {"account_id": "ACCT-1"}
+THREE = (
+    ("a1", "lookup_account", ACCOUNT),
+    ("a2", "apply_credit", {**ACCOUNT, "usd": 4800.0}),
+    ("a3", "calculate_sla_credit", ACCOUNT),
+)
+
+
+@pytest.mark.asyncio
+async def test_a_turn_of_several_calls_with_one_held_comes_back_whole(tmp_path: Path) -> None:
+    """Three calls in one turn, the second held. The other two run beside it and the turn
+    pauses with their results; a fresh process, after the approval, performs the held call
+    and no other, and the model is asked with a result for each of the three."""
+    ran: list[str] = []
+    first = _team(ScriptedModel([_turn(*THREE)]), ran, tmp_path)
+    events = [event async for event in first.run("credit ACCT-1", thread_id="t1")]
+
+    [interrupt] = [e for e in events if isinstance(e, InterruptEvent)]
+    assert interrupt.interrupt_id == "a2"
+    assert sorted(ran) == ["calculate_sla_credit", "lookup_account"]
+    paused = await FileCheckpointer(tmp_path / "checkpoints").load("t1")
+    assert paused is not None
+    assert [m.tool_call_id for m in paused.messages if m.role.value == "tool"] == ["a1", "a3"]
+
+    hold = await _approve(tmp_path)
+    assert hold.tool_call_id == "a2"
+    ran.clear()
+    model = ScriptedModel([text("Credited.")])
+    resumed = [
+        event
+        async for event in _team(model, ran, tmp_path).resume(
+            "approved", thread_id="t1", perform_dangling=True
+        )
+    ]
+
+    assert ran == ["apply_credit"], "the approved call, once, and nothing a second time"
+    assert _results(model) == [
+        ("a1", "ACCT-1: gold"),
+        ("a3", "ACCT-1: 4800"),
+        ("a2", "credited 4800.0 to ACCT-1"),
+    ]
+    assert next(e for e in resumed if isinstance(e, TerminateEvent)).final_message == "Credited."
+    assert await pending_holds(FileCheckpointer(tmp_path / "checkpoints"), "t1") == []
+
+
+@pytest.mark.asyncio
+async def test_one_call_at_a_time_the_calls_after_a_held_one_wait_for_it(tmp_path: Path) -> None:
+    """Under an executor that runs one call at a time, the call after the held one has not
+    started when the turn pauses. It runs after the approval, once, behind the held call."""
+    ran: list[str] = []
+    first = _team(ScriptedModel([_turn(*THREE)]), ran, tmp_path, together=False)
+    events = [event async for event in first.run("credit ACCT-1", thread_id="t1")]
+
+    assert [e.interrupt_id for e in events if isinstance(e, InterruptEvent)] == ["a2"]
+    assert ran == ["lookup_account"]
+
+    await _approve(tmp_path)
+    ran.clear()
+    model = ScriptedModel([text("Credited.")])
+    second = _team(model, ran, tmp_path, together=False)
+    [event async for event in second.resume("approved", thread_id="t1", perform_dangling=True)]
+
+    assert ran == ["apply_credit", "calculate_sla_credit"]
+    assert sorted(call_id or "" for call_id, _ in _results(model)) == ["a1", "a2", "a3"]
+
+
+@pytest.mark.asyncio
+async def test_two_held_calls_in_one_turn_are_decided_one_after_the_other(
+    tmp_path: Path,
+) -> None:
+    """Two calls of one turn both need a person. The turn pauses on the first; resumed, it
+    performs that one and pauses on the second, with the first's result kept; resumed again,
+    it performs the second. Each is performed once."""
+    ran: list[str] = []
+    calls = (
+        ("b1", "apply_credit", {**ACCOUNT, "usd": 4800.0}),
+        ("b2", "close_ticket", ACCOUNT),
+        ("b3", "lookup_account", ACCOUNT),
+    )
+    first = _team(ScriptedModel([_turn(*calls)]), ran, tmp_path, together=False)
+    events = [event async for event in first.run("credit and close", thread_id="t1")]
+    assert [e.interrupt_id for e in events if isinstance(e, InterruptEvent)] == ["b1"]
+    assert ran == []
+
+    assert (await _approve(tmp_path)).tool_call_id == "b1"
+    second = _team(ScriptedModel([]), ran, tmp_path, together=False)
+    again = [
+        event async for event in second.resume("approved", thread_id="t1", perform_dangling=True)
+    ]
+    assert [e.interrupt_id for e in again if isinstance(e, InterruptEvent)] == ["b2"]
+    assert ran == ["apply_credit"]
+    assert not any(isinstance(e, TerminateEvent) for e in again)
+    paused = await FileCheckpointer(tmp_path / "checkpoints").load("t1")
+    assert paused is not None
+    assert [m.tool_call_id for m in paused.messages if m.role.value == "tool"] == ["b1"]
+
+    assert (await _approve(tmp_path)).tool_call_id == "b2"
+    model = ScriptedModel([text("Credited and closed.")])
+    third = _team(model, ran, tmp_path, together=False)
+    done = [
+        event async for event in third.resume("approved", thread_id="t1", perform_dangling=True)
+    ]
+    assert ran == ["apply_credit", "close_ticket", "lookup_account"]
+    assert [call_id for call_id, _ in _results(model)] == ["b1", "b2", "b3"]
+    assert next(e for e in done if isinstance(e, TerminateEvent)).final_message == (
+        "Credited and closed."
+    )

@@ -41,6 +41,7 @@ from locus.core import sources
 from locus.core.errors import ApprovalPendingError, GSARValidationError
 from locus.core.events import (
     GroundingEvent,
+    InterruptEvent,
     LocusEvent,
     ReflectEvent,
     TerminateEvent,
@@ -73,6 +74,16 @@ logger = logging.getLogger(__name__)
 #: Kept under their old names for code that imported them from here.
 _VALID_STOP_REASONS: frozenset[str] = frozenset(STOP_REASONS)
 _normalize_stop_reason = normalize_stop_reason
+
+
+class _PausedAgain(Exception):  # noqa: N818 - a signal to resume(), not an error
+    """A call of a paused turn interrupted while ``resume`` was finishing the turn."""
+
+    def __init__(self, state: AgentState, result: ToolResult, payload: dict[str, Any]) -> None:
+        super().__init__(result.tool_call_id)
+        self.state = state
+        self.result = result
+        self.payload = payload
 
 
 def _interrupt_payload(content: str | None) -> dict[str, Any] | None:
@@ -1088,11 +1099,30 @@ class Agent(AgentRuntimeMixin, BaseModel):
         )
         if from_checkpoint is not None and rc.checkpoints is not None:
             rc.checkpoints.parent_checkpoint_id = from_checkpoint
+        folded_events: list[LocusEvent] = []
         try:
-            folded_events: list[LocusEvent] = []
             state = await self._fold_resume_response(
                 state, response, rc, perform_dangling, pending, folded_events
             )
+        except _PausedAgain as paused:
+            # Another call of the paused turn interrupted while the turn was
+            # being finished: the thread is paused on that one now, with the
+            # answered calls in its checkpoint.
+            state = paused.state
+            self._park_interrupt(rc, state)
+            if self.config.checkpointer and rc.thread_id:
+                await self._checkpoint_interrupt(rc, state, rc.thread_id)
+            for folded_event in folded_events:
+                yield folded_event
+            yield InterruptEvent(
+                question=paused.payload.get("question", ""),
+                options=paused.payload.get("options"),
+                fields=paused.payload.get("fields"),
+                interrupt_id=paused.result.tool_call_id,
+                metadata=paused.payload.get("metadata") or {},
+            )
+            self._end_run(rc, state)
+            return
         except BaseException:
             self._end_run(rc, state)
             raise
@@ -1289,6 +1319,122 @@ class Agent(AgentRuntimeMixin, BaseModel):
         key = next(iter(self._interrupts))
         return self._interrupts.pop(key)
 
+    async def _perform_paused_call(
+        self,
+        state: AgentState,
+        rc: RunContext,
+        call: Any,
+        out_events: list[LocusEvent],
+    ) -> tuple[ToolResult, dict[str, Any] | None]:
+        """Run one call a paused turn left without a result, as the loop would have.
+
+        Same tool, same arguments, through the normal executor and the hook
+        seam, with the start/complete pair appended to ``out_events``. Returns
+        the result and ``None``; or, when the call interrupts (a gate nobody
+        has decided yet, an ``ask_user``), the interrupting result and its
+        payload, with nothing after the start event recorded.
+        """
+        from locus.agent.runtime_loop import _apply_hook_result, _complete_event
+        from locus.core.messages import ToolCall as _ToolCall
+        from locus.tools.executor import ToolContextFactory
+
+        arguments = dict(call.arguments or {})
+        if rc.integrity is not None:
+            # Its provenance in THIS run is the checkpoint, not a
+            # model response; signed so the hook seam below is
+            # held to the same chain of custody as a live call.
+            rc.integrity.sign(
+                _ToolCall(id=call.id, name=call.name, arguments=arguments),
+                by="checkpoint",
+            )
+        # The same start event the loop emits, so the performed
+        # call arrives as a start/complete pair — and the start
+        # carries the ARGUMENTS, which ToolCompleteEvent does not,
+        # so a consumer compensating on this path can finally see
+        # what the approved call ran with.
+        out_events.append(
+            ToolStartEvent(
+                tool_name=call.name,
+                tool_call_id=call.id,
+                arguments=arguments,
+            )
+        )
+        # The SAME hook seam the loop runs around every tool call
+        # (#172). This is the single most consequential call in a
+        # governed run — the one a human approved — and executing
+        # it through the bare executor made it invisible to every
+        # hook: playbook trackers recorded the step as skipped,
+        # audit sinks riding the hook seam never saw it. A
+        # before-hook that cancels is a legitimate second veto and
+        # is honoured here exactly as the loop honours it.
+        before_event = await self._orch().run_before_tool(call.name, call.id, arguments, run=rc)
+        out_events.extend(rc.drain())
+        if before_event.cancel:
+            cancel_msg = (
+                before_event.cancel if isinstance(before_event.cancel, str) else "Cancelled by hook"
+            )
+            folded = ToolResult(
+                tool_call_id=call.id,
+                name=call.name,
+                content=cancel_msg,
+                error=None,
+                duration_ms=0.0,
+            )
+        else:
+            arguments = before_event.arguments
+            [invoked] = await self._executor.execute(
+                [
+                    _ToolCall(
+                        id=call.id,
+                        name=call.name,
+                        arguments=_invocation_arguments(before_event),
+                    )
+                ],
+                self._tool_registry,
+                ToolContextFactory(
+                    run_id=state.run_id,
+                    agent_id=state.agent_id,
+                    iteration=state.iteration,
+                    state=state,
+                    invocation_metadata=rc.metadata or {},
+                    ephemeral_metadata=rc.ephemeral,
+                    integrity=rc.integrity,
+                ),
+            )
+            still_held = _interrupt_payload(invoked.content)
+            if still_held is not None:
+                # The gate interrupted: nobody has decided this call yet. The
+                # caller keeps the thread paused on it; nothing is folded.
+                held = invoked.model_copy(update={"tool_call_id": call.id, "name": call.name})
+                return held, still_held
+            # Keep the structured result: the approved call is the
+            # one a UI most needs to render (the confirmed booking).
+            folded = invoked.model_copy(update={"tool_call_id": call.id, "name": call.name})
+            after_event = await self._orch().run_after_tool(
+                folded.name,
+                folded.content if folded.success else None,
+                folded.error,
+                tool_call_id=folded.tool_call_id,
+                arguments=arguments,
+                run=rc,
+            )
+            folded = _apply_hook_result(folded, after_event)
+        # This execution happens BEFORE the loop starts streaming,
+        # so without this the call is invisible: a consumer sees
+        # the run resume and finish with no record of the action
+        # it performed. Emit the same event the loop would have,
+        # so a trace, an audit sink, and a UI all see the approved
+        # action exactly as they see any other tool call.
+        out_events.append(
+            _complete_event(
+                folded,
+                result=folded.content,
+                duration_ms=folded.duration_ms or 0.0,
+            )
+        )
+        out_events.extend(rc.drain())
+        return folded, None
+
     async def _fold_resume_response(
         self,
         state: AgentState,
@@ -1328,13 +1474,25 @@ class Agent(AgentRuntimeMixin, BaseModel):
         #
         # ask_user still wins when both are present, so the established path is
         # bit-for-bit unchanged and only the previously-broken case moves.
+        #
+        # A turn of several calls names the one it paused on: the hold in the
+        # state (an approval), else ``ask_user``. Taking the first unanswered
+        # call instead answered, or performed again, a call that was never
+        # held, and the approved one was never performed.
+        from locus.control.holds import holds_of  # noqa: PLC0415
+
+        held_ids = {hold.tool_call_id for hold in holds_of(state)}
         dangling = None
+        unanswered: list[Any] = []
         for msg in reversed(state.messages):
             if msg.role == Role.ASSISTANT and msg.tool_calls:
                 unanswered = [tc for tc in msg.tool_calls if tc.id not in answered]
                 dangling = next(
-                    (tc for tc in unanswered if tc.name == "ask_user"),
-                    unanswered[0] if unanswered else None,
+                    (tc for tc in unanswered if tc.id in held_ids),
+                    next(
+                        (tc for tc in unanswered if tc.name == "ask_user"),
+                        unanswered[0] if unanswered else None,
+                    ),
                 )
                 break
         if dangling is not None:
@@ -1350,129 +1508,32 @@ class Agent(AgentRuntimeMixin, BaseModel):
                 # fold rather than inventing a result.
                 self._initialize()
                 if self._tool_registry.get(dangling.name) is not None:
-                    from locus.agent.runtime_loop import _apply_hook_result, _complete_event
-                    from locus.core.messages import ToolCall as _ToolCall
-                    from locus.tools.executor import ToolContextFactory
-
-                    arguments = dict(dangling.arguments or {})
-                    if rc.integrity is not None:
-                        # Its provenance in THIS run is the checkpoint, not a
-                        # model response; signed so the hook seam below is
-                        # held to the same chain of custody as a live call.
-                        rc.integrity.sign(
-                            _ToolCall(id=dangling.id, name=dangling.name, arguments=arguments),
-                            by="checkpoint",
-                        )
-                    # The same start event the loop emits, so the performed
-                    # call arrives as a start/complete pair — and the start
-                    # carries the ARGUMENTS, which ToolCompleteEvent does not,
-                    # so a consumer compensating on this path can finally see
-                    # what the approved call ran with.
-                    out_events.append(
-                        ToolStartEvent(
-                            tool_name=dangling.name,
-                            tool_call_id=dangling.id,
-                            arguments=arguments,
-                        )
+                    folded, still_held = await self._perform_paused_call(
+                        state, rc, dangling, out_events
                     )
-                    # The SAME hook seam the loop runs around every tool call
-                    # (#172). This is the single most consequential call in a
-                    # governed run — the one a human approved — and executing
-                    # it through the bare executor made it invisible to every
-                    # hook: playbook trackers recorded the step as skipped,
-                    # audit sinks riding the hook seam never saw it. A
-                    # before-hook that cancels is a legitimate second veto and
-                    # is honoured here exactly as the loop honours it.
-                    before_event = await self._orch().run_before_tool(
-                        dangling.name, dangling.id, arguments, run=rc
-                    )
-                    out_events.extend(rc.drain())
-                    if before_event.cancel:
-                        cancel_msg = (
-                            before_event.cancel
-                            if isinstance(before_event.cancel, str)
-                            else "Cancelled by hook"
+                    if still_held is not None:
+                        # The gate interrupted AGAIN: nobody has decided
+                        # yet. Folding the raw ``__interrupt__`` marker as
+                        # the call's result (the pre-2.17 behaviour) told
+                        # the model the action had "returned" and ended
+                        # the turn with the booking silently never made.
+                        # Leave the thread exactly as paused instead.
+                        self._interrupts[rc.thread_id] = pending or PendingInterrupt(
+                            state=state,
+                            prompt=rc.prompt,
+                            thread_id=rc.thread_id,
+                            metadata=rc.metadata,
+                            ephemeral=rc.ephemeral,
+                            scope=rc.scope,
                         )
-                        folded = ToolResult(
-                            tool_call_id=dangling.id,
-                            name=dangling.name,
-                            content=cancel_msg,
-                            error=None,
-                            duration_ms=0.0,
+                        raise ApprovalPendingError(
+                            f"{dangling.name!r} on thread {rc.thread_id!r} is still "
+                            "awaiting a decision; record it before resuming.",
+                            thread_id=rc.thread_id,
+                            interrupt_id=dangling.id,
+                            question=str(still_held.get("question", "")),
+                            metadata=still_held.get("metadata") or {},
                         )
-                    else:
-                        arguments = before_event.arguments
-                        [invoked] = await self._executor.execute(
-                            [
-                                _ToolCall(
-                                    id=dangling.id,
-                                    name=dangling.name,
-                                    arguments=_invocation_arguments(before_event),
-                                )
-                            ],
-                            self._tool_registry,
-                            ToolContextFactory(
-                                run_id=state.run_id,
-                                agent_id=state.agent_id,
-                                iteration=state.iteration,
-                                state=state,
-                                invocation_metadata=rc.metadata or {},
-                                ephemeral_metadata=rc.ephemeral,
-                                integrity=rc.integrity,
-                            ),
-                        )
-                        still_held = _interrupt_payload(invoked.content)
-                        if still_held is not None:
-                            # The gate interrupted AGAIN: nobody has decided
-                            # yet. Folding the raw ``__interrupt__`` marker as
-                            # the call's result (the pre-2.17 behaviour) told
-                            # the model the action had "returned" and ended
-                            # the turn with the booking silently never made.
-                            # Leave the thread exactly as paused instead.
-                            self._interrupts[rc.thread_id] = pending or PendingInterrupt(
-                                state=state,
-                                prompt=rc.prompt,
-                                thread_id=rc.thread_id,
-                                metadata=rc.metadata,
-                                ephemeral=rc.ephemeral,
-                                scope=rc.scope,
-                            )
-                            raise ApprovalPendingError(
-                                f"{dangling.name!r} on thread {rc.thread_id!r} is still "
-                                "awaiting a decision; record it before resuming.",
-                                thread_id=rc.thread_id,
-                                interrupt_id=dangling.id,
-                                question=str(still_held.get("question", "")),
-                                metadata=still_held.get("metadata") or {},
-                            )
-                        # Keep the structured result: the approved call is the
-                        # one a UI most needs to render (the confirmed booking).
-                        folded = invoked.model_copy(
-                            update={"tool_call_id": dangling.id, "name": dangling.name}
-                        )
-                        after_event = await self._orch().run_after_tool(
-                            folded.name,
-                            folded.content if folded.success else None,
-                            folded.error,
-                            tool_call_id=folded.tool_call_id,
-                            arguments=arguments,
-                            run=rc,
-                        )
-                        folded = _apply_hook_result(folded, after_event)
-                    # This execution happens BEFORE the loop starts streaming,
-                    # so without this the call is invisible: a consumer sees
-                    # the run resume and finish with no record of the action
-                    # it performed. Emit the same event the loop would have,
-                    # so a trace, an audit sink, and a UI all see the approved
-                    # action exactly as they see any other tool call.
-                    out_events.append(
-                        _complete_event(
-                            folded,
-                            result=folded.content,
-                            duration_ms=folded.duration_ms or 0.0,
-                        )
-                    )
-                    out_events.extend(rc.drain())
             if folded is None:
                 folded = ToolResult(tool_call_id=dangling.id, name=dangling.name, content=response)
             # The call is answered: the thread no longer waits on its hold.
@@ -1480,6 +1541,26 @@ class Agent(AgentRuntimeMixin, BaseModel):
 
             state = without_hold(state, dangling.id)
             state = state.with_message(Message.tool(folded))
+            # The rest of that turn. A call the pause cut short has no result
+            # either (the loop folds the ones that finished before it parks):
+            # it runs now, in the turn's order, so the model is asked next with
+            # a result for every call it made. One that interrupts in its turn
+            # (a second approval, a question) pauses the thread again, on it,
+            # with everything before it kept.
+            for sibling in unanswered:
+                if sibling.id == dangling.id:
+                    continue
+                self._initialize()
+                if self._tool_registry.get(sibling.name) is None:
+                    continue
+                result, held_again = await self._perform_paused_call(state, rc, sibling, out_events)
+                if held_again is not None:
+                    from locus.agent.runtime_loop import _with_pending_hold  # noqa: PLC0415
+
+                    raise _PausedAgain(
+                        _with_pending_hold(state, result, held_again), result, held_again
+                    )
+                state = state.with_message(Message.tool(result))
         else:
             state = state.with_message(Message.system(f"[User Response] {response}"))
 
