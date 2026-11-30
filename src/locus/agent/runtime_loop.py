@@ -482,33 +482,28 @@ def _durable(state: AgentState) -> AgentState:
     return state
 
 
-def _is_approval_hold(result: ToolResult) -> bool:
-    """Whether ``result`` is the interrupt marker of a call held for approval."""
-    import json  # noqa: PLC0415
-
-    from locus.control.holds import hold_from_interrupt  # noqa: PLC0415
-
-    try:
-        payload = json.loads(result.content or "")
-    except ValueError:
-        return False
-    if not isinstance(payload, dict) or not payload.get("__interrupt__"):
-        return False
-    return hold_from_interrupt(result.tool_call_id, result.name, payload) is not None
+#: State metadata naming the call a paused turn waits on, by its tool-call id.
+#: A turn of several calls can pause with more than one of them unanswered (a
+#: sibling the pause cut short); ``resume`` answers this one, whatever its
+#: place in the turn and whatever it is called.
+PAUSED_CALL_KEY = "_locus_paused_call"
 
 
 def _with_pending_hold(
     state: AgentState, result: ToolResult, payload: dict[str, Any]
 ) -> AgentState:
-    """``state`` carrying the approval hold ``payload`` describes, if it is one.
+    """``state`` naming the call it pauses on, and carrying its approval hold if it is one.
 
-    A gated tool's interrupt marker names its approval; ``ask_user``'s does not
-    and leaves the state as it was. The hold rides in the checkpoint, so the
-    process that resumes the thread can find what it waits on
-    (:mod:`locus.control.holds`).
+    A gated tool's interrupt marker names its approval; ``ask_user``'s does not.
+    The hold rides in the checkpoint, so the process that resumes the thread
+    can find what it waits on (:mod:`locus.control.holds`); the paused call's
+    id rides there too, for every kind of pause.
     """
     from locus.control.holds import hold_from_interrupt, with_hold  # noqa: PLC0415
 
+    state = state.model_copy(
+        update={"metadata": {**state.metadata, PAUSED_CALL_KEY: result.tool_call_id}}
+    )
     hold = hold_from_interrupt(result.tool_call_id, result.name, payload)
     return with_hold(state, hold) if hold is not None else state
 
@@ -1746,19 +1741,16 @@ class AgentRuntimeMixin:
                                 batched_result.content
                                 and '"__interrupt__": true' in batched_result.content
                             ):
-                                # A call held for approval does not stop its
-                                # siblings when they already run beside it:
-                                # the hold is a decision about that one call,
-                                # and a sibling cancelled mid-flight may have
-                                # done its work with nothing to show for it.
-                                # They finish, and the turn pauses with their
-                                # results. A question (``ask_user``) stops the
-                                # batch, as it always did; so does a hold under
-                                # an executor that runs one call at a time,
-                                # where the calls after it have not started.
-                                if _is_approval_hold(batched_result) and isinstance(
-                                    self._executor, ConcurrentExecutor
-                                ):
+                                # A call that pauses the turn (a question, a
+                                # hold for approval) does not stop the calls
+                                # already running beside it: one cancelled
+                                # mid-flight has started its work and has
+                                # nothing to show for it, and would be run
+                                # again. They finish, and the turn pauses with
+                                # their results. Under an executor that runs
+                                # one call at a time the calls after it have
+                                # not started, and wait for the resume.
+                                if isinstance(self._executor, ConcurrentExecutor):
                                     continue
                                 interrupted_slot_idx = slot_idx
                                 break

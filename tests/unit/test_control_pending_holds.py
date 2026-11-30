@@ -458,3 +458,66 @@ async def test_two_held_calls_in_one_turn_are_decided_one_after_the_other(
     assert next(e for e in done if isinstance(e, TerminateEvent)).final_message == (
         "Credited and closed."
     )
+
+
+# --- a turn that pauses on a question, beside other calls (#663) ------------------------------
+
+
+def _asking(effect: list[str], *, note_takes: float, ask_takes: float) -> list[Tool]:
+    import asyncio
+    import json
+
+    @tool
+    async def note(line: str) -> str:
+        """Write a line down."""
+        effect.append(f"start {line}")
+        await asyncio.sleep(note_takes)
+        effect.append(f"end {line}")
+        return f"noted {line}"
+
+    @tool
+    async def ask(question: str) -> str:
+        """Ask the person a question and wait for the answer."""
+        effect.append(f"asked {question}")
+        await asyncio.sleep(ask_takes)
+        return json.dumps({"__interrupt__": True, "question": question, "metadata": {}})
+
+    return [note, ask]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("execution", ["sequential", "concurrent"])
+@pytest.mark.parametrize(("note_takes", "ask_takes"), [(0.2, 0.02), (0.0, 0.05)])
+@pytest.mark.parametrize("asks_first", [False, True])
+async def test_a_question_beside_another_call_is_asked_once_and_answered_where_it_was_asked(
+    tmp_path: Path, execution: str, note_takes: float, ask_takes: float, asks_first: bool
+) -> None:
+    """One turn notes a line and asks a question, in either order, the note slower or faster
+    than the question, under either executor. The person is asked once; the note is made
+    once and finishes; the answer is the question's result and the note's result is its own."""
+    effect: list[str] = []
+    calls = [("c1", "note", {"line": "first"}), ("c2", "ask", {"question": "Which date?"})]
+    if asks_first:
+        calls.reverse()
+
+    def agent(model: ScriptedModel) -> Agent:
+        return Agent(
+            model=model,
+            tools=_asking(effect, note_takes=note_takes, ask_takes=ask_takes),
+            checkpointer=FileCheckpointer(tmp_path / "checkpoints"),
+            max_iterations=10,
+            reflexion=False,
+            grounding=False,
+            tool_execution=execution,
+        )
+
+    events = [e async for e in agent(ScriptedModel([_turn(*calls)])).run("go", thread_id="t1")]
+    assert [e.interrupt_id for e in events if isinstance(e, InterruptEvent)] == ["c2"]
+
+    model = ScriptedModel([text("Done.")])
+    resumed = [e async for e in agent(model).resume("Friday", thread_id="t1")]
+
+    assert not [e for e in resumed if isinstance(e, InterruptEvent)], "asked a second time"
+    assert next(e for e in resumed if isinstance(e, TerminateEvent)).final_message == "Done."
+    assert sorted(effect) == ["asked Which date?", "end first", "start first"]
+    assert dict(_results(model)) == {"c1": "noted first", "c2": "Friday"}
