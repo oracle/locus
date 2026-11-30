@@ -21,6 +21,8 @@ policy.
   `hold_final_answer_tokens`, so a model that also shows its chunks to someone
   itself can keep a draft the loop would drop out of sight.
 
+## [6.8.1] - 2026-11-26
+
 ### Fixed
 
 - **Parallel tool calls on one stream index are no longer joined into one.** A
