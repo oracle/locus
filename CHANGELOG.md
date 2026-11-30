@@ -8,6 +8,31 @@ policy.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A question beside other calls is asked once and answered where it was
+  asked.** Under the concurrent executor, a call still running when a sibling
+  paused the turn with anything but an approval hold (`ask_user`, a tool that
+  returns the interrupt marker) was cancelled part way. `resume` then recorded
+  the person's answer as that call's result, ran the pausing tool a second
+  time, and paused again (#663). Now:
+  - a paused turn names the call it waits on (`_locus_paused_call` in the
+    state), and `resume` answers that call, whatever its place in the turn
+    and whatever it is called;
+  - under the concurrent executor every pause lets the calls already running
+    beside it finish, as an approval hold has since 6.8.2, and the turn pauses
+    with their results.
+
+### Changed
+
+- **A pause no longer cancels the calls running beside it** under
+  `tool_execution="concurrent"`. They used to be cancelled so that a call's
+  effects did not land after a question; a cancelled call had often started
+  its work already, and what it had done was lost or done twice. A turn that
+  must not run a call before a question is answered uses
+  `tool_execution="sequential"`, where the calls after the pausing one wait
+  for the resume.
+
 ## [6.8.2] - 2026-11-30
 
 ### Fixed

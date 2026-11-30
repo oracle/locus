@@ -1479,15 +1479,18 @@ class Agent(AgentRuntimeMixin, BaseModel):
         # state (an approval), else ``ask_user``. Taking the first unanswered
         # call instead answered, or performed again, a call that was never
         # held, and the approved one was never performed.
+        from locus.agent.runtime_loop import PAUSED_CALL_KEY  # noqa: PLC0415
         from locus.control.holds import holds_of  # noqa: PLC0415
 
+        paused_id = state.metadata.get(PAUSED_CALL_KEY)
         held_ids = {hold.tool_call_id for hold in holds_of(state)}
         dangling = None
         unanswered: list[Any] = []
         for msg in reversed(state.messages):
             if msg.role == Role.ASSISTANT and msg.tool_calls:
                 unanswered = [tc for tc in msg.tool_calls if tc.id not in answered]
-                dangling = next(
+                by_id = {tc.id: tc for tc in unanswered}
+                dangling = by_id.get(paused_id) or next(
                     (tc for tc in unanswered if tc.id in held_ids),
                     next(
                         (tc for tc in unanswered if tc.name == "ask_user"),
@@ -1540,6 +1543,14 @@ class Agent(AgentRuntimeMixin, BaseModel):
             from locus.control.holds import without_hold  # noqa: PLC0415
 
             state = without_hold(state, dangling.id)
+            if PAUSED_CALL_KEY in state.metadata:
+                state = state.model_copy(
+                    update={
+                        "metadata": {
+                            k: v for k, v in state.metadata.items() if k != PAUSED_CALL_KEY
+                        }
+                    }
+                )
             state = state.with_message(Message.tool(folded))
             # The rest of that turn. A call the pause cut short has no result
             # either (the loop folds the ones that finished before it parks):
