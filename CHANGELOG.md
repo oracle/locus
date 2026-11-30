@@ -8,6 +8,8 @@ policy.
 
 ## [Unreleased]
 
+## [6.8.2] - 2026-11-30
+
 ### Fixed
 
 - **A turn of several tool calls with one held comes back whole.** A model
