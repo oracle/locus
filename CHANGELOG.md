@@ -8,6 +8,8 @@ policy.
 
 ## [Unreleased]
 
+## [6.8.3] - 2026-11-30
+
 ### Fixed
 
 - **A question beside other calls is asked once and answered where it was
