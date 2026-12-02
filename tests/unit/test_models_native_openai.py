@@ -1402,3 +1402,13 @@ def test_malformed_tool_arguments_keep_the_raw_text() -> None:
     assert _malformed_tool_arguments('{"path": "a') == '{"path": "a'
     assert _malformed_tool_arguments('{"path": "a"}') is None
     assert _malformed_tool_arguments("") is None
+
+
+def test_a_number_too_long_to_convert_is_malformed_arguments() -> None:
+    """A model that runs away into one number of thousands of digits sends arguments
+    ``json.loads`` refuses with a plain ``ValueError`` (the interpreter's limit on
+    converting digits), not a ``JSONDecodeError``: the turn ended with that error
+    instead of the call being told its arguments were unusable."""
+    runaway = '{"line": ' + "7" * 12152 + "}"
+    assert _decode_tool_arguments(runaway) == {}
+    assert _malformed_tool_arguments(runaway) == runaway
