@@ -1,14 +1,7 @@
-// A ready environment for trying the SDK and contributing to it, in GitHub
-// Codespaces or VS Code Dev Containers. It installs what CONTRIBUTING.md asks
-// for (`.[dev,sdk]`), with the CPU build of PyTorch first so the `sdk` extra's
-// sentence-transformers does not pull gigabytes of CUDA libraries.
 {
   "name": "locus",
   "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
   "postCreateCommand": "pip install --upgrade pip && pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install -e '.[dev,sdk]' && pre-commit install",
-  // The examples run on the bundled mock model, so nothing needs credentials.
-  // Unset this, or set it to oci / openai / anthropic with the matching
-  // credentials, to run them against a real model.
   "containerEnv": {
     "LOCUS_MODEL_PROVIDER": "mock"
   },
