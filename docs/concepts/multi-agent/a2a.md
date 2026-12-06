@@ -1,3 +1,7 @@
+---
+description: "A2A (Agent-to-Agent) protocol: run each agent as its own service with an Agent Card and call it across processes, runtimes and teams."
+---
+
 # A2A
 
 A2A (Agent-to-Agent) is the **cross-process / cross-runtime** version

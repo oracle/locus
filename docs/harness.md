@@ -1,3 +1,7 @@
+---
+description: "The coding harness: read, write, edit, search and shell tools for coding agents, run unchanged against local, OCI or OpenShell sandboxes."
+---
+
 # The coding harness (`locus.harness`)
 
 `locus.harness` is the toolset a coding agent works with — read, write,

@@ -1,3 +1,7 @@
+---
+description: "Use OCI Generative AI models from Python agents: the three transports, how the oci: prefix picks one, and model ids for each family."
+---
+
 # OCI GenAI models
 
 The Oracle Generative AI – Multi-Agent Locus SDK connects to OCI Generative

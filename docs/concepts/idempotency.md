@@ -1,3 +1,7 @@
+---
+description: "Tool-call idempotency: the SDK deduplicates identical tool calls within a documented scope, so a retried agent step does not act twice."
+---
+
 # Idempotency
 
 > The SDK deduplicates identical tool calls within a documented execution scope.

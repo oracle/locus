@@ -1,3 +1,7 @@
+---
+description: "Keep an agent conversation across requests, deploys and restarts: thread ids, checkpointers and trimming the message history."
+---
+
 # Conversation management
 
 An agent holds one user's

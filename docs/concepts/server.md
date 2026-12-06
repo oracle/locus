@@ -1,3 +1,7 @@
+---
+description: "Run any agent as a service with AgentServer: a FastAPI app with streaming, approvals, persistence and health checks built in."
+---
+
 # Agent Server
 
 `AgentServer` is the reference way to run any `Agent` as a service — drop in an `Agent` (a refund bot, a deploy operator, an access-grant approver, or a SOC triage agent), and get a FastAPI app with `/invoke`, `/stream`, [threads and runs](#threads-and-runs) with a resumable event stream, a [live WebSocket](#live-websocket) and the two [UI wire protocols](#ui-wire-protocols) web agent UIs speak, out of the box.

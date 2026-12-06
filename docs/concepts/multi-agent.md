@@ -1,4 +1,5 @@
 ---
+description: "Eight multi-agent patterns in one Python SDK: pipelines, graphs, orchestrator, swarm, handoff, debate, A2A and DeepAgent, in one process or across a mesh."
 title: Multi-agent workflows
 ---
 

@@ -1,3 +1,7 @@
+---
+description: "Runnable example: subscribe to agent events on the EventBus, per run with history replay or globally across every run, with bounded queues."
+---
+
 # EventBus subscribers
 
 The in-process `EventBus` has two subscribe shapes, each suited to a

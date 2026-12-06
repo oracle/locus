@@ -1,3 +1,7 @@
+---
+description: "Legal notices for the Locus SDK: built and maintained by Oracle, open source under the Universal Permissive License (UPL 1.0)."
+---
+
 # Legal notices
 
 ## About &amp; disclaimer

@@ -1,3 +1,7 @@
+---
+description: "Structured output from LLM agents: set output_schema to a Pydantic model and get a validated, typed object instead of free text."
+---
+
 # Structured output
 
 When you need a typed object rather than free text, set `output_schema=`

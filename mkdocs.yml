@@ -120,6 +120,12 @@ extra:
     link: https://pypi.org/project/locus-sdk/
     name: locus-sdk on PyPI
   generator: false
+  # Search-engine ownership checks (overrides/main.html). The values are the
+  # public codes Google Search Console and Bing Webmaster Tools show when you
+  # add the site with the "HTML tag" method; empty renders no tag. Verifying
+  # the domain by DNS instead needs nothing here.
+  google_site_verification: ''
+  bing_site_verification: ''
 
 markdown_extensions:
 - admonition

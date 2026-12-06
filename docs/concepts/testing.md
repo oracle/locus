@@ -1,3 +1,7 @@
+---
+description: "Test AI agents deterministically: locus.testing model doubles script the model's replies so unit tests run offline, fast and repeatable."
+---
+
 # Testing agents
 
 Testing an agent means controlling the one part you do not own: the model.

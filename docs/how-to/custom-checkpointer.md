@@ -1,3 +1,7 @@
+---
+description: "Add your own checkpointer backend: subclass BaseCheckpointer, implement save, load and list_checkpoints, and declare its capabilities."
+---
+
 # Add a checkpointer backend
 
 `BaseCheckpointer` is the contract. Subclass it, implement three

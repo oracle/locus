@@ -1,4 +1,5 @@
 ---
+description: "Every step of an agent run as a typed, frozen Pydantic event: model calls, tool calls, grounding, interrupts and errors you can filter and stream."
 table_filter: true
 ---
 

@@ -1,3 +1,7 @@
+---
+description: "OCI Generative AI is the primary provider for the Locus SDK: OpenAI, Llama, Claude, Gemini, Grok, Mistral and Cohere models through Oracle Cloud."
+---
+
 # OCI Generative AI
 
 OCI Generative AI is the primary provider in the Oracle Generative AI – Multi-Agent Locus SDK. It exposes OpenAI commercial families,

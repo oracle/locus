@@ -1,3 +1,7 @@
+---
+description: "The Agent class: give it a model, tools and a system prompt, then add reflexion, memory, structured output or guardrails as you need them."
+---
+
 # Agent
 
 `Agent` is the unit you build everything else from in

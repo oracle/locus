@@ -1,3 +1,7 @@
+---
+description: "Every capability of the Locus agent SDK in one table: multi-agent shapes, tools, memory, RAG, guardrails, observability, providers and where each is documented."
+---
+
 # Capabilities
 
 Everything the SDK ships, what it

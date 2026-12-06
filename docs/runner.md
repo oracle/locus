@@ -1,3 +1,7 @@
+---
+description: "The box runner (locus-runner) runs one agent's loop inside an NVIDIA OpenShell sandbox for one run, started and supervised by a gateway."
+---
+
 # The box runner
 
 `python -m locus.runner` (also installed as `locus-runner`) is one agent's loop,

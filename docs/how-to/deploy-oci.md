@@ -1,3 +1,7 @@
+---
+description: "Deploy an agent to Oracle Cloud Infrastructure with locus deploy: one values file generates Terraform for OKE, Container Instances or Functions."
+---
+
 # Deploy to OCI with `locus deploy`
 
 `locus deploy` puts an `AgentServer` on Oracle Cloud Infrastructure from one

@@ -1,3 +1,7 @@
+---
+description: "Use Anthropic Claude models with the Locus agent SDK: connect to api.anthropic.com, pick a Claude model and use prompt caching and tools."
+---
+
 # Anthropic
 
 The Anthropic provider connects the SDK directly to Anthropic's API (`api.anthropic.com`). Use it when you want **the Claude family** —

@@ -1,3 +1,7 @@
+---
+description: "The SDK's exception hierarchy: every error subclasses LocusError and carries a stable kind, so one handler catches and routes them all."
+---
+
 # Errors
 
 Every exception class in `locus.core.errors` subclasses a single root — `LocusError`. One handler catches

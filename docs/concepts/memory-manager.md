@@ -1,3 +1,7 @@
+---
+description: "Long-term memory for AI agents: extract facts from conversations, store them and recall them in later sessions with the memory manager."
+---
+
 # Long-term memory
 
 An agent built with the SDK is stateless

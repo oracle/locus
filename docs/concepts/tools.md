@@ -1,4 +1,5 @@
 ---
+description: "Agent tools: turn a Python function into a tool the model can call, with the JSON schema built from its signature and docstring."
 title: Tools
 ---
 
