@@ -71,6 +71,8 @@ hooks:
 - hooks/release_notes.py
 - hooks/build_metadata.py
 - hooks/search_exclude.py
+# Page descriptions, sitemap dates and JSON-LD; llms_txt reads the descriptions.
+- hooks/seo.py
 - hooks/inline_code_breaks.py
 # After build_metadata so the Markdown twins carry the expanded build facts.
 - hooks/llms_txt.py
@@ -181,6 +183,7 @@ nav:
 # Home (index.md) is reached via the header wordmark + logo (both link to "/"),
 # so we don't repeat it as a tab here.
 - Concepts:
+  - concepts/index.md
   - Start here:
     - Multi-agent shapes: concepts/multi-agent.md
     - The Agent: concepts/agent.md
@@ -263,6 +266,7 @@ nav:
     - Release notes: release-notes.md
     - About & maintainers: about.md
 - How-to:
+  - how-to/index.md
   - Quickstart: how-to/quickstart.md
   - Install extras: how-to/install-extras.md
   - The locus command: how-to/command-line.md

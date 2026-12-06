@@ -38,7 +38,7 @@
   <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)">
   <link rel="apple-touch-icon" sizes="180x180" href="{{ 'img/apple-touch-icon.png' | url }}">
-  <meta property="og:type" content="website">
+  <meta property="og:type" content="{{ 'article' if page and not page.is_homepage else 'website' }}">
   <meta property="og:site_name" content="Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK">
   <meta property="og:title" content="{{ page_title }}">
   <meta property="og:description" content="{{ page_desc }}">
@@ -53,4 +53,9 @@
   <meta name="twitter:description" content="{{ page_desc }}">
   <meta name="twitter:image" content="{{ og_image }}">
   <meta name="twitter:image:alt" content="Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK · pip install locus-sdk · Built inside Oracle · github.com/oracle/locus">
+
+  {# Structured data, built by hooks/seo.py and already escaped for a script element. #}
+  {% if page and page.meta and page.meta.jsonld %}
+  <script type="application/ld+json">{{ page.meta.jsonld }}</script>
+  {% endif %}
 {% endblock %}

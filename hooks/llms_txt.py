@@ -140,7 +140,8 @@ def on_page_markdown(markdown: str, *, page: Any, config: Any, **_: Any) -> str:
     _pages[page.file.src_uri] = {
         "url": page.url,
         "title": page.title,
-        "description": (page.meta or {}).get("description", ""),
+        # Read at post-build: hooks/seo.py fills in a missing description after this runs.
+        "meta": page.meta if page.meta is not None else {},
         "markdown": markdown,
         "is_api": bool(_MKDOCSTRINGS.search(markdown)),
     }
@@ -188,8 +189,9 @@ def on_post_build(config: Any) -> None:
         else:
             heading = f"# {info['title']}"
         head = f"{heading}\n\n"
-        if info["description"]:
-            head += f"> {info['description']}\n\n"
+        description = info["meta"].get("description", "")
+        if description:
+            head += f"> {description}\n\n"
         head += f"Source: {page_url}\n\n"
         out = site / info["url"] / "index.md"
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -215,7 +217,8 @@ def on_post_build(config: Any) -> None:
             current = section
             lines += ["", f"## {section or 'Home'}", ""]
         link = f"{site_url}/{info['url']}index.md"
-        desc = f": {info['description']}" if info["description"] else ""
+        description = info["meta"].get("description", "")
+        desc = f": {description}" if description else ""
         lines.append(f"- [{title or info['title']}]({link}){desc}")
         if not info["is_api"]:
             full.append((site / info["url"] / "index.md").read_text())
