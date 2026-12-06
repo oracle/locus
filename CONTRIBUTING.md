@@ -96,6 +96,18 @@ hatch run pre-commit install
 hatch run test
 ```
 
+### In a dev container
+
+The repository ships a dev container (`.devcontainer/devcontainer.json`). Open it in
+[GitHub Codespaces](https://codespaces.new/oracle/locus), or run "Dev Containers: Reopen in
+Container" in VS Code. It installs `.[dev,sdk]` with the CPU build of PyTorch and the pre-commit
+hooks, and sets `LOCUS_MODEL_PROVIDER=mock` so the examples run without credentials. Run the
+unit tests with:
+
+```bash
+pytest tests/unit -n auto
+```
+
 ### Environment Variables
 
 For integration tests, configure these environment variables:
