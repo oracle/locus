@@ -16,6 +16,7 @@
 
 <p align="center">
   <a href="https://pypi.org/project/locus-sdk/"><img src="https://img.shields.io/pypi/v/locus-sdk.svg?label=PyPI&color=blue" alt="PyPI version"></a>
+  <a href="https://pypistats.org/packages/locus-sdk"><img src="https://img.shields.io/pypi/dm/locus-sdk.svg?label=downloads&color=blue" alt="Monthly downloads"></a>
   <img src="https://img.shields.io/badge/Python-3.11%E2%80%933.14-blue.svg" alt="Python 3.11–3.14">
   <img src="https://img.shields.io/badge/License-UPL--1.0-green.svg" alt="License: UPL-1.0">
   <a href="https://github.com/oracle/locus/actions/workflows/ci.yml"><img src="https://github.com/oracle/locus/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -29,6 +30,20 @@
   <a href="https://locusagents.ai/concepts/control-layer/">The admission gate</a> ·
   <a href="https://locusagents.ai/notebooks/">Notebooks</a>
 </p>
+
+---
+
+## Try it in 30 seconds, no account
+
+```bash
+pip install locus-sdk && python -m locus.rogue
+```
+
+An interactive challenge: the agent's model is already compromised and reaches for a dangerous tool
+such as `wipe_database` whatever you type. The admission gate refuses it, and the audit record shows
+why. No API key, no server. To play it against a real model, install `locus-sdk[openai]` and set
+`LOCUS_MODEL_URL` to a local OpenAI-compatible server (Ollama, vLLM, LM Studio), or install
+`locus-sdk[anthropic]` and set `ANTHROPIC_API_KEY`.
 
 ---
 
@@ -348,7 +363,7 @@ lint, mypy, unit tests and the OCA check. Questions, ideas and what you built go
 [GitHub Issues](https://github.com/oracle/locus/issues), and issues labelled
 [`good first issue`](https://github.com/oracle/locus/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) each carry a brief for a first contribution.
 The [release notes](https://locusagents.ai/release-notes/) list what changed in
-each release, and the [roadmap](https://github.com/oracle/locus/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap) is the `roadmap` label on the issue tracker. Please consult the [security guide](https://github.com/oracle/locus/blob/main/SECURITY.md) for vulnerability
+each release, and the [roadmap](https://github.com/oracle/locus/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap) is the `roadmap` label on the issue tracker. If the SDK is useful to you, a [⭐ on GitHub](https://github.com/oracle/locus) helps other developers find it. Please consult the [security guide](https://github.com/oracle/locus/blob/main/SECURITY.md) for vulnerability
 disclosure.
 
 ---
