@@ -152,3 +152,16 @@ def test_json_ld_cannot_break_out_of_its_script_element(text: str) -> None:
     assert "<" not in out
     assert "&" not in out
     assert json.loads(out)["headline"] == text
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("21 · Supervisor and critic loop", "Supervisor and critic loop · Python example"),
+        ("01 · OCI transports — start here", "OCI transports · Python example"),
+        ("The Agent", "The Agent"),
+        ("Guarantees & boundaries", "Guarantees & boundaries"),
+    ],
+)
+def test_search_title_drops_the_example_number(title: str, expected: str) -> None:
+    assert seo.search_title(title) == expected

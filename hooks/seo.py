@@ -14,6 +14,8 @@ Three facts, each derived from something the site already has:
   date, which tells a crawler nothing. Each page now carries the date of the
   last commit that touched its source file (the docs workflow checks out the
   full history). A file with no commit yet keeps the build date.
+* **A searchable title.** An example page's tab title and link preview drop
+  the sidebar number and lead with the topic.
 * **Structured data.** Every page gets a JSON-LD block (rendered by
   overrides/main.html): the home page describes the SDK as
   ``SoftwareSourceCode``; other pages are a ``TechArticle`` with a
@@ -45,6 +47,8 @@ _ASIDES = re.compile(
     re.DOTALL,
 )
 _TAG = re.compile(r"<[^>]+>")
+#: An example's nav title: "21 · Supervisor and critic loop", maybe with " — start here".
+_EXAMPLE_TITLE = re.compile(r"^\d+ · (?P<topic>.+?)(?: — start here)?$")
 _SPACE = re.compile(r"\s+")
 
 #: src_uri → ISO date of the last commit touching docs/<src_uri>.
@@ -98,6 +102,17 @@ def git_dates(repo: Path, docs_dir: str) -> dict[str, str]:
     return dates
 
 
+def search_title(title: str) -> str:
+    """The title for the browser tab and link previews, topic first.
+
+    An example's number orders the sidebar but is not something anyone
+    searches for, so the tab reads "Supervisor and critic loop · Python
+    example" rather than "21 · Supervisor and critic loop".
+    """
+    match = _EXAMPLE_TITLE.match(title)
+    return f"{match.group('topic')} · Python example" if match else title
+
+
 def _json_ld(data: dict[str, Any]) -> str:
     # Escaped so the JSON cannot close the <script> element it sits in.
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
@@ -145,7 +160,7 @@ def structured_data(page: Any, config: Any) -> dict[str, Any]:
         return data
     article: dict[str, Any] = {
         "@type": "TechArticle",
-        "headline": page.title,
+        "headline": search_title(page.title),
         "description": description,
         "url": _url(site_url, page),
         "isPartOf": {"@type": "WebSite", "name": config.get("site_name"), "url": f"{site_url}/"},
@@ -190,5 +205,7 @@ def on_page_content(html_out: str, *, page: Any, **_: Any) -> str:
 
 
 def on_page_context(context: Any, *, page: Any, config: Any, **_: Any) -> Any:
+    if page.title:
+        page.meta["search_title"] = search_title(page.title)
     page.meta["jsonld"] = _json_ld(structured_data(page, config))
     return context

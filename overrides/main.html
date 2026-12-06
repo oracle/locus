@@ -8,7 +8,7 @@
 {% block htmltitle %}
   {% set tab_title = "Oracle Generative AI – Multi-Agent Locus SDK" %}
   {% if page and page.title and not page.is_homepage %}
-    <title>{{ page.title | striptags }} - {{ tab_title }}</title>
+    <title>{{ (page.meta.search_title or page.title) | striptags }} - {{ tab_title }}</title>
   {% else %}
     <title>{{ tab_title }}</title>
   {% endif %}
@@ -24,7 +24,7 @@
   matches the brand assets the team designed.
 #}
 {% block extrahead %}
-  {% set page_title = page.title | striptags if page and page.title and not page.is_homepage else "Multi-agent workflows built for production" %}
+  {% set page_title = (page.meta.search_title or page.title) | striptags if page and page.title and not page.is_homepage else "Multi-agent workflows built for production" %}
   {% set page_desc = page.meta.description if page and page.meta and page.meta.description else config.site_description %}
   {% set page_url = page.canonical_url if page and page.canonical_url else config.site_url %}
   {% set og_image = (config.site_url ~ "/img/og-card.png") | replace("//img/", "/img/") %}
