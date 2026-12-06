@@ -347,9 +347,12 @@ locus = "locus.cli:main"
 locus-runner = "locus.runner.main:main"
 
 [project.urls]
-Homepage = "https://github.com/oracle/locus"
+Homepage = "https://locusagents.ai/"
 Documentation = "https://locusagents.ai/"
 Repository = "https://github.com/oracle/locus"
+Changelog = "https://locusagents.ai/release-notes/"
+Examples = "https://locusagents.ai/notebooks/"
+Discussions = "https://github.com/oracle/locus/discussions"
 Issues = "https://github.com/oracle/locus/issues"
 
 # =============================================================================
