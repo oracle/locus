@@ -14,6 +14,9 @@ keeps.
 
 {{ locus_diagram context-strategies }}
 
+!!! example "Use case"
+    [AI agents with long-term memory](../use-cases/agent-memory.md): where the context window fits among the layers of memory.
+
 ## The minimum
 
 {{ locus_model_tabs }}

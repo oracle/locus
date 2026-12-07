@@ -28,6 +28,9 @@ Pick the target by how the agent is called:
 | **OKE** (Kubernetes Engine) | several agents, replicas, autoscaling, an existing platform team | workload identity (resource principal per service account) or the node's instance principal | Horizontal Pod Autoscaler on CPU | the cluster you already run |
 | **Functions** | bursty or event-driven calls, scale to zero | resource principal | per invocation, up to the application's concurrency | nothing; cold starts and a 300 s ceiling per call |
 
+!!! example "Use case"
+    [Deploy AI agents to production](../use-cases/deploy-ai-agents.md): how the OCI path compares with the other targets.
+
 ## Quickstart
 
 The server answers only callers that present a bearer key, so the key comes

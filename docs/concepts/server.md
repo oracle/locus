@@ -34,6 +34,10 @@ if __name__ == "__main__":
     server.run(host="0.0.0.0", port=8080)
 ```
 
+!!! example "Use cases"
+    - [Connect an agent to a web UI](../use-cases/agent-web-ui.md): stream into Vercel AI SDK `useChat` or AG-UI components.
+    - [Deploy AI agents to production](../use-cases/deploy-ai-agents.md): a container, Kubernetes, serverless, or OCI from one file.
+
 ## When to use it
 
 | Situation | Use AgentServer? |
