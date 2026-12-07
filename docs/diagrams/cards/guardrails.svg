@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Guardrails card: a call from the agent passes a stack of independent checks
+  (schema validation, GuardrailsHook, SteeringHook) before it reaches the tool,
+  the subject. See ../guardrail-layers.svg and docs/concepts/safety.md.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 56">
+  <title>An agent's call passes a stack of three checks before reaching the tool</title>
+  <defs><marker id="ah" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto" markerUnits="userSpaceOnUse"><path class="arrowhead" d="M0,0 L6,3 L0,6 z"/></marker></defs>
+  <g class="node"><rect x="4" y="21" width="20" height="14" rx="3"/></g>
+  <path class="edge" marker-end="url(#ah)" d="M24,28 L36,28"/>
+  <g class="node"><rect x="38" y="9" width="22" height="10" rx="3"/></g>
+  <g class="node"><rect x="38" y="23" width="22" height="10" rx="3"/></g>
+  <g class="node"><rect x="38" y="37" width="22" height="10" rx="3"/></g>
+  <path class="edge" marker-end="url(#ah)" d="M60,28 L70,28"/>
+  <g class="node primary"><rect x="72" y="21" width="20" height="14" rx="3"/></g>
+</svg>

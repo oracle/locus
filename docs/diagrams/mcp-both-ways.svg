@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  MCP in both directions, per locus/integrations.
+    MCPClient(server_command=[...]) | base_url=   locus/integrations/fastmcp.py: stdio or HTTP server
+    MCPClient.list_tools()                         locus/integrations/fastmcp.py
+    MCPClient.to_locus_tools(tools) -> list[Tool]  locus/integrations/fastmcp.py: ordinary SDK tools
+    Agent(tools=[...])                             locus/agent/agent.py
+    LocusMCPServer(agent=...)                      locus/integrations/fastmcp.py: the agent's tools
+                                                   plus run_agent and run_agent_stream
+    locus mcp serve app.py:agent | module          locus/integrations/mcp_serve.py
+    run(transport="stdio" | "http")                stdio for desktop clients, HTTP for HTTP clients
+  Styled by the .tl-dia classes in docs/stylesheets/locus.css; see docs/diagrams/README.md.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 356" role="img" aria-labelledby="title desc">
+  <title id="title">MCP in both directions</title>
+  <desc id="desc">Top: using an MCP server's tools. MCPClient connects to any MCP server over stdio or HTTP, lists its tools and turns them into ordinary SDK tools, which the agent takes in its tools list. Bottom: publishing your tools. LocusMCPServer, or the locus mcp serve command, takes the agent's tools plus run_agent and serves them over stdio or HTTP to MCP clients such as Claude Desktop and Cline.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+  <!-- bands -->
+  <g class="lane"><rect x="16" y="16" width="560" height="130" rx="12"/><text class="lane-title" x="28" y="38">USE AN MCP SERVER'S TOOLS</text></g>
+  <g class="lane"><rect x="16" y="200" width="560" height="124" rx="12"/><text class="lane-title" x="28" y="222">PUBLISH YOUR TOOLS</text></g>
+  <!-- server -> client -->
+  <path class="edge" marker-end="url(#ah)" d="M256,90 L338,90"/>
+  <rect class="label-bg on-lane" x="259" y="56" width="78" height="20" rx="4"/>
+  <text class="label" x="298" y="66">list_tools()</text>
+  <!-- client -> agent -->
+  <path class="edge" marker-end="url(#ah)" d="M540,90 L720,90 L720,148"/>
+  <rect class="label-bg" x="730" y="104" width="76" height="20" rx="4"/>
+  <text class="label" x="768" y="114">SDK tools</text>
+  <!-- agent -> server -->
+  <path class="edge" marker-end="url(#ah)" d="M720,206 L720,284 L542,284"/>
+  <rect class="label-bg" x="730" y="236" width="128" height="20" rx="4"/>
+  <text class="label" x="794" y="246">tools · run_agent</text>
+  <!-- server -> clients -->
+  <path class="edge" marker-end="url(#ah)" d="M340,284 L258,284"/>
+  <rect class="label-bg on-lane" x="259" y="250" width="78" height="20" rx="4"/>
+  <text class="label" x="298" y="260">stdio · HTTP</text>
+  <!-- nodes -->
+  <g class="node"><rect x="40" y="62" width="216" height="56" rx="12"/><text x="148" y="80">MCP server</text><text class="sub" x="148" y="101">any server · stdio or HTTP</text></g>
+  <g class="node"><rect x="340" y="62" width="200" height="56" rx="12"/><text x="440" y="80">MCPClient</text><text class="sub" x="440" y="101">to_locus_tools()</text></g>
+  <g class="node primary"><rect x="640" y="150" width="160" height="56" rx="12"/><text x="720" y="168">Agent</text><text class="sub" x="720" y="189">tools=[…]</text></g>
+  <g class="node"><rect x="340" y="256" width="200" height="56" rx="12"/><text x="440" y="274">LocusMCPServer</text><text class="sub" x="440" y="295">locus mcp serve</text></g>
+  <g class="node"><rect x="40" y="256" width="216" height="56" rx="12"/><text x="148" y="274">MCP clients</text><text class="sub" x="148" y="295">Claude Desktop · Cline</text></g>
+  <text class="note" x="440" y="344">MCPClient(server_command=[…]) starts a stdio server; base_url= reaches an HTTP one.</text>
+</svg>
