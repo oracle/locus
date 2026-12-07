@@ -22,6 +22,9 @@ Agent(model="ollama:qwen3")
 Agent(model="deepseek:deepseek-chat")
 ```
 
+!!! example "Use case"
+    [Agents on local models](../../use-cases/local-model-agents.md): Ollama, vLLM, LM Studio and llama.cpp with one model string.
+
 ## OpenRouter and Together.ai
 
 Both are supported directly through named prefixes. Install the OpenAI extra,

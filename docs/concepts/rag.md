@@ -59,6 +59,9 @@ searches the corpus, and returns ranked passages with scores. At
 decision time the agent quotes the matching source — "refund policy
 §4.2 caps self-serve refunds at $200, so ord-4821 needs approval."
 
+!!! example "Use case"
+    [RAG agents on Oracle Database 26ai](../use-cases/rag-agents-oracle-26ai.md): one search tool over your own documents, with no separate vector database.
+
 ## When to add RAG
 
 | Situation | RAG? |

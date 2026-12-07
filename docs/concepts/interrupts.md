@@ -27,6 +27,9 @@ the answer so the node runs again and carries on.
 
 {{ locus_diagram interrupt-resume }}
 
+!!! example "Use case"
+    [Human-in-the-loop agents](../use-cases/human-in-the-loop-agents.md): approvals that park a run for hours and resume in a new process.
+
 ## The shape
 
 The SDK ships a built-in `ask_user` tool. The model calls it like any

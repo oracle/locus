@@ -71,6 +71,9 @@ agent.run_sync("What did we do on this ticket, and on what evidence?", thread_id
     a tamper-evident record of decisions, route those through the
     [`AuditTrail`](control-layer.md) hash chain instead.
 
+!!! example "Use case"
+    [Durable agents that survive restarts](../use-cases/durable-agents.md): pick a run up in a new process without running its tools again.
+
 ## Durability modes
 
 Every mode writes the run's final state and the state it pauses on

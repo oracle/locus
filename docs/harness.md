@@ -13,6 +13,9 @@ unchanged on the host, in memory, or inside a sandbox:
 [SSH](harness/backends.md#ssh), or a hosted sandbox service. locus-code is
 an UI over it; the gateway runs the same tools inside OpenShell sandboxes.
 
+!!! example "Use case"
+    [A sandbox for AI coding agents](use-cases/coding-agent-sandbox.md): file and shell tools in a sandbox, with destructive commands held for a person.
+
 ## Build a harness
 
 ```python

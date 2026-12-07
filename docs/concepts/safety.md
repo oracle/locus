@@ -20,6 +20,9 @@ Three layers cooperate inside an agent run:
 Each layer plugs in independently. You can turn one on without the
 others.
 
+!!! example "Use case"
+    [Guardrails for AI agents](../use-cases/guardrails-for-ai-agents.md): which layer advises, which one decides, and how to combine them.
+
 ## When to reach for which layer
 
 | Situation | Layer |
