@@ -85,6 +85,13 @@ and links to the pages that go deeper.
     span for every model and tool call that your existing dashboards
     understand, and token cost on every result.
 
+- {{ locus_glyph oracle-memory }} **[AI agents with long-term memory](agent-memory.md)**
+
+    ---
+    For agents that should know who they're talking to. Threads that survive
+    restarts, preferences recalled in the next conversation and scoped per
+    user, all in one database.
+
 - {{ locus_glyph oracle-checkpoints }} **[Durable agents that survive restarts](durable-agents.md)**
 
     ---
