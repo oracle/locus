@@ -133,3 +133,4 @@ the import, the optional state schema and that Locus runs the graph with
 - [Quickstart](quickstart.md)
 - [StateGraph](../concepts/multi-agent/graph.md)
 - [Examples](../notebooks/index.md)
+- [Coming from the OpenAI Agents SDK](coming-from-openai-agents.md)

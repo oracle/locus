@@ -275,6 +275,7 @@ nav:
   - how-to/index.md
   - Quickstart: how-to/quickstart.md
   - Coming from LangGraph: how-to/coming-from-langgraph.md
+  - Coming from the OpenAI Agents SDK: how-to/coming-from-openai-agents.md
   - Use cases:
     - use-cases/index.md
     - Human-in-the-loop agents: use-cases/human-in-the-loop-agents.md
