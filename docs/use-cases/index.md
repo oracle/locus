@@ -106,6 +106,13 @@ and links to the pages that go deeper.
     tests, attack your gates with a compromised model, and fail the build
     when evals regress.
 
+- {{ locus_glyph web-ui }} **[Connect an agent to a web UI](agent-web-ui.md)**
+
+    ---
+    For agents people use in a browser. Stream into Vercel AI SDK `useChat`
+    or AG-UI components, resume a dropped stream, and show approvals in the
+    page.
+
 - {{ locus_glyph server }} **[Deploy AI agents to production](deploy-ai-agents.md)**
 
     ---

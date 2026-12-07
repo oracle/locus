@@ -93,6 +93,7 @@ solves it.
 | An agent that remembers each user across conversations | [AI agents with long-term memory](https://locusagents.ai/use-cases/agent-memory/) |
 | Runs that survive a crash or a redeploy and pick up where they stopped | [Durable agents](https://locusagents.ai/use-cases/durable-agents/) |
 | Offline unit tests, attacks on your gates, and evals that fail the build | [Testing AI agents](https://locusagents.ai/use-cases/testing-ai-agents/) |
+| A chat UI on the Vercel AI SDK or AG-UI, streaming from a Python agent | [Connect an agent to a web UI](https://locusagents.ai/use-cases/agent-web-ui/) |
 | An agent served over HTTP, on Kubernetes, serverless or OCI | [Deploy AI agents to production](https://locusagents.ai/use-cases/deploy-ai-agents/) |
 
 ---
