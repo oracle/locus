@@ -45,6 +45,9 @@ catalog:
     result = agent.run_sync("Explain the control decision.")
     ```
 
+    See [app attribution](#app-attribution-on-openrouter) for the headers
+    the prefix sends.
+
 === "Together.ai"
 
     ```bash
@@ -64,6 +67,32 @@ after the colon through as the provider's model id. No OpenAI account or
 `OPENAI_API_KEY` is required for these two routes. Tool calling, structured
 output, vision, context size, pricing, and availability remain properties of
 the selected model and provider.
+
+### App attribution on OpenRouter
+
+OpenRouter credits usage to an app when requests carry
+[attribution headers](https://openrouter.ai/docs/app-attribution). The
+`openrouter:` prefix sends Locus's, `HTTP-Referer: https://locusagents.ai`
+and `X-OpenRouter-Title: Locus`, so OpenRouter's public rankings count it.
+They name the SDK, not you, your users or your prompts.
+
+To credit your own app, pass your headers; setting either one replaces both
+of Locus's:
+
+```python
+agent = Agent(
+    model="openrouter:provider/model-id",
+    model_kwargs={
+        "default_headers": {
+            "HTTP-Referer": "https://myapp.example",
+            "X-OpenRouter-Title": "My App",
+        }
+    },
+)
+```
+
+To send no attribution at all, set `LOCUS_APP_ATTRIBUTION=0`. Other headers
+in `default_headers` are sent alongside Locus's.
 
 ## Provider routes in this build
 
