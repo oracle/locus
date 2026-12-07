@@ -34,6 +34,9 @@ agent = Agent(
 )
 ```
 
+!!! example "Use case"
+    [Control AI agent costs](../use-cases/agent-cost-control.md): token, cost and time budgets, and what each stop reason means for the bill.
+
 ## Running the agent
 
 There are three ways to drive the agent:

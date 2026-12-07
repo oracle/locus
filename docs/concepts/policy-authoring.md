@@ -14,6 +14,9 @@ policy as the people who own it work with it: a document they review,
 version, lint and reload, and then the failure mode no document check finds,
 and how to look for it before production does.
 
+!!! example "Use case"
+    [Control AI agent costs](../use-cases/agent-cost-control.md): a daily spend limit on refunds and other paid actions, end to end.
+
 ## The policy as a file
 
 A policy is a short list of rules, and the team that owns the rules is

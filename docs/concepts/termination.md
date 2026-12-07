@@ -40,6 +40,9 @@ evaluated — the start of every iteration, before Think:
 
 {{ locus_diagram termination-algebra }}
 
+!!! example "Use case"
+    [Control AI agent costs](../use-cases/agent-cost-control.md): the budgets that stop a run, alongside these conditions.
+
 ## When to pick which condition
 
 | Situation | Use |
