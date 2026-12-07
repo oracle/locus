@@ -316,7 +316,7 @@ of masking. Presidio is the alternative when you need entity recognition
 rather than patterns: it runs as two services, analyzer and anonymizer,
 named by `PRESIDIO_ANALYZER_API_BASE` and `PRESIDIO_ANONYMIZER_API_BASE`
 in the gateway's environment, with `guardrail: presidio` in place of the
-content filter. LiteLLM's [guardrails page](https://docs.litellm.ai/docs/proxy/guardrails)
+content filter. LiteLLM's [guardrails page](https://docs.litellm.ai/docs/proxy/guardrails/quick_start)
 covers it, Lakera, and the per-key and per-request controls.
 
 ## Pointing the SDK at the gateway
@@ -368,7 +368,7 @@ python examples/notebook_03_agent_with_tools.py
 
 The sample [`helm-values.yaml`](https://github.com/oracle/locus/blob/main/examples/litellm-gateway/helm-values.yaml)
 in `examples/litellm-gateway/` plugs into LiteLLM's official Helm chart
-([`ghcr.io/berriai/litellm-helm`](https://github.com/BerriAI/litellm/tree/main/helm/litellm-helm)).
+([`ghcr.io/berriai/litellm-helm`](https://github.com/BerriAI/litellm/pkgs/container/litellm-helm)).
 The recommended deployment shape is:
 
 - One LiteLLM gateway Deployment per environment.
@@ -531,4 +531,4 @@ covers each surface (callbacks, cache, guardrails, audit) in depth.
   profile, so that [Codex runs on OCI](codex.md#codex-on-oci-generative-ai).
 - [LiteLLM AI Gateway quickstart](https://docs.litellm.ai/docs/proxy/quick_start)
 - [LiteLLM `config.yaml` reference](https://docs.litellm.ai/docs/proxy/configs)
-- [LiteLLM Helm chart](https://github.com/BerriAI/litellm/tree/main/helm/litellm-helm)
+- [LiteLLM Helm chart](https://github.com/BerriAI/litellm/pkgs/container/litellm-helm)
