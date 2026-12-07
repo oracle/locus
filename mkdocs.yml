@@ -271,6 +271,9 @@ nav:
     - RAG on Oracle Database 26ai: use-cases/rag-agents-oracle-26ai.md
     - MCP tools for agents: use-cases/mcp-tools-for-agents.md
     - A sandbox for coding agents: use-cases/coding-agent-sandbox.md
+    - Guardrails for AI agents: use-cases/guardrails-for-ai-agents.md
+    - Agent observability: use-cases/agent-observability-opentelemetry.md
+    - Durable agents: use-cases/durable-agents.md
   - Install extras: how-to/install-extras.md
   - The locus command: how-to/command-line.md
   - Build it with Codex: how-to/codex.md

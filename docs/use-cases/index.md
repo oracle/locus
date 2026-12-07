@@ -1,6 +1,6 @@
 ---
 title: AI agent use cases
-description: "What to build with the Locus agent SDK: human-in-the-loop approvals, agents on local models, RAG on Oracle Database 26ai, MCP tools and sandboxed coding agents."
+description: "What to build with the Locus agent SDK: human-in-the-loop, local models, 26ai RAG, MCP, coding sandboxes, guardrails, tracing and durable runs."
 ---
 
 # AI agent use cases
@@ -49,6 +49,27 @@ and links to the pages that go deeper.
     shell tools run in an OCI GenAI Sandbox, a container or an SSH host.
     Every shell line is classified before it runs, so a policy can hold
     anything destructive for a person.
+
+- {{ locus_glyph guardrails }} **[Guardrails for AI agents](guardrails-for-ai-agents.md)**
+
+    ---
+    For agents that face the public or handle personal data. Block dangerous
+    tools, redact emails and card numbers, filter answers, and know which
+    layer only advises and which one decides in code.
+
+- {{ locus_glyph observability }} **[Agent observability with OpenTelemetry](agent-observability-opentelemetry.md)**
+
+    ---
+    For finding out what an agent actually did. One trace per run, with a
+    span for every model and tool call that your existing dashboards
+    understand, and token cost on every result.
+
+- {{ locus_glyph oracle-checkpoints }} **[Durable agents that survive restarts](durable-agents.md)**
+
+    ---
+    For cases that outlive a process. State is saved as the run goes, a new
+    process picks it up with the same `thread_id`, and a crashed turn can
+    be continued without running its tools again.
 
 </div>
 
