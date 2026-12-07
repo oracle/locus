@@ -1,0 +1,40 @@
+name: Bug report
+description: Something in the SDK does not work as documented.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Smallest code that shows it
+      description: A short script we can run. `ScriptedModel` from `locus.testing` replays fixed model replies, so most bugs reproduce without credentials.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output or traceback
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: locus-sdk version
+      description: "`pip show locus-sdk`"
+      placeholder: "6.8.3"
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Python version, OS and model provider
+      placeholder: "Python 3.12, macOS 15, oci:openai.gpt-5.5"
+  - type: markdown
+    attributes:
+      value: Please remove API keys, OCIDs and any other credentials from what you paste.
