@@ -92,6 +92,19 @@ and links to the pages that go deeper.
     process picks it up with the same `thread_id`, and a crashed turn can
     be continued without running its tools again.
 
+- {{ locus_glyph skills-eval }} **[Testing AI agents](testing-ai-agents.md)**
+
+    ---
+    For agents you change every week. Script the model for offline unit
+    tests, attack your gates with a compromised model, and fail the build
+    when evals regress.
+
+- {{ locus_glyph server }} **[Deploy AI agents to production](deploy-ai-agents.md)**
+
+    ---
+    For agents other people call. One server with streaming and threads,
+    then a container, Kubernetes, serverless, or OCI generated from one file.
+
 </div>
 
 ## Try it first, with no account
