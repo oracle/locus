@@ -10,6 +10,12 @@ they all expose. Point an agent at a local model with a model string; nothing
 else in your code changes. Tools, memory, the multi-agent shapes and the
 admission gate work the same as on a hosted model.
 
+{{ locus_diagram provider-routing }}
+
+The text before the colon picks the model class. The self-hosted prefixes,
+`ollama`, `vllm`, `lmstudio` and `llamacpp`, all build the same
+OpenAI-compatible model, pointed at that server's local endpoint.
+
 ## One string per server
 
 ```bash

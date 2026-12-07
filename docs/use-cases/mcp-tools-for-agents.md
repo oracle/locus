@@ -15,6 +15,12 @@ ways:
 - **Publish:** `LocusMCPServer` and `locus mcp serve` expose your agent's tools
   over MCP, so Claude Desktop, Cline or another agent can call them.
 
+{{ locus_diagram mcp-both-ways }}
+
+Top: `MCPClient` turns a server's tools into ordinary SDK tools for your agent.
+Bottom: `LocusMCPServer`, or `locus mcp serve`, publishes the agent's tools,
+plus `run_agent`, to any MCP client.
+
 ## Use an MCP server's tools
 
 ```bash

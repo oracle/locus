@@ -11,6 +11,12 @@ tools, read, write, edit, search and a shell, written once and run unchanged
 on the host, in memory or inside a sandbox. A policy decides which commands
 run, and which wait for a person.
 
+{{ locus_diagram harness-sandbox }}
+
+Every tool call passes one gate, `wrap`, before it reaches the backend. The
+backend runs commands in the sandbox's shell under a timeout, moves files to
+and from the workspace, and records each command as an `ExecRecord`.
+
 ## An agent in an OCI GenAI Sandbox
 
 An OCI GenAI Sandbox is a managed, temporary Linux workspace in your OCI

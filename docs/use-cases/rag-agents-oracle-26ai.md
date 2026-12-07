@@ -10,6 +10,13 @@ them with SQL. The SDK's `OracleVectorStore` puts that behind a retriever an
 agent calls as a tool, so an agent can answer from your documents without a
 separate vector database.
 
+{{ locus_diagram rag-pipeline }}
+
+Ingest once: load, chunk, embed and store. At run time the agent makes one tool
+call: the retriever embeds the question, searches the store (here Oracle
+Database 26ai), optionally reranks the hits, and returns them with their scores
+and metadata.
+
 ## A retrieval agent in one block
 
 ```python

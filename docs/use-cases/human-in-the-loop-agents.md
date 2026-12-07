@@ -48,6 +48,13 @@ the run pauses at that call instead of executing it. A checkpointer keeps the
 conversation and an approval store keeps the pending decision, so the person
 can decide hours later and the run resumes in a new process.
 
+{{ locus_diagram control-layer-flow }}
+
+Every gated call goes to your policy. *Allow* runs it. *Deny* refuses it, and
+no approval can override that. *Hold* parks it in an approval store until a
+person answers, and the call is weighed again when the run resumes. Every
+decision is appended to a hash-chained audit trail.
+
 ```python
 from locus.agent import Agent
 from locus.control import AuditTrail, ControlPolicy, FileApprovals, gate_tool
