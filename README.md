@@ -73,6 +73,24 @@ environment; the call stays the same. With an OCI profile in `~/.oci/config`, th
 
 ---
 
+## What are you building?
+
+Each guide starts from the problem, draws how the pieces fit, and shows the shortest code that
+solves it.
+
+| You need | Guide |
+|---|---|
+| A person to approve refunds, deploys or access grants before they run | [Human-in-the-loop agents](https://locusagents.ai/use-cases/human-in-the-loop-agents/) |
+| Agents on Ollama, vLLM, LM Studio or llama.cpp, with no API key | [Agents on local models](https://locusagents.ai/use-cases/local-model-agents/) |
+| Answers from your own documents, on Oracle Database 26ai vector search | [RAG agents on Oracle Database 26ai](https://locusagents.ai/use-cases/rag-agents-oracle-26ai/) |
+| Tools from MCP servers, or your tools published to Claude Desktop and Cline | [MCP tools for Python agents](https://locusagents.ai/use-cases/mcp-tools-for-agents/) |
+| A coding agent whose shell runs in a sandbox, with risky commands held | [A sandbox for AI coding agents](https://locusagents.ai/use-cases/coding-agent-sandbox/) |
+| To block dangerous tools, redact PII and filter answers | [Guardrails for AI agents](https://locusagents.ai/use-cases/guardrails-for-ai-agents/) |
+| Traces of every model and tool call in the dashboards you already run | [Agent observability with OpenTelemetry](https://locusagents.ai/use-cases/agent-observability-opentelemetry/) |
+| Runs that survive a crash or a redeploy and pick up where they stopped | [Durable agents](https://locusagents.ai/use-cases/durable-agents/) |
+
+---
+
 ## One `Agent`, every shape
 
 Every shape runs the same `Agent`, emits the same events, and checkpoints to the same backends.
