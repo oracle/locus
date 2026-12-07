@@ -8,6 +8,8 @@ policy.
 
 ## [Unreleased]
 
+## [6.8.5] - 2026-12-07
+
 ### Added
 
 - **OpenRouter app attribution.** `openrouter:` models send
