@@ -89,6 +89,7 @@ solves it.
 | Agents in other services or teams, called over the A2A protocol | [A2A agents in Python](https://locusagents.ai/use-cases/a2a-agents/) |
 | A coding agent whose shell runs in a sandbox, with risky commands held | [A sandbox for AI coding agents](https://locusagents.ai/use-cases/coding-agent-sandbox/) |
 | To block dangerous tools, redact PII and filter answers | [Guardrails for AI agents](https://locusagents.ai/use-cases/guardrails-for-ai-agents/) |
+| Budgets that stop a run, and a spend limit on refunds and purchases | [Control AI agent costs](https://locusagents.ai/use-cases/agent-cost-control/) |
 | Traces of every model and tool call in the dashboards you already run | [Agent observability with OpenTelemetry](https://locusagents.ai/use-cases/agent-observability-opentelemetry/) |
 | An agent that remembers each user across conversations | [AI agents with long-term memory](https://locusagents.ai/use-cases/agent-memory/) |
 | Runs that survive a crash or a redeploy and pick up where they stopped | [Durable agents](https://locusagents.ai/use-cases/durable-agents/) |
