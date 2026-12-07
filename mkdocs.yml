@@ -285,6 +285,7 @@ nav:
     - A2A agents: use-cases/a2a-agents.md
     - A sandbox for coding agents: use-cases/coding-agent-sandbox.md
     - Guardrails for AI agents: use-cases/guardrails-for-ai-agents.md
+    - Agent cost control: use-cases/agent-cost-control.md
     - Agent observability: use-cases/agent-observability-opentelemetry.md
     - Durable agents: use-cases/durable-agents.md
     - Testing AI agents: use-cases/testing-ai-agents.md

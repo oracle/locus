@@ -78,6 +78,13 @@ and links to the pages that go deeper.
     tools, redact emails and card numbers, filter answers, and know which
     layer only advises and which one decides in code.
 
+- {{ locus_glyph cost }} **[Control AI agent costs](agent-cost-control.md)**
+
+    ---
+    For agents with a bill attached. Token, cost and time budgets that stop
+    a run, cost on every result, and a daily spend limit on refunds and
+    other paid actions.
+
 - {{ locus_glyph observability }} **[Agent observability with OpenTelemetry](agent-observability-opentelemetry.md)**
 
     ---
