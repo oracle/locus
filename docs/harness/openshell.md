@@ -1,3 +1,7 @@
+---
+description: "Run coding agents in NVIDIA OpenShell sandboxes: containers started and confined by a gateway, scoped to a workspace."
+---
+
 # NVIDIA OpenShell
 
 [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) runs agent sandboxes

@@ -1,3 +1,7 @@
+---
+description: "How a Locus agent runs: the Think, Execute, Reflect loop, the termination check on every iteration and the optional grounding pass."
+---
+
 # The agent loop
 
 Every agent runs the same

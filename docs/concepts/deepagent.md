@@ -1,3 +1,7 @@
+---
+description: "create_deepagent builds a deep-research agent in one call: planning, reflexion and grounding, and it stays a plain Agent you can extend."
+---
+
 # DeepAgent
 
 The SDK ships two primitives for

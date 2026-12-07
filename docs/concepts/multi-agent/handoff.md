@@ -1,3 +1,7 @@
+---
+description: "Agent handoff: one agent owns a case until your code escalates it, then passes a structured summary to the next agent or a human."
+---
+
 # Handoff
 
 Handoff is what an escalation desk does. One agent owns the case

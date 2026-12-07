@@ -1,4 +1,5 @@
 ---
+description: "Agent observability: logs, traces, metrics and cost per step with built-in hooks and OpenTelemetry, for any Locus agent or multi-agent run."
 title: Observability
 ---
 

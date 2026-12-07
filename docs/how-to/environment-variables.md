@@ -1,4 +1,5 @@
 ---
+description: "Every environment variable the Locus SDK reads: model providers, OCI profile, storage backends and observability, with their fallbacks."
 table_filter: true
 ---
 

@@ -1,3 +1,7 @@
+---
+description: "API reference for model providers: OCI Generative AI, OpenAI, Anthropic and OpenAI-compatible routes such as Ollama, vLLM and LM Studio."
+---
+
 # Models
 
 Native providers: **OpenAI** (`openai:`), **Anthropic** (`anthropic:`),

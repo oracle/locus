@@ -1,3 +1,7 @@
+---
+description: "Connect any OpenAI-compatible endpoint: Groq, Together, OpenRouter, DeepSeek, Mistral, xAI, Fireworks, Ollama, vLLM and LM Studio."
+---
+
 # OpenAI-compatible providers
 
 Most of the model ecosystem speaks the OpenAI wire protocol. Managed

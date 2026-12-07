@@ -1,3 +1,7 @@
+---
+description: "Lifecycle hooks for AI agents: callbacks before and after each run, iteration, model call and tool call, for logging, guardrails and control."
+---
+
 # Hooks
 
 A hook is a callback the agent calls at fixed moments in a run:

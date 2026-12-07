@@ -1,3 +1,7 @@
+---
+description: "Write a control policy that actually holds: how to model actions, what the admission gate can and cannot know, and common policy mistakes."
+---
+
 # Writing a policy that holds
 
 The [admission gate](control-layer.md) is enforcement. It runs whatever

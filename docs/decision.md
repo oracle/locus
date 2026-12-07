@@ -1,3 +1,7 @@
+---
+description: "Typed decisions: ask a model a question with a fixed list of answers and get a probability for every answer from one forward pass."
+---
+
 # Decisions: pick from a list, with a probability
 
 `locus.decision` asks a model questions with a fixed list of answers and gets

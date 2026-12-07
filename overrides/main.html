@@ -8,7 +8,7 @@
 {% block htmltitle %}
   {% set tab_title = "Oracle Generative AI – Multi-Agent Locus SDK" %}
   {% if page and page.title and not page.is_homepage %}
-    <title>{{ page.title | striptags }} - {{ tab_title }}</title>
+    <title>{{ (page.meta.search_title or page.title) | striptags }} - {{ tab_title }}</title>
   {% else %}
     <title>{{ tab_title }}</title>
   {% endif %}
@@ -24,7 +24,7 @@
   matches the brand assets the team designed.
 #}
 {% block extrahead %}
-  {% set page_title = page.title | striptags if page and page.title and not page.is_homepage else "Multi-agent workflows built for production" %}
+  {% set page_title = (page.meta.search_title or page.title) | striptags if page and page.title and not page.is_homepage else "Multi-agent workflows built for production" %}
   {% set page_desc = page.meta.description if page and page.meta and page.meta.description else config.site_description %}
   {% set page_url = page.canonical_url if page and page.canonical_url else config.site_url %}
   {% set og_image = (config.site_url ~ "/img/og-card.png") | replace("//img/", "/img/") %}
@@ -38,7 +38,7 @@
   <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)">
   <link rel="apple-touch-icon" sizes="180x180" href="{{ 'img/apple-touch-icon.png' | url }}">
-  <meta property="og:type" content="website">
+  <meta property="og:type" content="{{ 'article' if page and not page.is_homepage else 'website' }}">
   <meta property="og:site_name" content="Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK">
   <meta property="og:title" content="{{ page_title }}">
   <meta property="og:description" content="{{ page_desc }}">
@@ -53,4 +53,14 @@
   <meta name="twitter:description" content="{{ page_desc }}">
   <meta name="twitter:image" content="{{ og_image }}">
   <meta name="twitter:image:alt" content="Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK · pip install locus-sdk · Built inside Oracle · github.com/oracle/locus">
+
+  {% if page and page.is_homepage %}
+  {% if config.extra.google_site_verification %}<meta name="google-site-verification" content="{{ config.extra.google_site_verification | e }}">{% endif %}
+  {% if config.extra.bing_site_verification %}<meta name="msvalidate.01" content="{{ config.extra.bing_site_verification | e }}">{% endif %}
+  {% endif %}
+
+  {# Structured data, built by hooks/seo.py and already escaped for a script element. #}
+  {% if page and page.meta and page.meta.jsonld %}
+  <script type="application/ld+json">{{ page.meta.jsonld }}</script>
+  {% endif %}
 {% endblock %}

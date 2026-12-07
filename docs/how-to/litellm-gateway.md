@@ -1,3 +1,7 @@
+---
+description: "Route Locus agents through a LiteLLM proxy (LiteLLM AI Gateway) to reach 100+ model providers behind one OpenAI-compatible endpoint."
+---
+
 # Running the Oracle Generative AI – Multi-Agent Locus SDK behind the LiteLLM AI Gateway
 
 [LiteLLM](https://litellm.ai) ships an open-source proxy — variously

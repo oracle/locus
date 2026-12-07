@@ -1,3 +1,7 @@
+---
+description: "Benchmark the cognitive router: measure how reliably the model's typed goal frame picks the right multi-agent shape, with runnable scoring."
+---
+
 # Benchmark the router
 
 The router's claim is structural: the model fills a typed `GoalFrame`, the registry picks the protocol, and nothing it says can name a shape outside the registered set. Its accuracy is a measurement, not a claim, and this page is how to take it.

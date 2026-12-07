@@ -1,3 +1,7 @@
+---
+description: "Retrieval-augmented generation (RAG) for agents in three pieces: an embedder, a vector store such as Oracle Database 26ai, and a retriever tool."
+---
+
 # RAG
 
 Retrieval-Augmented Generation in the Oracle Generative AI – Multi-Agent Locus SDK is **three small
