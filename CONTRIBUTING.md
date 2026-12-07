@@ -100,9 +100,9 @@ hatch run test
 
 The repository ships a dev container (`.devcontainer/devcontainer.json`). Open it in
 [GitHub Codespaces](https://codespaces.new/oracle/locus), or run "Dev Containers: Reopen in
-Container" in VS Code. It installs `.[dev,sdk]` with the CPU build of PyTorch and the pre-commit
-hooks, and sets `LOCUS_MODEL_PROVIDER=mock` so the examples run without credentials. Run the
-unit tests with:
+Container" in VS Code. It installs `.[dev,sdk]` into a virtual environment at `~/.venv`, with
+the CPU build of PyTorch and the pre-commit hooks, and sets `LOCUS_MODEL_PROVIDER=mock` so the
+examples run without credentials. Run the unit tests with:
 
 ```bash
 pytest tests/unit -n auto
