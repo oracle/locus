@@ -1,0 +1,23 @@
+{
+  "name": "locus",
+  "image": "mcr.microsoft.com/devcontainers/python:3-3.12-trixie",
+  "postCreateCommand": "python -m venv /home/vscode/.venv && . /home/vscode/.venv/bin/activate && pip install --upgrade pip && pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install -e '.[dev,sdk]' && pre-commit install",
+  "containerEnv": {
+    "LOCUS_MODEL_PROVIDER": "mock"
+  },
+  "remoteEnv": {
+    "VIRTUAL_ENV": "/home/vscode/.venv",
+    "PATH": "/home/vscode/.venv/bin:${containerEnv:PATH}"
+  },
+  "customizations": {
+    "codespaces": {
+      "openFiles": ["examples/README.md"]
+    },
+    "vscode": {
+      "extensions": ["ms-python.python", "charliermarsh.ruff"],
+      "settings": {
+        "python.defaultInterpreterPath": "/home/vscode/.venv/bin/python"
+      }
+    }
+  }
+}

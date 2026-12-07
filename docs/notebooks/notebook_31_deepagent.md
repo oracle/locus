@@ -1,3 +1,7 @@
+---
+description: "Runnable example: build a deep-research agent with create_deepagent, with reflexion and grounding on by default and a typed report at the end."
+---
+
 # DeepAgent
 
 `create_deepagent` bundles the configuration patterns for deep, methodical

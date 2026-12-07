@@ -16,6 +16,7 @@
 
 <p align="center">
   <a href="https://pypi.org/project/locus-sdk/"><img src="https://img.shields.io/pypi/v/locus-sdk.svg?label=PyPI&color=blue" alt="PyPI version"></a>
+  <a href="https://pypistats.org/packages/locus-sdk"><img src="https://img.shields.io/pypi/dm/locus-sdk.svg?label=downloads&color=blue" alt="Monthly downloads"></a>
   <img src="https://img.shields.io/badge/Python-3.11%E2%80%933.14-blue.svg" alt="Python 3.11–3.14">
   <img src="https://img.shields.io/badge/License-UPL--1.0-green.svg" alt="License: UPL-1.0">
   <a href="https://github.com/oracle/locus/actions/workflows/ci.yml"><img src="https://github.com/oracle/locus/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -29,6 +30,20 @@
   <a href="https://locusagents.ai/concepts/control-layer/">The admission gate</a> ·
   <a href="https://locusagents.ai/notebooks/">Notebooks</a>
 </p>
+
+---
+
+## Try it in 30 seconds, no account
+
+```bash
+pip install locus-sdk && python -m locus.rogue
+```
+
+An interactive challenge: the agent's model is already compromised and reaches for a dangerous tool
+such as `wipe_database` whatever you type. The admission gate refuses it, and the audit record shows
+why. No API key, no server. To play it against a real model, install `locus-sdk[openai]` and set
+`LOCUS_MODEL_URL` to a local OpenAI-compatible server (Ollama, vLLM, LM Studio), or install
+`locus-sdk[anthropic]` and set `ANTHROPIC_API_KEY`.
 
 ---
 
@@ -55,6 +70,33 @@ environment; the call stays the same. With an OCI profile in `~/.oci/config`, th
 → [Quickstart](https://locusagents.ai/how-to/quickstart/) ·
 [Notebook 02 — Basic agent](https://locusagents.ai/notebooks/notebook_02_basic_agent/) ·
 [Notebook 03 — Agent with tools](https://locusagents.ai/notebooks/notebook_03_agent_with_tools/)
+
+---
+
+## What are you building?
+
+Each guide starts from the problem, draws how the pieces fit, and shows the shortest code that
+solves it.
+
+| You need | Guide |
+|---|---|
+| A person to approve refunds, deploys or access grants before they run | [Human-in-the-loop agents](https://locusagents.ai/use-cases/human-in-the-loop-agents/) |
+| Several agents working together: pipelines, graphs, a coordinator, swarms | [Multi-agent workflows in Python](https://locusagents.ai/use-cases/multi-agent-workflows/) |
+| Typed, validated objects from an agent instead of free text | [Structured output from AI agents](https://locusagents.ai/use-cases/structured-output-agents/) |
+| Agents on Ollama, vLLM, LM Studio or llama.cpp, with no API key | [Agents on local models](https://locusagents.ai/use-cases/local-model-agents/) |
+| GPT, Llama, Gemini, Grok and Cohere through one OCI profile, no per-vendor keys | [AI agents on OCI Generative AI](https://locusagents.ai/use-cases/oci-generative-ai-agents/) |
+| Answers from your own documents, on Oracle Database 26ai vector search | [RAG agents on Oracle Database 26ai](https://locusagents.ai/use-cases/rag-agents-oracle-26ai/) |
+| Tools from MCP servers, or your tools published to Claude Desktop and Cline | [MCP tools for Python agents](https://locusagents.ai/use-cases/mcp-tools-for-agents/) |
+| Agents in other services or teams, called over the A2A protocol | [A2A agents in Python](https://locusagents.ai/use-cases/a2a-agents/) |
+| A coding agent whose shell runs in a sandbox, with risky commands held | [A sandbox for AI coding agents](https://locusagents.ai/use-cases/coding-agent-sandbox/) |
+| To block dangerous tools, redact PII and filter answers | [Guardrails for AI agents](https://locusagents.ai/use-cases/guardrails-for-ai-agents/) |
+| Budgets that stop a run, and a spend limit on refunds and purchases | [Control AI agent costs](https://locusagents.ai/use-cases/agent-cost-control/) |
+| Traces of every model and tool call in the dashboards you already run | [Agent observability with OpenTelemetry](https://locusagents.ai/use-cases/agent-observability-opentelemetry/) |
+| An agent that remembers each user across conversations | [AI agents with long-term memory](https://locusagents.ai/use-cases/agent-memory/) |
+| Runs that survive a crash or a redeploy and pick up where they stopped | [Durable agents](https://locusagents.ai/use-cases/durable-agents/) |
+| Offline unit tests, attacks on your gates, and evals that fail the build | [Testing AI agents](https://locusagents.ai/use-cases/testing-ai-agents/) |
+| A chat UI on the Vercel AI SDK or AG-UI, streaming from a Python agent | [Connect an agent to a web UI](https://locusagents.ai/use-cases/agent-web-ui/) |
+| An agent served over HTTP, on Kubernetes, serverless or OCI | [Deploy AI agents to production](https://locusagents.ai/use-cases/deploy-ai-agents/) |
 
 ---
 
@@ -226,6 +268,9 @@ Oracle Cloud and Database 26ai (33–45), the harness (46–59), observability, 
 serving (60–67), control layer and security (68–76) and real-world workflows (77–80), all in
 [`examples/`](https://github.com/oracle/locus/tree/main/examples). They run against OCI Generative AI with an OCI
 profile, or the bundled mock model without one.
+To run them in the browser with nothing installed, [open the repo in GitHub
+Codespaces](https://codespaces.new/oracle/locus): the container defaults the examples to the mock
+model.
 
 ```bash
 git clone https://github.com/oracle/locus.git
@@ -348,7 +393,7 @@ lint, mypy, unit tests and the OCA check. Questions, ideas and what you built go
 [GitHub Issues](https://github.com/oracle/locus/issues), and issues labelled
 [`good first issue`](https://github.com/oracle/locus/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) each carry a brief for a first contribution.
 The [release notes](https://locusagents.ai/release-notes/) list what changed in
-each release, and the [roadmap](https://github.com/oracle/locus/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap) is the `roadmap` label on the issue tracker. Please consult the [security guide](https://github.com/oracle/locus/blob/main/SECURITY.md) for vulnerability
+each release, and the [roadmap](https://github.com/oracle/locus/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap) is the `roadmap` label on the issue tracker. If the SDK is useful to you, a [⭐ on GitHub](https://github.com/oracle/locus) helps other developers find it. Please consult the [security guide](https://github.com/oracle/locus/blob/main/SECURITY.md) for vulnerability
 disclosure.
 
 ---

@@ -1,3 +1,7 @@
+---
+description: "The coding harness: read, write, edit, search and shell tools for coding agents, run unchanged against local, OCI or OpenShell sandboxes."
+---
+
 # The coding harness (`locus.harness`)
 
 `locus.harness` is the toolset a coding agent works with — read, write,
@@ -8,6 +12,9 @@ unchanged on the host, in memory, or inside a sandbox:
 [NVIDIA OpenShell](harness/openshell.md) behind a gateway, any host over
 [SSH](harness/backends.md#ssh), or a hosted sandbox service. locus-code is
 an UI over it; the gateway runs the same tools inside OpenShell sandboxes.
+
+!!! example "Use case"
+    [A sandbox for AI coding agents](use-cases/coding-agent-sandbox.md): file and shell tools in a sandbox, with destructive commands held for a person.
 
 ## Build a harness
 

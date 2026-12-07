@@ -25,6 +25,9 @@ use these handlers.
 
 {{ locus_diagram streaming-paths }}
 
+!!! example "Use case"
+    [Connect an agent to a web UI](../use-cases/agent-web-ui.md): the same stream, rendered in a browser.
+
 ## When to consume the event stream
 
 | You want… | Use… |

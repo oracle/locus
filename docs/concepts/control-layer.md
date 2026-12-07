@@ -14,6 +14,9 @@ A hold is `require_human` in the API: `ApprovalDecision.outcome` is
 `ApprovalOutcome.REQUIRE_HUMAN`. These pages use the words allow, hold and
 deny; the API strings are secondary detail.
 
+!!! example "Use case"
+    [Human-in-the-loop agents](../use-cases/human-in-the-loop-agents.md): hold a refund, deploy or access grant for a person and resume when they answer.
+
 ## Responsibilities by layer
 
 | Layer | Runtime responsibility | Developer responsibility | Model-dependent part |

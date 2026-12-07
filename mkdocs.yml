@@ -71,6 +71,8 @@ hooks:
 - hooks/release_notes.py
 - hooks/build_metadata.py
 - hooks/search_exclude.py
+# Page descriptions, sitemap dates and JSON-LD; llms_txt reads the descriptions.
+- hooks/seo.py
 - hooks/inline_code_breaks.py
 # After build_metadata so the Markdown twins carry the expanded build facts.
 - hooks/llms_txt.py
@@ -88,7 +90,7 @@ extra_javascript:
 - javascripts/notebook-filter.js
 - javascripts/sidebar-filter.js
 
-copyright: <span class="footer-brand"><span class="footer-brand__o" aria-hidden="true"></span><span class="footer-brand__text">Oracle Generative AI</span></span><br><span class="footer-copy">Copyright &copy; 2025–2026 <span class="oracle-mark" aria-label="Oracle"></span> and/or its affiliates &middot; <a href="/legal/">Legal</a> &middot; <a href="https://github.com/oracle/locus/discussions">Discussions</a> &middot; <a href="/release-notes/">Release notes</a></span>
+copyright: <span class="footer-brand"><span class="footer-brand__o" aria-hidden="true"></span><span class="footer-brand__text">Oracle Generative AI</span></span><br><span class="footer-copy">Copyright &copy; 2025–2026 <span class="oracle-mark" role="img" aria-label="Oracle"></span> and/or its affiliates &middot; <a href="/legal/">Legal</a> &middot; <a href="https://github.com/oracle/locus/discussions">Discussions</a> &middot; <a href="/release-notes/">Release notes</a></span>
 
 extra:
   homepage: https://locusagents.ai/
@@ -118,6 +120,12 @@ extra:
     link: https://pypi.org/project/locus-sdk/
     name: locus-sdk on PyPI
   generator: false
+  # Search-engine ownership checks (overrides/main.html). The values are the
+  # public codes Google Search Console and Bing Webmaster Tools show when you
+  # add the site with the "HTML tag" method; empty renders no tag. Verifying
+  # the domain by DNS instead needs nothing here.
+  google_site_verification: ''
+  bing_site_verification: ''
 
 markdown_extensions:
 - admonition
@@ -181,6 +189,7 @@ nav:
 # Home (index.md) is reached via the header wordmark + logo (both link to "/"),
 # so we don't repeat it as a tab here.
 - Concepts:
+  - concepts/index.md
   - Start here:
     - Multi-agent shapes: concepts/multi-agent.md
     - The Agent: concepts/agent.md
@@ -263,7 +272,30 @@ nav:
     - Release notes: release-notes.md
     - About & maintainers: about.md
 - How-to:
+  - how-to/index.md
   - Quickstart: how-to/quickstart.md
+  - Coming from LangGraph: how-to/coming-from-langgraph.md
+  - Coming from the OpenAI Agents SDK: how-to/coming-from-openai-agents.md
+  - Coming from CrewAI: how-to/coming-from-crewai.md
+  - Use cases:
+    - use-cases/index.md
+    - Human-in-the-loop agents: use-cases/human-in-the-loop-agents.md
+    - Multi-agent workflows: use-cases/multi-agent-workflows.md
+    - Structured output: use-cases/structured-output-agents.md
+    - Agents on local models: use-cases/local-model-agents.md
+    - Agents on OCI Generative AI: use-cases/oci-generative-ai-agents.md
+    - RAG on Oracle Database 26ai: use-cases/rag-agents-oracle-26ai.md
+    - MCP tools for agents: use-cases/mcp-tools-for-agents.md
+    - A2A agents: use-cases/a2a-agents.md
+    - A sandbox for coding agents: use-cases/coding-agent-sandbox.md
+    - Guardrails for AI agents: use-cases/guardrails-for-ai-agents.md
+    - Agent cost control: use-cases/agent-cost-control.md
+    - Agent observability: use-cases/agent-observability-opentelemetry.md
+    - Agent memory: use-cases/agent-memory.md
+    - Durable agents: use-cases/durable-agents.md
+    - Testing AI agents: use-cases/testing-ai-agents.md
+    - Agents in a web UI: use-cases/agent-web-ui.md
+    - Deploy AI agents: use-cases/deploy-ai-agents.md
   - Install extras: how-to/install-extras.md
   - The locus command: how-to/command-line.md
   - Build it with Codex: how-to/codex.md

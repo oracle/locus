@@ -1,3 +1,7 @@
+---
+description: "API reference for reasoning: reflexion, grounding claims against evidence, causal chains and GSAR typed grounding for LLM agents."
+---
+
 # Reasoning
 
 Self-evaluation primitives for agents — reflexion (critique and retry),

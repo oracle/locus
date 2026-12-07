@@ -1,3 +1,7 @@
+---
+description: "API reference for checkpointers: persist agent state between runs on Oracle Database 26ai, OCI Object Storage, S3-compatible storage, Postgres and more."
+---
+
 # Checkpointers
 
 State persistence between agent runs. Oracle Database 26ai and OCI Object

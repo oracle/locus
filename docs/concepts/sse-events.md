@@ -1,4 +1,5 @@
 ---
+description: "The SSE event catalogue: every event the SDK publishes on its EventBus, with its fields, for dashboards and telemetry consumers."
 table_filter: true
 ---
 

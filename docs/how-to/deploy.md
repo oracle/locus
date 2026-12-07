@@ -1,3 +1,7 @@
+---
+description: "Deploy an AI agent as a FastAPI service with AgentServer: containerise it, configure the provider and run it anywhere FastAPI runs."
+---
+
 # Deploy
 
 `AgentServer` is a FastAPI wrapper that deploys anywhere FastAPI runs. The
@@ -23,6 +27,9 @@ On Oracle Cloud Infrastructure, `locus deploy` does the container, serverless
 and Kubernetes paths below from one values file, with Terraform roots for OCI
 Container Instances, OKE and OCI Functions and the managed services wired
 through variables: see [Deploy to OCI](deploy-oci.md).
+
+!!! example "Use case"
+    [Deploy AI agents to production](../use-cases/deploy-ai-agents.md): pick a target and ship the server.
 
 ## The shape you ship
 

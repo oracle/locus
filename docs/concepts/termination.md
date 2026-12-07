@@ -1,3 +1,7 @@
+---
+description: "When an agent stops: a typed, composable algebra of stop conditions such as max iterations, confidence met, a tool called, a token or time limit."
+---
+
 # Termination
 
 When does an agent stop — the refund resolved, the deploy verified,
@@ -35,6 +39,9 @@ as the tree it builds, and the point in the loop where its root is
 evaluated — the start of every iteration, before Think:
 
 {{ locus_diagram termination-algebra }}
+
+!!! example "Use case"
+    [Control AI agent costs](../use-cases/agent-cost-control.md): the budgets that stop a run, alongside these conditions.
 
 ## When to pick which condition
 

@@ -1,3 +1,7 @@
+---
+description: "API reference for locus.core: the shared types, messages, state and errors every other module of the Locus agent SDK is built on."
+---
+
 # Core primitives
 
 The shared types every other module is built on. Most consumers don't

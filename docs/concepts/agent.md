@@ -1,3 +1,7 @@
+---
+description: "The Agent class: give it a model, tools and a system prompt, then add reflexion, memory, structured output or guardrails as you need them."
+---
+
 # Agent
 
 `Agent` is the unit you build everything else from in
@@ -29,6 +33,9 @@ agent = Agent(
     max_iterations=20,
 )
 ```
+
+!!! example "Use case"
+    [Control AI agent costs](../use-cases/agent-cost-control.md): token, cost and time budgets, and what each stop reason means for the bill.
 
 ## Running the agent
 

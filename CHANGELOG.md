@@ -21,6 +21,69 @@ policy.
   `hold_final_answer_tokens`, so a model that also shows its chunks to someone
   itself can keep a draft the loop would drop out of sight.
 
+## [6.8.5] - 2026-12-07
+
+### Added
+
+- **OpenRouter app attribution.** `openrouter:` models send
+  `HTTP-Referer: https://locusagents.ai` and `X-OpenRouter-Title: Locus`, so
+  OpenRouter credits the usage to Locus in its public rankings. Passing your
+  own `HTTP-Referer` or `X-OpenRouter-Title` in `default_headers` replaces both,
+  to credit your app; `LOCUS_APP_ATTRIBUTION=0` sends none. Other providers
+  are unchanged.
+
+## [6.8.4] - 2026-12-07
+
+No changes to the SDK's code. This release refreshes the package page on
+PyPI, which is built from the README and the project links at release time.
+
+### Changed
+
+- **The PyPI page links to the documentation site.** Homepage now points to
+  [locusagents.ai](https://locusagents.ai/), and Changelog, Examples and
+  Discussions sit beside Documentation, Repository and Issues.
+- **The README starts with something to run.** `pip install locus-sdk &&
+  python -m locus.rogue` runs offline with no account and shows the admission
+  gate stop a compromised model. A "What are you building?" table links the
+  eight use-case guides.
+
+### Added
+
+- **Use-case guides** at [locusagents.ai/use-cases](https://locusagents.ai/use-cases/):
+  human-in-the-loop agents, local models, RAG on Oracle Database 26ai, MCP
+  tools, a sandbox for coding agents, guardrails, OpenTelemetry observability
+  and durable agents, each with a diagram.
+- **A dev container** for GitHub Codespaces and VS Code, with the examples set
+  to run on the mock model.
+- **Issue templates** for bug reports and feature requests.
+
+## [6.8.3] - 2026-11-30
+
+### Fixed
+
+- **A question beside other calls is asked once and answered where it was
+  asked.** Under the concurrent executor, a call still running when a sibling
+  paused the turn with anything but an approval hold (`ask_user`, a tool that
+  returns the interrupt marker) was cancelled part way. `resume` then recorded
+  the person's answer as that call's result, ran the pausing tool a second
+  time, and paused again (#663). Now:
+  - a paused turn names the call it waits on (`_locus_paused_call` in the
+    state), and `resume` answers that call, whatever its place in the turn
+    and whatever it is called;
+  - under the concurrent executor every pause lets the calls already running
+    beside it finish, as an approval hold has since 6.8.2, and the turn pauses
+    with their results.
+
+### Changed
+
+- **A pause no longer cancels the calls running beside it** under
+  `tool_execution="concurrent"`. They used to be cancelled so that a call's
+  effects did not land after a question; a cancelled call had often started
+  its work already, and what it had done was lost or done twice. A turn that
+  must not run a call before a question is answered uses
+  `tool_execution="sequential"`, where the calls after the pausing one wait
+  for the resume.
+
 ## [6.8.2] - 2026-11-30
 
 ### Fixed

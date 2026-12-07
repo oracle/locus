@@ -1,3 +1,7 @@
+---
+description: "Deploy an agent to Oracle Cloud Infrastructure with locus deploy: one values file generates Terraform for OKE, Container Instances or Functions."
+---
+
 # Deploy to OCI with `locus deploy`
 
 `locus deploy` puts an `AgentServer` on Oracle Cloud Infrastructure from one
@@ -23,6 +27,9 @@ Pick the target by how the agent is called:
 | **Container Instances** | one agent, steady traffic, the first deployment | resource principal | one instance per root; put a load balancer in front for more | nothing: no cluster, no node |
 | **OKE** (Kubernetes Engine) | several agents, replicas, autoscaling, an existing platform team | workload identity (resource principal per service account) or the node's instance principal | Horizontal Pod Autoscaler on CPU | the cluster you already run |
 | **Functions** | bursty or event-driven calls, scale to zero | resource principal | per invocation, up to the application's concurrency | nothing; cold starts and a 300 s ceiling per call |
+
+!!! example "Use case"
+    [Deploy AI agents to production](../use-cases/deploy-ai-agents.md): how the OCI path compares with the other targets.
 
 ## Quickstart
 

@@ -1,3 +1,7 @@
+---
+description: "API reference for integrations: adapters that connect Locus agents to external agent frameworks, clouds and vendor APIs."
+---
+
 # Integrations
 
 Adapters that bridge the SDK to external frameworks, clouds, and vendor APIs.

@@ -19,6 +19,9 @@ pip install "locus-sdk[oci,oracledb]"
 (`pip install "locus-sdk[agentmemory]"`), which installs Oracle's
 `oracleagentmemory` client.
 
+!!! example "Use case"
+    [RAG agents on Oracle Database 26ai](../use-cases/rag-agents-oracle-26ai.md): one search tool over your own documents, with no separate vector database.
+
 ## What ships
 
 | Need | Class | Notebook |

@@ -27,6 +27,9 @@ question mid-call](#when-the-server-asks-a-question-elicitation), and
 [trace context across the hop](#tracing-across-the-hop). Exposing an
 agent is [one command](#locus-mcp-serve).
 
+!!! example "Use case"
+    [MCP tools for Python agents](../use-cases/mcp-tools-for-agents.md): use any MCP server's tools, or publish your own.
+
 ## When to use MCP
 
 | You want… | Use MCP |

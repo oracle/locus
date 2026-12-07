@@ -31,7 +31,7 @@
     const wrap = document.createElement("div");
     wrap.className = "locus-copy-page";
     wrap.innerHTML =
-      '<button type="button" class="locus-copy-page__btn" aria-label="Copy this page as Markdown">' +
+      '<button type="button" class="locus-copy-page__btn" aria-label="Copy page as Markdown">' +
       COPY_ICON +
       "<span>Copy page</span></button>" +
       '<button type="button" class="locus-copy-page__more" aria-haspopup="menu" aria-expanded="false" aria-label="Other formats">' +

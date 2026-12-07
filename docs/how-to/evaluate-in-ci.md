@@ -6,6 +6,9 @@ primitives together for that: cases in a file, a judge that is not the
 model under test, a saved report, a diff against the last good one, and a
 gate whose verdict is the exit code.
 
+!!! example "Use case"
+    [Testing AI agents in Python](../use-cases/testing-ai-agents.md): where evals sit next to unit and adversarial tests.
+
 ## 1. Put the cases in a file
 
 Cases are data. A JSON, JSONL or YAML file beside the agent holds them,

@@ -1,3 +1,7 @@
+---
+description: "Test AI agents deterministically: locus.testing model doubles script the model's replies so unit tests run offline, fast and repeatable."
+---
+
 # Testing agents
 
 Testing an agent means controlling the one part you do not own: the model.
@@ -23,6 +27,9 @@ async def test_refund_is_looked_up_first():
     assert [t.tool_name for t in result.tool_executions] == ["lookup_order"]
     assert model.call_count == 2
 ```
+
+!!! example "Use case"
+    [Testing AI agents in Python](../use-cases/testing-ai-agents.md): unit tests, attacks on your gates and evals, in one place.
 
 ## `ScriptedModel` — a fixed sequence
 

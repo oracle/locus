@@ -1,3 +1,7 @@
+---
+description: "A2A (Agent-to-Agent) protocol: run each agent as its own service with an Agent Card and call it across processes, runtimes and teams."
+---
+
 # A2A
 
 A2A (Agent-to-Agent) is the **cross-process / cross-runtime** version
@@ -13,6 +17,9 @@ SDK-built agent can call a non-SDK A2A peer (or be called by one)
 without an adapter.
 
 {{ locus_diagram a2a }}
+
+!!! example "Use case"
+    [A2A agents in Python](../../use-cases/a2a-agents.md): serve and call agents across services, step by step.
 
 ## Wire surface
 

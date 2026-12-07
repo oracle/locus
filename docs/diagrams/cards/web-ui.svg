@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Web UI card: one agent (the subject) streams into a browser front end (the
+  band). The messages stack as they arrive; the last is dashed because it is
+  still streaming, as a Vercel AI SDK or AG-UI client renders it token by
+  token. locus/server/app.py: AgentServer (/vercel-ai, /ag-ui,
+  /runs/{rid}/events, /runs/live); locus/server/protocols.py: the UI wire
+  protocol adapters.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 56">
+  <title>An agent streaming into a browser window, two messages rendered and a third still arriving</title>
+  <defs><marker id="ah" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto" markerUnits="userSpaceOnUse"><path class="arrowhead" d="M0,0 L6,3 L0,6 z"/></marker></defs>
+  <g class="lane"><rect x="42" y="6" width="50" height="44" rx="4"/></g>
+  <g class="node primary"><rect x="4" y="21" width="22" height="14" rx="3"/></g>
+  <path class="edge" marker-end="url(#ah)" d="M26,28 L40,28"/>
+  <g class="node"><rect x="48" y="12" width="30" height="10" rx="3"/></g>
+  <g class="node"><rect x="48" y="24" width="38" height="10" rx="3"/></g>
+  <g class="node optional"><rect x="48" y="36" width="22" height="10" rx="3"/></g>
+</svg>

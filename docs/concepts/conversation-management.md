@@ -1,3 +1,7 @@
+---
+description: "Keep an agent conversation across requests, deploys and restarts: thread ids, checkpointers and trimming the message history."
+---
+
 # Conversation management
 
 An agent holds one user's
@@ -9,6 +13,9 @@ window; the drawing shows where the loop runs it and what each strategy
 keeps.
 
 {{ locus_diagram context-strategies }}
+
+!!! example "Use case"
+    [AI agents with long-term memory](../use-cases/agent-memory.md): where the context window fits among the layers of memory.
 
 ## The minimum
 

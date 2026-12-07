@@ -1,4 +1,5 @@
 ---
+description: "Agent observability: logs, traces, metrics and cost per step with built-in hooks and OpenTelemetry, for any Locus agent or multi-agent run."
 title: Observability
 ---
 
@@ -12,6 +13,9 @@ semantic conventions, so any OpenTelemetry backend works and its GenAI
 views find the agent, model and tool spans where they expect them; the
 [Export](#export) section has the recipe for OCI Application Performance
 Monitoring and three open-source backends.
+
+!!! example "Use case"
+    [Agent observability with OpenTelemetry](../use-cases/agent-observability-opentelemetry.md): one trace per run in the dashboards you already use.
 
 ## When to wire what
 

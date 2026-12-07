@@ -1,3 +1,7 @@
+---
+description: "API reference for streaming handlers: send an agent's event stream to a terminal, an HTTP SSE response or a log buffer."
+---
+
 # Streaming
 
 Handlers that consume the `LocusEvent` stream from `agent.run(...)`

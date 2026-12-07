@@ -27,6 +27,9 @@ declares, and folds one `EvalResult` per case into an `EvalReport`:
 
 {{ locus_diagram evaluation-flow }}
 
+!!! example "Use case"
+    [Testing AI agents in Python](../use-cases/testing-ai-agents.md): where evals sit next to unit and adversarial tests.
+
 ## When to reach for an eval suite
 
 | Situation | Run evals? |

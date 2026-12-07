@@ -208,6 +208,14 @@ runs the full example.
 
     [Notebook 79 — Contract review →](notebooks/notebook_79_contract_review.md)
 
+More problems, each explained with a diagram and the shortest code that
+solves it: [human-in-the-loop approvals](use-cases/human-in-the-loop-agents.md),
+[agents on local models](use-cases/local-model-agents.md),
+[RAG on Oracle Database 26ai](use-cases/rag-agents-oracle-26ai.md),
+[MCP tools](use-cases/mcp-tools-for-agents.md) and
+[a sandbox for coding agents](use-cases/coding-agent-sandbox.md).
+[All use cases →](use-cases/index.md)
+
 ## One `Agent`, every shape
 
 Every shape runs the same `Agent`, emits the same events, and checkpoints to
@@ -474,6 +482,7 @@ pip install locus-sdk && python -m locus.rogue
 ## Where next
 
 [All notebooks →](notebooks/index.md) ·
+[Use cases →](use-cases/index.md) ·
 [Build it with Codex →](how-to/codex.md) ·
 [Capabilities →](capabilities.md) ·
 [API reference →](api/index.md) ·

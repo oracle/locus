@@ -1,3 +1,7 @@
+---
+description: "Run any agent as a service with AgentServer: a FastAPI app with streaming, approvals, persistence and health checks built in."
+---
+
 # Agent Server
 
 `AgentServer` is the reference way to run any `Agent` as a service — drop in an `Agent` (a refund bot, a deploy operator, an access-grant approver, or a SOC triage agent), and get a FastAPI app with `/invoke`, `/stream`, [threads and runs](#threads-and-runs) with a resumable event stream, a [live WebSocket](#live-websocket) and the two [UI wire protocols](#ui-wire-protocols) web agent UIs speak, out of the box.
@@ -29,6 +33,10 @@ server = AgentServer(
 if __name__ == "__main__":
     server.run(host="0.0.0.0", port=8080)
 ```
+
+!!! example "Use cases"
+    - [Connect an agent to a web UI](../use-cases/agent-web-ui.md): stream into Vercel AI SDK `useChat` or AG-UI components.
+    - [Deploy AI agents to production](../use-cases/deploy-ai-agents.md): a container, Kubernetes, serverless, or OCI from one file.
 
 ## When to use it
 

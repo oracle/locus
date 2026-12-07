@@ -1,4 +1,5 @@
 ---
+description: "Every environment variable the Locus SDK reads: model providers, OCI profile, storage backends and observability, with their fallbacks."
 table_filter: true
 ---
 
@@ -134,6 +135,7 @@ over the environment.
 | `OLLAMA_BASE_URL`, `VLLM_BASE_URL`, `LMSTUDIO_BASE_URL`, `LLAMACPP_BASE_URL` | Local servers (`ollama`, `vllm`, `lmstudio`, `llamacpp`) — no key needed; `OLLAMA_API_KEY` and the matching names are honoured when set |
 | `OPENAI_COMPATIBLE_API_KEY` | `openai-compatible:` models — the endpoint must come from `base_url=` or `LOCUS_OPENAI_COMPATIBLE_BASE_URL` |
 | `LOCUS_<PREFIX>_BASE_URL` | Endpoint override for any prefix (e.g. `LOCUS_OLLAMA_BASE_URL`); it wins over the vendor's own variable |
+| `LOCUS_APP_ATTRIBUTION` | `0`, `false`, `no` or `off` stops `openrouter:` models sending Locus's app attribution headers; see [OpenRouter](../concepts/providers/openai-compatible.md#app-attribution-on-openrouter) |
 
 ## Storage backends
 
