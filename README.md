@@ -90,6 +90,7 @@ solves it.
 | A coding agent whose shell runs in a sandbox, with risky commands held | [A sandbox for AI coding agents](https://locusagents.ai/use-cases/coding-agent-sandbox/) |
 | To block dangerous tools, redact PII and filter answers | [Guardrails for AI agents](https://locusagents.ai/use-cases/guardrails-for-ai-agents/) |
 | Traces of every model and tool call in the dashboards you already run | [Agent observability with OpenTelemetry](https://locusagents.ai/use-cases/agent-observability-opentelemetry/) |
+| An agent that remembers each user across conversations | [AI agents with long-term memory](https://locusagents.ai/use-cases/agent-memory/) |
 | Runs that survive a crash or a redeploy and pick up where they stopped | [Durable agents](https://locusagents.ai/use-cases/durable-agents/) |
 | Offline unit tests, attacks on your gates, and evals that fail the build | [Testing AI agents](https://locusagents.ai/use-cases/testing-ai-agents/) |
 | An agent served over HTTP, on Kubernetes, serverless or OCI | [Deploy AI agents to production](https://locusagents.ai/use-cases/deploy-ai-agents/) |
