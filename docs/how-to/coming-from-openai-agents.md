@@ -89,3 +89,4 @@ string, for example `oci:openai.gpt-5.5` or `ollama:qwen3`.
 - [Quickstart](quickstart.md)
 - [Use cases](../use-cases/index.md)
 - [Coming from LangGraph](coming-from-langgraph.md)
+- [Coming from CrewAI](coming-from-crewai.md)
