@@ -8,6 +8,31 @@ policy.
 
 ## [Unreleased]
 
+## [6.8.4] - 2026-12-07
+
+No changes to the SDK's code. This release refreshes the package page on
+PyPI, which is built from the README and the project links at release time.
+
+### Changed
+
+- **The PyPI page links to the documentation site.** Homepage now points to
+  [locusagents.ai](https://locusagents.ai/), and Changelog, Examples and
+  Discussions sit beside Documentation, Repository and Issues.
+- **The README starts with something to run.** `pip install locus-sdk &&
+  python -m locus.rogue` runs offline with no account and shows the admission
+  gate stop a compromised model. A "What are you building?" table links the
+  eight use-case guides.
+
+### Added
+
+- **Use-case guides** at [locusagents.ai/use-cases](https://locusagents.ai/use-cases/):
+  human-in-the-loop agents, local models, RAG on Oracle Database 26ai, MCP
+  tools, a sandbox for coding agents, guardrails, OpenTelemetry observability
+  and durable agents, each with a diagram.
+- **A dev container** for GitHub Codespaces and VS Code, with the examples set
+  to run on the mock model.
+- **Issue templates** for bug reports and feature requests.
+
 ## [6.8.3] - 2026-11-30
 
 ### Fixed
