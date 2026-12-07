@@ -82,6 +82,7 @@ solves it.
 |---|---|
 | A person to approve refunds, deploys or access grants before they run | [Human-in-the-loop agents](https://locusagents.ai/use-cases/human-in-the-loop-agents/) |
 | Several agents working together: pipelines, graphs, a coordinator, swarms | [Multi-agent workflows in Python](https://locusagents.ai/use-cases/multi-agent-workflows/) |
+| Typed, validated objects from an agent instead of free text | [Structured output from AI agents](https://locusagents.ai/use-cases/structured-output-agents/) |
 | Agents on Ollama, vLLM, LM Studio or llama.cpp, with no API key | [Agents on local models](https://locusagents.ai/use-cases/local-model-agents/) |
 | GPT, Llama, Gemini, Grok and Cohere through one OCI profile, no per-vendor keys | [AI agents on OCI Generative AI](https://locusagents.ai/use-cases/oci-generative-ai-agents/) |
 | Answers from your own documents, on Oracle Database 26ai vector search | [RAG agents on Oracle Database 26ai](https://locusagents.ai/use-cases/rag-agents-oracle-26ai/) |

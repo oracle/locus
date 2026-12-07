@@ -281,6 +281,7 @@ nav:
     - use-cases/index.md
     - Human-in-the-loop agents: use-cases/human-in-the-loop-agents.md
     - Multi-agent workflows: use-cases/multi-agent-workflows.md
+    - Structured output: use-cases/structured-output-agents.md
     - Agents on local models: use-cases/local-model-agents.md
     - Agents on OCI Generative AI: use-cases/oci-generative-ai-agents.md
     - RAG on Oracle Database 26ai: use-cases/rag-agents-oracle-26ai.md
