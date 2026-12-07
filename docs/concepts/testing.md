@@ -28,6 +28,9 @@ async def test_refund_is_looked_up_first():
     assert model.call_count == 2
 ```
 
+!!! example "Use case"
+    [Testing AI agents in Python](../use-cases/testing-ai-agents.md): unit tests, attacks on your gates and evals, in one place.
+
 ## `ScriptedModel` — a fixed sequence
 
 Each call returns the next turn. Build turns with `text()` for a plain answer

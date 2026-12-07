@@ -28,6 +28,9 @@ and Kubernetes paths below from one values file, with Terraform roots for OCI
 Container Instances, OKE and OCI Functions and the managed services wired
 through variables: see [Deploy to OCI](deploy-oci.md).
 
+!!! example "Use case"
+    [Deploy AI agents to production](../use-cases/deploy-ai-agents.md): pick a target and ship the server.
+
 ## The shape you ship
 
 {{ locus_model_tabs }}

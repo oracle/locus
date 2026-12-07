@@ -20,6 +20,9 @@ the agent acts on.
 | **Long-term&nbsp;memory** | Facts that outlive any thread: preferences, standing rules, what was learned handling earlier cases | Until&nbsp;you&nbsp;delete&nbsp;it |
 | **Knowledge**&nbsp;(RAG) | Documents the agent retrieves rather than remembers | Your&nbsp;corpus |
 
+!!! example "Use case"
+    [AI agents with long-term memory](../use-cases/agent-memory.md): remember each user across conversations, scoped per user, kept in one database.
+
 ## Working memory
 
 Working memory is the context window. It is not stored anywhere; the

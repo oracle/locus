@@ -22,6 +22,9 @@ The result: a support agent accumulates standing rules, pricing
 exceptions, and customer preferences across cases — without the
 context window ever filling up with raw history.
 
+!!! example "Use case"
+    [AI agents with long-term memory](../use-cases/agent-memory.md): remember each user across conversations, scoped per user, kept in one database.
+
 ## Where memories live
 
 All memories are persisted via a
