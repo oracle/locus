@@ -1,6 +1,6 @@
 ---
 title: AI agent use cases
-description: "What to build with the Locus agent SDK: human-in-the-loop, local models, 26ai RAG, MCP, coding sandboxes, guardrails, tracing and durable runs."
+description: "What to build with the Locus agent SDK: human-in-the-loop, multi-agent, A2A, OCI GenAI, local models, 26ai RAG, MCP, guardrails and tracing."
 ---
 
 # AI agent use cases
@@ -19,6 +19,13 @@ and links to the pages that go deeper.
     and the run resumes, even in a new process. No one can approve past a
     deny, and every decision is recorded.
 
+- {{ locus_glyph pipelines }} **[Multi-agent workflows in Python](multi-agent-workflows.md)**
+
+    ---
+    For work that needs more than one agent. Chain them, fan out, route
+    through a graph, put a coordinator over specialists, or let peers share
+    the work, all on one Agent class, one event stream and one gate.
+
 - {{ locus_glyph local-models }} **[Agents on local models](local-model-agents.md)**
 
     ---
@@ -26,6 +33,13 @@ and links to the pages that go deeper.
     string, such as `ollama:qwen3`, points an agent at Ollama, vLLM, LM Studio
     or llama.cpp. Tools, memory, the multi-agent shapes and the admission gate
     work unchanged.
+
+- {{ locus_glyph oci-genai }} **[Agents on OCI Generative AI](oci-generative-ai-agents.md)**
+
+    ---
+    For GPT, Claude, Llama, Gemini, Grok and Cohere without a key per vendor.
+    One OCI profile on a laptop, workload identity in production, billing
+    through your tenancy, and new models as soon as OCI lists them.
 
 - {{ locus_glyph oracle-rag }} **[RAG agents on Oracle Database 26ai](rag-agents-oracle-26ai.md)**
 
@@ -41,6 +55,13 @@ and links to the pages that go deeper.
     For tools someone else already built, or tools you want to share. Use any
     Model Context Protocol server's tools in an agent, or publish your agent's
     tools to Claude Desktop, Cline and other clients with one command.
+
+- {{ locus_glyph a2a }} **[A2A agents across services](a2a-agents.md)**
+
+    ---
+    For agents owned by different teams or running on different stacks.
+    Serve an agent over A2A v1.0 with an Agent Card, call any A2A peer, and
+    carry approvals across the wire.
 
 - {{ locus_glyph coding-harness }} **[A sandbox for AI coding agents](coding-agent-sandbox.md)**
 
