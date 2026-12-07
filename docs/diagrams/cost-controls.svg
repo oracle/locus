@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The two places an agent spends money, and what limits each.
+    Budgets on the model     locus/agent/config.py: token_budget, max_cost_usd, time_budget_seconds,
+                             checked before each model call against that call's worst case and again
+                             after it; an exceeded budget ends the run with stop_reason token_budget,
+                             cost_budget or time_budget. max_cost_usd needs the model's prices
+                             (locus.models.metadata.register_metadata).
+    Spend on actions         locus/control: gate_tool(..., action=..., ledger=..., spend_scope=...)
+                             with ControlPolicy(require_human_over_usd=100, spend_limit_usd=500);
+                             the action's cost_usd comes from the call's arguments, and the ledger
+                             (InMemorySpendLedger, FileSpendLedger) keeps the scope's running total.
+                             A deny from the spend limit cannot be approved.
+  Styled by the .tl-dia classes in docs/stylesheets/locus.css; see docs/diagrams/README.md.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 480" role="img" aria-labelledby="title desc">
+  <title id="title">Where an agent spends money, and what limits it</title>
+  <desc id="desc">Two lanes. Budgets on the model: each turn of the agent loop passes a budget check against the worst case of the next model call. Within budget, the model call runs, its tokens and cost are counted, and the loop takes the next iteration, ending in a result whose metrics carry the totals. Over budget, the run stops with a stop reason of token_budget, cost_budget or time_budget. Spend on actions: a tool call such as a refund reaches gate_tool, which weighs it against the policy and the spend ledger's running total for the scope. A refund under the per-action threshold runs; one over it is held for a person; one that would take the scope past its limit is denied, and that deny cannot be approved.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+  <!-- lane A: budgets on the model -->
+  <g class="lane"><rect x="24" y="20" width="832" height="200" rx="12"/><text class="lane-title" x="36" y="42">BUDGETS ON THE MODEL</text></g>
+  <path class="edge" marker-end="url(#ah)" d="M188,96 L234,96"/>
+  <path class="edge" marker-end="url(#ah)" d="M456,96 L560,96"/>
+  <rect class="label-bg on-lane" x="462" y="64" width="92" height="20" rx="4"/>
+  <text class="label" x="508" y="74">within budget</text>
+  <path class="edge" marker-end="url(#ah)" d="M732,96 L754,96"/>
+  <path class="edge dashed" marker-end="url(#ah)" d="M647,68 L647,54 L118,54 L118,66"/>
+  <rect class="label-bg on-lane" x="330" y="44" width="104" height="20" rx="4"/>
+  <text class="label" x="382" y="54">next iteration</text>
+  <path class="edge deny" marker-end="url(#ah)" d="M346,124 L346,158"/>
+  <rect class="label-bg on-lane" x="356" y="131" width="90" height="20" rx="4"/>
+  <text class="label" x="401" y="141">over budget</text>
+  <g class="node"><rect x="48" y="68" width="140" height="56" rx="12"/><text x="118" y="86">Agent loop</text><text class="sub" x="118" y="107">next turn</text></g>
+  <g class="node"><rect x="236" y="68" width="220" height="56" rx="12"/><text x="346" y="86">Budget check</text><text class="sub" x="346" y="107">worst case of the next call</text></g>
+  <g class="node"><rect x="562" y="68" width="170" height="56" rx="12"/><text x="647" y="86">Model call</text><text class="sub" x="647" y="107">tokens and cost counted</text></g>
+  <g class="node end"><rect x="756" y="76" width="88" height="40" rx="20"/><text x="800" y="100">Result</text></g>
+  <g class="node deny"><rect x="256" y="160" width="180" height="44" rx="12"/><text x="346" y="172">Run stops</text><text class="sub" x="346" y="193">with its stop_reason</text></g>
+  <text class="note" x="650" y="186">token_budget · cost_budget · time_budget</text>
+
+  <!-- lane B: spend on actions -->
+  <g class="lane"><rect x="24" y="240" width="832" height="200" rx="12"/><text class="lane-title" x="36" y="262">SPEND ON ACTIONS</text></g>
+  <path class="edge" marker-end="url(#ah)" d="M188,334 L234,334"/>
+  <path class="edge allow" marker-end="url(#ah)" d="M436,324 L500,324 L500,280 L558,280"/>
+  <path class="edge hold" marker-end="url(#ah)" d="M436,334 L558,334"/>
+  <path class="edge deny" marker-end="url(#ah)" d="M436,344 L500,344 L500,388 L558,388"/>
+  <path class="edge" d="M336,362 L336,378"/>
+  <rect class="label-bg on-lane" x="386" y="391" width="100" height="20" rx="4"/>
+  <text class="label" x="436" y="401">spend ledger</text>
+  <g class="node"><rect x="48" y="306" width="140" height="56" rx="12"/><text x="118" y="324">Tool call</text><text class="sub" x="118" y="345">a refund, with $</text></g>
+  <g class="node primary"><rect x="236" y="306" width="200" height="56" rx="12"/><text x="336" y="324">gate_tool</text><text class="sub" x="336" y="345">policy + day's total</text></g>
+  <g class="store"><path d="M296,386 C296,378 376,378 376,386 L376,420 C376,428 296,428 296,420 Z M296,386 C296,394 376,394 376,386"/></g>
+  <g class="node allow"><rect x="560" y="258" width="240" height="44" rx="12"/><text x="680" y="270">Runs</text><text class="sub" x="680" y="291">a refund under $100</text></g>
+  <g class="node hold"><rect x="560" y="312" width="240" height="44" rx="12"/><text x="680" y="324">Held for a person</text><text class="sub" x="680" y="345">a single refund over $100</text></g>
+  <g class="node deny"><rect x="560" y="366" width="240" height="44" rx="12"/><text x="680" y="378">Denied</text><text class="sub" x="680" y="399">would pass $500 for the day</text></g>
+  <text class="note" x="440" y="464">A budget ends the run; the ledger decides each action. No approval overrides the spend-limit deny.</text>
+</svg>
