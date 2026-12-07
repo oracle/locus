@@ -26,6 +26,12 @@ and links to the pages that go deeper.
     through a graph, put a coordinator over specialists, or let peers share
     the work, all on one Agent class, one event stream and one gate.
 
+- {{ locus_glyph structured }} **[Structured output from AI agents](structured-output-agents.md)**
+
+    ---
+    For answers your code consumes. A Pydantic model in, a validated object
+    out, with the model asked to fix any answer that fails validation.
+
 - {{ locus_glyph local-models }} **[Agents on local models](local-model-agents.md)**
 
     ---
