@@ -284,6 +284,8 @@ nav:
     - Guardrails for AI agents: use-cases/guardrails-for-ai-agents.md
     - Agent observability: use-cases/agent-observability-opentelemetry.md
     - Durable agents: use-cases/durable-agents.md
+    - Testing AI agents: use-cases/testing-ai-agents.md
+    - Deploy AI agents: use-cases/deploy-ai-agents.md
   - Install extras: how-to/install-extras.md
   - The locus command: how-to/command-line.md
   - Build it with Codex: how-to/codex.md
