@@ -241,6 +241,9 @@ Oracle Cloud and Database 26ai (33–45), the harness (46–59), observability, 
 serving (60–67), control layer and security (68–76) and real-world workflows (77–80), all in
 [`examples/`](https://github.com/oracle/locus/tree/main/examples). They run against OCI Generative AI with an OCI
 profile, or the bundled mock model without one.
+To run them in the browser with nothing installed, [open the repo in GitHub
+Codespaces](https://codespaces.new/oracle/locus): the container defaults the examples to the mock
+model.
 
 ```bash
 git clone https://github.com/oracle/locus.git
