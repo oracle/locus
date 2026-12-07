@@ -96,6 +96,9 @@ class CompatibleProvider:
             a ``str.format`` template with one ``{}`` slot, filled from
             ``template_env`` when no explicit or env base URL is given.
         template_env: Environment variable that fills ``base_url_template``.
+        default_headers: Headers sent on every request unless the caller sets
+            the same header in ``default_headers=``. Used for OpenRouter's app
+            attribution; ``LOCUS_APP_ATTRIBUTION=0`` turns them off.
     """
 
     prefix: str
@@ -106,6 +109,7 @@ class CompatibleProvider:
     requires_key: bool = True
     base_url_template: str | None = None
     template_env: str | None = None
+    default_headers: tuple[tuple[str, str], ...] = ()
 
     @property
     def locus_base_url_env(self) -> str:
@@ -205,6 +209,13 @@ COMPATIBLE_PROVIDERS: tuple[CompatibleProvider, ...] = (
         base_url="https://openrouter.ai/api/v1",
         env_key="OPENROUTER_API_KEY",
         label="OpenRouter",
+        # OpenRouter's app attribution: credits the usage to Locus in its
+        # public rankings. Pass your own HTTP-Referer and X-OpenRouter-Title in
+        # default_headers= to credit your app instead.
+        default_headers=(
+            ("HTTP-Referer", "https://locusagents.ai"),
+            ("X-OpenRouter-Title", "Locus"),
+        ),
     ),
     CompatibleProvider(
         prefix="deepseek",
@@ -291,10 +302,30 @@ def _build(spec: CompatibleProvider, model_id: str, **kwargs: Any) -> ModelProto
             f"No API key for {spec.label}. Set {spec.env_key}, or pass api_key=... to the model."
         )
 
+    caller = dict(kwargs.pop("default_headers", None) or {})
+    headers = {**_attribution_headers(spec, caller), **caller}
+    if headers:
+        kwargs["default_headers"] = headers
+
     return cast(
         "ModelProtocol",
         OpenAIModel(model=model_id, api_key=api_key, base_url=base_url, **kwargs),
     )
+
+
+def _attribution_headers(spec: CompatibleProvider, caller: dict[str, str]) -> dict[str, str]:
+    """The provider's default headers, or none.
+
+    None when ``LOCUS_APP_ATTRIBUTION`` is off, or when the caller sets any of
+    them: attribution is a set (an app's URL and its name), so a caller
+    crediting their own app must not inherit the SDK's name.
+    """
+    if os.environ.get("LOCUS_APP_ATTRIBUTION", "").strip().lower() in {"0", "false", "no", "off"}:
+        return {}
+    defaults = dict(spec.default_headers)
+    if {k.lower() for k in caller} & {k.lower() for k in defaults}:
+        return {}
+    return defaults
 
 
 def register_compatible_providers() -> None:

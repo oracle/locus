@@ -8,6 +8,15 @@ policy.
 
 ## [Unreleased]
 
+### Added
+
+- **OpenRouter app attribution.** `openrouter:` models send
+  `HTTP-Referer: https://locusagents.ai` and `X-OpenRouter-Title: Locus`, so
+  OpenRouter credits the usage to Locus in its public rankings. Passing your
+  own `HTTP-Referer` or `X-OpenRouter-Title` in `default_headers` replaces both,
+  to credit your app; `LOCUS_APP_ATTRIBUTION=0` sends none. Other providers
+  are unchanged.
+
 ## [6.8.4] - 2026-12-07
 
 No changes to the SDK's code. This release refreshes the package page on
