@@ -18,6 +18,9 @@ without an adapter.
 
 {{ locus_diagram a2a }}
 
+!!! example "Use case"
+    [A2A agents in Python](../../use-cases/a2a-agents.md): serve and call agents across services, step by step.
+
 ## Wire surface
 
 `A2AServer` is v1.0-first while preserving the older pre-v1 surface. Clients that request v1.0 send `A2A-Version: 1.0`; clients

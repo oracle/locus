@@ -18,6 +18,9 @@ the work.
     a straight chain or fan-out, start with
     [Composition](multi-agent/composition.md).
 
+!!! example "Use case"
+    [Multi-agent workflows in Python](../use-cases/multi-agent-workflows.md): pick a shape from the work, with a pipeline and a coordinator example.
+
 ## What the examples cover
 
 Every example below is a real `examples/notebook_NN_*.py` file in the

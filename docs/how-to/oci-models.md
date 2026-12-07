@@ -48,6 +48,9 @@ structured turn, asks once more without streaming and yields the JSON as a
 single chunk, so `StructuredStream` and `Agent.run()` behave the same on
 every model; the OpenAI family streams the JSON token by token.
 
+!!! example "Use case"
+    [AI agents on OCI Generative AI](../use-cases/oci-generative-ai-agents.md): a first agent, model families and auth from laptop to production.
+
 ## V1 transport — `OCIChatCompletionsModel`
 
 ### From a laptop or CI

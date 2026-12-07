@@ -21,6 +21,9 @@ The headline value over the direct providers:
 - **Dedicated AI Cluster (DAC) endpoints** for predictable latency
   and isolation when on-demand isn't enough.
 
+!!! example "Use case"
+    [AI agents on OCI Generative AI](../../use-cases/oci-generative-ai-agents.md): a first agent, model families and auth from laptop to production.
+
 ## When to pick OCI
 
 | You want… | This is the right provider |
