@@ -469,6 +469,25 @@ runs into one session. Tool arguments and results show as the tool span's
 input and output only with `record_arguments` / `record_results`. Langfuse
 stores traces only; leave the `MeterProvider` out.
 
+An application that already uses the Langfuse Python SDK can export through
+it instead. Its default filter keeps only spans with `gen_ai.*` attributes,
+which drops the `locus.iteration` spans and leaves the model and tool spans
+without their parent, so add the hook's scope to the filter before
+constructing the agent:
+
+```python
+from langfuse import Langfuse
+from langfuse.span_filter import is_default_export_span
+
+langfuse = Langfuse(
+    should_export_span=lambda span: is_default_export_span(span)
+    or (span.instrumentation_scope is not None and span.instrumentation_scope.name == "locus.hooks.telemetry")
+)
+```
+
+The client reads `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and
+`LANGFUSE_BASE_URL`; call `langfuse.flush()` before a short script exits.
+
 Any other OTLP backend — Honeycomb, Grafana Cloud, an OpenTelemetry
 Collector in front of anything — is the same two variables, plus
 `OTEL_EXPORTER_OTLP_HEADERS` for its credentials.
