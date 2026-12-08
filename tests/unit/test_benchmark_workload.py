@@ -63,3 +63,21 @@ def test_an_answer_is_right_only_when_every_value_is_in_it(
     answer: str, expected: list[float | str], verdict: bool
 ) -> None:
     assert workload.is_correct(answer, expected) is verdict
+
+
+@pytest.mark.parametrize("name", ["count_notes_mentioning", "mean_usage", "churn_rate"])
+def test_a_tool_called_before_the_load_says_so(name: str) -> None:
+    # A model may call the load and a calculation in one turn; the calculation
+    # must fail loudly rather than answer from an empty table.
+    tools = {f.__name__: f for f in workload.Workspace().functions()}
+    arguments = {"count_notes_mentioning": ["complaint"], "mean_usage": ["gb"], "churn_rate": []}
+    with pytest.raises(RuntimeError, match="load_customers"):
+        tools[name](*arguments[name])
+
+
+def test_a_plural_finds_the_same_notes_as_the_singular() -> None:
+    tools = {f.__name__: f for f in workload.Workspace().functions()}
+    tools["load_customers"]()
+    assert tools["count_notes_mentioning"]("complaints") == tools["count_notes_mentioning"](
+        "complaint"
+    )

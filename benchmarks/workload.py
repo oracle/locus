@@ -19,7 +19,7 @@ licence, the same rows on every machine):
   two-filters      apply two filters one after the other, then calculate
   flaky-tool       a tool that fails three times before it answers
   mixed-columns    a JSON column and a free-text column, each with its own tool
-  trip             five agents in a chain, each handing its notes to the next
+  trip             five agents in a chain, each given the notes of those before it
 
 Every expected answer is computed from the data in plain Python, never by a
 model, and a run is correct only when every expected value is in the final
@@ -144,8 +144,7 @@ class Workspace:
                 column: tech_support, contract or churned.
                 equals: true or false for a yes/no column; monthly or annual for contract.
             """
-            if not self.rows:
-                raise RuntimeError("no data: call load_customers first")
+            self._loaded()
             if column not in ("tech_support", "contract", "churned"):
                 raise ValueError(f"cannot filter on {column!r}")
             want: Any = equals.strip().lower()
@@ -156,6 +155,7 @@ class Workspace:
 
         def clear_filters() -> str:
             """Put every loaded customer back in view."""
+            self._loaded()
             self.view = list(self.rows)
             return f"{len(self.view)} customers in view."
 
@@ -178,10 +178,11 @@ class Workspace:
         def churn_rate() -> float:
             """Percentage of the rows in view that churned. The service behind it is
             sometimes busy; when it is, call it again."""
+            view = self._loaded()
             self.churn_calls += 1
             if self.churn_calls <= 3:
                 raise RuntimeError("churn service busy, try again")
-            return round(100.0 * sum(r["churned"] for r in self.view) / len(self.view), 2)
+            return round(100.0 * sum(r["churned"] for r in view) / len(view), 2)
 
         def mean_usage(key: str) -> float:
             """Average one key of the usage column, which holds JSON, over the rows in view.
@@ -189,15 +190,16 @@ class Workspace:
             Args:
                 key: gb or calls.
             """
-            return round(statistics.fmean(json.loads(r["usage"])[key] for r in self.view), 2)
+            return round(statistics.fmean(json.loads(r["usage"])[key] for r in self._loaded()), 2)
 
         def count_notes_mentioning(word: str) -> int:
             """Count the rows in view whose free-text note mentions a word.
 
             Args:
-                word: the word to look for, in any letter case.
+                word: the word to look for, in any letter case, singular or plural.
             """
-            return sum(word.lower() in r["note"].lower() for r in self.view)
+            stem = word.strip().lower().removesuffix("s")
+            return sum(stem in r["note"].lower() for r in self._loaded())
 
         return [
             load_customers,
@@ -210,9 +212,15 @@ class Workspace:
             count_notes_mentioning,
         ]
 
-    def _numbers(self, column: str) -> list[float]:
+    def _loaded(self) -> list[dict[str, Any]]:
+        # A model may call several tools in one turn. One that ran before the
+        # load must say so, not answer 0 from an empty table.
         if not self.rows:
-            raise RuntimeError("no data: call load_customers first")
+            raise RuntimeError("no data: call load_customers first, then call this again")
+        return self.view
+
+    def _numbers(self, column: str) -> list[float]:
+        self._loaded()
         if column not in NUMERIC:
             raise ValueError(f"{column!r} is not a numeric column")
         return [float(r[column]) for r in self.view]
@@ -273,29 +281,28 @@ ANALYST = (
     "You are a data analyst. Answer only from what the tools return, never from "
     "memory. Give every figure you were asked for as a plain number."
 )
-CARRY = (
-    " Start your reply by repeating, word for word, every decision already made "
-    "above, then add yours. Keep every id (FL-, HT-, AC-) exactly as given."
+RULES = (
+    " Nobody can answer a question and no dates are needed: call your tool now. "
+    "Use only ids and prices a tool returned or the notes give; never invent one. "
+    "Reply with one line: what you decided, with its ids and prices."
 )
 #: The five agents of the trip, in order: (name, prompt, tools).
 TRIP_AGENTS: list[tuple[str, str, list[Callable[..., Any]]]] = [
+    ("flights", "You book flights: the cheapest direct flight." + RULES, [cheapest_direct_flight]),
+    ("hotels", "You book hotels: the cheapest hotel rated 4 or more." + RULES, [cheapest_hotel]),
+    ("activities", "You plan activities: the two cheapest." + RULES, [cheapest_activities]),
     (
-        "flights",
-        "You book flights. Find the cheapest direct flight." + CARRY,
-        [cheapest_direct_flight],
+        "budget",
+        "You price trips: call the tool with the flight, hotel and activity ids in "
+        "the notes and report the total it returns." + RULES,
+        [trip_total],
     ),
-    (
-        "hotels",
-        "You book hotels. Find the cheapest hotel rated 4 or more." + CARRY,
-        [cheapest_hotel],
-    ),
-    ("activities", "You plan activities. Find the two cheapest." + CARRY, [cheapest_activities]),
-    ("budget", "You check budgets. Price the whole trip with the tool." + CARRY, [trip_total]),
     (
         "writer",
         (
-            "You write the itinerary: one short paragraph that names the flight id, the "
-            "hotel id, both activity ids and the total in US dollars."
+            "You write the itinerary from the notes: one short paragraph that names "
+            "the flight id, the hotel id, both activity ids and the budget agent's "
+            "total in US dollars. Change no id and no figure."
         ),
         [],
     ),
@@ -466,12 +473,14 @@ async def run_task(task: str, model: str | None) -> dict[str, Any]:
 
     start = time.perf_counter()
     if task == "trip":
-        # Five agents in a chain: each gets the task and the notes so far.
-        answer = TRIP_TASK
+        # Five agents in a chain: each gets the task and the notes of those before it.
+        notes: list[str] = []
+        answer = ""
         for name, prompt, functions in TRIP_AGENTS:
-            brain = model or _stand_in(_trip_plan(name), carry=True)
-            said = account(await _agent(brain, prompt, functions).arun(answer))
-            answer = said if name == "writer" else f"{TRIP_TASK}\n\nDecided so far:\n{said}"
+            brain = model or _stand_in(_trip_plan(name), carry=name == "writer")
+            handed = "\n".join([TRIP_TASK, "", "Notes so far:", *(notes or ["(none yet)"])])
+            answer = account(await _agent(brain, prompt, functions).arun(handed))
+            notes.append(f"- {name}: {answer}")
     else:
         brain = model or _stand_in(lambda _prompt: PLANS[task], carry=False)
         agent = _agent(brain, ANALYST, Workspace().functions())

@@ -50,7 +50,7 @@ every machine has the same rows and nothing is downloaded:
 | `two-filters` | Two filters one after the other, then a calculation |
 | `flaky-tool` | A tool that fails three times before it answers |
 | `mixed-columns` | A JSON column and a free-text column, each with its own tool |
-| `trip` | Five agents in a chain, each handing its notes to the next |
+| `trip` | Five agents in a chain, each given the notes of those before it |
 
 Every expected answer is computed from the data in plain Python, never by a
 model. A run is correct only when every expected number and id is in the
