@@ -1,6 +1,6 @@
 ---
 title: Benchmark an AI agent framework
-description: "Benchmark a Python AI agent framework: overhead with the model held still, then time, tokens, cost and correctness on six tool-using and multi-agent tasks."
+description: "Benchmark Python AI agent frameworks: overhead of six frameworks with the model held still, then time, tokens, cost and correctness on six tasks."
 ---
 
 # Benchmark an AI agent framework
@@ -87,13 +87,25 @@ print(result.metrics.iterations, result.metrics.tool_calls, result.metrics.tool_
 print(result.metrics.total_tokens, result.metrics.duration_ms, result.metrics.cost_usd)
 ```
 
-## Compare frameworks fairly
+## Compare frameworks
 
-The project publishes no table of Locus against other frameworks. A
-comparison needs equivalent configurations and an author with no stake in
-the outcome, and a number from the framework's own maintainers deserves to
-be distrusted. What it publishes instead is everything a neutral comparison
-needs:
+The repository runs the overhead measurement on six frameworks: Locus,
+LangGraph, the OpenAI Agents SDK, PydanticAI, Google ADK and CrewAI. Each
+gets its own environment and a scripted model built the way that framework's
+own tests build one:
+
+```bash
+python benchmarks/compare/run.py
+```
+
+The table it prints, with the versions and the machine it was last run on,
+is in
+[`benchmarks/README.md`](https://github.com/oracle/locus/blob/main/benchmarks/README.md#against-other-frameworks).
+It is measured by the Locus project, which has a stake in the outcome, so
+the adapters are short and public: run them on your own hardware, and send a
+pull request if one does a framework a disservice.
+
+For a comparison of your own, on overhead or on the workload:
 
 - **The tasks are not Locus code.** The data, tools, prompts and checks in
   `benchmarks/workload.py` are ordinary Python functions. Two functions,
@@ -107,10 +119,10 @@ needs:
 - **Give each framework its own defaults.** Retries, parallel tool calls
   and prompt scaffolding differ; say which were changed and why.
 - **Publish the runs.** `--json` writes every figure for a run, with the
-  SDK and Python versions, so a result can be checked rather than believed.
+  versions, so a result can be checked rather than believed.
 
 If you maintain an independent benchmark and want Locus in it, the workload
-above is meant to be lifted. Open an
+and the adapters are meant to be lifted. Open an
 [issue](https://github.com/oracle/locus/issues) if a task or tool needs to
 change to match yours.
 

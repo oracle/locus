@@ -592,6 +592,8 @@ ignore = [
 # prints, and it shells out to `sys.executable` to time a cold import — the
 # only way to measure a cost that is paid once per process.
 "benchmarks/*.py" = ["T201", "S603"]
+# One short file per framework, written the way that framework's own examples are.
+"benchmarks/compare/*.py" = ["T201", "S603", "S607", "S101", "PT018", "D", "ANN", "ARG", "PLR2004", "INP001", "PLC0415", "E402", "I001", "RUF012", "N802"]
 "examples/checkpointer_examples.py" = ["ALL"]
 "examples/config.py" = ["F821", "RET503"]
 "packages/*/examples/config.py" = ["F821", "RET503"]

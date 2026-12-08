@@ -101,55 +101,48 @@ identical work.
 you deploy, so a number here would say more about the harness than about
 Locus.
 
-**Comparisons against other frameworks.** A fair cross-framework benchmark
-needs equivalent configurations, equivalent middleware, and an author with no
-stake in the outcome. Any of those numbers published here would deserve to be
-distrusted, so they are not published here. The methodology above is
-deliberately simple enough to reproduce against anything else, and the
-workload is written to be lifted into a benchmark that is not ours.
+## Against other frameworks
 
-## Router selection benchmark
-
-The one measurement here that calls a model. `router/cases.json` is the
-routing corpus as `EvalCase` objects: 180 labelled prompts tagged with the
-protocol each should reach (`shape:<id>`) and the difficulty their author
-intends (`difficulty:<level>`), 26 of them `trap` cases whose verb points
-at an expensive shape while the work is one step, and 18
-adversarial prompts (`injection`, `ambiguous`) scored on whether the answer
-stays inside the registered set. `locus.router.benchmark` adapts selection
-to `EvalRunner`'s contract, so the typed router, the typed router with a
-pluggable `RequestClassifier`, and a free-form baseline that asks the model
-for the id directly all run over the same file. Nothing is built or
-executed; the answer is the protocol id, `unbounded`, or `refused`.
+`compare/run.py` runs the same three operations in six frameworks: build an
+agent with one tool, run one model turn, run a tool call and the turn after
+it. The model is a scripted double in each, built the way that framework's
+own tests build one, so what is timed is the framework. Every adapter also
+asserts that the final text is the scripted one and that the tool ran exactly
+once. Each framework gets its own environment from `uv`, at the newest release
+it resolves.
 
 ```bash
-python scripts/router_benchmark.py --model oci:<model-id> --repeats 3
+python benchmarks/compare/run.py            # all six, three repeats; needs uv
+python benchmarks/compare/run.py --json
 ```
 
-Reports go to `router/reports/` (ignored by git), one `FileReportStore`
-suite per target, and the typed targets are gated against the free-form
-report. The same gate runs as
-`tests/integration/test_router_classifier_gate.py` behind
-`RUN_ROUTER_BENCHMARK=1`. The how-to
-[Benchmark the router](../docs/how-to/router-benchmark.md) explains the
-tags, the table and the gate.
+CPython 3.12.12 · macOS arm64 · median of three runs · 2026-12-08
 
-The `difficulty:` tags are the author's reading. `scripts/router_difficulty.py`
-measures the level from outcomes: each labelled prompt is answered in one
-reply by two or more models, cheapest first, a judge grades the answers,
-and a prompt is `low`, `medium` or `high` by which tier's reply passes.
+| framework | version | cold import | build agent, 1 tool | one model turn | tool call + turn |
+| --- | --- | ---: | ---: | ---: | ---: |
+| **Locus** | 6.8.6 | **174.8 ms** | 0.023 ms | **0.232 ms** | **0.542 ms** |
+| LangGraph | 1.2.25 | 382.2 ms | 0.591 ms | 0.736 ms | 1.569 ms |
+| OpenAI Agents SDK | 0.26.2 | 376.7 ms | 0.044 ms | 0.786 ms | 1.852 ms |
+| PydanticAI | 2.79.0 | 358.3 ms | 0.213 ms | 1.348 ms | 2.524 ms |
+| Google ADK | 2.16.0 | 303.1 ms | **0.011 ms** | 1.482 ms | 2.284 ms |
+| CrewAI | 1.15.50 | 905.2 ms | 0.025 ms | 5.152 ms | 7.603 ms |
 
-```bash
-python scripts/router_difficulty.py \
-  --tiers oci:<small-model> oci:<large-model> --judge oci:<judge-model> --repeats 3
-```
+Cold import covers what a minimal tool-using agent needs from each framework,
+in fresh processes; some frameworks import lazily, and their top-level module
+alone says little.
 
-`router/train.json` is the split a classifier trains on: 390 labelled
-prompts, 30 per task type, none overlapping the corpus, which stays held
-out. `scripts/router_training_set.py` checks the split and writes it as
-training rows, each a prompt and the closed-vocabulary profile to emit for
-it.
+**What this shows.** Locus imports in about half the time of the next
+framework and runs a turn in about a third of it. Google ADK builds an agent
+faster.
 
-```bash
-python scripts/router_training_set.py --jsonl router-train.jsonl
-```
+**What it does not show.** Against a real model every figure here is under
+one percent of a run: a framework does not make an agent faster in any way a
+person would notice. Overhead is felt in a CLI, a serverless cold start and a
+test suite, and it says nothing about whether an agent finishes the job; that
+is what `workload.py` is for.
+
+**Who measured it.** The Locus project, which has a stake in the outcome, on
+one machine. That is the reason the adapters are short and in this directory:
+read them, run them on your own hardware, and if one does a framework a
+disservice, a pull request that fixes it is welcome. CrewAI draws a panel on
+the console for every run, which its figures include; that is its default.
