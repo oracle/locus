@@ -1,6 +1,6 @@
 ---
 title: Oracle Database 26ai
-description: "Every Oracle Database 26ai primitive in the SDK — vector search, in-database chunking and embeddings, table ingestion, durable and versioned threads, long-term memory and Oracle agent memory — with the notebook that runs each one."
+description: "Every Oracle Database 26ai primitive in the SDK: vector search, in-database embeddings, durable threads and long-term memory, each with a notebook that runs it."
 ---
 
 # Oracle Database 26ai

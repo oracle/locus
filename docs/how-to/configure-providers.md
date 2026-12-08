@@ -1,6 +1,6 @@
 ---
 title: Configure a model provider
-description: "Where each provider's credentials and endpoint come from — OCI Generative AI, OpenAI, Anthropic, OpenRouter, Together, RunPod, Gemini, the other hosted routes, self-hosted servers and any OpenAI-compatible endpoint — and how to check a route in ten lines."
+description: "Where each model provider's credentials and endpoint come from: OCI Generative AI, OpenAI, Anthropic, OpenRouter, self-hosted and OpenAI-compatible servers."
 ---
 
 # Configure a model provider

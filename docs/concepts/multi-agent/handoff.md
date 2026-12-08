@@ -11,6 +11,9 @@ next agent, who picks up where it left off.
 
 {{ locus_diagram handoff }}
 
+!!! tip "Coming from the OpenAI Agents SDK"
+    [Coming from the OpenAI Agents SDK](../../how-to/coming-from-openai-agents.md) maps agents, handoffs, guardrails, sessions and tracing to the SDK.
+
 ## What it is
 
 A handoff flow has:

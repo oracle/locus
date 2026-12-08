@@ -1,6 +1,6 @@
 ---
 title: Build it with Codex
-description: OpenAI Codex builds on the SDK. A skill teaches it the SDK, `locus codex` starts Codex with that skill and the sandbox settings it needs, a specification walks it through a first agent in a clone, and a gateway lets Codex itself run on OCI Generative AI.
+description: "Build agents with OpenAI Codex and the SDK: a skill that teaches Codex the SDK, locus codex to start it, and a gateway that runs Codex on OCI Generative AI."
 ---
 
 # Build it with Codex

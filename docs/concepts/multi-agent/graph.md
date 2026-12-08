@@ -7,6 +7,9 @@ all first-class.
 
 {{ locus_diagram graph }}
 
+!!! tip "Coming from LangGraph"
+    [Coming from LangGraph](../../how-to/coming-from-langgraph.md) maps nodes, edges, reducers, `Send` and `interrupt()` to the SDK, with one graph written both ways.
+
 ## What it is
 
 - **`StateGraph(state_schema=...)`** — a builder that takes an optional
