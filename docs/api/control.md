@@ -1,3 +1,7 @@
+---
+description: "API reference for locus.control, the admission gate: admit an action, decide by policy, gate a tool, and record the decision on the audit trail."
+---
+
 # Control
 
 The admission gate: decide whether a consequential action may run, and

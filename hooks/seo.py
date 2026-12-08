@@ -14,8 +14,13 @@ Three facts, each derived from something the site already has:
   date, which tells a crawler nothing. Each page now carries the date of the
   last commit that touched its source file (the docs workflow checks out the
   full history). A file with no commit yet keeps the build date.
-* **A searchable title.** An example page's tab title and link preview drop
-  the sidebar number and lead with the topic.
+* **A searchable title.** The sidebar label is short because the section
+  around it gives it context; a search result has no section. So the tab
+  title and link preview take the page's own ``title:`` where it has one, an
+  example page drops its sidebar number and leads with the topic, and an API
+  reference page says that it is one, which keeps "Tools" the guide and
+  "Tools" the reference apart. ``search_title:`` in the front matter
+  overrides all of it.
 * **Structured data.** Every page gets a JSON-LD block (rendered by
   overrides/main.html): the home page describes the SDK as
   ``SoftwareSourceCode``; other pages are a ``TechArticle`` with a
@@ -34,6 +39,8 @@ from typing import Any
 
 #: Search engines show about this many characters of a description.
 MAX_DESCRIPTION = 155
+#: A hand-written description may run this long before a result cuts it.
+MAX_SNIPPET = 160
 #: Shorter paragraphs are labels or captions, not a summary of the page.
 MIN_PARAGRAPH = 60
 #: A cut at a sentence end is kept when it is at least this long.
@@ -113,6 +120,23 @@ def search_title(title: str) -> str:
     return f"{match.group('topic')} · Python example" if match else title
 
 
+def page_search_title(page: Any) -> str:
+    """The search title of a page: front matter first, then what its place implies."""
+    meta = page.meta or {}
+    if meta.get("search_title"):
+        return str(meta["search_title"])
+    derived = search_title(page.title)
+    if derived != page.title:
+        return derived
+    # The nav label wins over ``title:`` in the sidebar; out of the sidebar the
+    # page's own, fuller title is the one that says what it is about.
+    title = str(meta.get("title") or page.title)
+    src_uri = page.file.src_uri
+    if src_uri.startswith("api/") and src_uri != "api/index.md":
+        return f"{title} · API reference"
+    return title
+
+
 def _json_ld(data: dict[str, Any]) -> str:
     # Escaped so the JSON cannot close the <script> element it sits in.
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
@@ -160,7 +184,7 @@ def structured_data(page: Any, config: Any) -> dict[str, Any]:
         return data
     article: dict[str, Any] = {
         "@type": "TechArticle",
-        "headline": search_title(page.title),
+        "headline": page_search_title(page),
         "description": description,
         "url": _url(site_url, page),
         "isPartOf": {"@type": "WebSite", "name": config.get("site_name"), "url": f"{site_url}/"},
@@ -206,6 +230,6 @@ def on_page_content(html_out: str, *, page: Any, **_: Any) -> str:
 
 def on_page_context(context: Any, *, page: Any, config: Any, **_: Any) -> Any:
     if page.title:
-        page.meta["search_title"] = search_title(page.title)
+        page.meta["search_title"] = page_search_title(page)
     page.meta["jsonld"] = _json_ld(structured_data(page, config))
     return context

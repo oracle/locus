@@ -1,3 +1,7 @@
+---
+description: "Reasoning patterns for agents: Reflexion re-plans after a dead end, grounding checks claims against tool results, causal reasoning surfaces contradictions."
+---
+
 # Reasoning
 
 A model that loops without thinking just pays you to be wrong faster.

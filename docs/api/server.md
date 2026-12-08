@@ -1,3 +1,7 @@
+---
+description: "API reference for AgentServer, the FastAPI wrapper that serves an agent or a StateGraph over /invoke, /stream, /threads and /health."
+---
+
 # Agent Server
 
 Drop-in FastAPI wrapper — `POST /invoke`, `POST /stream`,

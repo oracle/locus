@@ -6,11 +6,13 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 from hooks import seo
 
 
@@ -165,3 +167,91 @@ def test_json_ld_cannot_break_out_of_its_script_element(text: str) -> None:
 )
 def test_search_title_drops_the_example_number(title: str, expected: str) -> None:
     assert seo.search_title(title) == expected
+
+
+def _titled(nav_title: str, src_uri: str, /, **meta: str) -> SimpleNamespace:
+    return SimpleNamespace(title=nav_title, meta=dict(meta), file=SimpleNamespace(src_uri=src_uri))
+
+
+@pytest.mark.parametrize(
+    ("page", "expected"),
+    [
+        # The page's own title is fuller than its sidebar label.
+        (
+            _titled("A2A agents", "use-cases/a2a-agents.md", title="A2A agents in Python"),
+            "A2A agents in Python",
+        ),
+        # A reference page shares its label with the guide it documents.
+        (_titled("Tools", "api/tools.md"), "Tools · API reference"),
+        (_titled("Overview", "api/index.md", title="API reference"), "API reference"),
+        # An example keeps its topic-first form whatever its front matter says.
+        (
+            _titled("21 · Supervisor and critic loop", "notebooks/notebook_21.md"),
+            "Supervisor and critic loop · Python example",
+        ),
+        (_titled("Hooks", "concepts/hooks.md", search_title="Agent hooks"), "Agent hooks"),
+        (_titled("Hooks", "concepts/hooks.md"), "Hooks"),
+    ],
+)
+def test_page_search_title_prefers_what_a_search_result_needs(
+    page: SimpleNamespace, expected: str
+) -> None:
+    assert seo.page_search_title(page) == expected
+
+
+# --- the pages themselves -------------------------------------------------
+
+REPO = Path(__file__).resolve().parents[2]
+#: Example pages are generated from the example files and describe themselves
+#: with their opening paragraph; every other page in the nav is written by hand.
+_DERIVED_OK = "notebooks/notebook_"
+#: The home page carries the product statement, longer than a snippet by design.
+_HOME = "index.md"
+_FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
+
+
+def _nav_pages(node: object) -> list[str]:
+    if isinstance(node, str):
+        return [node]
+    if isinstance(node, list):
+        return [page for item in node for page in _nav_pages(item)]
+    if isinstance(node, dict):
+        return [page for value in node.values() for page in _nav_pages(value)]
+    return []
+
+
+def _site_pages() -> list[str]:
+    text = (REPO / "mkdocs.yml").read_text(encoding="utf-8")
+    # The config carries !!python/name tags; the nav below them is plain YAML.
+    nav = yaml.safe_load(text[text.index("\nnav:") :])["nav"]
+    pages = dict.fromkeys([_HOME, *_nav_pages(nav)])
+    return [page for page in pages if not page.startswith(_DERIVED_OK)]
+
+
+def _description(page: str) -> str:
+    match = _FRONT_MATTER.match((REPO / "docs" / page).read_text(encoding="utf-8"))
+    meta = yaml.safe_load(match.group(1)) if match else {}
+    return str((meta or {}).get("description") or "")
+
+
+@pytest.mark.parametrize("page", _site_pages())
+def test_every_written_page_has_a_snippet_length_description(page: str) -> None:
+    description = _description(page)
+    assert description, f"{page}: add `description:` to the front matter"
+    assert len(description) >= 70, f"{page}: description says too little ({len(description)})"
+    if page != _HOME:
+        assert len(description) <= seo.MAX_SNIPPET, (
+            f"{page}: description is {len(description)} characters; "
+            f"a search result cuts it after about {seo.MAX_SNIPPET}"
+        )
+    # The theme writes it into a double-quoted attribute.
+    assert '"' not in description
+    assert "`" not in description
+
+
+def test_no_two_pages_share_a_description() -> None:
+    seen: dict[str, str] = {}
+    for page in _site_pages():
+        description = _description(page)
+        assert description not in seen, f"{page} and {seen[description]} share a description"
+        seen[description] = page

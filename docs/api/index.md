@@ -1,6 +1,6 @@
 ---
 title: API reference
-description: Signatures and docstrings for the locus package, from agents, tools and models to memory, RAG, multi-agent workflows, serving and the control layer, each linked to the guide that explains it.
+description: "Signatures and docstrings for the locus package: agents, tools, models, memory, RAG, multi-agent workflows, serving and the control layer."
 ---
 
 # API reference

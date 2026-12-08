@@ -1,3 +1,7 @@
+---
+description: "Retry strategies for agents: model calls retry on rate limits, server errors and timeouts by default, with tool-level and idempotent retry on top."
+---
+
 # Retry strategies
 
 Production model calls fail. Rate limits, gateway timeouts, transient

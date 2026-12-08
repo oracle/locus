@@ -1,5 +1,6 @@
 ---
 title: Interrupts
+description: "Human-in-the-loop for AI agents: an interrupt pauses a run for a person's approval and resumes on the answer, with steering, holds and cancellation."
 ---
 
 # Interrupts and human-in-the-loop
