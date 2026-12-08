@@ -22,7 +22,7 @@ Monitoring and three open-source backends.
 | Need | Add |
 |---|---|
 | Structured per-event lines for log aggregators (Loki, Splunk) | `StructuredLoggingHook` |
-| OTLP traces and metrics for dashboards (OCI APM, Grafana, Honeycomb, Langfuse), named per the GenAI semantic conventions | `TelemetryHook` |
+| OTLP traces and metrics for dashboards (OCI APM, Grafana, Honeycomb, Langfuse, Phoenix), named per the GenAI semantic conventions | `TelemetryHook` |
 | Live per-run event stream for a browser or dashboard, without an OTLP stack | `run_context()` + `bus.subscribe(run_id)`, or `EventBusHook` — see [In-process SSE](#in-process-sse-eventbus) |
 | Token and cost totals on every result (a resumed `thread_id` reports the thread's running total) | nothing — `AgentResult.metrics` already has it |
 | Per-run trace ID surfaced to the user (for support tickets) | telemetry hook + `current_traceparent()` from `locus.observability.propagation` |
@@ -487,6 +487,40 @@ langfuse = Langfuse(
 
 The client reads `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and
 `LANGFUSE_BASE_URL`; call `langfuse.flush()` before a short script exits.
+
+<figure markdown>
+  ![A Locus agent run in Langfuse: the invoke_agent trace holds two locus.iteration spans, each with a chat generation and its token count, and the lookup_order tool call with its input and output](../img/screenshots/langfuse-locus-trace.webp){ loading=lazy }
+  <figcaption>One run in Langfuse: iterations, model calls with token counts, and the tool call with its input and output.</figcaption>
+</figure>
+
+**Arize Phoenix** (traces). Phoenix reads the GenAI attributes directly, with
+no OpenInference instrumentor. `phoenix.otel.register()` installs the global
+`TracerProvider`; call it before constructing the agent:
+
+```bash
+pip install arize-phoenix-otel "locus-sdk[telemetry]"
+export PHOENIX_COLLECTOR_ENDPOINT=http://localhost:6006
+export PHOENIX_API_KEY=...        # when the Phoenix server has auth enabled
+export PHOENIX_PROJECT_NAME=support-agent
+```
+
+```python
+from phoenix.otel import register
+
+tracer_provider = register()
+```
+
+`register()` exports over gRPC on port 4317 unless the endpoint names an
+HTTP path, so publish 4317 as well as 6006 when Phoenix runs in a container.
+In Phoenix, `invoke_agent` is an agent span with the run's token totals,
+each `chat` span is an LLM span with its model and token counts, each
+`execute_tool` span is a tool span with its parameters and output, and the
+`thread_id` is the session.
+
+<figure markdown>
+  ![A Locus agent run in Phoenix: the trace tree on the left shows invoke_agent, two locus.iteration spans, two chat spans with token counts and the execute_tool lookup_order span; the right pane shows the tool's output, description and parameters](../img/screenshots/phoenix-locus-trace.webp){ loading=lazy }
+  <figcaption>The same kind of run in Phoenix, with the tool span selected.</figcaption>
+</figure>
 
 Any other OTLP backend — Honeycomb, Grafana Cloud, an OpenTelemetry
 Collector in front of anything — is the same two variables, plus
