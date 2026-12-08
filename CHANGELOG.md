@@ -8,6 +8,16 @@ policy.
 
 ## [Unreleased]
 
+### Added
+
+- **`A2AServer(public_card=True)` serves the Agent Card without the bearer
+  token**, at `/.well-known/agent-card.json` and the `/agent-card` alias, so a
+  peer that reads the card before it authenticates, as the A2A Python SDK's
+  `create_client(url)` does, discovers the `bearerAuth` scheme instead of
+  getting a 401. Every other route, `/extendedAgentCard` included, still
+  requires the token. The default is unchanged: with `api_key` set, the card
+  is behind the token too.
+
 ## [6.8.6] - 2026-12-07
 
 ### Added
