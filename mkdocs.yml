@@ -294,6 +294,7 @@ nav:
     - Agent memory: use-cases/agent-memory.md
     - Durable agents: use-cases/durable-agents.md
     - Testing AI agents: use-cases/testing-ai-agents.md
+    - Benchmark an agent framework: use-cases/benchmark-agent-frameworks.md
     - Agents in a web UI: use-cases/agent-web-ui.md
     - Deploy AI agents: use-cases/deploy-ai-agents.md
   - Install extras: how-to/install-extras.md

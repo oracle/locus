@@ -68,6 +68,33 @@ every framework built on it pays the same. The remainder sits under
 imports is the obvious lever, and this table exists partly so that improvement
 is visible when it lands rather than asserted.
 
+## A workload with a right answer
+
+Overhead says the runtime is thin; it does not say an agent finishes the job.
+`workload.py` is six tasks with an answer that is either right or wrong: five
+tool-using analyses of a table generated from a fixed seed (a load and a
+calculation, two groups compared, two stacked filters, a tool that fails
+three times before it answers, a JSON column beside a free-text one) and a
+five-agent chain that plans a trip. Every expected answer is computed from
+the data in plain Python.
+
+```bash
+python benchmarks/workload.py                         # offline stand-in
+python benchmarks/workload.py --model MODEL --runs 5  # a real model: real calls
+python benchmarks/workload.py --json
+```
+
+Per task it reports the share of correct runs, the median time, the mean
+tokens and model calls, and the cost per thousand runs (blank for a model
+with no registered price). Without `--model` a stand-in plays every task
+correctly with no network: that checks the harness and times the framework,
+and its token counts are fixtures, not measurements.
+
+The data, tools, prompts and checks are plain Python with no Locus in them.
+Two functions, `_agent` and `run_task`, are the Locus part, so that someone
+with no stake in the outcome can replace them and run another framework on
+identical work.
+
 ## What is deliberately not measured
 
 **Throughput and concurrency.** Both are dominated by the provider and by how
@@ -78,7 +105,8 @@ Locus.
 needs equivalent configurations, equivalent middleware, and an author with no
 stake in the outcome. Any of those numbers published here would deserve to be
 distrusted, so they are not published here. The methodology above is
-deliberately simple enough to reproduce against anything else.
+deliberately simple enough to reproduce against anything else, and the
+workload is written to be lifted into a benchmark that is not ours.
 
 ## Router selection benchmark
 
