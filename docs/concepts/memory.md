@@ -1,6 +1,6 @@
 ---
 title: Memory — short-term and long-term
-description: "The three memories of an agent — working memory, thread memory and long-term memory — plus knowledge retrieval, and how Oracle Database 26ai backs the ones that persist."
+description: "The three memories of an agent: working, thread and long-term memory, plus knowledge retrieval, and how Oracle Database 26ai backs the ones that persist."
 ---
 
 # Memory — short-term and long-term

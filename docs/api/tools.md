@@ -1,3 +1,7 @@
+---
+description: "API reference for agent tools: the @tool decorator, ToolContext, the registry, executors, JSON Schema generation and the built-in tools."
+---
+
 # Tools
 
 Define the functions an agent can call — the `@tool` decorator,

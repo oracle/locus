@@ -29,6 +29,10 @@
   {% set page_url = page.canonical_url if page and page.canonical_url else config.site_url %}
   {% set og_image = (config.site_url ~ "/img/og-card.png") | replace("//img/", "/img/") %}
 
+  {# The not-found page is served for every missing URL; keep it out of the index. #}
+  {% if not page %}
+  <meta name="robots" content="noindex">
+  {% endif %}
   {% if page and page.meta and page.meta.table_filter %}
   <meta name="locus:table-filter" content="page">
   {% endif %}

@@ -1,5 +1,6 @@
 ---
 title: Examples
+description: "Runnable Python examples: agents, multi-agent workflows, Oracle Database 26ai, RAG, observability and the control layer. Each also runs offline on a mock model."
 ---
 
 # Examples

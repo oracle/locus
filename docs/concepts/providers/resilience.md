@@ -1,3 +1,7 @@
+---
+description: "Model-provider resilience: classify a failure, fail over to another model, rotate credentials from a pool, and read rate-limit headers."
+---
+
 # Resilience: failover, credential pools, rate limits
 
 Model calls fail: rate limits, exhausted quota, revoked keys, requests too large

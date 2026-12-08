@@ -1,3 +1,7 @@
+---
+description: "API reference for agent events: the typed, frozen Pydantic events yielded by agent.run(), and the in-process event bus behind SSE streaming."
+---
+
 # Events
 
 ## Agent event stream
