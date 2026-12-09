@@ -10,6 +10,16 @@ policy.
 
 ### Added
 
+- **`locus.tenancy`: an OCI tenancy as a first-class object.** `Tenancy` names
+  one tenancy and how to authenticate to it (`ProfileAuth`, `ApiKeyAuth`,
+  `InstancePrincipalAuth`, `ResourcePrincipalAuth`), and `TenancyRegistry`
+  holds the tenancies a process may work in, built in code or read from a
+  TOML file that references secrets and never holds them. Region, compartment
+  and credentials resolve from the tenancy and never from the process
+  environment, so several tenancies can live in one process; an unknown name
+  is refused. `tenancy.client(...)` builds any OCI SDK client signed for it.
+  This is the account boundary, not the application-level tenant of
+  `PgCheckpointer(tenant=)`.
 - **`A2AServer(public_card=True)` serves the Agent Card without the bearer
   token**, at `/.well-known/agent-card.json` and the `/agent-card` alias, so a
   peer that reads the card before it authenticates, as the A2A Python SDK's
