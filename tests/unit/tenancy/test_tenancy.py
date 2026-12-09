@@ -524,3 +524,49 @@ def test_an_unreadable_registry_file_is_a_configuration_error(tmp_path: Path) ->
     broken.write_text("[tenancies\n")
     with pytest.raises(TenancyConfigError, match="cannot read the tenancy registry"):
         TenancyRegistry.from_file(broken)
+
+
+# ---------------------------------------------------------------------------- models
+
+
+def test_a_model_is_built_from_the_tenancy(config_file: Path, hostile_env: None) -> None:
+    from locus.models.providers.oci.openai_compat import OCIChatCompletionsModel
+    from locus.models.providers.oci.responses import OCIResponsesModel
+
+    tenancy = Tenancy(
+        "alpha",
+        ProfileAuth("ALPHA", str(config_file)),
+        genai_region="us-genai-1",
+        compartment_id=COMPARTMENT,
+        genai_project="ocid1.generativeaiproject.oc1..example",
+    )
+    chat = tenancy.model("openai.gpt-4.1", temperature=0.0)
+    assert isinstance(chat, OCIChatCompletionsModel)
+    assert chat.config.compartment_id == COMPARTMENT
+    assert chat.config.region == "us-genai-1"
+    assert chat.config.profile == "ALPHA"
+
+    responses = tenancy.model("openai.gpt-4.1", api="responses")
+    assert isinstance(responses, OCIResponsesModel)
+    assert responses.config.compartment_id == COMPARTMENT
+    assert responses.config.region == "us-genai-1"
+
+
+def test_a_model_cannot_be_pointed_away_from_its_tenancy(config_file: Path) -> None:
+    tenancy = Tenancy("alpha", ProfileAuth("ALPHA", str(config_file)))
+    with pytest.raises(TenancyConfigError, match="compartment_id, profile come from the tenancy"):
+        tenancy.model("m", compartment_id=COMPARTMENT, profile="BETA")
+    with pytest.raises(TenancyConfigError, match="auth_type"):
+        tenancy.model("m", auth_type="instance_principal")
+    with pytest.raises(TenancyConfigError, match="api must be one of"):
+        tenancy.model("m", api="magic")
+
+
+def test_each_identity_says_how_a_model_signs(pem: Path) -> None:
+    assert InstancePrincipalAuth().model_arguments() == {"auth_type": "instance_principal"}
+    assert ResourcePrincipalAuth().model_arguments() == {"auth_type": "resource_principal"}
+    assert ResourcePrincipalAuth(oke_workload_identity=True).model_arguments() == {
+        "auth_type": "oke_workload_identity"
+    }
+    with pytest.raises(TenancyConfigError, match="cannot sign model calls yet"):
+        ApiKeyAuth(TENANCY_A, USER, FINGERPRINT, key_file=str(pem)).model_arguments()

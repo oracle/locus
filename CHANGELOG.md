@@ -17,7 +17,8 @@ policy.
   TOML file that references secrets and never holds them. Region, compartment
   and credentials resolve from the tenancy and never from the process
   environment, so several tenancies can live in one process; an unknown name
-  is refused. `tenancy.client(...)` builds any OCI SDK client signed for it.
+  is refused. `tenancy.model(...)` builds a Generative AI model of the tenancy
+  and `tenancy.client(...)` any OCI SDK client signed for it.
   This is the account boundary, not the application-level tenant of
   `PgCheckpointer(tenant=)`.
 - **`A2AServer(public_card=True)` serves the Agent Card without the bearer

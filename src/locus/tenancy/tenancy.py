@@ -121,6 +121,36 @@ class Tenancy:
             kwargs.setdefault("signer", signer)
         return client_class(config, **kwargs)
 
+    def model(self, model: str, *, api: str = "chat", **kwargs: Any) -> Any:
+        """A Generative AI model of this tenancy.
+
+        ``api="chat"`` returns an
+        :class:`~locus.models.providers.oci.OCIChatCompletionsModel`,
+        ``api="responses"`` an
+        :class:`~locus.models.providers.oci.OCIResponsesModel`. The identity,
+        the compartment and the GenAI region are this tenancy's; ``kwargs``
+        go to the model class and may not override them.
+        """
+        from locus.models.providers.oci.openai_compat import OCIChatCompletionsModel
+        from locus.models.providers.oci.responses import OCIResponsesModel
+
+        classes: dict[str, type] = {"chat": OCIChatCompletionsModel, "responses": OCIResponsesModel}
+        if api not in classes:
+            raise TenancyConfigError(f"api must be one of chat, responses (got {api!r})")
+        bound = {
+            **self.auth.model_arguments(),
+            "compartment_id": self.resolved_compartment(),
+            "region": self.resolved_genai_region(),
+        }
+        clash = sorted({"profile", "auth_type", "config_file", *bound} & kwargs.keys())
+        if clash:
+            raise TenancyConfigError(
+                f"tenancy {self.name!r}: {', '.join(clash)} come from the tenancy, not from arguments"
+            )
+        if self.genai_project and api == "responses":
+            kwargs.setdefault("project_ocid", self.genai_project)
+        return classes[api](model, **bound, **kwargs)
+
     def matches(self, **labels: str) -> bool:
         """Whether every given label has the given value on this tenancy."""
         return all(self.labels.get(key) == value for key, value in labels.items())

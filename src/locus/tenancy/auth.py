@@ -66,6 +66,12 @@ class TenancyAuth:
         """
         raise NotImplementedError
 
+    def model_arguments(self) -> dict[str, Any]:
+        """The authentication arguments an OCI model class takes for this identity."""
+        raise TenancyConfigError(
+            f"{type(self).__name__} cannot sign model calls yet; use a profile or a principal"
+        )
+
     def tenancy_id(self) -> str | None:
         """The OCID of the tenancy this identity belongs to, when it is known without a call."""
         return None
@@ -112,6 +118,9 @@ class ProfileAuth(TenancyAuth):
             config["region"] = region
         signer = self.signer() if config.get("security_token_file") else None
         return config, signer
+
+    def model_arguments(self) -> dict[str, Any]:
+        return {"profile": self.profile, "config_file": self.config_file}
 
     def tenancy_id(self) -> str | None:
         value = self._section().get("tenancy")
@@ -190,6 +199,9 @@ class InstancePrincipalAuth(TenancyAuth):
         signer = self.signer()
         return {"region": region or getattr(signer, "region", None)}, signer
 
+    def model_arguments(self) -> dict[str, Any]:
+        return {"auth_type": "instance_principal"}
+
 
 @dataclass(frozen=True)
 class ResourcePrincipalAuth(TenancyAuth):
@@ -205,8 +217,15 @@ class ResourcePrincipalAuth(TenancyAuth):
     def signer(self) -> AbstractBaseSigner:
         from locus.models.providers.oci.openai_compat import build_oci_signer
 
-        kind = "oke_workload_identity" if self.oke_workload_identity else "resource_principal"
-        return build_oci_signer(profile=None, auth_type=kind, config_file=_DEFAULT_CONFIG_FILE)
+        return build_oci_signer(
+            profile=None, auth_type=self._kind(), config_file=_DEFAULT_CONFIG_FILE
+        )
+
+    def _kind(self) -> str:
+        return "oke_workload_identity" if self.oke_workload_identity else "resource_principal"
+
+    def model_arguments(self) -> dict[str, Any]:
+        return {"auth_type": self._kind()}
 
     def sdk_config(self, region: str | None = None) -> tuple[dict[str, Any], Any]:
         signer = self.signer()
