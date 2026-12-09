@@ -1,3 +1,7 @@
+---
+description: "API reference for RAG: RAGRetriever, embeddings, vector stores, rerankers and multimodal processing behind one interface, plus the retrieval tool wiring."
+---
+
 # RAG
 
 Retrieval-augmented generation (RAG): the SDK's RAG stack is built

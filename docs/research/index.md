@@ -1,3 +1,7 @@
+---
+description: "Research from building the SDK's control layer: findings on the policy gate, approvals and audit trail, with public, runnable methods and scoring code."
+---
+
 # Research
 
 Findings from building the SDK's control layer — the policy gate, approvals and audit trail that decide which of an agent's actions may run.

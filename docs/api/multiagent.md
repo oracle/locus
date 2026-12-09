@@ -1,3 +1,7 @@
+---
+description: "API reference for multi-agent workflows: pipelines, Orchestrator and Specialists, Swarm, Handoff, StateGraph, the functional API and A2A."
+---
+
 # Multi-agent
 
 Ways to combine agents into one system — pipelines, an orchestrator

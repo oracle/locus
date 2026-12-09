@@ -1,4 +1,5 @@
 ---
+title: The coding harness
 description: "The coding harness: read, write, edit, search and shell tools for coding agents, run unchanged against local, OCI or OpenShell sandboxes."
 ---
 

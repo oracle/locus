@@ -1,3 +1,7 @@
+---
+description: "Build a custom tool for an agent: decorate a sync or async Python function with @tool, then add idempotency, custom names, context and error handling."
+---
+
 # Build a custom tool
 
 Write a Python function, decorate it, pass it to the agent. The

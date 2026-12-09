@@ -1139,6 +1139,47 @@ class TestA2AServerAuth:
         )
         assert resp.status_code == 200
 
+    @pytest.mark.parametrize("path", ["/.well-known/agent-card.json", "/agent-card"])
+    def test_public_card_is_served_without_a_token(self, path: str) -> None:
+        server = A2AServer(agent=_StubAgent([]), api_key="secret", public_card=True)
+        client = TestClient(server.app)
+        resp = client.get(path)
+        assert resp.status_code == 200
+
+    def test_public_card_still_advertises_bearer_auth(self) -> None:
+        server = A2AServer(agent=_StubAgent([]), api_key="secret", public_card=True)
+        client = TestClient(server.app)
+        body = client.get("/.well-known/agent-card.json").json()
+        assert body["security"] == [{"bearerAuth": []}]
+        scheme = body["securitySchemes"]["bearerAuth"]
+        assert scheme["type"] == "http"
+        assert scheme["scheme"] == "bearer"
+        assert scheme["description"].startswith(
+            "Bearer token required on every route except the Agent Card."
+        )
+
+    @pytest.mark.parametrize(
+        ("method", "path", "kwargs"),
+        [
+            (
+                "POST",
+                "/",
+                {"json": {"jsonrpc": "2.0", "id": "1", "method": "message/send"}},
+            ),
+            ("POST", "/a2a/invoke", {"json": {"messages": []}}),
+            ("POST", "/message:send", {"json": {}}),
+            ("GET", "/tasks", {}),
+            ("GET", "/extendedAgentCard", {}),
+        ],
+    )
+    def test_public_card_keeps_every_other_route_behind_the_token(
+        self, method: str, path: str, kwargs: dict[str, Any]
+    ) -> None:
+        server = A2AServer(agent=_StubAgent([]), api_key="secret", public_card=True)
+        client = TestClient(server.app)
+        resp = client.request(method, path, **kwargs)
+        assert resp.status_code == 401
+
 
 # ---------------------------------------------------------------------------
 # Settings docs gate

@@ -32,7 +32,7 @@ version-not-supported error.
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /.well-known/agent-card.json` | Public Agent Card — name, description, skills, capabilities, modes, `protocolVersion`, and `supportedInterfaces`. |
+| `GET /.well-known/agent-card.json` | Agent Card — name, description, skills, capabilities, modes, `protocolVersion`, and `supportedInterfaces`. Behind the bearer token when one is set, unless `public_card=True` (see [Authentication and TLS](#authentication-and-tls)). |
 | `POST /` + `A2A-Version: 1.0` | A2A v1.0 JSON-RPC dispatch — `SendMessage`, `SendStreamingMessage`, `GetTask`, `ListTasks`, `CancelTask`, `SubscribeToTask`, the `*TaskPushNotificationConfig` methods. |
 | `POST /message:send`, `GET /tasks/{id}`, ... | The HTTP+JSON binding: the same methods as resource paths (table below). |
 | `lf.a2a.v1.A2AService` on `grpc_port` | The gRPC binding, when configured. |
@@ -420,7 +420,32 @@ single user message and unwraps the final text from the returned Task artifact.
 `/.well-known/agent-card.json` — requires `Authorization: Bearer ...`.
 With no key the server refuses non-loopback bindings unless
 `allow_unauthenticated=True` is passed (use that only behind an
-upstream proxy that terminates auth). TLS is handled as for any FastAPI
+upstream proxy that terminates auth).
+
+A peer that discovers an agent reads its card first, before it has a
+token: the A2A Python SDK's `create_client(url)` does. Behind the token,
+that first request gets a 401. `public_card=True` serves the card (and
+the `/agent-card` alias) without the token, so the peer reads the
+`bearerAuth` scheme the card advertises and then authenticates. Every
+other route, the extended card included, still requires the token:
+
+```python
+from locus.a2a import A2AServer
+
+server = A2AServer(
+    agent=research_agent,
+    name="research",
+    url="https://research.example.com",
+    api_key="rotate-this-secret",
+    public_card=True,
+)
+```
+
+The card holds what you declared: name, description, skills, URL and
+interfaces. Leave `public_card` off when those are not for anyone who
+can reach the server.
+
+TLS is handled as for any FastAPI
 application: terminate it at the load balancer, or pass uvicorn's
 `ssl_keyfile` and `ssl_certfile` options to `server.run()`, which
 forwards keyword arguments to `uvicorn.run()`.

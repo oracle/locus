@@ -1,6 +1,6 @@
 ---
 title: The locus command
-description: "Every locus CLI subcommand, from run, resume and approvals to serve, mcp, a2a, eval and deploy, with its actions and exit codes, generated from the command."
+description: "Every subcommand of the locus command line, from run, resume and approvals to serve, mcp, eval and deploy, with its actions and exit codes."
 ---
 
 # The `locus` command

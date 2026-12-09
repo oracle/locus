@@ -1,6 +1,6 @@
 ---
 title: Install extras
-description: "Which pip extra enables which part of the SDK: model providers, serving, observability, checkpoints, memory, RAG stores, the coding harness and durable runs."
+description: "Which pip extra enables which part of the SDK: model providers, serving, observability, checkpoint backends, memory, RAG stores, the coding harness and more."
 ---
 
 # Install extras

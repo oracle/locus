@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  One run with a memory manager, per locus/memory/manager.py and locus/agent/runtime_loop.py:
+    recall        runtime_loop calls memory_manager.on_session_start(state) before the first model call
+                  (after on_before_invocation hooks). BaseMemoryManager.on_session_start retrieves with the
+                  latest user text as the query (retrieve_relevant -> retrieve(query=...)): the store's search
+                  ranks each type's memories, then the list is topped up with the most recently updated ones.
+                  The block replaces any earlier one and is formatted by _format_memory_block as untrusted
+                  background data, not instructions. LLMMemoryManager reads the run's namespace and any
+                  read-only recall namespaces of its MemoryScope.
+    the run       the agent loop: model and tool calls
+    extract       in the run's finally block, after on_after_invocation hooks and before the final checkpoint,
+                  on_session_end(state without ephemeral messages): the injected block is removed, memories are
+                  extracted (extract_fn, or the built-in heuristic) and saved to the run's own namespace only.
+                  extract_mode="inline" (default) finishes first; "background" schedules a tracked task.
+    store         a BaseStore: InMemoryStore, HolographicStore, PgMemory or OracleStore
+  Styled by the .tl-dia classes in docs/stylesheets/locus.css; see docs/diagrams/README.md.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 370" role="img" aria-labelledby="title desc">
+  <title id="title">One run with a memory manager</title>
+  <desc id="desc">When a run starts, the memory manager recalls before the first model call: it searches the store with the user's latest turn, ranks each type of memory against it, tops the list up with the most recent memories, and puts them in the system prompt as background data, not instructions. The agent loop then makes its model and tool calls. When the run ends, before the final checkpoint, the manager removes the recalled block, extracts memories from the conversation and saves them into the run's own namespace in the store. Extraction runs inline by default, or in the background. The store is a BaseStore such as InMemoryStore, HolographicStore, PgMemory or OracleStore.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <!-- one run, left to right -->
+  <g class="node end"><rect x="20" y="60" width="116" height="40" rx="20"/><text x="78" y="84">Run starts</text></g>
+  <path class="edge" marker-end="url(#ah)" d="M136,80 L168,80"/>
+  <g class="node"><rect x="170" y="52" width="200" height="56" rx="12"/><text x="270" y="70">Recall</text><text class="sub" x="270" y="91">on_session_start</text></g>
+  <path class="edge" marker-end="url(#ah)" d="M370,80 L398,80"/>
+  <g class="node primary"><rect x="400" y="52" width="170" height="56" rx="12"/><text x="485" y="70">Agent loop</text><text class="sub" x="485" y="91">memories in the prompt</text></g>
+  <path class="edge" marker-end="url(#ah)" d="M570,80 L598,80"/>
+  <g class="node"><rect x="600" y="52" width="200" height="56" rx="12"/><text x="700" y="70">Extract</text><text class="sub" x="700" y="91">on_session_end</text></g>
+  <path class="edge" marker-end="url(#ah)" d="M800,80 L828,80"/>
+  <g class="node end"><rect x="830" y="60" width="110" height="40" rx="20"/><text x="885" y="84">Run ends</text></g>
+
+  <!-- the store, read before the first model call and written after the loop -->
+  <g class="store"><path d="M425,238 C425,226 545,226 545,238 L545,282 C545,294 425,294 425,282 Z M425,238 C425,250 545,250 545,238"/></g>
+  <rect class="label-bg" x="433" y="300" width="104" height="20" rx="4"/>
+  <text class="label" x="485" y="310">BaseStore</text>
+
+  <!-- recall: search with the latest user turn, then the most recent -->
+  <path class="edge" marker-end="url(#ah)" d="M423,260 H270 V110"/>
+  <rect class="label-bg" x="186" y="170" width="168" height="20" rx="4"/>
+  <text class="label" x="270" y="180">ranked by the user's turn</text>
+
+  <!-- extract: into the run's own namespace only -->
+  <path class="edge" marker-end="url(#ah)" d="M700,108 V260 H547"/>
+  <rect class="label-bg" x="616" y="170" width="168" height="20" rx="4"/>
+  <text class="label" x="700" y="180">into the run's namespace</text>
+
+  <text class="note" x="480" y="352">Extraction runs inline by default, or in the background with extract_mode="background".</text>
+</svg>

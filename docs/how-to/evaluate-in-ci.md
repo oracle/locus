@@ -1,3 +1,7 @@
+---
+description: "Evaluate an AI agent in CI: cases in a file, a separate judge model, a saved report, a diff against the last good run, and a gate on the exit code."
+---
+
 # Evaluate an agent in CI
 
 A regression suite earns its keep when it runs on every change and fails

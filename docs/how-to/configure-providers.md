@@ -1,6 +1,6 @@
 ---
 title: Configure a model provider
-description: "Where each model provider's credentials and endpoint come from: OCI Generative AI, OpenAI, Anthropic, OpenRouter, self-hosted and OpenAI-compatible servers."
+description: "Where each model provider's credentials and endpoint come from: OCI Generative AI, OpenAI, Anthropic, self-hosted servers and OpenAI-compatible endpoints."
 ---
 
 # Configure a model provider

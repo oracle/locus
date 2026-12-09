@@ -1,3 +1,7 @@
+---
+description: "Checkpointers persist agent state between runs: durability modes, time travel, choosing a backend, building your own, and the cross-thread store."
+---
+
 # Checkpointers
 
 A checkpointer is the contract for **persisting agent state** between runs. Pass one to `Agent(checkpointer=...)` and the agent saves `AgentState` at three points:

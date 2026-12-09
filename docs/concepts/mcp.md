@@ -1,3 +1,7 @@
+---
+description: "Model Context Protocol (MCP) in both directions: consume remote MCP servers as agent tools with MCPClient, or expose your own tools as an MCP server."
+---
+
 # MCP — Model Context Protocol
 
 Build a tool once — issue a refund, roll out a deploy, enrich an
@@ -18,6 +22,8 @@ or HTTP (streamable HTTP, plus the older SSE transport). Round-trip
 means an SDK-built agent can be either side: pull data from a
 billing server *and* serve its own refund tools back to the
 operator's desktop.
+
+{{ locus_diagram mcp-both-ways }}
 
 Production use adds four things, each covered below: [signing in to a
 remote server with OAuth 2.1](#signing-in-to-a-remote-server-oauth-21),

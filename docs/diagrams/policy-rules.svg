@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  How ControlPolicy decides one Action, per locus/control/policy.py:
+    evaluate_rules()      weighs every rule of the policy, in this order, and records whether it fired:
+                          deny_for -> deny; require_sandbox_for (no "sandboxed" tag) -> deny;
+                          min_severity (finding below the minimum) -> deny;
+                          require_verification_score (_verification_check): no verdict or confidence under the
+                          bar -> require_human, a verdict that did not survive -> deny;
+                          max_blast_radius -> require_human; require_human_over_usd -> require_human;
+                          spend_limit_usd (spent + cost over the limit) -> deny; require_human_for -> require_human
+    approve()             no rule fired -> allow; otherwise the strongest fired outcome by _ORDER
+                          (deny > require_human > allow), with every fired check kept as the decision's checks
+    _combine()            an optional ControlAdvisor is consulted only when the policy outcome is allow, and the
+                          result is max(policy, advisor): it can raise the decision, never lower it
+  "hold" is the docs' word for require_human.
+  Styled by the .tl-dia classes in docs/stylesheets/locus.css; see docs/diagrams/README.md.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" role="img" aria-labelledby="title desc">
+  <title id="title">How a policy decides one action</title>
+  <desc id="desc">An action, with its labels, blast radius and cost, is weighed against every rule of the policy in a fixed order. deny_for, require_sandbox_for and min_severity can deny it. require_verification_score holds it when no verification is given or its confidence is under the bar, and denies it when the finding did not survive verification. max_blast_radius and require_human_over_usd can hold it. spend_limit_usd can deny it. require_human_for can hold it. Then the strongest outcome that fired wins: deny over hold over allow. When no rule fired, the action is allowed. An optional control advisor is asked only when the result is allow, and it can only raise the decision to hold or deny, never lower it.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <!-- the action the gate built -->
+  <g class="node"><rect x="20" y="186" width="160" height="56" rx="12"/><text x="100" y="204">Action</text><text class="sub" x="100" y="225">labels, cost, radius</text></g>
+  <path class="edge" marker-end="url(#ah)" d="M180,214 L206,214"/>
+
+  <!-- evaluate_rules(), in its order; each rule with the outcome it can fire -->
+  <g class="lane">
+    <rect x="208" y="20" width="392" height="400" rx="12"/>
+    <text class="lane-title" x="224" y="44">Every rule is weighed, in order</text>
+  </g>
+  <g class="node"><rect x="224" y="60" width="240" height="30" rx="8"/><text class="sub" x="344" y="75">deny_for</text></g>
+  <g class="node deny"><rect x="474" y="60" width="110" height="30" rx="8"/><text class="sub" x="529" y="75">deny</text></g>
+  <g class="node"><rect x="224" y="104" width="240" height="30" rx="8"/><text class="sub" x="344" y="119">require_sandbox_for</text></g>
+  <g class="node deny"><rect x="474" y="104" width="110" height="30" rx="8"/><text class="sub" x="529" y="119">deny</text></g>
+  <g class="node"><rect x="224" y="148" width="240" height="30" rx="8"/><text class="sub" x="344" y="163">min_severity</text></g>
+  <g class="node deny"><rect x="474" y="148" width="110" height="30" rx="8"/><text class="sub" x="529" y="163">deny</text></g>
+  <g class="node"><rect x="224" y="192" width="240" height="30" rx="8"/><text class="sub" x="344" y="207">require_verification_score</text></g>
+  <g class="node hold"><rect x="474" y="192" width="110" height="30" rx="8"/><text class="sub" x="529" y="207">hold or deny</text></g>
+  <g class="node"><rect x="224" y="236" width="240" height="30" rx="8"/><text class="sub" x="344" y="251">max_blast_radius</text></g>
+  <g class="node hold"><rect x="474" y="236" width="110" height="30" rx="8"/><text class="sub" x="529" y="251">hold</text></g>
+  <g class="node"><rect x="224" y="280" width="240" height="30" rx="8"/><text class="sub" x="344" y="295">require_human_over_usd</text></g>
+  <g class="node hold"><rect x="474" y="280" width="110" height="30" rx="8"/><text class="sub" x="529" y="295">hold</text></g>
+  <g class="node"><rect x="224" y="324" width="240" height="30" rx="8"/><text class="sub" x="344" y="339">spend_limit_usd</text></g>
+  <g class="node deny"><rect x="474" y="324" width="110" height="30" rx="8"/><text class="sub" x="529" y="339">deny</text></g>
+  <g class="node"><rect x="224" y="368" width="240" height="30" rx="8"/><text class="sub" x="344" y="383">require_human_for</text></g>
+  <g class="node hold"><rect x="474" y="368" width="110" height="30" rx="8"/><text class="sub" x="529" y="383">hold</text></g>
+
+  <!-- approve(): the strongest fired outcome by _ORDER -->
+  <path class="edge" marker-end="url(#ah)" d="M600,220 L618,220"/>
+  <g class="decision node">
+    <polygon points="720,156 820,220 720,284 620,220"/>
+    <text x="720" y="210">Strongest wins</text>
+    <text class="sub" x="720" y="231">deny &gt; hold &gt; allow</text>
+  </g>
+
+  <!-- the three outcomes -->
+  <path class="edge deny" marker-end="url(#ah)" d="M720,156 V90 H832"/>
+  <g class="node deny"><rect x="834" y="70" width="110" height="40" rx="20"/><text x="889" y="94">deny</text></g>
+  <path class="edge hold" marker-end="url(#ah)" d="M820,220 L832,220"/>
+  <g class="node hold"><rect x="834" y="200" width="110" height="40" rx="20"/><text x="889" y="224">hold</text></g>
+  <path class="edge allow" marker-end="url(#ah)" d="M720,284 V350 H832"/>
+  <rect class="label-bg" x="724" y="340" width="100" height="20" rx="4"/>
+  <text class="label" x="774" y="350">no rule fired</text>
+  <g class="node allow"><rect x="834" y="330" width="110" height="40" rx="20"/><text x="889" y="354">allow</text></g>
+
+  <text class="note" x="480" y="452">An optional control advisor is asked only on allow, and can only raise it to hold or deny.</text>
+</svg>

@@ -1,3 +1,7 @@
+---
+description: "StateGraph: explicit control flow for multi-agent workflows, with nodes, conditional edges, cycles, subgraphs, per-node policies and Send fan-out."
+---
+
 # StateGraph
 
 `StateGraph` is the **explicit-control-flow** shape: nodes do work,

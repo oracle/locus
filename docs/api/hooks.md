@@ -1,3 +1,7 @@
+---
+description: "API reference for agent hooks: HookProvider, HookRegistry and HookPriority, the hook events, and the built-in hooks that ship with the SDK."
+---
+
 # Hooks
 
 For the concepts, start with [Hooks](../concepts/hooks.md).

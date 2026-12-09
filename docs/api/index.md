@@ -1,6 +1,6 @@
 ---
 title: API reference
-description: "API reference for the locus package: agents, tools, models, memory, RAG, multi-agent workflows, serving and the control layer, each linked to its guide."
+description: "Signatures and docstrings for the locus package: agents, tools, models, memory, RAG, multi-agent workflows, serving and the control layer."
 ---
 
 # API reference

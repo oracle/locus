@@ -1,3 +1,7 @@
+---
+description: "Composition pipelines for agents: SequentialPipeline, ParallelPipeline and LoopAgent chain agents, fan out to several, or loop one until a condition holds."
+---
+
 # Composition — pipelines
 
 The composition primitives are for flows you can write as a regular

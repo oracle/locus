@@ -1,3 +1,7 @@
+---
+description: "Graph streaming: StateGraph.stream() yields events as each node completes, with stream modes, custom events from inside a node and real-time delivery."
+---
+
 # Graph streaming
 
 `StateGraph.stream(...)` yields events as nodes complete — not buffered
