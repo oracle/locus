@@ -22,6 +22,8 @@
     if (!inner || inner.querySelector(".locus-copy-page")) return;
     // The landing page is a marketing page, not a document to copy.
     if (inner.querySelector(".locus-hero")) return;
+    // Nor is the not-found page: it has no Markdown twin to fetch.
+    if (inner.querySelector(".locus-404")) return;
     const h1 = inner.querySelector("h1");
     if (!h1) return;
 

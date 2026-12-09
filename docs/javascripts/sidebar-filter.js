@@ -15,8 +15,16 @@
     );
     if (!root) return;
 
-    // Only inject when the sidebar actually lists notebooks.
-    if (!root.querySelector('a.md-nav__link[href*="/notebooks/notebook_"]')) {
+    // Only inject when the sidebar actually lists notebooks, and only on a
+    // page of that section: the mobile drawer carries the whole site's nav,
+    // so the links alone would put the box at the top of every page's menu.
+    const inSection = /\/notebooks\//.test(location.pathname);
+    if (
+      !inSection ||
+      !root.querySelector('a.md-nav__link[href*="/notebooks/notebook_"]')
+    ) {
+      const stale = document.getElementById(FILTER_ID);
+      if (stale) stale.closest(".sidebar-filter").remove();
       return;
     }
 

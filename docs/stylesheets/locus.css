@@ -1589,8 +1589,8 @@ form.md-header__option {
   --md-code-hl-special-color:     #C2384F;
   --md-code-hl-name-color:        var(--md-code-fg-color);
   --md-code-hl-variable-color:    #4A434C;
-  --md-code-hl-operator-color:    #78716C;
-  --md-code-hl-punctuation-color: #99938D;
+  --md-code-hl-operator-color:    #6B6560;
+  --md-code-hl-punctuation-color: #6B6560; /* 5.2:1 on --tl-bg-soft (WCAG AA) */
   --md-code-hl-comment-color:     #6B6560; /* 5.2:1 on --tl-bg-soft (WCAG AA) */
   --md-code-hl-generic-color:     #4A434C;
 }
@@ -1605,7 +1605,7 @@ form.md-header__option {
   --md-code-hl-name-color:        var(--md-code-fg-color);
   --md-code-hl-variable-color:    #D8D2C9;
   --md-code-hl-operator-color:    #A39C94;
-  --md-code-hl-punctuation-color: #8A837C;
+  --md-code-hl-punctuation-color: #A39C94;
   --md-code-hl-comment-color:     #837C74;
   --md-code-hl-generic-color:     #D8D2C9;
 }
@@ -3359,4 +3359,110 @@ html.tl-dia-open body {
   font: 400 0.6em/1 var(--locus-mono);
   color: var(--md-default-fg-color--light);
   vertical-align: middle;
+}
+
+/* ===================================================================
+   Fixes from the December 2026 interface audit.
+   =================================================================== */
+
+/* Header right slot: the three links size to their content. Each carries
+   Material's md-header__source class for its hover and focus styles, and with
+   it Material's fixed 11.7rem width, which pushed the slot off the right edge
+   between 60em and about 84em and made the page scroll sideways. */
+.md-header__source > a.md-header__source {
+  width: auto;
+  max-width: none;
+  flex: 0 0 auto;
+}
+/* The GitHub link is a square icon button; it keeps the size set for it. */
+.md-header__source > a.md-header__github { width: 36px; }
+
+/* Between the drawer breakpoint and the full layout the row also holds the
+   menu button, so it is the tightest: the Oracle link keeps its mark and drops
+   the wordmark (as it already does below 60em), and the search box narrows
+   until it is opened. */
+@media (min-width: 60em) and (max-width: 76.1875em) {
+  .md-header__source .md-header__oracle-wordmark { display: none; }
+  .md-search__inner { width: 9rem; }
+}
+
+/* Search results: a result is typeset content, so the page-title sizes above
+   reached its title and left room for two results. Back to the theme's own. */
+.md-search-result .md-typeset h1 {
+  margin: 0.55rem 0;
+  font-size: 0.8rem !important;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+}
+.md-search-result .md-typeset h2 {
+  margin: 0.5em 0;
+  font-size: 0.64rem !important;
+  font-weight: 600;
+  line-height: 1.6;
+  letter-spacing: 0;
+}
+
+/* Dark scheme contrast (WCAG AA, 4.5:1 for text this size).
+   The primary button's fill is the lighter coral, so its label takes the
+   on-accent ink; the deeper hover fill keeps white. The current sidebar entry
+   takes the link colour, as the deep red is 3.9:1 on the dark page. */
+[data-md-color-scheme="slate"] .md-typeset .md-button--primary {
+  color: var(--tl-on-accent);
+}
+[data-md-color-scheme="slate"] .md-typeset .md-button--primary:hover,
+[data-md-color-scheme="slate"] .md-typeset .md-button--primary:focus {
+  color: #FFFFFF;
+}
+[data-md-color-scheme="slate"] .md-nav__link--active,
+[data-md-color-scheme="slate"] .md-nav__link[aria-current="true"] {
+  color: var(--tl-link) !important;
+}
+
+/* Examples filter: how many entries are left, and a plain line when none. */
+.notebook-filter__status {
+  margin: -0.9rem 0 1.2rem;
+  font-size: 0.72rem;
+  color: var(--tl-text-mute);
+}
+.notebook-filter__status--empty {
+  padding: 0.9rem 1rem;
+  margin-top: 0;
+  font-size: 0.8rem;
+  color: var(--md-default-fg-color);
+  background: var(--tl-bg-soft);
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.5rem;
+}
+
+/* Not-found page: a short list of places to go on from. */
+.locus-404 { max-width: 36rem; }
+.md-typeset .locus-404__links {
+  margin: 1.2rem 0 1.6rem;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--tl-rule);
+}
+.md-typeset .locus-404__links li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.9rem;
+  align-items: baseline;
+  margin: 0;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--tl-rule);
+}
+/* The theme indents list items by direction; this list sits flush. */
+[dir] .md-typeset .locus-404__links,
+[dir] .md-typeset .locus-404__links li {
+  margin-left: 0;
+  margin-right: 0;
+}
+.md-typeset .locus-404__links a {
+  flex: 0 0 8.5rem;
+  font-weight: 600;
+}
+.md-typeset .locus-404__links span {
+  flex: 1 1 14rem;
+  color: var(--tl-text-mute);
 }
