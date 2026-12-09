@@ -23,6 +23,8 @@ means an SDK-built agent can be either side: pull data from a
 billing server *and* serve its own refund tools back to the
 operator's desktop.
 
+{{ locus_diagram mcp-both-ways }}
+
 Production use adds four things, each covered below: [signing in to a
 remote server with OAuth 2.1](#signing-in-to-a-remote-server-oauth-21),
 [shaping the imported toolset](#shaping-the-toolset-include-exclude-prefix)

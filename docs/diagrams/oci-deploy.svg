@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  What locus deploy builds on OCI, per locus/deploy/__init__.py and its templates:
+    values file           VALUES_FILE = "locus-deploy.yaml"; init writes it, plan / apply / destroy read it
+    targets               TARGETS = ("container-instances", "oke", "functions"), one Terraform root each
+                          under terraform/<target> (DeployValues.terraform_root)
+    registry_steps()      terraform init + apply on terraform/registry; none when the values file names an
+                          existing repository
+    image_steps()         docker build with the target's Dockerfile for its architecture, then docker push
+    target_steps()        terraform init + apply on terraform/<target>, then terraform output
+    the image starts      python -m locus.deploy.entrypoint uvicorn server:app (deploy/entrypoint.py): every
+                          <VAR>_SECRET_OCID is read from OCI Vault with the principal LOCUS_OCI_AUTH_TYPE names
+                          (resource_principal on Container Instances and Functions; oke_workload_identity or
+                          instance_principal on OKE) and set as <VAR>; then AgentServer serves
+    managed services      modules/agent-environment/main.tf sets the container environment from the values file,
+                          each only when given: ORACLE_DSN / ORACLE_USER / ORACLE_PASSWORD_SECRET_OCID (Oracle AI
+                          Database checkpointer), REDIS_URL (OCI Cache), LOCUS_BUCKET_NAME + LOCUS_OS_NAMESPACE
+                          (Object Storage), OTEL_EXPORTER_OTLP_ENDPOINT on the APM data upload endpoint (APM)
+    bearer key            LOCUS_SERVER_API_KEY_SECRET_OCID; the server refuses to start without a key unless
+                          LOCUS_SERVER_ALLOW_UNAUTHENTICATED is set
+  Styled by the .tl-dia classes in docs/stylesheets/locus.css; see docs/diagrams/README.md.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 516" role="img" aria-labelledby="title desc">
+  <title id="title">What locus deploy builds on OCI</title>
+  <desc id="desc">One values file, locus-deploy.yaml, drives locus deploy. Deploy runs three steps in order: Terraform creates an OCI Registry repository unless the values file names an existing one; docker builds the server image and pushes it to the registry; Terraform applies the root for the chosen target. The target is one of Container Instances, OKE or Functions. Container Instances and Functions run the image with a resource principal; OKE uses workload identity or the node's instance principal. The image starts with the Locus entrypoint, which reads the bearer key and other secrets from OCI Vault with that principal, then starts the AgentServer. The server reaches the managed services the values file names: Oracle AI Database as the checkpointer, OCI Cache for hot threads and rate limits, Object Storage for checkpoints and audit anchors, and OCI Application Performance Monitoring for traces.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <!-- the values file and the command -->
+  <g class="node"><rect x="20" y="70" width="180" height="56" rx="12"/><text x="110" y="88">locus-deploy.yaml</text><text class="sub" x="110" y="109">one values file</text></g>
+  <path class="edge" marker-end="url(#ah)" d="M200,98 L228,98"/>
+  <g class="node primary"><rect x="230" y="70" width="180" height="56" rx="12"/><text x="320" y="88">locus deploy</text><text class="sub" x="320" y="109">init · plan · apply</text></g>
+
+  <!-- registry_steps, image_steps, target_steps, in the order deploy runs them -->
+  <g class="lane">
+    <rect x="440" y="24" width="500" height="146" rx="12"/>
+    <text class="lane-title" x="456" y="48">Build and provision, in order</text>
+  </g>
+  <path class="edge" marker-end="url(#ah)" d="M410,98 L454,98"/>
+  <g class="node optional"><rect x="456" y="70" width="148" height="56" rx="12"/><text x="530" y="88">Registry repo</text><text class="sub" x="530" y="109">unless one is named</text></g>
+  <path class="edge" marker-end="url(#ah)" d="M604,98 L618,98"/>
+  <g class="node"><rect x="620" y="70" width="148" height="56" rx="12"/><text x="694" y="88">Image</text><text class="sub" x="694" y="109">docker build + push</text></g>
+  <path class="edge" marker-end="url(#ah)" d="M768,98 L782,98"/>
+  <g class="node"><rect x="784" y="70" width="140" height="56" rx="12"/><text x="854" y="88">Target root</text><text class="sub" x="854" y="109">terraform apply</text></g>
+
+  <!-- target_steps creates the chosen target -->
+  <path class="edge" marker-end="url(#ah)" d="M854,126 V196 H170 V226"/>
+  <rect class="label-bg" x="430" y="186" width="200" height="20" rx="4"/>
+  <text class="label" x="530" y="196">creates the target, runs the image</text>
+
+  <!-- TARGETS, one Terraform root each -->
+  <g class="lane">
+    <rect x="20" y="228" width="300" height="252" rx="12"/>
+    <text class="lane-title" x="36" y="252">Target, one of</text>
+  </g>
+  <g class="node"><rect x="36" y="266" width="268" height="56" rx="12"/><text x="170" y="284">Container Instances</text><text class="sub" x="170" y="305">resource principal</text></g>
+  <g class="node"><rect x="36" y="336" width="268" height="56" rx="12"/><text x="170" y="354">OKE</text><text class="sub" x="170" y="375">workload or instance principal</text></g>
+  <g class="node"><rect x="36" y="406" width="268" height="56" rx="12"/><text x="170" y="424">Functions</text><text class="sub" x="170" y="445">resource principal</text></g>
+
+  <!-- the image: entrypoint, then the server -->
+  <path class="edge" marker-end="url(#ah)" d="M320,354 L368,354"/>
+  <g class="node"><rect x="370" y="326" width="200" height="56" rx="12"/><text x="470" y="344">AgentServer</text><text class="sub" x="470" y="365">bearer key required</text></g>
+
+  <!-- entrypoint.py: <VAR>_SECRET_OCID from Vault with the target's principal, before the server starts -->
+  <path class="edge" marker-end="url(#ah)" d="M470,382 L470,418"/>
+  <g class="store"><path d="M440,424 C440,416 500,416 500,424 L500,458 C500,466 440,466 440,458 Z M440,424 C440,432 500,432 500,424"/></g>
+  <rect class="label-bg" x="508" y="432" width="96" height="20" rx="4"/>
+  <text class="label" x="556" y="442">OCI Vault</text>
+  <text class="note" x="470" y="504">The entrypoint reads each secret before the server starts.</text>
+
+  <!-- agent-environment/main.tf: each service only when the values file names it -->
+  <g class="lane">
+    <rect x="620" y="228" width="320" height="252" rx="12"/>
+    <text class="lane-title" x="636" y="252">Managed services, as named</text>
+  </g>
+  <path class="edge" marker-end="url(#ah)" d="M570,354 L618,354"/>
+  <g class="node"><rect x="636" y="264" width="288" height="46" rx="12"/><text x="780" y="279">Oracle AI Database</text><text class="sub" x="780" y="298">checkpointer</text></g>
+  <g class="node"><rect x="636" y="318" width="288" height="46" rx="12"/><text x="780" y="333">OCI Cache</text><text class="sub" x="780" y="352">hot threads, rate limits</text></g>
+  <g class="node"><rect x="636" y="372" width="288" height="46" rx="12"/><text x="780" y="387">Object Storage</text><text class="sub" x="780" y="406">checkpoints, audit anchors</text></g>
+  <g class="node"><rect x="636" y="426" width="288" height="46" rx="12"/><text x="780" y="441">OCI APM</text><text class="sub" x="780" y="460">traces over OTLP</text></g>
+</svg>

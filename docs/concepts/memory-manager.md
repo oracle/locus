@@ -18,6 +18,8 @@ on every agent invocation:
 | `on_session_start` | Before the first model call | Retrieve stored memories → inject into system prompt |
 | `on_session_end` | After the agent stops | Extract durable facts from the conversation → persist to store |
 
+{{ locus_diagram memory-manager-lifecycle }}
+
 The result: a support agent accumulates standing rules, pricing
 exceptions, and customer preferences across cases — without the
 context window ever filling up with raw history.
