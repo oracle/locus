@@ -66,6 +66,12 @@ class TenancyAuth:
         """
         raise NotImplementedError
 
+    def sdk_arguments(self) -> dict[str, Any]:
+        """The ``profile_name`` / ``auth_type`` arguments the SDK-client-based classes take."""
+        raise TenancyConfigError(
+            f"{type(self).__name__} cannot build this resource yet; use a profile or a principal"
+        )
+
     def model_arguments(self) -> dict[str, Any]:
         """The authentication arguments an OCI model class takes for this identity."""
         raise TenancyConfigError(
@@ -121,6 +127,14 @@ class ProfileAuth(TenancyAuth):
 
     def model_arguments(self) -> dict[str, Any]:
         return {"profile": self.profile, "config_file": self.config_file}
+
+    def sdk_arguments(self) -> dict[str, Any]:
+        session = bool(self._section().get("security_token_file"))
+        return {
+            "profile_name": self.profile,
+            "config_file": self.config_file,
+            "auth_type": "security_token" if session else "api_key",
+        }
 
     def tenancy_id(self) -> str | None:
         value = self._section().get("tenancy")
@@ -202,6 +216,9 @@ class InstancePrincipalAuth(TenancyAuth):
     def model_arguments(self) -> dict[str, Any]:
         return {"auth_type": "instance_principal"}
 
+    def sdk_arguments(self) -> dict[str, Any]:
+        return {"auth_type": "instance_principal"}
+
 
 @dataclass(frozen=True)
 class ResourcePrincipalAuth(TenancyAuth):
@@ -225,6 +242,9 @@ class ResourcePrincipalAuth(TenancyAuth):
         return "oke_workload_identity" if self.oke_workload_identity else "resource_principal"
 
     def model_arguments(self) -> dict[str, Any]:
+        return {"auth_type": self._kind()}
+
+    def sdk_arguments(self) -> dict[str, Any]:
         return {"auth_type": self._kind()}
 
     def sdk_config(self, region: str | None = None) -> tuple[dict[str, Any], Any]:

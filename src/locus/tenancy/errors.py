@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 
-__all__ = ["TenancyConfigError", "TenancyError", "UnknownTenancyError"]
+__all__ = ["TenancyConfigError", "TenancyError", "TenancyMismatchError", "UnknownTenancyError"]
 
 
 class TenancyError(Exception):
@@ -23,3 +23,7 @@ class UnknownTenancyError(TenancyError, KeyError):
 
     def __str__(self) -> str:
         return str(self.args[0]) if self.args else ""
+
+
+class TenancyMismatchError(TenancyError):
+    """A resource of one tenancy was used, or a tenancy entered, while another was active."""

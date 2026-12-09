@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
 from locus.tenancy.auth import TenancyAuth
+from locus.tenancy.context import activate, bind_to_tenancy
 from locus.tenancy.errors import TenancyConfigError
 
 
@@ -149,7 +151,33 @@ class Tenancy:
             )
         if self.genai_project and api == "responses":
             kwargs.setdefault("project_ocid", self.genai_project)
-        return classes[api](model, **bound, **kwargs)
+        cls = bind_to_tenancy(classes[api], self.name, ("complete", "stream"))
+        return cls(model, **bound, **kwargs)
+
+    def embedder(self, model: str = "cohere.embed-v4.0", **kwargs: Any) -> Any:
+        """An :class:`~locus.rag.embeddings.oci.OCIEmbeddings` of this tenancy."""
+        from locus.rag.embeddings.oci import OCIEmbeddings
+
+        bound = {
+            **self.auth.sdk_arguments(),
+            "compartment_id": self.resolved_compartment(),
+            "service_endpoint": (
+                f"https://inference.generativeai.{self.resolved_genai_region()}.oci.oraclecloud.com"
+            ),
+        }
+        clash = sorted(bound.keys() & kwargs.keys())
+        if clash:
+            raise TenancyConfigError(
+                f"tenancy {self.name!r}: {', '.join(clash)} come from the tenancy, not from arguments"
+            )
+        cls = bind_to_tenancy(
+            OCIEmbeddings, self.name, ("embed", "embed_batch", "embed_query", "embed_documents")
+        )
+        return cls(model_id=model, **bound, **kwargs)
+
+    def active(self) -> AbstractContextManager[Tenancy]:
+        """Run a block in this tenancy: ``with tenancy.active(): ...``."""
+        return activate(self)
 
     def matches(self, **labels: str) -> bool:
         """Whether every given label has the given value on this tenancy."""

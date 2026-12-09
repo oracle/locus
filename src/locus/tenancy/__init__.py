@@ -33,7 +33,19 @@ from locus.tenancy.auth import (
     ResourcePrincipalAuth,
     TenancyAuth,
 )
-from locus.tenancy.errors import TenancyConfigError, TenancyError, UnknownTenancyError
+from locus.tenancy.context import current_tenancy, tenancy_of
+from locus.tenancy.errors import (
+    TenancyConfigError,
+    TenancyError,
+    TenancyMismatchError,
+    UnknownTenancyError,
+)
+from locus.tenancy.execution import (
+    TenancyResult,
+    TenancyResults,
+    TenancyRunError,
+    across_tenancies,
+)
 from locus.tenancy.registry import TenancyRegistry
 from locus.tenancy.tenancy import Tenancy, check_tenancy_name
 
@@ -47,7 +59,14 @@ __all__ = [
     "TenancyAuth",
     "TenancyConfigError",
     "TenancyError",
+    "TenancyMismatchError",
+    "TenancyResult",
+    "TenancyResults",
+    "TenancyRunError",
     "TenancyRegistry",
     "UnknownTenancyError",
+    "across_tenancies",
     "check_tenancy_name",
+    "current_tenancy",
+    "tenancy_of",
 ]
