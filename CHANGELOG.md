@@ -8,6 +8,8 @@ policy.
 
 ## [Unreleased]
 
+## [6.9.0] - 2026-12-10
+
 ### Added
 
 - **`locus.tenancy`: an OCI tenancy as a first-class object.** `Tenancy` names
