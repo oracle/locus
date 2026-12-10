@@ -166,6 +166,7 @@ agent = Agent(
         TelemetryHook(
             record_arguments=False,    # set True to attach tool args to spans
             record_results=False,      # set True for results (watch PII)
+            record_messages=False,     # set True for the run's prompt and answer (watch PII)
         ),
     ],
 )
@@ -179,7 +180,7 @@ without a mapping layer:
 
 | Span | Kind | One per | Attributes |
 |---|---|---|---|
-| `invoke_agent <name>` (`invoke_agent` when the agent has no name) | INTERNAL | `agent.run(...)`, `arun`, `run_sync` | `gen_ai.operation.name=invoke_agent`, `gen_ai.agent.name`, `gen_ai.agent.id`, `gen_ai.request.model`, `gen_ai.conversation.id` (the `thread_id`), `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens` (run totals), `error.type` when the run failed; `locus.run_id`, `locus.iterations`, `locus.inference_calls`, `locus.tool_calls`, `locus.confidence` |
+| `invoke_agent <name>` (`invoke_agent` when the agent has no name) | INTERNAL | `agent.run(...)`, `arun`, `run_sync` | `gen_ai.operation.name=invoke_agent`, `gen_ai.agent.name`, `gen_ai.agent.id`, `gen_ai.request.model`, `gen_ai.conversation.id` (the `thread_id`), `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens` (run totals), `error.type` when the run failed; `locus.run_id`, `locus.iterations`, `locus.inference_calls`, `locus.tool_calls`, `locus.confidence`; `gen_ai.input.messages` / `gen_ai.output.messages` (the prompt and the final answer) only with `record_messages` |
 | `locus.iteration` | INTERNAL | ReAct iteration (the SDK's own span; the conventions have no iteration) | `locus.iteration` (the index), `locus.confidence`, `locus.messages` |
 | `chat <model>` | CLIENT | model call | `gen_ai.operation.name=chat`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.conversation.id`, `gen_ai.usage.input_tokens` / `output_tokens` (and `gen_ai.usage.cache_read.input_tokens` / `cache_write.input_tokens` when the provider reports them), `gen_ai.response.finish_reasons`, `gen_ai.response.id` (server-stateful transports), `server.address` / `server.port` (the endpoint host), `error.type` when the call never returned |
 | `execute_tool <tool>` | INTERNAL | tool call | `gen_ai.operation.name=execute_tool`, `gen_ai.tool.name`, `gen_ai.tool.call.id`, `gen_ai.tool.type=function`, `gen_ai.tool.description`, `gen_ai.agent.name`, `gen_ai.conversation.id`, `error.type` on failure; `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result` only with `record_arguments` / `record_results` |
@@ -526,11 +527,14 @@ Any other OTLP backend — Honeycomb, Grafana Cloud, an OpenTelemetry
 Collector in front of anything — is the same two variables, plus
 `OTEL_EXPORTER_OTLP_HEADERS` for its credentials.
 
-## PII and tool arguments
+## PII, tool arguments and messages
 
-`record_arguments=True` and `record_results=True` are off by default
-because tool args and results often contain sensitive input — order
-records, account identifiers, untrusted user input. Turn them on
+`record_arguments=True`, `record_results=True` and `record_messages=True`
+are off by default because tool args, results, prompts and answers often
+contain sensitive input — order records, account identifiers, untrusted
+user input. `record_messages` puts the run's prompt and final answer on the
+`invoke_agent` span; MLflow and Opik then show them as the
+trace's input and output. Each payload is cut to 4,000 characters. Turn them on
 selectively, and only after you've verified your tracing backend has
 appropriate retention and access controls. For PII redaction *inside*
 the agent before anything leaves, see [Safety](safety.md).

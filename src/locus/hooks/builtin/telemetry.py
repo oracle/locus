@@ -136,6 +136,32 @@ def _preview(value: Any, limit: int = _PAYLOAD_LIMIT) -> str:
     return text[:limit]
 
 
+def _text_messages(role: str, text: str | None, **extra: Any) -> str | None:
+    """One-message ``gen_ai.*.messages`` value for ``text``, or ``None`` without text.
+
+    The conventions' message shape: a JSON array of ``{"role", "parts"}``
+    objects, each part ``{"type": "text", "content": ...}``. The text is cut
+    to the opt-in payload limit.
+    """
+    if not text:
+        return None
+    message: dict[str, Any] = {
+        "role": role,
+        "parts": [{"type": "text", "content": text[:_PAYLOAD_LIMIT]}],
+    }
+    message.update(extra)
+    return json.dumps([message], ensure_ascii=False)
+
+
+def _final_answer(state: Any) -> str | None:
+    """The run's answer: the content of the last assistant message, if any."""
+    for message in reversed(getattr(state, "messages", ()) or ()):
+        if getattr(message, "role", None) == "assistant" and getattr(message, "content", None):
+            content: str = message.content
+            return content
+    return None
+
+
 def _attrs(**pairs: Any) -> dict[str, Any]:
     """Attribute dict without the ``None`` values OpenTelemetry would drop with a warning."""
     return {k: v for k, v in pairs.items() if v is not None}
@@ -271,6 +297,7 @@ class TelemetryHook(HookProvider):
         model: Any = None,
         provider_name: str | None = None,
         agent_name: str | None = None,
+        record_messages: bool = False,
     ) -> None:
         """Initialize telemetry hook.
 
@@ -297,6 +324,11 @@ class TelemetryHook(HookProvider):
                 custom ``base_url``).
             agent_name: ``gen_ai.agent.name``. Defaults to the agent's
                 configured name or id.
+            record_messages: Record the run's prompt and final answer on the
+                ``invoke_agent`` span, as ``gen_ai.input.messages`` and
+                ``gen_ai.output.messages`` (GenAI conventions only). Backends
+                such as MLflow show them as the trace's input and output. Off
+                by default: prompts and answers can contain personal data.
 
         Raises:
             ImportError: If OpenTelemetry is not installed
@@ -313,6 +345,7 @@ class TelemetryHook(HookProvider):
         self._meter = metrics.get_meter(meter_name)
         self._record_arguments = record_arguments
         self._record_results = record_results
+        self._record_messages = record_messages
         self._priority = priority
 
         self._explicit_model = model is not None
@@ -689,6 +722,9 @@ class TelemetryHook(HookProvider):
                         "locus.run_id": state.run_id,
                         "locus.prompt_length": len(prompt),
                         "locus.max_iterations": state.max_iterations,
+                        sc.GEN_AI_INPUT_MESSAGES: _text_messages("user", prompt)
+                        if self._record_messages
+                        else None,
                     }
                 ),
             )
@@ -775,6 +811,11 @@ class TelemetryHook(HookProvider):
                         "locus.errors": len(errors),
                         "locus.confidence": state.confidence
                         if isinstance(state.confidence, (int, float))
+                        else None,
+                        sc.GEN_AI_OUTPUT_MESSAGES: _text_messages(
+                            "assistant", _final_answer(state), finish_reason="stop"
+                        )
+                        if self._record_messages and success
                         else None,
                     }
                 )
