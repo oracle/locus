@@ -1186,3 +1186,94 @@ class TestSemconvEdges:
             "is not an invoke_agent span" in p
             for p in sc.validate_spans([lone], require_usage=False)
         )
+
+
+class TestRecordMessages:
+    @staticmethod
+    async def _run_agent(scope: str, **hook_kwargs: Any) -> Any:
+        from locus.agent import Agent
+        from locus.testing import ScriptedModel, text, tool_call
+        from locus.tools import tool
+
+        @tool
+        def lookup_order(order_id: str) -> str:
+            """Look up an order's shipping status."""
+            return f"{order_id}: delivered"
+
+        agent = Agent(
+            model=ScriptedModel(
+                [tool_call("lookup_order", order_id="CS-1042"), text("CS-1042 was delivered.")]
+            ),
+            tools=[lookup_order],
+            hooks=[TelemetryHook(tracer_name=scope, **hook_kwargs)],
+            reflexion=False,
+            grounding=False,
+        )
+        await agent.arun("Where is CS-1042?", thread_id="ticket-1042")
+
+    async def test_prompt_and_answer_on_the_agent_span(self, exporter: Any) -> None:
+        import json
+
+        scope = "locus.semconv.test-record-messages"
+        await self._run_agent(scope, record_messages=True)
+
+        spans = _spans(exporter, scope)
+        assert sc.validate_spans(spans) == []
+        root = next(s for s in spans if s.name == "invoke_agent")
+        assert json.loads(root.attributes[sc.GEN_AI_INPUT_MESSAGES]) == [
+            {"role": "user", "parts": [{"type": "text", "content": "Where is CS-1042?"}]}
+        ]
+        assert json.loads(root.attributes[sc.GEN_AI_OUTPUT_MESSAGES]) == [
+            {
+                "role": "assistant",
+                "parts": [{"type": "text", "content": "CS-1042 was delivered."}],
+                "finish_reason": "stop",
+            }
+        ]
+        others = [s for s in spans if s is not root]
+        assert all(sc.GEN_AI_INPUT_MESSAGES not in s.attributes for s in others)
+
+    async def test_off_by_default(self, exporter: Any) -> None:
+        scope = "locus.semconv.test-record-messages-off"
+        await self._run_agent(scope)
+
+        root = next(s for s in _spans(exporter, scope) if s.name == "invoke_agent")
+        assert sc.GEN_AI_INPUT_MESSAGES not in root.attributes
+        assert sc.GEN_AI_OUTPUT_MESSAGES not in root.attributes
+
+    async def test_failed_run_records_no_answer(self, exporter: Any) -> None:
+        from locus.core.messages import Message
+
+        scope = "locus.semconv.test-record-messages-failed"
+        hook = TelemetryHook(tracer_name=scope, record_messages=True)
+        state = _state(messages=[Message.assistant("partial")])
+        await hook.on_before_invocation("Q?", state)
+        await hook.on_after_invocation(state, success=False)
+
+        root = _spans(exporter, scope)[0]
+        assert sc.GEN_AI_INPUT_MESSAGES in root.attributes
+        assert sc.GEN_AI_OUTPUT_MESSAGES not in root.attributes
+
+    async def test_long_prompt_is_cut_to_the_payload_limit(self, exporter: Any) -> None:
+        import json
+
+        scope = "locus.semconv.test-record-messages-long"
+        hook = TelemetryHook(tracer_name=scope, record_messages=True)
+        state = _state()
+        await hook.on_before_invocation("x" * 10_000, state)
+        await hook.on_after_invocation(state, success=True)
+
+        root = _spans(exporter, scope)[0]
+        content = json.loads(root.attributes[sc.GEN_AI_INPUT_MESSAGES])[0]["parts"][0]["content"]
+        assert len(content) == telemetry_mod._PAYLOAD_LIMIT
+        assert sc.GEN_AI_OUTPUT_MESSAGES not in root.attributes  # no assistant message
+
+    async def test_legacy_conventions_ignore_it(self, exporter: Any) -> None:
+        scope = "locus.semconv.test-record-messages-legacy"
+        hook = TelemetryHook(tracer_name=scope, semconv="locus-legacy", record_messages=True)
+        state = _state()
+        await hook.on_before_invocation("Q?", state)
+        await hook.on_after_invocation(state, success=True)
+
+        root = _spans(exporter, scope)[0]
+        assert not any(k.startswith("gen_ai.") for k in root.attributes)

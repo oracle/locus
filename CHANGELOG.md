@@ -17,6 +17,14 @@ policy.
   getting a 401. Every other route, `/extendedAgentCard` included, still
   requires the token. The default is unchanged: with `api_key` set, the card
   is behind the token too.
+- **`TelemetryHook(record_messages=True)` records the run's prompt and final
+  answer** on the `invoke_agent` span, as the GenAI conventions'
+  `gen_ai.input.messages` and `gen_ai.output.messages`, each cut to 4,000
+  characters. Backends that read them, MLflow among them, show the trace's
+  input and output instead of empty columns. Off by default, like
+  `record_arguments` and `record_results`: prompts and answers can carry
+  personal data. A failed run records no answer, and the legacy conventions
+  ignore the option.
 
 ## [6.8.6] - 2026-12-07
 
