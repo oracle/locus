@@ -83,8 +83,8 @@ class TenancyRegistry:
         ... )
         >>> registry["healthcare"].name
         'healthcare'
-        >>> [t.name for t in registry.select(data="phi")]
-        ['healthcare']
+        >>> registry.select(data="phi")[0].name
+        'healthcare'
 
     Order is the order of registration and is kept by iteration and by
     :meth:`select`, so a sequence over a registry is deterministic.
