@@ -1,6 +1,6 @@
 ---
 title: "Multi-tenancy on OCI: one agent across tenancies"
-description: "Run multi-tenant AI agents on Oracle Cloud: name each OCI tenancy once, build models and clients signed for it, run the same work across tenancies in parallel, and stop work in one tenancy from using another's resources."
+description: "Run multi-tenant AI agents on Oracle Cloud: name each OCI tenancy once, run the same work across tenancies in parallel, and keep each tenancy's resources apart."
 ---
 
 # Multi-tenancy on OCI
