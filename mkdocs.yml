@@ -212,6 +212,7 @@ nav:
     - DeepAgent: concepts/deepagent.md
     - Production-readiness: concepts/multi-agent/production.md
   - Oracle Database 26ai: concepts/oracle-26ai.md
+  - Multi-tenancy on OCI: concepts/tenancy.md
   - Agents:
     - State: concepts/state.md
     - Prompts: concepts/prompts.md
@@ -420,6 +421,7 @@ nav:
   - Reasoning: api/reasoning.md
   - RAG: api/rag.md
   - Memory: api/memory.md
+  - Tenancy: api/tenancy.md
   - Checkpointers: api/checkpointers.md
   - Models: api/models.md
   - Capability providers: api/providers.md

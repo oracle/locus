@@ -21,6 +21,15 @@ policy.
   and `tenancy.client(...)` any OCI SDK client signed for it.
   This is the account boundary, not the application-level tenant of
   `PgCheckpointer(tenant=)`.
+- **`across_tenancies()` runs the same work once per tenancy, and a resource
+  of one tenancy refuses to run in another.** The work runs with its tenancy
+  active, in parallel or one after another, and each tenancy returns a
+  `TenancyResult` (`ok`, `failed` or `skipped`), so one tenancy's failure
+  never stops the others. A model or embedder built by `tenancy.model()` or
+  `tenancy.embedder()` is bound to its tenancy: called while another tenancy
+  is active it raises `TenancyMismatchError` before any request is made.
+  `current_tenancy()` names the tenancy the work runs in. New concept page
+  [Multi-tenancy on OCI](docs/concepts/tenancy.md) and API reference.
 - **`A2AServer(public_card=True)` serves the Agent Card without the bearer
   token**, at `/.well-known/agent-card.json` and the `/agent-card` alias, so a
   peer that reads the card before it authenticates, as the A2A Python SDK's
