@@ -25,13 +25,13 @@ MAP_FILE = Path(__file__).with_name("redirects.txt")
 def read_redirects(text: str) -> dict[str, str]:
     """Parse ``old new`` lines; blank lines and ``#`` comments are skipped."""
     redirects: dict[str, str] = {}
-    for number, line in enumerate(text.splitlines(), start=1):
-        line = line.split("#", 1)[0].strip()
-        if not line:
+    for number, raw in enumerate(text.splitlines(), start=1):
+        entry = raw.split("#", 1)[0].strip()
+        if not entry:
             continue
-        parts = line.split()
+        parts = entry.split()
         if len(parts) != 2:
-            raise PluginError(f"redirects.txt line {number}: expected 'old new', got {line!r}")
+            raise PluginError(f"redirects.txt line {number}: expected 'old new', got {entry!r}")
         old, new = parts
         if old in redirects:
             raise PluginError(f"redirects.txt line {number}: {old} is listed twice")
