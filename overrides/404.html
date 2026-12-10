@@ -1,0 +1,24 @@
+{% extends "main.html" %}
+
+{#
+  The not-found page. Material's default is a bare heading; a reader who
+  followed a stale link gets the places most pages were moved under, and the
+  search box. Links are root-relative: this page is served for any path.
+#}
+{% block content %}
+  <div class="locus-404">
+    <h1>Page not found</h1>
+    <p>
+      Nothing lives at this address. The page may have moved; search for it
+      above, or start from one of these.
+    </p>
+    <ul class="locus-404__links">
+      <li><a href="/how-to/quickstart/">Quickstart</a><span>Install the SDK and run a first agent</span></li>
+      <li><a href="/concepts/">Concepts</a><span>How agents, tools, memory and the control layer fit together</span></li>
+      <li><a href="/use-cases/">Use cases</a><span>What to build, with the code for each</span></li>
+      <li><a href="/notebooks/">Examples</a><span>Runnable Python files, one per topic</span></li>
+      <li><a href="/api/">API reference</a><span>Signatures and docstrings</span></li>
+    </ul>
+    <p><a class="md-button" href="/">Home</a></p>
+  </div>
+{% endblock %}
