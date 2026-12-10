@@ -2,7 +2,7 @@
 hide:
   - navigation
   - toc
-description: "Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK. One Agent class, eight ways to combine agents, Oracle Cloud underneath: OCI Generative AI, Oracle Database 26ai, OCI GenAI Sandboxes, an admission gate in front of every consequential action."
+description: "Oracle's open-source Python SDK for multi-agent workflows: one Agent class, eight ways to combine agents, OCI Generative AI, an admission gate on every action."
 ---
 
 <div class="locus-hero" markdown>

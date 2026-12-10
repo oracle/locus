@@ -9,6 +9,9 @@ function: do A, then B, then C — with optional fan-out and merge.
 
 {{ locus_diagram composition }}
 
+!!! tip "Coming from CrewAI"
+    [Coming from CrewAI](../../how-to/coming-from-crewai.md) maps agents, tasks, sequential and hierarchical crews and Flows to the SDK, with one crew written both ways.
+
 ## What it is
 
 Three `BaseModel`-shaped pipeline classes, each wrapping one or more agents:
