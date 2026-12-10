@@ -26,6 +26,8 @@ The two words mean different things in the SDK.
 - A **tenancy** is the OCI account: the identity that signs a request, the region and the compartment. It is what this page is about.
 - A **tenant** is a customer inside one database, as in `PgCheckpointer(tenant=...)`, `PgMemory` and `TenantDecisionRouter`.
 
+{{ locus_diagram tenancy-or-tenant }}
+
 A tenancy may hold many tenants. Use a tenancy when customers must not share an account, and a tenant when they share one and are kept apart by a key.
 
 ## Name a tenancy
@@ -54,6 +56,8 @@ registry = TenancyRegistry(
 
 europe = registry["europe"]
 ```
+
+{{ locus_diagram tenancy-anatomy }}
 
 Four identities are supported.
 
