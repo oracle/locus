@@ -76,6 +76,8 @@ hooks:
 - hooks/inline_code_breaks.py
 # After build_metadata so the Markdown twins carry the expanded build facts.
 - hooks/llms_txt.py
+# Old URLs (renumbered notebooks, tutorials/) to their pages; kept out of the sitemap.
+- hooks/redirects.py
 
 extra_css:
 - stylesheets/locus.css
