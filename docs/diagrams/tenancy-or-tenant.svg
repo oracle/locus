@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Tenancy and tenant, per docs/concepts/tenancy.md.
+    tenancy   the OCI account: identity, region, compartment (locus.tenancy)
+    tenant    a customer inside one database of it, kept apart by a key
+              (PgCheckpointer(tenant=...), PgMemory, TenantDecisionRouter)
+  Styled by the .tl-dia classes in docs/stylesheets/locus.css; see docs/diagrams/README.md.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 236" role="img" aria-labelledby="title desc">
+  <title id="title">A tenancy holds tenants</title>
+  <desc id="desc">Two tenancies side by side. Each is an OCI account with its own identity, region and compartment. Inside each, one database holds several tenants, customers kept apart by a key. A tenancy separates accounts; a tenant separates customers inside one account.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+  <g class="lane"><rect x="24" y="16" width="324" height="164" rx="12"/><text class="lane-title" x="36" y="36">TENANCY · AMERICAS</text></g>
+  <g class="node"><rect x="44" y="46" width="284" height="48" rx="12"/><text x="186" y="60">The account</text><text class="sub" x="186" y="81">identity · region · compartment</text></g>
+  <rect class="label-bg on-lane" x="68" y="104" width="236" height="20" rx="4"/>
+  <text class="label" x="186" y="114">one database · kept apart by a key</text>
+  <g class="node optional"><rect x="44" y="132" width="84" height="34" rx="12"/><text x="86" y="153">tenant a</text></g>
+  <g class="node optional"><rect x="144" y="132" width="84" height="34" rx="12"/><text x="186" y="153">tenant b</text></g>
+  <g class="node optional"><rect x="244" y="132" width="84" height="34" rx="12"/><text x="286" y="153">tenant c</text></g>
+  <g class="lane"><rect x="372" y="16" width="324" height="164" rx="12"/><text class="lane-title" x="384" y="36">TENANCY · EUROPE</text></g>
+  <g class="node"><rect x="392" y="46" width="284" height="48" rx="12"/><text x="534" y="60">The account</text><text class="sub" x="534" y="81">identity · region · compartment</text></g>
+  <rect class="label-bg on-lane" x="416" y="104" width="236" height="20" rx="4"/>
+  <text class="label" x="534" y="114">one database · kept apart by a key</text>
+  <g class="node optional"><rect x="392" y="132" width="84" height="34" rx="12"/><text x="434" y="153">tenant a</text></g>
+  <g class="node optional"><rect x="492" y="132" width="84" height="34" rx="12"/><text x="534" y="153">tenant b</text></g>
+  <g class="node optional"><rect x="592" y="132" width="84" height="34" rx="12"/><text x="634" y="153">tenant c</text></g>
+  <text class="note" x="360" y="206">A tenancy is the OCI account. A tenant is a customer inside one database of it.</text>
+  <text class="note" x="360" y="224">locus.tenancy keeps accounts apart; PgCheckpointer(tenant=...) keeps customers apart.</text>
+</svg>

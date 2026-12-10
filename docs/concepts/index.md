@@ -133,6 +133,7 @@ in one table.
     or any OpenAI-compatible server, switched without code changes.
 
     [OCI Generative AI](providers/oci.md) ·
+    [Multi-tenancy on OCI](tenancy.md) ·
     [OCI Responses API](oci-responses.md) ·
     [OpenAI](providers/openai.md) ·
     [Anthropic](providers/anthropic.md) ·

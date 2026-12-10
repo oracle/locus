@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Work across OCI tenancies, per docs/concepts/tenancy.md and src/locus/tenancy.
+    across_tenancies(work, tenancies)   runs work(tenancy) once per tenancy, each call with that
+                                        tenancy active (context.activate); parallel by default
+    tenancy.model() / embedder()        bound to the tenancy (context.bind_to_tenancy): a call while
+                                        another tenancy is active raises TenancyMismatchError
+                                        before any work is done
+    TenancyResults                      one TenancyResult per tenancy: ok, failed or skipped;
+                                        a failure in one never stops the others (on_error="collect")
+  Styled by the .tl-dia classes in docs/stylesheets/locus.css; see docs/diagrams/README.md.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 396" role="img" aria-labelledby="title desc">
+  <title id="title">The same work, once in each OCI tenancy</title>
+  <desc id="desc">The caller stands outside every tenancy and calls across_tenancies with the work and the tenancies. The work runs once in each tenancy, at the same time, with that tenancy active. Inside a tenancy, the work uses that tenancy's model, signed with its identity for its own region. If the work in one tenancy calls the model of another, the call is denied before it reaches the network. Each tenancy returns one result, ok, failed or skipped, and only those results cross back to the caller.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+  <g class="lane"><rect x="24" y="100" width="306" height="164" rx="12"/><text class="lane-title" x="36" y="120">AMERICAS</text></g>
+  <g class="lane"><rect x="390" y="100" width="306" height="164" rx="12"/><text class="lane-title" x="402" y="120">EUROPE</text></g>
+  <path class="edge" marker-end="url(#ah)" d="M240,56 L177,56 L177,130"/>
+  <path class="edge" marker-end="url(#ah)" d="M480,56 L543,56 L543,130"/>
+  <path class="edge" marker-end="url(#ah)" d="M177,182 L177,200"/>
+  <path class="edge" marker-end="url(#ah)" d="M543,182 L543,200"/>
+  <path class="edge deny" marker-end="url(#ah)" d="M294,156 L360,156 L360,226 L426,226"/>
+  <rect class="label-bg" x="336" y="181" width="48" height="20" rx="4"/>
+  <text class="label" x="360" y="191">deny</text>
+  <path class="edge" marker-end="url(#ah)" d="M177,252 L177,318 L282,318"/>
+  <path class="edge" marker-end="url(#ah)" d="M543,252 L543,318 L438,318"/>
+  <rect class="label-bg" x="145" y="276" width="64" height="20" rx="4"/>
+  <text class="label" x="177" y="286">result</text>
+  <rect class="label-bg" x="511" y="276" width="64" height="20" rx="4"/>
+  <text class="label" x="543" y="286">result</text>
+  <g class="node primary"><rect x="240" y="28" width="240" height="56" rx="12"/><text x="360" y="46">across_tenancies()</text><text class="sub" x="360" y="67">the caller, outside every tenancy</text></g>
+  <g class="node"><rect x="60" y="130" width="234" height="52" rx="12"/><text x="177" y="146">work(americas)</text><text class="sub" x="177" y="167">americas is active</text></g>
+  <g class="node"><rect x="426" y="130" width="234" height="52" rx="12"/><text x="543" y="146">work(europe)</text><text class="sub" x="543" y="167">europe is active</text></g>
+  <g class="node"><rect x="60" y="200" width="234" height="52" rx="12"/><text x="177" y="216">americas.model()</text><text class="sub" x="177" y="237">its identity · its region</text></g>
+  <g class="node"><rect x="426" y="200" width="234" height="52" rx="12"/><text x="543" y="216">europe.model()</text><text class="sub" x="543" y="237">its identity · its region</text></g>
+  <g class="node end"><rect x="284" y="298" width="152" height="40" rx="20"/><text x="360" y="322">TenancyResults</text></g>
+  <text class="note" x="360" y="364">One result per tenancy: ok, failed or skipped. One tenancy's failure does not stop the others.</text>
+  <text class="note" x="360" y="382">A model of one tenancy, called while another is active, is refused before it reaches the network.</text>
+</svg>

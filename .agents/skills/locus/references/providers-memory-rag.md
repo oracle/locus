@@ -178,6 +178,50 @@ agent = Agent(model=chain, model_retry=ModelRetryConfig(max_retries=4))
 
 Non-LLM capabilities are protocols with one or two async methods, auto-registered as tools when set on the agent: `web_search=` (`BaseWebSearchProvider`, `OpenAISearchPreviewProvider(OpenAIModel(...))` in `locus.providers.web_search`), `web_fetch=` (`BaseWebFetchProvider`, `HTTPXWebFetcher()` in `locus.providers.web_fetch`), `image_generator=` (`BaseImageGenerationProvider`, `OpenAIImageProvider()` in `locus.providers.image`), `speech_provider=` (`BaseSpeechProvider`, `OpenAISpeechProvider()` in `locus.providers.speech`). Any object with the protocol's methods is accepted; the tools are named `web_search`, `web_fetch`, `generate_image`, `speak`, `transcribe`. The methods and their return models, all importable from `locus.providers`: `search(query, *, max_results=5)` returns `list[SearchResult]`; `fetch(url, *, max_chars=50_000, keep_html=False)` a `WebPage` (`url`, `status`, `title`, `text`, `html`, `truncated`); `generate(prompt, *, size="1024x1024", n=1)` a `list[ImageResult]` (`prompt`, `url`, `b64_png`, `revised_prompt`); `speak(text, *, voice=None)` a `SynthesizedAudio` (`text`, `audio_bytes`, `content_type`); `transcribe(audio_bytes, *, content_type="audio/mpeg")` a `SpeechTranscript` (`text`, `language`, `duration_seconds`). A speech provider declares `capabilities`, a frozenset of `"tts"` and `"stt"`. A provider of your own returns these models.
 
+## OCI tenancies (`locus.tenancy`)
+
+Use it when one process works in more than one OCI tenancy: a tenancy per customer, per region or per business unit. A *tenancy* is the OCI account; the *tenant* of `PgCheckpointer(tenant=...)` is a customer inside one database.
+
+```python
+import asyncio
+
+from locus import Agent
+from locus.tenancy import ProfileAuth, Tenancy, TenancyRegistry, across_tenancies
+
+registry = TenancyRegistry(
+    [
+        Tenancy("americas", ProfileAuth("AMERICAS"), genai_region="us-chicago-1", labels={"residency": "us"}),
+        Tenancy("europe", ProfileAuth("EUROPE"), genai_region="eu-frankfurt-1", labels={"residency": "eu"}),
+    ]
+)
+
+
+async def greet(tenancy: Tenancy) -> str:
+    agent = Agent(model=tenancy.model("openai.gpt-4.1"))
+    return (await asyncio.to_thread(agent.run_sync, f"Say hello from {tenancy.name}.")).message
+
+
+results = asyncio.run(across_tenancies(greet, registry))
+print(results.values())
+```
+
+| Name | What it is |
+|---|---|
+| `Tenancy(name, auth, *, region, genai_region, compartment_id, tenancy_id, genai_project, labels)` | One tenancy. `tenancy.model(id, api="chat" or "responses")`, `tenancy.embedder()`, `tenancy.client(OciClientClass)`, `with tenancy.active():` |
+| `TenancyAuth` | Base of the four identities: `ProfileAuth(profile, config_file)`, `ApiKeyAuth(tenancy, user, fingerprint, key_file=...)`, `InstancePrincipalAuth()`, `ResourcePrincipalAuth()`. A principal needs `compartment_id` on the tenancy |
+| `TenancyRegistry` | The tenancies by name: `registry["europe"]`, `registry.select(residency="eu")`, `TenancyRegistry.from_file("tenancies.toml")`, `from_mapping(...)`. The file names a key by `key_file` or `key_env` and never holds it |
+| `across_tenancies(work, tenancies, *, mode="parallel", max_concurrency=None, on_error="collect")` | Runs `await work(tenancy)` once per tenancy with that tenancy active. Returns `TenancyResults` |
+| `TenancyResults`, `TenancyResult` | One result per tenancy: `status` is `ok`, `failed` or `skipped`, with `value`, `error`, `seconds`. `results.ok`, `results.failed`, `results.values()`, `results.raise_for_failures()` raises `TenancyRunError` |
+| `current_tenancy()`, `tenancy_of(resource)` | The tenancy the work runs in; the tenancy a model or embedder was built for |
+| `check_tenancy_name(name)` | Validates a name: letters, digits, `.`, `_`, `-`, at most 128 |
+
+Rules that hold:
+
+- Region, compartment and credentials come from the tenancy or its identity, never from the process environment. A missing value raises `TenancyConfigError`; an unknown name raises `UnknownTenancyError`. Both are `TenancyError`.
+- A model or embedder from `tenancy.model()` or `tenancy.embedder()` is bound to its tenancy. Called while another tenancy is active it raises `TenancyMismatchError` before any request is made.
+- `across_tenancies` cannot be called inside an active tenancy, and one tenancy's failure never stops the others unless `on_error="stop"`.
+- `tenancy.model()` refuses `profile`, `auth_type`, `config_file`, `compartment_id` and `region`: they come from the tenancy.
+
 ## Memory and persistence (`locus.memory`)
 
 ### Checkpointers and `thread_id`
