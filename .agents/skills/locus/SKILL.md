@@ -50,7 +50,7 @@ person, or denied, and an `AuditTrail` whose chain the tests verify.
 | Anthropic | `pip install "locus-sdk[anthropic]"` | `anthropic:claude-sonnet-5-5` |
 | Oracle Database 26ai (checkpoints, memory, vectors) | `pip install "locus-sdk[oracledb]"` | |
 | Embeddings, vector stores, rerankers | `pip install "locus-sdk[rag]"` | |
-| HTTP server, MCP | `pip install "locus-sdk[server]"`, `"locus-sdk[mcp]"`; serving over MCP also needs `pip install fastmcp` | |
+| HTTP server, MCP | `pip install "locus-sdk[server]"`, `"locus-sdk[mcp]"` (the MCP client and what serving over MCP needs) | |
 | A sandbox for the coding harness | `"locus-sdk[oci-sandbox]"`, `"locus-sdk[oci-container]"`, `"locus-sdk[ssh]"`, `"locus-sdk[e2b]"`, `"locus-sdk[daytona]"`, `"locus-sdk[openshell]"` | |
 | Traces and metrics | `pip install "locus-sdk[telemetry]"` | |
 | The agent server on OCI | `pip install "locus-sdk[deploy]"` | |
@@ -408,8 +408,8 @@ The rest of the command line, each with `--help`:
 | a gated tool ran with `require_human_for` set | the action's labels did not carry the tag | label from the real arguments; assert `trail.records()[-1].payload["outcome"]` in a test |
 | `LocusWarning: OCI Responses: the endpoint reported Zero Data Retention ...` or `OCIResponsesZeroDataRetentionError` | the tenancy enforces Zero Data Retention; under the default `store="auto"` the model switched to the stateless path and the run completed | nothing; `store=False` on that tenancy skips the first stateful attempt |
 | `OCIToolsNeedResponsesError` | the OCI chat endpoint does not serve function tools for that model | build it on the Responses API: `get_model("oci:<id>", transport="responses")` or `OCIResponsesModel` |
-| `ValueError: Tool '<name>' is blocked by guardrails`, `Tool arguments blocked: ...` or `Input blocked by guardrails: ...` out of the run | `GuardrailsHook` refused a tool, an argument or the prompt; a refusal ends the run and stays on `hook.violations` | catch `ValueError` where the agent is called; allow a rule with `action_overrides` only when the person asks |
-| a tool result reads `REQUIRES APPROVAL: ...` and the run completes | `SteeringHook` answered `INTERRUPT`: it cancels the call and tells the model, and does not pause the run | to hold a call for a named person use `gate_tool` with `require_human_for` |
+| `GuardrailError: Tool '<name>' is blocked by guardrails`, `Tool arguments blocked: ...` or `Input blocked by guardrails: ...` out of the run | `GuardrailsHook` refused a tool, an argument or the prompt; a refusal ends the run and stays on `hook.violations` | catch `GuardrailError` (`locus.core.errors`; also a `ValueError`, with `rule`, `location`, `tool_name`) where the agent is called; allow a rule with `action_overrides` only when the person asks |
+| `run_sync` returns `stop_reason == "interrupted"` with a question as its message, or the stream ends on an `InterruptEvent` | a hook held a tool call for a person (`SteeringHook` answering `INTERRUPT`, a tool in `interrupt_tools`, any hook setting `event.interrupt`); the call has not run | `agent.resume("approve")` performs it, any other response declines it; `SteeringHook(on_interrupt="cancel")` skips the call with `REQUIRES APPROVAL: ...` and no pause; `gate_tool` with `require_human_for` records who approved |
 | a tool result reads `ToolCallIntegrityError: ... changed by <Hook> outside the re-sign API` | `tool_call_integrity` is on (the default) and a hook rewrote the arguments without re-signing | call `event.resign(by="<Hook>")` after the rewrite |
 
 ## Rules

@@ -35,7 +35,7 @@ Each table names the extra, what it enables, and the packages it adds.
 | `deploy` | `locus deploy`, which reads a YAML values file | `pyyaml` |
 | `functions` | `AgentServer` behind an OCI Function (the Fn FDK) | `fdk` |
 | `telemetry` | `TelemetryHook`: OpenTelemetry traces and metrics with the OTLP exporter | `opentelemetry-api`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp` |
-| `mcp` | MCP servers as tools | `mcp` |
+| `mcp` | MCP servers as tools (`MCPClient`), and your tools or agent served over MCP (`LocusMCPServer`, `locus mcp serve`) | `mcp`, `fastmcp` |
 
 ## Checkpoints, stores and long-term memory
 

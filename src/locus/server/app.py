@@ -472,7 +472,7 @@ class AgentServer:
             # Native async path: iterating agent.run() on the event loop
             # avoids the run_sync/future.result() trap that would block
             # uvicorn for the duration of the agent run (CWE-1088).
-            from locus.core.events import TerminateEvent, ToolCompleteEvent
+            from locus.core.events import InterruptEvent, TerminateEvent, ToolCompleteEvent
 
             final = ""
             iterations = 0
@@ -489,6 +489,11 @@ class AgentServer:
                 if isinstance(event, TerminateEvent):
                     final = event.final_message or final
                     stop_reason = event.reason or stop_reason
+                elif isinstance(event, InterruptEvent):
+                    # The run paused for a person: say so, with the question,
+                    # rather than report a finished run that said nothing.
+                    final = event.question
+                    stop_reason = "interrupted"
                 elif isinstance(event, ToolCompleteEvent):
                     tool_calls += 1
                 iterations += 1

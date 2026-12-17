@@ -28,6 +28,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from locus.core.events import (
+    InterruptEvent,
     TerminateEvent,
     ThinkEvent,
     ToolCompleteEvent,
@@ -238,6 +239,26 @@ class TestInvoke:
         assert body["tool_calls"] == 1
         # ``iterations`` counts every event yielded.
         assert body["iterations"] == 4
+
+    def test_invoke_reports_a_run_that_paused_for_a_person(self) -> None:
+        """A pause is not a finished run that said nothing: it is named, with the question."""
+        agent = _StubAgent(
+            events=[
+                _think("thinking"),
+                _tool_start("issue_refund"),
+                InterruptEvent(
+                    question="Approve the call to issue_refund?",
+                    options=["approve", "deny"],
+                    interrupt_id="t1",
+                ),
+            ]
+        )
+        server = AgentServer(agent=agent, allow_unauthenticated=True)
+        client = TestClient(server.app)
+        body = client.post("/invoke", json={"prompt": "refund it"}).json()
+        assert body["stop_reason"] == "interrupted"
+        assert body["success"] is False
+        assert body["message"] == "Approve the call to issue_refund?"
 
     def test_invoke_passes_metadata_to_agent(self) -> None:
         agent = _StubAgent(events=[_terminate()])

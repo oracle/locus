@@ -6,7 +6,7 @@ does:
 
 - **The agent and its tools:** a typed answer with a termination rule, a
   checkpointed conversation, a playbook with a custom hook, guardrails on
-  tool calls, a retrieval tool, tools published and consumed over MCP, a
+  tool calls, a hook that pauses the run for a person, a retrieval tool, tools published and consumed over MCP, a
   long run compacted to fit a small context window, a second model that
   takes over when the first is unwell.
 - **The control layer:** a gated tool and its audit trail, a hold a person
@@ -47,7 +47,8 @@ does:
 | `22-signed-audit-export` | an `AuditTrail` signed with `Ed25519Signer`, `export_jsonl`, `verify_jsonl` and `check_jsonl` against an anchored head, `locus audit verify` | |
 | `23-model-fallback` | `FallbackChain` over two models on doubles: failover on a rate limit, the circuit breaker, `FallbackEvent` and `chain.metrics` | |
 | `24-context-compaction` | `TieredCompaction` with `ClearToolResults` on a small window, `CompactionEvent`s from the stream, old tool results as stubs | |
-| `25-guardrails` | `GuardrailsHook` with a `GuardrailConfig`: an address redacted in a tool argument, a blocked tool and an injection pattern refused | |
+| `25-guardrails` | `GuardrailsHook` with a `GuardrailConfig`: an address redacted in a tool argument, a blocked tool and an injection pattern refused with a `GuardrailError` | |
+| `26-approval-pause` | `SteeringHook` with `interrupt_tools`: the run pauses before the tool runs, `resume("approve")` performs the held call, any other answer declines it | |
 
 ## Run them
 

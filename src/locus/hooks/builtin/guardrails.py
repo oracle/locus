@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+from locus.core.errors import GuardrailError
 from locus.hooks.provider import (
     AfterToolCallEvent,
     BeforeToolCallEvent,
@@ -181,6 +182,11 @@ class GuardrailsHook(HookProvider):
     - PII detection and redaction
     - Dangerous content blocking
     - Tool allowlist/blocklist enforcement
+
+    A rule whose action is to block stops the run: the hook raises
+    :class:`~locus.core.errors.GuardrailError` (also a ``ValueError``) out of
+    ``run`` / ``run_sync``, naming the rule, and the blocked tool body is
+    never called. Catch it where the run is started.
 
     Example:
         config = GuardrailConfig(
@@ -367,7 +373,8 @@ class GuardrailsHook(HookProvider):
             State, potentially with metadata about violations
 
         Raises:
-            ValueError: If prompt is blocked
+            GuardrailError: If the prompt is blocked. It is also a
+                ``ValueError``.
         """
         violations: list[GuardrailViolation] = []
 
@@ -391,8 +398,9 @@ class GuardrailsHook(HookProvider):
 
         # Handle blocking
         if self._should_block(violations):
-            msg = f"Input blocked by guardrails: {violations[0].description}"
-            raise ValueError(msg)
+            blocking = next(v for v in violations if v.action == GuardrailAction.BLOCK)
+            msg = f"Input blocked by guardrails: {blocking.description}"
+            raise GuardrailError(msg, rule=blocking.rule_name, location="input")
 
         # Store violations in metadata
         if violations:
@@ -420,7 +428,8 @@ class GuardrailsHook(HookProvider):
                 ``event.cancel`` to short-circuit a blocked tool.
 
         Raises:
-            ValueError: If tool is blocked
+            GuardrailError: If the tool or its arguments are blocked. It is
+                also a ``ValueError``.
         """
         tool_name = event.tool_name
         arguments = event.arguments
@@ -435,7 +444,9 @@ class GuardrailsHook(HookProvider):
             )
             self._record_violation(violation)
             msg = f"Tool '{tool_name}' is blocked by guardrails"
-            raise ValueError(msg)
+            raise GuardrailError(
+                msg, rule="blocked_tool", location="tool_args", tool_name=tool_name
+            )
 
         # Check tool allowlist
         if (
@@ -450,15 +461,20 @@ class GuardrailsHook(HookProvider):
             )
             self._record_violation(violation)
             msg = f"Tool '{tool_name}' is not allowed"
-            raise ValueError(msg)
+            raise GuardrailError(
+                msg, rule="tool_not_allowed", location="tool_args", tool_name=tool_name
+            )
 
         # Check arguments for dangerous content
         args_str = str(arguments)
         violations = self._check_blocked_content(args_str, "tool_args")
 
         if self._should_block(violations):
-            msg = f"Tool arguments blocked: {violations[0].description}"
-            raise ValueError(msg)
+            blocking = next(v for v in violations if v.action == GuardrailAction.BLOCK)
+            msg = f"Tool arguments blocked: {blocking.description}"
+            raise GuardrailError(
+                msg, rule=blocking.rule_name, location="tool_args", tool_name=tool_name
+            )
 
         # Check for and optionally redact PII in arguments
         pii_violations = self._check_pii(args_str, "tool_args")
@@ -779,15 +795,16 @@ class ContentFilterHook(HookProvider):
             Unchanged state
 
         Raises:
-            ValueError: If content is blocked
+            GuardrailError: If the prompt is blocked. It is also a
+                ``ValueError``.
         """
         if len(prompt) > self._max_input_length:
             msg = f"Input too long: {len(prompt)} > {self._max_input_length}"
-            raise ValueError(msg)
+            raise GuardrailError(msg, rule="max_prompt_length", location="input")
 
         error = self._check_content(prompt)
         if error:
-            raise ValueError(error)
+            raise GuardrailError(error, rule="blocked_content", location="input")
 
         return state
 
@@ -799,10 +816,13 @@ class ContentFilterHook(HookProvider):
                 ``arguments``.
 
         Raises:
-            ValueError: If content is blocked
+            GuardrailError: If the arguments are blocked. It is also a
+                ``ValueError``.
         """
         args_str = str(event.arguments)
         error = self._check_content(args_str)
         if error:
             msg = f"Tool arguments blocked: {error}"
-            raise ValueError(msg)
+            raise GuardrailError(
+                msg, rule="blocked_content", location="tool_args", tool_name=event.tool_name
+            )

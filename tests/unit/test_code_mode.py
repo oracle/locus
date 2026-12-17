@@ -129,6 +129,31 @@ class TestSeamParity:
         assert out["result"] == "'blocked by hook'"
 
     @pytest.mark.asyncio
+    async def test_a_call_a_hook_holds_for_a_person_is_refused_not_run(self) -> None:
+        """A program cannot pause for an approval, so a held call is a refusal."""
+        EFFECTS.clear()
+
+        class _Hold:
+            async def on_before_tool_call(self, event: Any) -> None:
+                if event.tool_name == "charge_card":
+                    event.interrupt = "Charge the card?"
+
+        run_code = _code_tool([charge_card], hooks=[_Hold()])
+        out = json.loads(
+            await run_code.execute(
+                code=(
+                    "try:\n"
+                    "    tools.call('charge_card', amount=5.0)\n"
+                    "except ToolRefused as e:\n"
+                    "    result = str(e)\n"
+                )
+            )
+        )
+        assert EFFECTS == []
+        assert out["result"] == "'REQUIRES APPROVAL: Charge the card?'"
+        assert out["tool_calls"] == [{"name": "charge_card", "refused": True}]
+
+    @pytest.mark.asyncio
     async def test_after_hook_replacement_reaches_the_program(self) -> None:
         class _Redact:
             async def on_after_tool_call(self, event: Any) -> None:

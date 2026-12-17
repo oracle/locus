@@ -51,8 +51,7 @@ agent is [one command](#locus-mcp-serve).
 ### 1. Install the MCP extras
 
 ```bash
-pip install "locus-sdk[mcp]"   # MCPClient (consumer side)
-pip install fastmcp            # also required by LocusMCPServer (producer side)
+pip install "locus-sdk[mcp]"   # MCPClient (consumer) and LocusMCPServer (producer)
 ```
 
 ### 2. Spawn the server and wrap it with `MCPClient`

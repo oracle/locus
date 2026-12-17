@@ -72,16 +72,25 @@ overridden to `REDACT`, so an email or card number in a tool argument is
 rewritten to a `[REDACTED_EMAIL]`-style placeholder before the tool runs,
 while a blocked tool or an injection pattern is still refused.
 
-A refusal ends the run. The hook raises `ValueError`, which leaves
+A refusal ends the run. The hook raises `GuardrailError`, which leaves
 `agent.run_sync()` with a message that names the tool or the pattern, and
 the violation stays on `hook.violations`. Catch it where you call the agent:
 
 ```python
+from locus.core.errors import GuardrailError
+
 try:
     result = agent.run_sync("Clean up the staging hosts.")
-except ValueError as blocked:
-    print(blocked)  # Tool 'shell' is blocked by guardrails
+except GuardrailError as blocked:
+    print(blocked)            # Tool 'shell' is blocked by guardrails
+    print(blocked.rule)       # blocked_tool
+    print(blocked.tool_name)  # shell
 ```
+
+`GuardrailError` is a [`LocusError`](errors.md) and also a `ValueError`, so
+a handler written for either keeps working. It carries the `rule` that
+blocked, the `location` (`input` or `tool_args`) and, for a tool call, the
+`tool_name`.
 
 `GuardrailsHook` ships with sensible defaults — the empty
 `GuardrailConfig()` already blocks `eval`, `exec`, `system`, `shell`,
@@ -182,11 +191,21 @@ decisions:
 - **PROCEED** — the call goes through.
 - **GUIDE** — the call is cancelled and corrective feedback is fed back
   to the model, triggering a re-plan.
-- **INTERRUPT** — the call is cancelled and the model receives
-  `REQUIRES APPROVAL: <reason>` as the tool's result (also used for any
-  tool listed in `interrupt_tools=`). The run itself does not pause: to
-  hold a call until a named person decides, gate the tool with
-  [`gate_tool`](control-layer.md).
+- **INTERRUPT** — the call is held and the run pauses for a person (also
+  used for any tool listed in `interrupt_tools=`). The tool has not run.
+
+An interrupt reaches your app as an
+[`InterruptEvent`](interrupts.md#a-hook-that-holds-a-call) with the question
+and the options `approve` and `deny`; `run_sync` returns with
+`stop_reason == "interrupted"` and the question as its message.
+`agent.resume("approve")` performs the held call. Any other response
+declines it, and the model reads that response as the reason.
+
+Pass `on_interrupt="cancel"` for a run nobody is watching: the call is
+skipped, the model receives `REQUIRES APPROVAL: <reason>` as the tool's
+result, and the run carries on without pausing. To record who approved and
+keep the decision in a store, gate the tool with
+[`gate_tool`](control-layer.md) instead.
 
 Use the smallest model that gives reliable decisions — a `mini` /
 `flash` / `haiku` is usually enough. The judge may come from a different
