@@ -1,0 +1,321 @@
+# Copyright (c) 2026 Oracle and/or its affiliates.
+# Licensed under the Universal Permissive License v1.0 as shown at
+# https://oss.oracle.com/licenses/upl/
+
+"""How a tool call reads to a person: its title, kind, and result line.
+
+The model sees a tool's raw result. A person sees ``Read(src/app.py)`` and
+``120 lines``. Everything here is presentation: nothing in this module decides
+whether a call runs.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Mapping
+from typing import Any
+
+from locus_code.engine.views import Diff, ToolKind, ToolView
+
+#: The most output text sent to a client for one call. The model's copy is
+#: capped separately, by the harness.
+MAX_SHOWN_CHARS = 12_000
+MAX_SHOWN_HEAD = 4_000
+
+_KINDS: dict[str, ToolKind] = {
+    "read": "read",
+    "ls": "search",
+    "glob": "search",
+    "grep": "search",
+    "edit": "edit",
+    "multi_edit": "edit",
+    "write": "edit",
+    "apply_patch": "edit",
+    "notebook_edit": "edit",
+    "bash": "execute",
+    "bash_output": "read",
+    "kill_shell": "execute",
+    "write_stdin": "execute",
+    "todo_write": "think",
+    "todo_read": "think",
+    "fetch_tool_result": "read",
+    "web_fetch": "fetch",
+    "web_search": "fetch",
+    "task": "think",
+    "ask_user": "other",
+    "exit_plan_mode": "switch_mode",
+    "skill": "read",
+}
+
+#: Display names: what the call is titled with.
+_NAMES: dict[str, str] = {
+    "read": "Read",
+    "ls": "List",
+    "glob": "Glob",
+    "grep": "Grep",
+    "edit": "Edit",
+    "multi_edit": "Edit",
+    "write": "Write",
+    "apply_patch": "Patch",
+    "notebook_edit": "NotebookEdit",
+    "bash": "Bash",
+    "bash_output": "BashOutput",
+    "kill_shell": "KillShell",
+    "write_stdin": "WriteStdin",
+    "todo_write": "Update todos",
+    "todo_read": "Read todos",
+    "fetch_tool_result": "FetchResult",
+    "web_fetch": "Fetch",
+    "web_search": "Search",
+    "task": "Task",
+    "ask_user": "Ask",
+    "exit_plan_mode": "Plan ready",
+    "skill": "Skill",
+}
+
+
+_TASK_FOOTER = re.compile(r"\n*\[task_id=[^\]]*\]\s*\Z")
+
+
+def tool_kind(tool: str) -> ToolKind:
+    return _KINDS.get(tool, "other")
+
+
+def display_name(tool: str) -> str:
+    if tool in _NAMES:
+        return _NAMES[tool]
+    if tool.startswith("mcp__"):
+        parts = tool.split("__")
+        return f"{parts[1]}:{'__'.join(parts[2:])}" if len(parts) > 2 else tool
+    return tool
+
+
+def _one_line(text: str, limit: int = 120) -> str:
+    flat = " ".join(str(text).split())
+    return flat if len(flat) <= limit else flat[: limit - 1] + "…"
+
+
+def patch_paths(patch: str) -> list[str]:
+    """The files an ``apply_patch`` envelope names, in order."""
+    paths: list[str] = []
+    for line in patch.splitlines():
+        for marker in ("*** Add File: ", "*** Update File: ", "*** Delete File: "):
+            if line.startswith(marker):
+                path = line[len(marker) :].strip()
+                if path and path not in paths:
+                    paths.append(path)
+    return paths
+
+
+def _subject(tool: str, args: Mapping[str, Any]) -> str:
+    """What the call is about, for the title's parentheses."""
+    if tool == "bash":
+        return _one_line(args.get("command", ""), 160)
+    if tool in ("read", "edit", "multi_edit", "write", "notebook_edit"):
+        return str(args.get("path", ""))
+    if tool == "apply_patch":
+        paths = patch_paths(str(args.get("input", "")))
+        return ", ".join(paths) if len(paths) <= 3 else f"{paths[0]} and {len(paths) - 1} more"
+    if tool == "ls":
+        return str(args.get("path") or ".")
+    if tool == "glob":
+        where = args.get("path")
+        return f"{args.get('pattern', '')}" + (f" in {where}" if where else "")
+    if tool == "grep":
+        where = args.get("path") or args.get("glob_filter")
+        return f'"{_one_line(args.get("pattern", ""), 80)}"' + (f" in {where}" if where else "")
+    if tool in ("bash_output", "kill_shell", "write_stdin"):
+        return str(args.get("handle", ""))
+    if tool == "web_fetch":
+        return _one_line(args.get("url", ""), 120)
+    if tool == "web_search":
+        return _one_line(args.get("query", ""), 120)
+    if tool == "task":
+        return _one_line(args.get("description") or args.get("prompt", ""), 100)
+    if tool == "skill":
+        return str(args.get("name", ""))
+    if tool in ("todo_write", "todo_read", "ask_user", "exit_plan_mode"):
+        return ""
+    # An unknown tool (MCP, a plugin): its first short string argument.
+    for value in args.values():
+        if isinstance(value, str) and value.strip():
+            return _one_line(value, 80)
+    return ""
+
+
+def tool_title(tool: str, args: Mapping[str, Any]) -> str:
+    name = display_name(tool)
+    subject = _subject(tool, args)
+    return f"{name}({subject})" if subject else name
+
+
+def tool_locations(tool: str, args: Mapping[str, Any], cwd: str) -> list[str]:
+    """Absolute paths the call names."""
+    paths: list[str] = []
+    if tool in ("read", "edit", "multi_edit", "write", "notebook_edit"):
+        path = args.get("path")
+        if isinstance(path, str) and path:
+            paths.append(path)
+    elif tool == "apply_patch":
+        paths.extend(patch_paths(str(args.get("input", ""))))
+    return [p if os.path.isabs(p) else os.path.normpath(os.path.join(cwd, p)) for p in paths]
+
+
+def view_for(
+    call_id: str,
+    tool: str,
+    args: Mapping[str, Any],
+    cwd: str,
+    *,
+    parent_id: str | None = None,
+    agent: str | None = None,
+) -> ToolView:
+    """The view of a call that has been requested and has not run."""
+    shown = {k: v for k, v in args.items() if k not in ("ctx", "context")}
+    return ToolView(
+        id=call_id,
+        tool=tool,
+        title=tool_title(tool, shown),
+        kind=tool_kind(tool),
+        status="pending",
+        raw_input=shown,
+        locations=tool_locations(tool, shown, cwd),
+        parent_id=parent_id,
+        agent=agent,
+    )
+
+
+def cap(text: str, limit: int = MAX_SHOWN_CHARS, head: int = MAX_SHOWN_HEAD) -> str:
+    """``text`` cut to ``limit`` characters, keeping its start and its end."""
+    if len(text) <= limit:
+        return text
+    tail = limit - head
+    dropped = len(text) - limit
+    return f"{text[:head]}\n… {dropped:,} characters not shown …\n{text[-tail:]}"
+
+
+def _count(n: int, noun: str, plural: str | None = None) -> str:
+    return f"{n:,} {noun if n == 1 else (plural or noun + 's')}"
+
+
+def interrupted_summary(duration_ms: float | None) -> str:
+    """The result line of a command the person stopped."""
+    took = _duration(duration_ms)
+    return f"Interrupted · {took}" if took else "Interrupted"
+
+
+def partial_output(tool: str, result: str) -> str | None:
+    """What a stopped command had printed, or ``None`` when it printed nothing."""
+    shown = shown_text(tool, result, [])
+    if not shown or shown.strip() == "(no output)":
+        return None
+    return shown
+
+
+def _duration(ms: float | None) -> str:
+    if ms is None:
+        return ""
+    if ms < 1000:
+        return f"{ms:.0f}ms"
+    seconds = ms / 1000
+    if seconds < 60:
+        return f"{seconds:.1f}s"
+    return f"{int(seconds // 60)}m {int(seconds % 60)}s"
+
+
+def diff_stats(diffs: list[Diff]) -> tuple[int, int]:
+    """Lines added and removed across ``diffs``."""
+    import difflib
+
+    added = removed = 0
+    for diff in diffs:
+        old = (diff.old or "").splitlines()
+        new = diff.new.splitlines()
+        for line in difflib.unified_diff(old, new, lineterm="", n=0):
+            if line.startswith("+") and not line.startswith("+++"):
+                added += 1
+            elif line.startswith("-") and not line.startswith("---"):
+                removed += 1
+    return added, removed
+
+
+def _bash_parts(result: str) -> tuple[str, str]:
+    """A ``bash`` result split into its status line and its output."""
+    first, _, rest = result.partition("\n")
+    return first.strip(), rest
+
+
+def looks_like_failure(tool: str, result: str) -> bool:
+    """Whether a result the tool returned normally reports that it failed."""
+    if tool == "bash":
+        status, _ = _bash_parts(result)
+        if status.startswith("exit "):
+            return status != "exit 0"
+        return status.startswith("timed out")
+    head = result.lstrip()[:200].lower()
+    return head.startswith(("error:", "refused:", "exc ")) or "nothing was written" in head
+
+
+def summarize(
+    tool: str, args: Mapping[str, Any], result: str, diffs: list[Diff], duration_ms: float | None
+) -> str:
+    """One line describing how the call went."""
+    took = _duration(duration_ms)
+    if tool == "bash":
+        status, _ = _bash_parts(result)
+        if status.startswith("started "):
+            return "running in the background"
+        if status.startswith("timed out"):
+            return status.split(" — ")[0]
+        return " · ".join(part for part in (status, took) if part)
+    if diffs:
+        added, removed = diff_stats(diffs)
+        files = f"{_count(len(diffs), 'file')} · " if len(diffs) > 1 else ""
+        created = len(diffs) == 1 and diffs[0].old is None
+        verb = "Created · " if created else ""
+        return f"{verb}{files}+{added} −{removed}"
+    body = result.strip("\n")
+    lines = body.count("\n") + 1 if body else 0
+    if tool == "read":
+        return _count(lines, "line")
+    if tool == "grep":
+        return (
+            "no matches"
+            if not body or body.startswith("no matches")
+            else _count(lines, "match", "matches")
+        )
+    if tool == "glob":
+        return "no files" if not body or body.startswith("no files") else _count(lines, "file")
+    if tool == "ls":
+        return _count(lines, "entry", "entries")
+    if tool in ("todo_write", "todo_read"):
+        return body.splitlines()[0] if body else ""
+    if tool == "web_fetch":
+        return f"{len(body):,} characters"
+    if tool == "task":
+        return " · ".join(part for part in ("done", took) if part)
+    if tool == "ask_user":
+        answers = [
+            line.split("Answer:", 1)[1].strip() for line in body.splitlines() if "Answer:" in line
+        ]
+        return ", ".join(answers) if answers else "No answer"
+    if tool == "exit_plan_mode":
+        return "Approved" if "approved the plan" in body else "Keep planning"
+    return _one_line(body.splitlines()[0], 80) if body else took
+
+
+def shown_text(tool: str, result: str, diffs: list[Diff]) -> str | None:
+    """The output to show under the call, or ``None`` when a diff says it all."""
+    if diffs and tool in ("edit", "multi_edit", "write", "apply_patch", "notebook_edit"):
+        return None
+    if tool == "bash":
+        _, output = _bash_parts(result)
+        return cap(output.strip("\n")) if output.strip() else None
+    if tool in ("todo_write", "todo_read", "ask_user", "exit_plan_mode"):
+        return None
+    text = result.strip("\n")
+    if tool == "task":
+        # The trailing "[task_id=...]" line is bookkeeping for the model.
+        text = _TASK_FOOTER.sub("", text).rstrip()
+    return cap(text) if text else None

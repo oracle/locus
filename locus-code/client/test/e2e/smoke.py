@@ -1,0 +1,756 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 Oracle and/or its affiliates.
+# Licensed under the Universal Permissive License v1.0 as shown at
+# https://oss.oracle.com/licenses/upl/
+"""End-to-end check of the built client under a pseudo-terminal.
+
+Starts `dist/cli.js` in a pseudo-terminal, types as a person would and reads
+the screen through the small emulator in vt.py. Standard library only.
+
+    python3 test/e2e/smoke.py                  mock engine, 80x24 and 120x40
+    python3 test/e2e/smoke.py --engine real    the Python engine with its offline demo model
+    python3 test/e2e/smoke.py --size 100x30    another size (repeatable)
+    python3 test/e2e/smoke.py --frames         print the captured screens
+    python3 test/e2e/smoke.py --debug          keep the client's debug log and say where it is
+    python3 test/e2e/smoke.py --cli PATH       test another copy of the bundle (the packaged one)
+
+The exit status is 0 when every check passed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from vt import CTRL_C, ENTER, ESC, SHIFT_TAB, Terminal, alive  # noqa: E402
+
+CLIENT = HERE.parents[1]
+REPO = CLIENT.parent
+CLI = CLIENT / "dist" / "cli.js"
+MOCK = CLIENT / "dist-test" / "mock-engine.js"
+
+CALC = """def add(a, b):
+    return a + b
+
+
+def subtract(a, b):
+    return a - b
+"""
+
+
+class Stop(Exception):
+    """A step could not go on; the run is closed and reported."""
+
+
+def command_of(pid: int) -> str:
+    return subprocess.run(
+        ["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, check=False
+    ).stdout.strip()
+
+
+def descendants(pid: int) -> list[int]:
+    """Every process below `pid`, children first."""
+    found: list[int] = []
+    queue = [pid]
+    while queue:
+        result = subprocess.run(
+            ["pgrep", "-P", str(queue.pop(0))], capture_output=True, text=True, check=False
+        )
+        kids = [int(line) for line in result.stdout.split()]
+        found.extend(kids)
+        queue.extend(kids)
+    return found
+
+
+class Run:
+    """One client process in one terminal size, with its checks."""
+
+    def __init__(
+        self,
+        label: str,
+        columns: int,
+        rows: int,
+        engine: str,
+        engine_env: dict[str, str],
+        colour: bool,
+        frames: bool,
+        debug: bool,
+        argv: list[str] | None = None,
+        root: Path | None = None,
+    ) -> None:
+        self.label = label
+        self.columns = columns
+        self.rows = rows
+        self.show_frames = frames
+        self.failures: list[str] = []
+        self.passed = 0
+        self.frames: dict[str, str] = {}
+        self.step_name = "start"
+        self.settings = (engine, engine_env, colour, frames, debug)
+
+        # A private home: the workspace shows as ~/project and nothing of the
+        # person's own settings, history or sessions is read or written.
+        self.owns_root = root is None
+        self.root = root or Path(os.path.realpath(tempfile.mkdtemp(prefix="locus-code-e2e-")))
+        self.workspace = self.root / "project"
+        if self.owns_root:
+            (self.workspace / "src").mkdir(parents=True)
+            (self.workspace / "src" / "calc.py").write_text(CALC)
+            (self.workspace / "README.md").write_text("# Project\n\nA small calculator.\n")
+        self.home = self.root / ".locus"
+
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith(("LOCUS_", "FORCE_COLOR", "NO_COLOR", "COLORTERM"))
+        }
+        env.update(
+            HOME=str(self.root),
+            LOCUS_CODE_HOME=str(self.home),
+            TERM="xterm-256color",
+            LANG="en_US.UTF-8",
+        )
+        if colour:
+            env["COLORTERM"] = "truecolor"
+        else:
+            env["NO_COLOR"] = "1"
+        env.update(engine_env)
+        command = [
+            "node",
+            str(CLI),
+            "--engine",
+            engine,
+            *(["--debug"] if debug else []),
+            *(argv or []),
+        ]
+        self.debug = debug
+        self.term = Terminal(command, columns, rows, env=env, cwd=str(self.workspace))
+
+    # Checks --------------------------------------------------------------------
+
+    def step(self, name: str) -> None:
+        self.step_name = name
+
+    def check(self, ok: bool, what: str) -> bool:
+        if ok:
+            self.passed += 1
+        else:
+            self.failures.append(f"[{self.label}] {self.step_name}: {what}")
+        return ok
+
+    def text(self, where: str = "screen") -> str:
+        return self.term.screen.text() if where == "screen" else self.term.screen.transcript()
+
+    def wait(self, needle: str, timeout: float = 20.0, where: str = "screen") -> None:
+        """Waits for text; a step cannot go on without it."""
+        if not self.check(
+            self.term.wait_for(needle, timeout, where),
+            f"expected {needle!r} on the {where} within {timeout:.0f}s",
+        ):
+            raise Stop(needle)
+
+    def see(self, needle: str, where: str = "screen") -> bool:
+        return self.check(needle in self.text(where), f"expected {needle!r} on the {where}")
+
+    def see_wrapped(self, needle: str, where: str = "screen") -> bool:
+        """Like `see`, for a sentence that a narrow terminal may break across lines."""
+        flowed = " ".join(self.text(where).split())
+        return self.check(needle in flowed, f"expected {needle!r} on the {where}")
+
+    def absent(self, needle: str, where: str = "screen") -> bool:
+        return self.check(
+            needle not in self.text(where), f"did not expect {needle!r} on the {where}"
+        )
+
+    def idle(self, timeout: float = 30.0) -> None:
+        """Waits until the turn is over: no working line and no dialog."""
+        deadline = time.monotonic() + timeout
+        quiet_since: float | None = None
+        while time.monotonic() < deadline:
+            self.term.pump(0.05)
+            screen = self.term.screen.text()
+            busy = (
+                "esc to interrupt" in screen
+                or "Stopping…" in screen
+                or "Do you want to proceed?" in screen
+            )
+            if busy:
+                quiet_since = None
+            elif quiet_since is None:
+                quiet_since = time.monotonic()
+            elif time.monotonic() - quiet_since > 0.4:
+                self.passed += 1
+                return
+        self.check(False, f"the turn did not end within {timeout:.0f}s")
+        raise Stop("idle")
+
+    def submit(self, text: str) -> None:
+        self.term.type(text)
+        self.term.pump(0.05)
+        self.term.send(ENTER)
+
+    def frame(self, name: str) -> None:
+        self.term.pump(0.25)
+        body = "\n".join(self.term.screen.lines())
+        self.frames[name] = body
+        if self.show_frames:
+            print(f"----- {self.label}: {name} -----")
+            print(body.rstrip("\n"))
+            print("-----")
+
+    # The end -------------------------------------------------------------------
+
+    def leave(self, expected_code: int = 0) -> None:
+        """Ctrl+C twice, then everything a clean exit must leave behind."""
+        self.step("exit")
+        term = self.term
+        engine_tree = descendants(term.process.pid)
+        self.check(len(engine_tree) >= 1, "the client has an engine process")
+        term.send(CTRL_C)
+        self.wait("Press Ctrl+C again to exit", 5)
+        term.send(CTRL_C)
+        self.finish(engine_tree, expected_code)
+
+    def finish(self, engine_tree: list[int], expected_code: int) -> None:
+        term = self.term
+        code = term.wait_exit(12)
+        self.check(code == expected_code, f"exit status {expected_code}, got {code}")
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline and any(alive(pid) for pid in engine_tree):
+            time.sleep(0.1)
+        left = [pid for pid in engine_tree if alive(pid)]
+        self.check(not left, f"no engine process remains, still running: {left}")
+        self.check(term.terminal_restored(), "the terminal is back in line mode")
+        self.check(term.screen.cursor_visible, "the cursor is visible again")
+        self.check(not term.screen.bracketed_paste, "bracketed paste is switched off")
+        self.check(
+            term.screen.wraps == 0,
+            f"no line ran past column {self.columns} ({term.screen.wraps} wrapped)",
+        )
+        longest = max((len(line) for line in term.screen.transcript().split("\n")), default=0)
+        self.check(longest <= self.columns, f"the longest line has {longest} characters")
+
+    def successor(self, argv: list[str]) -> Run:
+        """A second client on the same home and workspace, after this one has exited."""
+        engine, engine_env, colour, frames, debug = self.settings
+        self.term.close()
+        return Run(
+            self.label,
+            self.columns,
+            self.rows,
+            engine,
+            engine_env,
+            colour,
+            frames,
+            debug,
+            argv,
+            self.root,
+        )
+
+    def adopt(self, other: Run) -> None:
+        """Takes over the results of a successor."""
+        self.passed += other.passed
+        self.failures.extend(other.failures)
+        self.frames.update(other.frames)
+
+    def close(self) -> None:
+        self.term.close()
+        if not self.owns_root:
+            return
+        if self.debug:
+            print(f"[{self.label}] debug log under {self.home / 'logs'}")
+        else:
+            shutil.rmtree(self.root, ignore_errors=True)
+
+
+# Scenarios against the mock engine ----------------------------------------------
+
+
+def mock_flow(run: Run) -> None:
+    term = run.term
+
+    run.step("banner")
+    run.wait("/help for commands")
+    run.see("Locus Code")
+    run.see("~/project")
+    run.see("model oci:openai.gpt-4.1")
+    run.frame("banner")
+
+    run.step("streamed answer")
+    run.submit("why does the login test fail on CI?")
+    run.wait("esc to interrupt", 10)
+    run.wait("session.expires_at = now() + TTL", where="transcript")
+    run.idle()
+    run.see("> why does the login test fail on CI?", "transcript")
+    run.see("● Session handling", "transcript")
+    run.see("│ src/auth/login.py", "transcript")
+    run.absent("**two places**", "transcript")
+    run.frame("streamed answer")
+
+    run.step("permission: allow an edit")
+    run.submit("edit")
+    run.wait("Do you want to proceed?")
+    run.see("Edit file")
+    run.see("Update src/auth/session.py (")
+    run.see("❯ 1. Yes")
+    run.frame("permission dialog")
+    term.send(ENTER)
+    run.wait("Updated src/auth/session.py with", where="transcript")
+    run.wait("renews the session row together", where="transcript")
+    run.idle()
+    run.absent("Do you want to proceed?")
+    run.frame("tool call with diff")
+
+    run.step("permission: decline and say what to do instead")
+    run.submit("write")
+    run.wait("Do you want to proceed?")
+    run.see("Create file")
+    run.see("Create notes/todo.md (4 lines)")
+    term.send("3")
+    run.wait("type what to do instead")
+    term.type("use tabs instead")
+    run.wait("enter to send")
+    run.frame("feedback entry")
+    term.send(ENTER)
+    run.wait("Understood: use tabs instead", where="transcript")
+    run.idle()
+    run.see("> use tabs instead", "transcript")
+
+    run.step("mode cycling")
+    term.send(SHIFT_TAB)
+    run.wait("accept edits on")
+    term.send(SHIFT_TAB)
+    run.wait("plan mode on")
+    for _ in range(4):
+        if "mode on" not in run.text() and "accept edits on" not in run.text():
+            break
+        term.send(SHIFT_TAB)
+        term.pump(0.4)
+    run.absent("plan mode on")
+
+    run.step("interrupt")
+    run.submit("slow")
+    run.wait("Bash(sleep 30)")
+    run.wait("esc to interrupt")
+    term.pump(0.5)
+    term.send(ESC)
+    run.check(term.wait_gone("esc to interrupt", 10), "the working line goes away after esc")
+    run.idle()
+    run.see("Interrupted", "transcript")
+    run.frame("after interrupt")
+
+    run.leave()
+
+
+def mock_crash_flow(run: Run) -> None:
+    """The engine dies in the middle of a turn: the screen says so, nothing is left behind."""
+    term = run.term
+    run.step("banner")
+    run.wait("/help for commands")
+
+    run.step("engine crash")
+    engine_tree = descendants(term.process.pid)
+    run.check(len(engine_tree) >= 1, "the client has an engine process")
+    run.submit("crash")
+    run.wait("The engine stopped unexpectedly (exit code 3)")
+    run.see("RuntimeError: mock engine crashed on purpose")
+    run.see_wrapped("Type /exit to quit")
+    run.frame("engine crash")
+
+    run.step("exit after a crash")
+    run.submit("/exit")
+    run.finish(engine_tree, 1)
+
+
+def mock_signal_flow(run: Run) -> None:
+    """The client is told to terminate in the middle of a turn: it cleans up first."""
+    term = run.term
+    run.step("banner")
+    run.wait("/help for commands")
+
+    run.step("terminated while a turn runs")
+    run.submit("slow")
+    run.wait("esc to interrupt")
+    engine_tree = descendants(term.process.pid)
+    run.check(len(engine_tree) >= 1, "the client has an engine process")
+    os.kill(term.process.pid, signal.SIGTERM)
+    run.finish(engine_tree, 143)
+
+
+# Scenarios against the Python engine with its offline demo model ---------------------
+
+
+def real_engine() -> tuple[str, dict[str, str]]:
+    python = REPO / ".venv" / "bin" / "python"
+    if not python.exists():
+        raise SystemExit(
+            f"no Python environment at {python}; create it before running with --engine real"
+        )
+    command = f"{shlex.quote(str(python))} -m locus_code.engine --model demo:coder"
+    return command, {"PYTHONPATH": str(REPO / "src"), "LOCUS_CODE_DEMO_DELAY": "0"}
+
+
+def option_number(run: Run, label: str) -> str:
+    """The number key of the dialog option whose label starts with `label`."""
+    for line in run.text().split("\n"):
+        match = re.search(r"(\d)\. " + re.escape(label), line)
+        if match:
+            return match.group(1)
+    run.check(False, f"the dialog has an option starting with {label!r}")
+    raise Stop(label)
+
+
+def real_flow(run: Run) -> None:
+    """Banner, an answer, an approved edit, a declined write, a command, an interrupt, exit."""
+    term = run.term
+
+    run.step("banner")
+    run.wait("/help for commands", 30)
+    run.see("Locus Code")
+    run.see("model demo:coder")
+    run.see("~/project")
+    run.frame("banner")
+
+    run.step("streamed answer")
+    run.submit("hello")
+    run.wait("This is the offline demo model", where="transcript")
+    run.idle()
+    run.see("> hello", "transcript")
+    run.see("● This is the offline demo model", "transcript")
+    run.frame("streamed answer")
+
+    run.step("permission: allow an edit")
+    run.submit("edit src/calc.py")
+    run.wait("Do you want to proceed?")
+    run.see("Edit file")
+    run.see("Update src/calc.py (1 addition)")
+    run.see("❯ 1. Yes")
+    run.frame("permission dialog")
+    term.send(ENTER)
+    run.wait("Updated src/calc.py with 1 addition", where="transcript")
+    run.idle()
+    run.check((run.workspace / "src" / "calc.py").read_text() != CALC, "the file on disk changed")
+    run.frame("tool call with diff")
+
+    run.step("permission: decline and say what to do instead")
+    run.submit("write notes.txt")
+    run.wait("Do you want to proceed?")
+    run.see("Create file")
+    run.see("Create notes.txt (1 line)")
+    term.send(option_number(run, "No"))
+    run.wait("type what to do instead")
+    term.type("put it under docs")
+    run.wait("enter to send")
+    run.frame("feedback entry")
+    term.send(ENTER)
+    run.idle()
+    run.check(not (run.workspace / "notes.txt").exists(), "the declined file was not written")
+    run.see("⎿  Declined", "transcript")
+    run.see("> put it under docs", "transcript")
+    run.see("notes.txt was not written", "transcript")
+    run.absent("Interrupted", "transcript")
+    run.frame("after declining")
+
+    run.step("permission: run a command")
+    run.submit("run echo locus-e2e")
+    run.wait("Do you want to proceed?")
+    run.see("Bash command")
+    run.see("echo locus-e2e")
+    term.send(ENTER)
+    run.wait("exit 0", where="transcript")
+    run.idle()
+    run.see("     locus-e2e", "transcript")
+    run.frame("command output")
+
+    run.step("interrupt")
+    run.submit("slow")
+    run.wait("Do you want to proceed?")
+    run.see("sleep 30; echo finished")
+    term.send(ENTER)
+    run.wait("esc to interrupt")
+    term.pump(1.0)
+    run.check(
+        any("sleep 30" in command_of(pid) for pid in descendants(term.process.pid)),
+        "the command is running",
+    )
+    term.send(ESC)
+    run.check(term.wait_gone("esc to interrupt", 10), "the working line goes away after esc")
+    run.idle()
+    run.see("Interrupted", "transcript")
+    run.frame("after interrupt")
+    time.sleep(0.3)
+    sleepers = [pid for pid in descendants(term.process.pid) if "sleep 30" in command_of(pid)]
+    run.check(
+        not sleepers, f"the interrupted command is not running any more, still there: {sleepers}"
+    )
+
+    run.leave()
+
+
+def real_more_flow(run: Run) -> None:
+    """The task list, a subagent, a question, Markdown, /status and /audit."""
+    term = run.term
+    run.step("banner")
+    run.wait("/help for commands", 30)
+
+    run.step("task list")
+    run.submit("todo")
+    run.wait("All three steps are done", where="transcript")
+    run.idle()
+    run.see("☒ Look at the workspace", "transcript")
+    run.see("☒ Report", "transcript")
+    run.frame("task list")
+
+    run.step("subagent")
+    run.submit("explore")
+    run.wait("The subagent reported", where="transcript")
+    run.idle()
+    run.see("● Task(", "transcript")
+    run.see("tool use)", "transcript")
+    run.frame("subagent")
+
+    run.step("question")
+    run.submit("ask")
+    run.wait("Which test runner does this project use?")
+    run.see("❯ 1. pytest")
+    run.see("Other…")
+    run.frame("question dialog")
+    term.send("2")
+    term.pump(0.2)
+    term.send(ENTER)
+    run.wait("You answered vitest", where="transcript")
+    run.idle()
+
+    run.step("markdown")
+    run.submit("markdown")
+    run.wait("Nothing above was computed", where="transcript")
+    run.idle()
+    run.see("│ Tool │ Kind    │ Asks first │", "transcript")
+    run.see("    def greet(name: str) -> str:", "transcript")
+    run.see_wrapped(
+        "Text can be bold, italic, inline code, or a link (https://docs.oracle.com).", "transcript"
+    )
+    run.absent("```", "transcript")
+    run.frame("markdown")
+
+    run.step("/status")
+    run.submit("/status")
+    run.wait("● Status", where="transcript")
+    run.wait("Client        locus-code-cli", where="transcript")
+    run.see("Model         demo:coder", "transcript")
+    run.see("Directory     ~/project", "transcript")
+
+    run.step("/audit")
+    run.submit("/audit")
+    run.wait("● Audit log", where="transcript")
+    run.wait("Chain    verified", where="transcript")
+    records = re.search(r"Records +(\d+)", run.text("transcript"))
+    run.check(records is not None and int(records.group(1)) > 0, "the audit log counts its records")
+    run.frame("audit")
+
+    run.leave()
+
+
+def real_plan_flow(run: Run) -> None:
+    """Started in plan mode: the plan is shown for approval, kept once, then approved."""
+    term = run.term
+    run.step("banner")
+    run.wait("/help for commands", 30)
+    run.see("plan mode on")
+
+    run.step("plan approval: keep planning")
+    run.submit("hello")
+    run.wait("Do you want to proceed?")
+    run.see("Ready to code?")
+    run.see("1. Create PLAN_DEMO.md describing the change.")
+    run.frame("plan approval")
+    term.send(option_number(run, "No"))
+    run.wait("type what to do instead")
+    term.type("also cover the tests")
+    run.wait("enter to send")
+    term.send(ENTER)
+    run.idle()
+    run.see("plan mode on")
+    run.check(not (run.workspace / "PLAN_DEMO.md").exists(), "nothing was written while planning")
+
+    run.step("plan approval: accept")
+    run.submit("hello")
+    run.wait("Do you want to proceed?")
+    term.send(ENTER)
+    run.wait("Created PLAN_DEMO.md with", where="transcript")
+    run.idle()
+    run.see("accept edits on")
+    run.check((run.workspace / "PLAN_DEMO.md").exists(), "the approved plan was carried out")
+    run.frame("plan approved")
+
+    run.leave()
+
+
+def real_resume_flow(run: Run) -> None:
+    """A second client continues the session of the first: the transcript comes back."""
+    run.step("first session")
+    run.wait("/help for commands", 30)
+    run.submit("read README.md")
+    run.wait("README.md has 3 lines", where="transcript")
+    run.idle()
+    run.leave()
+
+    second = run.successor(["--continue"])
+    try:
+        second.step("continued session")
+        second.wait("resumed session", 30, "transcript")
+        second.see("> read README.md", "transcript")
+        second.see("● Read(README.md)", "transcript")
+        second.see("README.md has 3 lines", "transcript")
+        second.frame("continued session")
+
+        second.step("a turn in the continued session")
+        second.submit("search calculator")
+        second.wait("for calculator", where="transcript")
+        second.idle()
+
+        second.step("session picker")
+        second.submit("/clear")
+        second.check(second.term.wait_gone("resumed session", 10), "/clear starts a clean screen")
+        second.wait("/help for commands")
+        second.absent("search calculator", "transcript")
+        second.submit("/resume")
+        second.wait("Resume a session")
+        second.see("❯ read README.md")
+        second.frame("session picker")
+        second.term.send(ENTER)
+        second.wait("resumed session", 30, "transcript")
+        second.see("> search calculator", "transcript")
+        second.leave()
+    except Stop:
+        print(f"----- {second.label}: screen when the step '{second.step_name}' stopped -----")
+        print(second.term.screen.text())
+        print("-----")
+    finally:
+        run.adopt(second)
+        second.close()
+
+
+def real_crash_flow(run: Run) -> None:
+    """A turn that fails says so once; the session goes on."""
+    run.step("banner")
+    run.wait("/help for commands", 30)
+
+    run.step("failed turn")
+    run.submit("crash")
+    run.wait("The turn failed", where="transcript")
+    run.idle()
+    run.check(
+        run.text("transcript").count("the demo model was asked to fail") == 1,
+        "the failure is reported once",
+    )
+    run.frame("failed turn")
+
+    run.step("the session goes on")
+    run.submit("hello")
+    run.wait("This is the offline demo model", where="transcript")
+    run.idle()
+
+    run.leave()
+
+
+# Entry point --------------------------------------------------------------------------
+
+
+def parse_size(value: str) -> tuple[int, int]:
+    columns, _, rows = value.partition("x")
+    return int(columns), int(rows)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="End-to-end check of the built client under a pseudo-terminal."
+    )
+    parser.add_argument("--engine", choices=["mock", "real"], default="mock")
+    parser.add_argument(
+        "--size",
+        action="append",
+        type=parse_size,
+        help="COLUMNSxROWS, repeatable; default 80x24 and 120x40",
+    )
+    parser.add_argument("--frames", action="store_true", help="print the captured screens")
+    parser.add_argument(
+        "--debug", action="store_true", help="run the client with --debug and keep its files"
+    )
+    parser.add_argument("--cli", type=Path, help="the client bundle to test (default: dist/cli.js)")
+    args = parser.parse_args()
+
+    global CLI
+    if args.cli:
+        CLI = args.cli.resolve()
+    if not CLI.exists():
+        raise SystemExit(f"{CLI} is missing: run `npm run build` first")
+    if args.engine == "mock":
+        if not MOCK.exists():
+            raise SystemExit(f"{MOCK} is missing: run `npm run build:test` first")
+        engine, engine_env = f"node {shlex.quote(str(MOCK))} --delay 5", {}
+        flows = [
+            ("", mock_flow, []),
+            (" crash", mock_crash_flow, []),
+            (" signal", mock_signal_flow, []),
+        ]
+    else:
+        engine, engine_env = real_engine()
+        flows = [
+            ("", real_flow, []),
+            (" more", real_more_flow, []),
+            (" plan", real_plan_flow, ["--mode", "plan"]),
+            (" failure", real_crash_flow, []),
+            (" resume", real_resume_flow, []),
+        ]
+
+    sizes = args.size or [(80, 24), (120, 40)]
+    plan = [
+        (columns, rows, index % 2 == 1, *flow)
+        for index, (columns, rows) in enumerate(sizes)
+        for flow in flows
+    ]
+    failures: list[str] = []
+    passed = 0
+    # The first size runs without colour, the next with: both paths are driven.
+    for columns, rows, colour, suffix, flow, argv in plan:
+        label = f"{args.engine}{suffix} {columns}x{rows}{' colour' if colour else ''}"
+        started = time.monotonic()
+        run = Run(label, columns, rows, engine, engine_env, colour, args.frames, args.debug, argv)
+        try:
+            flow(run)
+        except Stop:
+            print(f"----- {label}: screen when the step '{run.step_name}' stopped -----")
+            print(run.term.screen.text())
+            print("-----")
+        finally:
+            run.close()
+        passed += run.passed
+        failures.extend(run.failures)
+        state = "ok" if not run.failures else f"{len(run.failures)} FAILED"
+        print(f"{label}: {run.passed} checks passed, {state} ({time.monotonic() - started:.1f}s)")
+
+    for failure in failures:
+        print(f"FAIL {failure}")
+    shown_sizes = ", ".join(f"{c}x{r}" for c, r in sizes)
+    print(
+        f"e2e ({args.engine} engine): {len(plan)} runs at {shown_sizes}; "
+        f"{passed} checks passed, {len(failures)} failed"
+    )
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

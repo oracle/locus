@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.egg-info/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+# The built terminal client (from client/); shipped in the wheel, not in git.
+src/locus_code/_client/
+client/node_modules/
+client/dist/
+client/dist-test/

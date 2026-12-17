@@ -1,0 +1,40 @@
+{
+  "name": "locus-code-cli",
+  "version": "0.1.0",
+  "description": "Locus Code terminal client",
+  "license": "UPL-1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "locus-code-cli": "dist/cli.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs cli",
+    "build:test": "node scripts/build.mjs mock",
+    "test": "vitest run",
+    "test:e2e": "npm run build && npm run build:test && python3 test/e2e/smoke.py",
+    "test:e2e:real": "npm run build && python3 test/e2e/smoke.py --engine real",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "bundle:py": "npm run build && node scripts/bundle-py.mjs"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "^2.15.0",
+    "chalk": "^6.0.1",
+    "diff": "^9.0.0",
+    "ink": "^8.0.0",
+    "marked": "^18.4.2",
+    "react": "^19.3.1",
+    "string-width": "^8.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "esbuild": "^0.28.2",
+    "ink-testing-library": "^4.0.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

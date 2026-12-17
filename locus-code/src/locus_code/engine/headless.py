@@ -1,0 +1,200 @@
+# Copyright (c) 2026 Oracle and/or its affiliates.
+# Licensed under the Universal Permissive License v1.0 as shown at
+# https://oss.oracle.com/licenses/upl/
+
+"""One prompt in, the answer out, no interface: ``locus-code -p``.
+
+For scripts and pipelines. Nobody is there to approve anything, so a call
+that would ask is refused; give the run what it needs up front with ``--mode``
+or with allow rules in the settings.
+
+Three output formats:
+
+``text``
+    The answer on standard output. Tool activity goes to standard error, so a
+    pipe receives the answer alone.
+``json``
+    One JSON object when the run ends: the answer, how it stopped, usage.
+``stream-json``
+    One JSON object per line as things happen, ending with the same result
+    object.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import signal
+import sys
+from pathlib import Path
+from typing import Any, TextIO
+
+from locus_code.engine import models
+from locus_code.engine.session import Session
+from locus_code.engine.store import SessionStore, find_session, list_sessions
+from locus_code.engine.views import (
+    NullHost,
+    PlanItem,
+    Severity,
+    ToolView,
+    TurnResult,
+)
+
+FORMATS = ("text", "json", "stream-json")
+
+
+class HeadlessHost(NullHost):
+    """Writes what happens to a stream. Approves nothing, asks nothing."""
+
+    can_ask = False
+    can_approve = False
+
+    def __init__(self, fmt: str, out: TextIO, err: TextIO, *, quiet: bool = False) -> None:
+        self.fmt = fmt
+        self.out = out
+        self.err = err
+        self.quiet = quiet
+        self.messages: dict[str, str] = {}
+        self.notices: list[dict[str, str]] = []
+        #: What the person has already been shown on the error stream.
+        self.noted: set[str] = set()
+
+    def _emit(self, **event: Any) -> None:
+        if self.fmt == "stream-json":
+            self.out.write(json.dumps(event, default=str) + "\n")
+            self.out.flush()
+
+    def _note(self, line: str) -> None:
+        if self.fmt == "text" and not self.quiet:
+            self.err.write(line + "\n")
+            self.err.flush()
+
+    async def agent_text(self, text: str, message_id: str) -> None:
+        self.messages[message_id] = self.messages.get(message_id, "") + text
+        self._emit(type="text", messageId=message_id, text=text)
+
+    async def agent_thought(self, text: str, message_id: str) -> None:
+        self._emit(type="thought", messageId=message_id, text=text)
+
+    async def tool(self, view: ToolView, *, started: bool) -> None:
+        self._emit(
+            type="tool",
+            id=view.id,
+            tool=view.tool,
+            title=view.title,
+            status=view.status,
+            summary=view.summary,
+            isError=view.is_error,
+            parent=view.parent_id,
+        )
+        if view.status in ("completed", "failed"):
+            mark = "x" if view.status == "failed" or view.is_error else "-"
+            indent = "    " if view.parent_id else "  "
+            tail = f"  ({view.summary})" if view.summary else ""
+            self._note(f"{indent}{mark} {view.title}{tail}")
+
+    async def plan(self, items: list[PlanItem]) -> None:
+        self._emit(type="plan", entries=[{"content": i.content, "status": i.status} for i in items])
+
+    async def mode(self, mode: str) -> None:
+        self._emit(type="mode", mode=mode)
+
+    async def notice(self, severity: Severity, title: str, description: str = "") -> None:
+        self.notices.append({"severity": severity, "title": title, "description": description})
+        self._emit(type="notice", severity=severity, title=title, description=description)
+        if severity != "info" and self.fmt == "text" and not self.quiet:
+            self._note(f"  ! {title}" + (f": {description}" if description else ""))
+            self.noted.add(description)
+
+
+def result_object(session: Session, result: TurnResult) -> dict[str, Any]:
+    return {
+        "type": "result",
+        "result": result.text,
+        "stopReason": result.stop_reason,
+        "isError": result.error is not None,
+        "error": result.error,
+        "sessionId": session.id,
+        "model": session.model,
+        "usage": {
+            "inputTokens": result.tokens.input,
+            "outputTokens": result.tokens.output,
+            "totalTokens": result.tokens.total,
+        },
+        "costUsd": session.cost_usd,
+    }
+
+
+async def run_headless(
+    prompt: str,
+    *,
+    cwd: Path,
+    model: str | None = None,
+    mode: str | None = None,
+    fmt: str = "text",
+    resume: str | None = None,
+    continue_last: bool = False,
+    quiet: bool = False,
+    out: TextIO | None = None,
+    err: TextIO | None = None,
+) -> int:
+    """Run one prompt to the end. Returns the process exit code."""
+    out = out or sys.stdout
+    err = err or sys.stderr
+    models.ensure_demo_provider()
+    host = HeadlessHost(fmt, out, err, quiet=quiet)
+
+    try:
+        store: SessionStore | None = None
+        if resume:
+            store = find_session(resume)
+            if store is None:
+                err.write(f"locus-code: no saved session {resume}\n")
+                return 2
+        elif continue_last:
+            saved = list_sessions(cwd)
+            if saved:
+                store = SessionStore(cwd.resolve(), saved[0].session_id)
+        if store is not None:
+            session = await Session.open(store=store, host=host, model=model, mode=mode)
+        else:
+            session = await Session.create(cwd=cwd, host=host, model=model, mode=mode)
+    except models.ModelError as exc:
+        err.write(f"locus-code: {exc}\n")
+        return 2
+
+    loop = asyncio.get_running_loop()
+    interrupted = False
+
+    def on_interrupt() -> None:
+        nonlocal interrupted
+        interrupted = True
+        session.cancel()
+
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        # Not every platform or thread can take a signal handler.
+        with contextlib.suppress(NotImplementedError, RuntimeError):
+            loop.add_signal_handler(signum, on_interrupt)
+
+    host._emit(
+        type="init", sessionId=session.id, model=session.model, mode=session.mode, cwd=str(cwd)
+    )
+    try:
+        result = await session.prompt([{"type": "text", "text": prompt}])
+    finally:
+        await session.close()
+
+    payload = result_object(session, result)
+    if fmt == "text":
+        if result.text:
+            out.write(result.text.rstrip("\n") + "\n")
+        if result.error and result.error not in host.noted:
+            err.write(f"locus-code: the run failed: {result.error}\n")
+    else:
+        out.write(json.dumps(payload, default=str) + "\n")
+    out.flush()
+
+    if interrupted or result.stop_reason == "cancelled":
+        return 130
+    return 1 if result.error else 0

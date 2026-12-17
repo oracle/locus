@@ -1,0 +1,71 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "locus-code"
+version = "0.1.0"
+description = "Locus Code: a terminal coding agent built on the Locus SDK, for OCI Generative AI and every model the SDK reaches."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "UPL-1.0"
+authors = [{ name = "Oracle" }]
+keywords = ["locus", "coding-agent", "terminal", "oci", "generative-ai", "agent-client-protocol"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development",
+]
+dependencies = [
+  # The engine: the agent loop, the coding harness, the gate, checkpoints.
+  # OCI Generative AI is the model provider a plain install runs on, and MCP
+  # servers are a settings key, so both work without naming an extra.
+  "locus-sdk[oci,mcp]>=6.9.0,<7",
+  # The wire to the terminal client and to editors.
+  "agent-client-protocol>=1.1,<2",
+  # Skills and agent files carry YAML frontmatter.
+  "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+anthropic = ["locus-sdk[anthropic]>=6.9.0,<7"]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6", "mypy>=1.10"]
+
+[project.scripts]
+locus-code = "locus_code.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/locus_code"]
+# The terminal client is built from client/ into this file; it is not in git.
+artifacts = ["src/locus_code/_client/cli.js"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/docs", "/README.md"]
+artifacts = ["src/locus_code/_client/cli.js"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "C4", "RUF"]
+# A change summary reads "+3 −1" with a true minus sign, on purpose.
+allowed-confusables = ["−", "❯"]
+
+[tool.mypy]
+python_version = "3.11"
+packages = ["locus_code"]
+strict = true
+ignore_missing_imports = true
