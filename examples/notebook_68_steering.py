@@ -167,7 +167,7 @@ async def example_hold_for_a_person():
     for answer in ("approve", "deny: no restarts while the incident review is open"):
         steering = SteeringHook(model=model, interrupt_tools={"restart_service"})
         agent = _make_agent(model, steering)
-        result = await agent.arun("Run restart_service for the Checkout service.")
+        result = await agent.arun("Restart the Checkout service.")
         if result.stop_reason != "interrupted":
             print(f"\nThe agent answered without calling restart_service: {result.message[:150]}")
             continue

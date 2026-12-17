@@ -48,6 +48,12 @@ policy.
 - **A guardrail block names the rule that blocked.** With one rule set to
   warn and another blocking, the error message described the first
   violation seen, which could be the warning.
+- **The notebooks' mock model calls the tool the prompt asks for.** It
+  prefers a tool whose name shares a word with the prompt, and it compared
+  whole names, so `get_weather` never met "weather" and an offline run
+  called the first bound tool. Names now split on underscores. Notebook 06's
+  console part and notebook 40's second prompt call the tool written for
+  the request, and notebook 68 asks for its restart in plain words.
 
 ### Security
 
