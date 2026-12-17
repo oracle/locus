@@ -8,6 +8,8 @@ policy.
 
 ## [Unreleased]
 
+## [6.11.0] - 2026-12-17
+
 ### Added
 
 - **A hook can hold a tool call for a person.** In `on_before_tool_call`,
