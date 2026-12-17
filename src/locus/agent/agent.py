@@ -370,6 +370,9 @@ class Agent(AgentRuntimeMixin, BaseModel):
         started_at = sources.now()
         stop_reason: StopReason = "complete"
         final_message: str = ""
+        # Set when the run paused for a person: there is no answer to
+        # structure or judge, and the result's message is the question.
+        paused_question: str | None = None
         tool_errors = 0
 
         callback = self.config.callback_handler
@@ -413,6 +416,13 @@ class Agent(AgentRuntimeMixin, BaseModel):
                     if isinstance(event, TerminateEvent):
                         stop_reason = _normalize_stop_reason(event.reason)
                         final_message = event.final_message or ""
+                    elif isinstance(event, InterruptEvent):
+                        # The run paused for a person and has no answer yet.
+                        # Reporting it as ``complete`` with an empty message
+                        # made a pause look like a finished run that said
+                        # nothing; the question is what the caller needs.
+                        stop_reason = "interrupted"
+                        paused_question = event.question
                     elif isinstance(event, ToolCompleteEvent):
                         if event.error:
                             tool_errors += 1
@@ -500,7 +510,7 @@ class Agent(AgentRuntimeMixin, BaseModel):
             started_at=started_at,
             parsed=parsed_obj,
             parse_error=parse_error_msg,
-            message=structured_message,
+            message=paused_question if paused_question is not None else structured_message,
             grounding_score=grounding_score,
             ungrounded_claims=ungrounded_claims,
             gsar_judgment=gsar_judgment,
@@ -933,6 +943,14 @@ class Agent(AgentRuntimeMixin, BaseModel):
         A resumed run continues the SAME turn: its iteration count and budgets
         carry on from the pause.
 
+        A call a hook held for a person (``BeforeToolCallEvent.interrupt``,
+        which is how :class:`~locus.hooks.builtin.SteeringHook` asks for
+        approval) is decided by ``response`` itself: ``"approve"`` (or
+        ``"approved"``, ``"yes"``, ``"y"``, in any case) performs the held
+        call and folds its real result; any other response declines it, the
+        call is not performed, and the model reads the response as the reason.
+        ``perform_dangling`` plays no part there.
+
         ``perform_dangling`` closes the gap the 2.11.1 fold left open for
         approval holds. The fold answers the dangling call with the human's
         verdict TEXT — the model reads "approve" as the call's result and,
@@ -1325,16 +1343,20 @@ class Agent(AgentRuntimeMixin, BaseModel):
         rc: RunContext,
         call: Any,
         out_events: list[LocusEvent],
+        *,
+        approved: bool = False,
     ) -> tuple[ToolResult, dict[str, Any] | None]:
         """Run one call a paused turn left without a result, as the loop would have.
 
         Same tool, same arguments, through the normal executor and the hook
         seam, with the start/complete pair appended to ``out_events``. Returns
         the result and ``None``; or, when the call interrupts (a gate nobody
-        has decided yet, an ``ask_user``), the interrupting result and its
-        payload, with nothing after the start event recorded.
+        has decided yet, an ``ask_user``, a hook holding it for a person), the
+        interrupting result and its payload, with nothing after the start
+        event recorded. ``approved`` marks the call a person approved after a
+        hook held it: hooks see ``event.approved`` and do not hold it again.
         """
-        from locus.agent.runtime_loop import _apply_hook_result, _complete_event
+        from locus.agent.runtime_loop import _apply_hook_result, _complete_event, _hook_hold
         from locus.core.messages import ToolCall as _ToolCall
         from locus.tools.executor import ToolContextFactory
 
@@ -1367,8 +1389,15 @@ class Agent(AgentRuntimeMixin, BaseModel):
         # audit sinks riding the hook seam never saw it. A
         # before-hook that cancels is a legitimate second veto and
         # is honoured here exactly as the loop honours it.
-        before_event = await self._orch().run_before_tool(call.name, call.id, arguments, run=rc)
+        before_event = await self._orch().run_before_tool(
+            call.name, call.id, arguments, run=rc, approved=approved
+        )
         out_events.extend(rc.drain())
+        hook_held = _hook_hold(call.id, call.name, before_event)
+        if hook_held is not None:
+            # A hook holds this call for a person: it does not run, and the
+            # caller pauses the thread on it.
+            return hook_held, _interrupt_payload(hook_held.content) or {}
         if before_event.cancel:
             cancel_msg = (
                 before_event.cancel if isinstance(before_event.cancel, str) else "Cancelled by hook"
@@ -1479,10 +1508,16 @@ class Agent(AgentRuntimeMixin, BaseModel):
         # state (an approval), else ``ask_user``. Taking the first unanswered
         # call instead answered, or performed again, a call that was never
         # held, and the approved one was never performed.
-        from locus.agent.runtime_loop import PAUSED_CALL_KEY  # noqa: PLC0415
+        from locus.agent.runtime_loop import (  # noqa: PLC0415
+            HOOK_HOLD_APPROVALS,
+            HOOK_HOLD_KEY,
+            PAUSED_CALL_KEY,
+            _complete_event,
+        )
         from locus.control.holds import holds_of  # noqa: PLC0415
 
         paused_id = state.metadata.get(PAUSED_CALL_KEY)
+        hook_held_id = state.metadata.get(HOOK_HOLD_KEY)
         held_ids = {hold.tool_call_id for hold in holds_of(state)}
         dangling = None
         unanswered: list[Any] = []
@@ -1500,7 +1535,62 @@ class Agent(AgentRuntimeMixin, BaseModel):
                 break
         if dangling is not None:
             folded: ToolResult | None = None
-            if perform_dangling and dangling.name != "ask_user":
+            if hook_held_id is not None and dangling.id == hook_held_id:
+                # A hook held this call for a person and it has not run. The
+                # response decides, here and not in the model's reading of it:
+                # an approval performs the call (hooks see ``event.approved``),
+                # anything else declines it and the model is told why. Folding
+                # "approve" as the call's result would report an action that
+                # never happened; performing on any other word would run one
+                # a person refused.
+                self._initialize()
+                if response.strip().lower() not in HOOK_HOLD_APPROVALS:
+                    reason = response.strip() or "no reason given"
+                    folded = ToolResult(
+                        tool_call_id=dangling.id,
+                        name=dangling.name,
+                        content=(
+                            f"NOT APPROVED: {dangling.name} was not performed. "
+                            f"The reviewer's response: {reason}"
+                        ),
+                    )
+                    out_events.append(
+                        _complete_event(folded, result=folded.content, duration_ms=0.0)
+                    )
+                elif self._tool_registry.get(dangling.name) is None:
+                    folded = ToolResult(
+                        tool_call_id=dangling.id,
+                        name=dangling.name,
+                        content="",
+                        error=(
+                            f"{dangling.name} was approved but is not registered on this "
+                            "agent, so it was not performed."
+                        ),
+                    )
+                else:
+                    folded, still_held = await self._perform_paused_call(
+                        state, rc, dangling, out_events, approved=True
+                    )
+                    if still_held is not None:
+                        # The tool itself holds the call (a gate behind the
+                        # hook): that approval is still undecided.
+                        self._interrupts[rc.thread_id] = pending or PendingInterrupt(
+                            state=state,
+                            prompt=rc.prompt,
+                            thread_id=rc.thread_id,
+                            metadata=rc.metadata,
+                            ephemeral=rc.ephemeral,
+                            scope=rc.scope,
+                        )
+                        raise ApprovalPendingError(
+                            f"{dangling.name!r} on thread {rc.thread_id!r} is still "
+                            "awaiting a decision; record it before resuming.",
+                            thread_id=rc.thread_id,
+                            interrupt_id=dangling.id,
+                            question=str(still_held.get("question", "")),
+                            metadata=still_held.get("metadata") or {},
+                        )
+            elif perform_dangling and dangling.name != "ask_user":
                 # Re-invoke the held call itself — same tool, same arguments,
                 # through the normal executor so error handling and result
                 # stringification are exactly the loop's. A gated wrapper
@@ -1543,11 +1633,13 @@ class Agent(AgentRuntimeMixin, BaseModel):
             from locus.control.holds import without_hold  # noqa: PLC0415
 
             state = without_hold(state, dangling.id)
-            if PAUSED_CALL_KEY in state.metadata:
+            if PAUSED_CALL_KEY in state.metadata or HOOK_HOLD_KEY in state.metadata:
                 state = state.model_copy(
                     update={
                         "metadata": {
-                            k: v for k, v in state.metadata.items() if k != PAUSED_CALL_KEY
+                            k: v
+                            for k, v in state.metadata.items()
+                            if k not in (PAUSED_CALL_KEY, HOOK_HOLD_KEY)
                         }
                     }
                 )

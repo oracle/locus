@@ -337,7 +337,9 @@ Handlers in `locus.streaming` satisfy the `StreamHandler` protocol, `async on_ev
 
 ## Hooks
 
-Subclass `HookProvider` (`locus.hooks`), define `priority` (abstract, so every subclass sets it: `HookPriority.SECURITY_DEFAULT` 50, `OBSERVABILITY_DEFAULT` 150, `BUSINESS_DEFAULT` 250, `DEFAULT` 300) and override any of: `on_before_invocation(prompt, state) -> state`, `on_after_invocation(state, success)`, `on_iteration_start(iteration, state)`, `on_iteration_end(iteration, state)`, `on_before_model_call(event)` (writable `messages`), `on_after_model_call(event)` (writable `retry`, `retry_feedback`, `response`), `on_before_tool_call(event)` (writable `arguments`, `secret_arguments`, `cancel`), `on_after_tool_call(event)` (writable `result`, `retry`), `on_before_compaction(event)` (writable `instructions`, `cancel`). Events are write-protected: setting a read-only field raises `AttributeError`. A hook that rewrites `event.arguments` calls `event.resign(by="MyHook")` afterwards: the executor refuses a rewritten call whose chain of custody does not name the hook (control reference; `tool_call_integrity` is on by default), and the call is a no-op with `Agent(tool_call_integrity=False)`. `event.run` gives `run_id`, `thread_id` and run metadata; `event.emit(CustomEvent(...))` sends UI-only data to the stream. Pass instances in `hooks=[...]`.
+Subclass `HookProvider` (`locus.hooks`), define `priority` (abstract, so every subclass sets it: `HookPriority.SECURITY_DEFAULT` 50, `OBSERVABILITY_DEFAULT` 150, `BUSINESS_DEFAULT` 250, `DEFAULT` 300) and override any of: `on_before_invocation(prompt, state) -> state`, `on_after_invocation(state, success)`, `on_iteration_start(iteration, state)`, `on_iteration_end(iteration, state)`, `on_before_model_call(event)` (writable `messages`), `on_after_model_call(event)` (writable `retry`, `retry_feedback`, `response`), `on_before_tool_call(event)` (writable `arguments`, `secret_arguments`, `cancel`, `interrupt`; read-only `approved`), `on_after_tool_call(event)` (writable `result`, `retry`), `on_before_compaction(event)` (writable `instructions`, `cancel`). Events are write-protected: setting a read-only field raises `AttributeError`. A hook that rewrites `event.arguments` calls `event.resign(by="MyHook")` afterwards: the executor refuses a rewritten call whose chain of custody does not name the hook (control reference; `tool_call_integrity` is on by default), and the call is a no-op with `Agent(tool_call_integrity=False)`. `event.run` gives `run_id`, `thread_id` and run metadata; `event.emit(CustomEvent(...))` sends UI-only data to the stream. Pass instances in `hooks=[...]`.
+
+**Holding a call for a person.** In `on_before_tool_call`, `event.interrupt = "Refund 49.00 on ord-1?"` (or `{"question": ..., "metadata": {...}}`) holds the call: it does not run, the calls after it in the turn wait, and the run pauses on an `InterruptEvent` whose `options` are `["approve", "deny"]` and whose `interrupt_id` is the tool call's id. `agent.resume("approve")` performs the call with `event.approved` true, so guard the hold with `if not event.approved`; any other response declines it and the model reads `NOT APPROVED: <tool> was not performed. The reviewer's response: ...`. A hook that sets `event.cancel` outranks the hold. With a checkpointer and a `thread_id` the answer can come from a later process. In code mode a held call is refused with `REQUIRES APPROVAL: <question>`.
 
 Order is the list order, not `priority`: the agent runs `hooks=[...]` first to last for the before phases (`on_before_invocation`, `on_iteration_start`, `on_before_model_call`, `on_before_tool_call`, `on_before_compaction`) and last to first for the after phases. Put security hooks first. `priority` sorts hooks only inside a `HookRegistry`.
 
@@ -373,15 +375,16 @@ What the built-in guardrail, steering and telemetry hooks do:
 
 - **Guardrail findings.** `GuardrailsHook(config=None, on_violation=None, priority=50)` records each finding as a `GuardrailViolation` (`rule_name`, `description`, `action`, `matched_content`, `location` in `input`, `tool_args`, `tool_result`) on `hook.violations` and passes it to `on_violation`.
 - **Actions.** A `GuardrailAction` is `BLOCK`, `WARN`, `REDACT` or `ALLOW`. `GuardrailConfig(default_action=GuardrailAction.BLOCK, action_overrides={...})` chooses per rule. Rule names are `pii_<pattern>` (`pii_email`, `pii_ssn`), `blocked_<pattern>` (`blocked_sql_injection`), `blocked_tool`, `tool_not_allowed`, `max_prompt_length` and `max_tool_result_length`; an unknown name raises `ValueError` at construction.
-- **A block raises.** A blocked prompt, blocked tool name or blocked pattern in tool arguments raises `ValueError` out of the run; the model gets no refusal to read. The default config blocks a prompt that contains an email address, so set overrides before putting it in front of user text.
+- **A block raises.** A blocked prompt, blocked tool name or blocked pattern in tool arguments raises `GuardrailError` (`locus.core.errors`; a `LocusError` and a `ValueError`, with `rule`, `location` and `tool_name`) out of the run; the model gets no refusal to read. The default config blocks a prompt that contains an email address, so set overrides before putting it in front of user text.
 - **Redaction.** `REDACT` rewrites string tool arguments (`[REDACTED_EMAIL]`) before the tool runs. Tool results are recorded, never rewritten.
 - **Model output.** `OutputFilterHook(redact_pii=True, pii_patterns=None, content_policy=None, topic_policy=None, priority=55)` rewrites what the model said: PII is redacted, and an answer that trips a policy is replaced by a refusal sentence. It lives in `locus.hooks.builtin.guardrails` with `TopicPolicy(blocked_topics=..., keywords={topic: [words]})` and `ContentPolicy(enabled_categories=...)`; its `violations` are strings such as `topic_policy:weapons`.
-- **Input filter.** `ContentFilterHook(blocked_words=None, blocked_patterns=None, max_input_length=50000)` checks the prompt and tool arguments only, and raises `ValueError`.
-- **Steering.** `SteeringHook` asks its judge model about each tool call and keeps a `SteeringDecision` (`action`, `reason`, `guidance`) on `hook.decisions`. `SteeringAction.PROCEED` runs the call; `GUIDE` cancels it with the reason as its result; `INTERRUPT` (also every tool in `interrupt_tools`) cancels it with `REQUIRES APPROVAL: ...`. The run does not pause: use `gate_tool` for a real hold. A failing judge proceeds. `SteeringContext` is the record of recent calls the judge reads.
+- **Input filter.** `ContentFilterHook(blocked_words=None, blocked_patterns=None, max_input_length=50000)` checks the prompt and tool arguments only, and raises `GuardrailError`.
+- **Steering.** `SteeringHook` asks its judge model about each tool call and keeps a `SteeringDecision` (`action`, `reason`, `guidance`) on `hook.decisions`. `SteeringAction.PROCEED` runs the call; `GUIDE` cancels it with the reason as its result; `INTERRUPT` (also every tool in `interrupt_tools`) holds the call and pauses the run: the stream ends on an `InterruptEvent` (question, `options=["approve", "deny"]`, `metadata` with `held_by`, `tool`, `arguments`, `reason`), and `run_sync` returns `stop_reason == "interrupted"` with the question as `message`. `agent.resume("approve")` (also `approved`, `yes`, `y`) performs the held call; any other response declines it and the model reads `NOT APPROVED: ...` with that response. `SteeringHook(on_interrupt="cancel")` skips the call with `REQUIRES APPROVAL: ...` and does not pause. A failing judge proceeds. `SteeringContext` is the record of recent calls the judge reads.
 - **Telemetry.** `create_telemetry_hook(enabled=True, **kwargs)` returns a `TelemetryHook`, or a `NoOpTelemetryHook` when disabled or when OpenTelemetry is not installed, so one `hooks=[...]` list works in every environment. `TelemetryHook(...)` itself raises `ImportError` without it.
 
 ```python
 from locus.agent import Agent
+from locus.core.errors import GuardrailError
 from locus.hooks.builtin import GuardrailAction, GuardrailConfig, GuardrailsHook
 from locus.hooks.builtin.guardrails import OutputFilterHook, TopicPolicy
 from locus.testing import ScriptedModel, text, tool_call
@@ -403,11 +406,11 @@ print([(v.rule_name, v.action.value, v.location) for v in guard.violations], out
 
 try:
     Agent(model=ScriptedModel([text("ok")]), hooks=[GuardrailsHook()]).run_sync("Mail ana@example.com")
-except ValueError as exc:
-    print("raised:", exc)
+except GuardrailError as exc:
+    print("raised:", exc, "|", exc.rule, exc.location)
 ```
 
-Prints `sent to [REDACTED_EMAIL] | I can't discuss weapons as it's outside my allowed topics.`, then `[('pii_email', 'redact', 'tool_args')] ['topic_policy:weapons']`, then `raised: Input blocked by guardrails: Detected email PII pattern`.
+Prints `sent to [REDACTED_EMAIL] | I can't discuss weapons as it's outside my allowed topics.`, then `[('pii_email', 'redact', 'tool_args')] ['topic_policy:weapons']`, then `raised: Input blocked by guardrails: Detected email PII pattern | pii_email input`.
 
 ## Termination
 
@@ -674,7 +677,7 @@ Prints `2 -1 True` (two stored reports, one fewer case passed, the newest is wor
 
 ## Errors
 
-The core hierarchy derives from `locus.core.errors.LocusError`, which carries a stable `kind` string for logs and metrics: `ToolError` (`ToolNotFoundError`, `ToolValidationError`, `ToolExecutionError`), `ModelError` (`ModelAuthError`, `ModelThrottledError`, `ModelResponseError`), `CheckpointError` (`CheckpointNotFoundError`, `CheckpointSerializationError`), `ConfigError` (`UnknownProviderError`, raised by `get_model` and `get_checkpointer` with `provider` and `available`; also a `ValueError`), `ValidationError`, `GSARValidationError` (`decision`, `score`), `ApprovalPendingError` (`thread_id`, `interrupt_id`, `question`, `metadata`). A tool exception is not raised to the caller; it becomes `ToolResult.error`. Provider SDK exceptions arrive unwrapped; transient ones are retried inside the loop by `model_retry`, and `locus.models.failover.classify(exc)` names the reason when you need to handle one yourself.
+The core hierarchy derives from `locus.core.errors.LocusError`, which carries a stable `kind` string for logs and metrics: `ToolError` (`ToolNotFoundError`, `ToolValidationError`, `ToolExecutionError`), `ModelError` (`ModelAuthError`, `ModelThrottledError`, `ModelResponseError`), `CheckpointError` (`CheckpointNotFoundError`, `CheckpointSerializationError`), `ConfigError` (`UnknownProviderError`, raised by `get_model` and `get_checkpointer` with `provider` and `available`; also a `ValueError`), `ValidationError`, `GuardrailError` (`rule`, `location`, `tool_name`; also a `ValueError`), `GSARValidationError` (`decision`, `score`), `ApprovalPendingError` (`thread_id`, `interrupt_id`, `question`, `metadata`). A tool exception is not raised to the caller; it becomes `ToolResult.error`. Provider SDK exceptions arrive unwrapped; transient ones are retried inside the loop by `model_retry`, and `locus.models.failover.classify(exc)` names the reason when you need to handle one yourself.
 
 A model failure that exhausts retries is raised to the caller: `arun()` and `run_sync()` raise the provider exception, and a consumer of `agent.run()` receives `TerminateEvent(reason="error", error=...)` and then the exception. Wrap the call in `try` when the run must not take the caller down.
 
@@ -754,7 +757,7 @@ Expose an agent with `LocusMCPServer(agent=agent, name="billing-tools")` (or `cr
 
 **Tracing.** Each `tools/call` carries W3C trace context in `_meta`, so the server's spans join the agent's trace; `propagate_trace=False` keeps the trace in-process. `trace_meta(span=None)` (`locus.integrations.mcp_tracing`) returns that mapping for a hand-written MCP request, and `{}` without OpenTelemetry or an active span.
 
-**Serving tools without an agent.** `create_tool_server(tools, *, name="locus-tools", version="1.0.0")` returns a FastMCP server that publishes plain tools; call `.run(transport=...)` on it. Serving in any form (this, `LocusMCPServer`, the command below) needs the `fastmcp` package, which no extra installs: `pip install fastmcp`.
+**Serving tools without an agent.** `create_tool_server(tools, *, name="locus-tools", version="1.0.0")` returns a FastMCP server that publishes plain tools; call `.run(transport=...)` on it. Serving in any form (this, `LocusMCPServer`, the command below) needs the `fastmcp` package, which the `mcp` extra installs: `pip install "locus-sdk[mcp]"`.
 
 From a terminal, `locus mcp serve TARGET` does the same for an agent or a tool module:
 

@@ -52,7 +52,7 @@ side by side without name clashes.
 One command serves an agent, or a module of `@tool` functions:
 
 ```bash
-pip install "locus-sdk[mcp]" fastmcp
+pip install "locus-sdk[mcp]"
 locus mcp serve app.py:agent                                   # stdio, for desktop clients
 locus mcp serve billing_tools --transport http --port 8000 --path /mcp
 ```

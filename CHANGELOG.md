@@ -8,6 +8,57 @@ policy.
 
 ## [Unreleased]
 
+### Added
+
+- **A hook can hold a tool call for a person.** In `on_before_tool_call`,
+  `event.interrupt = "Refund 49.00 on ord-1?"` holds the call: it does not
+  run, the calls after it in the turn wait, and the run pauses on an
+  `InterruptEvent` with the options `approve` and `deny`.
+  `agent.resume("approve")` performs the call, with hooks seeing
+  `event.approved`; any other response declines it and the model reads why.
+  The answer is read by the runtime, so it holds in a later process that
+  resumes the thread from a checkpoint. A hook that sets `event.cancel`
+  outranks the hold, and code mode refuses a held call.
+- **`GuardrailError`.** `GuardrailsHook` and `ContentFilterHook` raise it
+  when they block a prompt, a tool or its arguments. It is a `LocusError`
+  with `rule`, `location` and `tool_name`, and also a `ValueError`, which is
+  what both hooks raised before, so existing handlers keep working.
+- **`schemes=` on `validate_url` and `is_safe_url`**, for a caller that
+  dispatches a scheme other than `http` and `https`.
+- **A Codex scenario for the approval pause**, `codex/scenarios/26-approval-pause`.
+
+### Changed
+
+- **`SteeringHook` pauses the run on INTERRUPT.** The judge's INTERRUPT
+  answer, and every tool in `interrupt_tools`, now holds the call for a
+  person as described above. Before, the call was skipped, the model was
+  told it `REQUIRES APPROVAL`, and the run carried on with nobody asked.
+  `SteeringHook(on_interrupt="cancel")` keeps that behaviour for a run
+  nobody is watching.
+- **A paused run says so.** `run_sync`, `arun` and the server's `/invoke`
+  return `stop_reason == "interrupted"` with the question as the message
+  when the run pauses for a person, for `ask_user`, a gated tool and a hook
+  alike. Before, a pause was reported as `complete` with an empty message.
+- **The `mcp` extra installs `fastmcp`.** `pip install "locus-sdk[mcp]"` now
+  brings what `LocusMCPServer`, `create_tool_server` and `locus mcp serve`
+  need, as well as the client. The `sdk` extra gains it too.
+
+### Fixed
+
+- **A guardrail block names the rule that blocked.** With one rule set to
+  warn and another blocking, the error message described the first
+  violation seen, which could be the warning.
+
+### Security
+
+- **`validate_url` and `is_safe_url` refuse every scheme but `http` and
+  `https`.** `file://`, `ftp://`, `gopher://` and the rest passed whenever
+  their host resolved to a public address.
+- **The cloud-metadata block holds for IPv4-mapped IPv6 addresses.**
+  `http://[::ffff:169.254.169.254]/` passed with `allow_private=True`,
+  although metadata addresses are documented as blocked regardless of that
+  opt-in. A mapped address is now judged as the IPv4 address it reaches.
+
 ## [6.10.0] - 2026-12-17
 
 ### Added

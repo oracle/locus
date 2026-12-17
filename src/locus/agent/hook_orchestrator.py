@@ -170,11 +170,14 @@ class HookOrchestrator:
         arguments: dict[str, Any],
         *,
         run: Any = None,
+        approved: bool = False,
     ) -> Any:
         """Dispatch ``on_before_tool_call``; returns the event.
 
-        Callers check ``event.cancel`` to decide whether to skip the
-        tool; they read ``event.arguments`` for hook-modified args.
+        Callers check ``event.hold_payload()`` to decide whether to pause
+        on the call, ``event.cancel`` to decide whether to skip the tool,
+        and read ``event.arguments`` for hook-modified args. ``approved``
+        marks a call a person approved after a hook held it.
         """
         from locus.hooks.provider import BeforeToolCallEvent
 
@@ -183,6 +186,7 @@ class HookOrchestrator:
             tool_call_id=tool_call_id,
             arguments=arguments,
             run=run,
+            approved=approved,
         )
         # With ``tool_call_integrity`` on, the run's signer attributes every
         # argument change to the hook that made it (locus.tools.integrity).

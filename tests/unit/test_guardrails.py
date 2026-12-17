@@ -702,3 +702,107 @@ class TestOutputFilterHook:
         await hook.on_after_model_call(event)
 
         assert event.response.message.content == "The weather is sunny today."
+
+
+class TestGuardrailError:
+    """A block is a typed error: a LocusError that names the rule, still a ValueError."""
+
+    @pytest.mark.asyncio
+    async def test_a_blocked_tool_names_the_rule_and_the_tool(self):
+        from locus.core.errors import GuardrailError, LocusError
+
+        hook = GuardrailsHook(GuardrailConfig(block_dangerous_tools=frozenset({"shell"})))
+        with pytest.raises(GuardrailError) as caught:
+            await hook.on_before_tool_call(_before("shell", {"cmd": "ls"}))
+        error = caught.value
+        assert isinstance(error, LocusError)
+        assert isinstance(error, ValueError)
+        assert error.kind == "guardrail_blocked"
+        assert (error.rule, error.location, error.tool_name) == (
+            "blocked_tool",
+            "tool_args",
+            "shell",
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_tool_off_the_allow_list_names_its_rule(self):
+        from locus.core.errors import GuardrailError
+
+        hook = GuardrailsHook(GuardrailConfig(allow_only_tools=frozenset({"search"})))
+        with pytest.raises(GuardrailError) as caught:
+            await hook.on_before_tool_call(_before("send_email", {}))
+        assert caught.value.rule == "tool_not_allowed"
+        assert caught.value.tool_name == "send_email"
+
+    @pytest.mark.asyncio
+    async def test_blocked_arguments_name_the_pattern_that_matched(self):
+        from locus.core.errors import GuardrailError
+
+        hook = GuardrailsHook(GuardrailConfig())
+        with pytest.raises(GuardrailError) as caught:
+            await hook.on_before_tool_call(_before("read", {"path": "../../etc/passwd"}))
+        assert caught.value.rule == "blocked_path_traversal"
+        assert caught.value.location == "tool_args"
+        assert caught.value.tool_name == "read"
+
+    @pytest.mark.asyncio
+    async def test_a_blocked_prompt_names_the_rule_that_blocked_not_the_first_seen(self):
+        from locus.core.errors import GuardrailError
+
+        # The length rule only warns; the injection pattern is what blocks.
+        # The error and its message name the blocking rule, not the warning.
+        hook = GuardrailsHook(
+            GuardrailConfig(
+                max_prompt_length=10,
+                action_overrides={"max_prompt_length": GuardrailAction.WARN},
+            )
+        )
+        with pytest.raises(GuardrailError) as caught:
+            await hook.on_before_invocation("SELECT * FROM users; DROP TABLE users", MagicMock())
+        assert caught.value.rule == "blocked_sql_injection"
+        assert caught.value.location == "input"
+        assert caught.value.tool_name is None
+        assert "exceeds maximum length" not in str(caught.value)
+
+    @pytest.mark.asyncio
+    async def test_the_content_filter_raises_the_same_error(self):
+        from locus.core.errors import GuardrailError
+
+        hook = ContentFilterHook(blocked_words=["forbidden"], max_input_length=20)
+        with pytest.raises(GuardrailError) as caught:
+            await hook.on_before_invocation("this is forbidden", MagicMock())
+        assert (caught.value.rule, caught.value.location) == ("blocked_content", "input")
+
+        with pytest.raises(GuardrailError) as caught:
+            await hook.on_before_invocation("x" * 21, MagicMock())
+        assert caught.value.rule == "max_prompt_length"
+
+        with pytest.raises(GuardrailError) as caught:
+            await hook.on_before_tool_call(_before("send", {"body": "forbidden"}))
+        assert (caught.value.location, caught.value.tool_name) == ("tool_args", "send")
+
+    def test_the_error_leaves_a_run_as_itself(self):
+        """Out of ``run_sync``: the caller catches the typed error, and the tool never ran."""
+        from locus.agent import Agent
+        from locus.core.errors import GuardrailError
+        from locus.testing import ScriptedModel, tool_call
+        from locus.tools import tool
+
+        ran: list[str] = []
+
+        @tool
+        def shell(cmd: str) -> str:
+            """Run a command."""
+            ran.append(cmd)
+            return "done"
+
+        model = ScriptedModel([tool_call("shell", cmd="ls"), "done"])
+        agent = Agent(
+            model=model,
+            tools=[shell],
+            hooks=[GuardrailsHook(GuardrailConfig(block_dangerous_tools=frozenset({"shell"})))],
+        )
+        with pytest.raises(GuardrailError) as caught:
+            agent.run_sync("list the files")
+        assert caught.value.tool_name == "shell"
+        assert ran == []

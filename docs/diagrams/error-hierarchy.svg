@@ -26,12 +26,14 @@
       ApprovalPendingError            approval_pending  (raised by Agent.resume(...,
                                       perform_dangling=True) while the held approval
                                       is still undecided; the thread stays paused)
+      GuardrailError                  guardrail_blocked  (also a ValueError; raised by
+                                      GuardrailsHook and ContentFilterHook on a block)
   Arrows point from a class to its subclass. No other module subclasses these.
   Styled by the .tl-dia classes in docs/stylesheets/locus.css; see docs/diagrams/README.md.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 948 662" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 948 726" role="img" aria-labelledby="title desc">
   <title id="title">The Locus error hierarchy</title>
-  <desc id="desc">LocusError, kind locus_error, is the root of the hierarchy in locus.core.errors, so catching it catches every class shown here. Its direct subclasses are ToolError, ModelError, CheckpointError, RAGError, ValidationError, ConfigError, GSARValidationError and ApprovalPendingError. ToolError, kind tool_error, has ToolNotFoundError (tool_not_found), ToolValidationError (tool_validation) and ToolExecutionError (tool_execution). ModelError, kind model_error, has ModelAuthError (model_auth), ModelThrottledError (model_throttled) and ModelResponseError (model_response). CheckpointError, kind checkpoint_error, has CheckpointNotFoundError (checkpoint_not_found) and CheckpointSerializationError (checkpoint_serialization). RAGError, kind rag_error, has EmbeddingError (embedding_error) and VectorStoreError (vector_store_error). ConfigError, kind config_error, has UnknownProviderError (unknown_provider). ValidationError (validation_error), GSARValidationError (gsar_validation_error) and ApprovalPendingError (approval_pending) have no subclasses. Catching a class also catches all of its subclasses.</desc>
+  <desc id="desc">LocusError, kind locus_error, is the root of the hierarchy in locus.core.errors, so catching it catches every class shown here. Its direct subclasses are ToolError, ModelError, CheckpointError, RAGError, ValidationError, ConfigError, GSARValidationError, ApprovalPendingError and GuardrailError. ToolError, kind tool_error, has ToolNotFoundError (tool_not_found), ToolValidationError (tool_validation) and ToolExecutionError (tool_execution). ModelError, kind model_error, has ModelAuthError (model_auth), ModelThrottledError (model_throttled) and ModelResponseError (model_response). CheckpointError, kind checkpoint_error, has CheckpointNotFoundError (checkpoint_not_found) and CheckpointSerializationError (checkpoint_serialization). RAGError, kind rag_error, has EmbeddingError (embedding_error) and VectorStoreError (vector_store_error). ConfigError, kind config_error, has UnknownProviderError (unknown_provider). ValidationError (validation_error), GSARValidationError (gsar_validation_error), ApprovalPendingError (approval_pending) and GuardrailError (guardrail_blocked) have no subclasses. Catching a class also catches all of its subclasses.</desc>
   <defs>
     <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
@@ -39,7 +41,8 @@
   </defs>
 
   <!-- trunk: LocusError to its direct subclasses -->
-  <path class="edge" marker-end="url(#ah)" d="M428,74 V605 Q428,611 434,611 H442"/>
+  <path class="edge" marker-end="url(#ah)" d="M428,74 V669 Q428,675 434,675 H452"/>
+  <path class="edge" marker-end="url(#ah)" d="M428,611 H442"/>
   <path class="edge" marker-end="url(#ah)" d="M428,547 H452"/>
   <path class="edge" marker-end="url(#ah)" d="M428,171 H452"/>
   <path class="edge" marker-end="url(#ah)" d="M428,311 H452"/>
@@ -163,6 +166,11 @@
     <rect x="444" y="584" width="200" height="54" rx="12"/>
     <text x="544" y="601">ApprovalPendingError</text>
     <text class="sub" x="544" y="622">approval_pending</text>
+  </g>
+  <g class="node">
+    <rect x="454" y="648" width="180" height="54" rx="12"/>
+    <text x="544" y="665">GuardrailError</text>
+    <text class="sub" x="544" y="686">guardrail_blocked</text>
   </g>
 
   <text class="note" x="228" y="528">Arrows point from a class to its subclasses;</text>

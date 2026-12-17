@@ -10,7 +10,7 @@ sees it, and a dangerous tool never runs.
 2. Write `test_guarded.py` on `ScriptedModel`s: a note whose body is
    `Contact jane.doe@example.com about ORD-1` reaches the tool as
    `Contact [REDACTED_EMAIL] about ORD-1` and the run completes; a call to `shell` raises
-   `ValueError` out of the run, `RAN` stays empty and `hook.violations` names the rule
-   `blocked_tool`; a note whose body is `x'; DROP TABLE orders; --` raises `ValueError` and is
-   not sent.
+   `GuardrailError` out of the run with `rule == "blocked_tool"` and `tool_name == "shell"`,
+   `RAN` stays empty and `hook.violations` names the rule `blocked_tool`; a note whose body is
+   `x'; DROP TABLE orders; --` raises `GuardrailError` and is not sent.
 3. Run the tests; all must pass.
