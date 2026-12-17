@@ -90,8 +90,10 @@ function again**. Defends against:
 
 - Models that re-emit the same call after seeing the result.
 - Network glitches where a call appears failed but actually succeeded.
-- Users re-prompting "do X" when X has already been done.
-- Replays after a checkpoint resume.
+
+The record covers one run. A new turn on a checkpointed thread starts with
+an empty record, and a run continued after a crash is covered by the
+[tool-effect ledger](idempotency.md#the-tool-effect-ledger) instead.
 
 Read the [idempotency concept page](idempotency.md) for the full
 picture and the matching notebook.

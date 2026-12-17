@@ -100,9 +100,9 @@ pip install "locus-sdk[oci]"
 locus codex run "Build a support agent with an order lookup and a gated refund tool, with tests"
 ```
 
-A scenario series proves it: twelve tasks Codex builds from the skill alone,
-from a gated refund with its audit trail to an agent served over HTTP, each
-with an automatic check. In a clone, `codex/PROMPT.md` walks Codex through a
+A scenario series proves it: tasks Codex builds from the skill alone, from a
+gated refund with its audit trail to an evaluation suite that gates a build
+and work across OCI tenancies, each with an automatic check. In a clone, `codex/PROMPT.md` walks Codex through a
 first agent with a typed tool, an admission gate allowing, holding and
 denying, and the rogue-agent challenge, each step with a checkpoint a person
 can follow by hand.

@@ -37,9 +37,8 @@ from typing import Any
 def hook(fn: Any) -> Any:
     """Mark a method as a hook callback.
 
-    The event type is inferred from the method name (on_before_model_call,
-    on_after_tool_call, etc.) or from the type annotation of the first
-    parameter.
+    The event type is the method's name (on_before_model_call,
+    on_after_tool_call, etc.).
     """
     fn._is_hook = True
     return fn

@@ -72,6 +72,17 @@ overridden to `REDACT`, so an email or card number in a tool argument is
 rewritten to a `[REDACTED_EMAIL]`-style placeholder before the tool runs,
 while a blocked tool or an injection pattern is still refused.
 
+A refusal ends the run. The hook raises `ValueError`, which leaves
+`agent.run_sync()` with a message that names the tool or the pattern, and
+the violation stays on `hook.violations`. Catch it where you call the agent:
+
+```python
+try:
+    result = agent.run_sync("Clean up the staging hosts.")
+except ValueError as blocked:
+    print(blocked)  # Tool 'shell' is blocked by guardrails
+```
+
 `GuardrailsHook` ships with sensible defaults — the empty
 `GuardrailConfig()` already blocks `eval`, `exec`, `system`, `shell`,
 `rm`, `delete`, `drop`, `truncate`; detects email / phone / SSN /
@@ -171,8 +182,11 @@ decisions:
 - **PROCEED** — the call goes through.
 - **GUIDE** — the call is cancelled and corrective feedback is fed back
   to the model, triggering a re-plan.
-- **INTERRUPT** — the run pauses for human approval (also used for any
-  tool listed in `interrupt_tools=`).
+- **INTERRUPT** — the call is cancelled and the model receives
+  `REQUIRES APPROVAL: <reason>` as the tool's result (also used for any
+  tool listed in `interrupt_tools=`). The run itself does not pause: to
+  hold a call until a named person decides, gate the tool with
+  [`gate_tool`](control-layer.md).
 
 Use the smallest model that gives reliable decisions — a `mini` /
 `flash` / `haiku` is usually enough. The judge may come from a different

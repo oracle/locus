@@ -30,8 +30,8 @@ lint:
 	hatch run lint
 
 format:
-	hatch run ruff format src/ tests/ examples/ packages/
-	hatch run ruff check --select I --fix src/ tests/ examples/ packages/
+	hatch run ruff format src/ tests/ examples/
+	hatch run ruff check --select I --fix src/ tests/ examples/
 
 typecheck:
 	hatch run typecheck
@@ -52,7 +52,7 @@ install-dev:
 
 clean:
 	hatch env prune
-	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage dist packages/*/dist
+	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage dist
 	find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
 	find . -type f -name "*.pyc" -delete
 

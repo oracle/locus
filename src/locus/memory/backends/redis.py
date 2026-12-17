@@ -97,7 +97,7 @@ class RedisBackend(BaseModel):
             except ImportError as e:
                 raise ImportError(
                     "RedisBackend requires the 'redis' package. "
-                    "Install with: pip install locus[redis]"
+                    "Install with: pip install 'locus-sdk[redis]'"
                 ) from e
 
             # Any previous client belongs to a loop that is gone. Dropping the

@@ -41,7 +41,7 @@ valid for the provider.
 
 **Native compaction** (``OCIResponsesModel`` with ``store=False``, or any
 model with ``compact_history``) slots in as the :class:`Native` tier:
-``TieredCompaction.default_tiers(native=True)`` puts it before
+:func:`default_tiers` with ``native=True`` puts it before
 :class:`Summarize`, which then runs only when the model has no endpoint.
 
 An agent uses the pipeline through ``conversation_manager=`` or

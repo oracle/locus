@@ -175,18 +175,19 @@ only the model layer.
     `max_retries` and `request_timeout` of their own. See
     [Retry strategies](retry.md).
 
-### `GuardrailsHook` / `ContentFilterHook`
+### `GuardrailsHook` / `ContentFilterHook` / `OutputFilterHook`
 
-Regex-based policies on tool inputs (`GuardrailsHook`) and model
-outputs (`ContentFilterHook`). Catches PII, SQL injection patterns,
-shell-command injection, and credit-card-shaped strings. Reject or
-redact at the boundary.
+Regex-based policies on the prompt and tool inputs (`GuardrailsHook`,
+and `ContentFilterHook` for a standalone blocklist) and on model outputs
+(`OutputFilterHook`). Catches PII, SQL injection patterns, shell-command
+injection, and credit-card-shaped strings. Reject or redact at the
+boundary.
 
 ### `SteeringHook` — LLM-as-judge tool approval
 
 A *second model* evaluates each tool call before it runs and emits
 one of `PROCEED / GUIDE / INTERRUPT` (allow, cancel with feedback, or
-pause for a human). Use this when the cost of a wrong tool call is
+cancel and tell the model the call requires approval). Use this when the cost of a wrong tool call is
 higher than the cost of a second model round-trip. The `model=` is a
 model instance, not a provider string:
 

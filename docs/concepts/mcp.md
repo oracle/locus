@@ -360,7 +360,7 @@ call. A server that reads it files its own spans under that call, so one
 trace shows the model's decision, the tool call and the remote work. The
 server side is symmetric: a call served by `LocusMCPServer` runs under
 the context its `_meta` carries, so an agent exposed over MCP files its
-`agent.invocation` under the caller's span.
+`invoke_agent` span under the caller's span.
 
 ```python
 from locus.hooks.builtin.telemetry import TelemetryHook

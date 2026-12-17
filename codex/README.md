@@ -17,9 +17,9 @@ this page is the map. The full guide is
 `.agents/skills/locus/` is what Codex reads to use the SDK: `SKILL.md` gives
 it the shape of Locus (install, the `Agent` and its tools, the admission gate,
 holding for a person and resuming, typed answers, the multi-agent shapes,
-memory and RAG, the coding harness, offline tests, the command line, known
-behaviour, the rules) and five reference files carry every option with
-runnable code. Codex discovers a skill at `.agents/skills/<name>/SKILL.md` in
+memory and RAG, the coding harness, offline tests and evaluation, the command
+line, known behaviour, the rules) and five reference files carry every option
+with runnable code. Codex discovers a skill at `.agents/skills/<name>/SKILL.md` in
 the project it works in and in `~/.agents/skills`, picks it up when a task
 matches its description, and loads it when you write `$locus`. The wheel
 carries the skill, and `locus codex` places it:
@@ -36,8 +36,10 @@ locus codex path                 # where the bundled copy is
 with the two sandbox settings below; `--exec` is non-interactive,
 `--codex-profile NAME` selects a Codex profile, and anything after `--` goes
 to Codex. `tests/docs/test_codex_skill.py` checks every Python snippet in the
-skill against the installed SDK and measures the skill against each package's
-public names, so it cannot drift from the API it describes.
+skill against the installed SDK and measures the skill against it: each
+package's public names, every `locus` command, every install extra, every
+provider prefix and every option of `Agent`. A feature added to the SDK
+without the skill fails that test.
 
 ## Codex on OCI Generative AI
 
@@ -47,7 +49,7 @@ signature. `examples/codex-on-oci/` sits between the two on loopback:
 
 ```shell
 cd examples/codex-on-oci
-python3 -m venv .venv && .venv/bin/pip install "litellm[proxy]" oci
+python3 -m venv .venv && .venv/bin/pip install "litellm[proxy]" a2a-sdk oci
 export LITELLM_MASTER_KEY="sk-$(openssl rand -hex 32)"
 OCI_PROFILE=DEFAULT OCI_REGION=us-chicago-1 \
   .venv/bin/litellm --config config.yaml --host 127.0.0.1 --port 4000
@@ -61,14 +63,21 @@ Locus program does. The example's README has the details.
 
 ## The scenarios
 
-`scenarios/` is a series of twelve tasks Codex builds from the skill alone,
-each a `PROMPT.md` and a `check.sh` that runs in the project Codex built: a
-gated refund with its audit trail, a hold a person approves and a resumed
-run, a `StateGraph` fan-out, a retrieval tool, the coding harness behind the
-gate, a checkpointed conversation, an agent served over HTTP, an orchestrator
-with specialists, a typed answer with a termination rule and an evaluation,
-an agent on OCI Generative AI, the permission rules of a coding agent, and a
-playbook with a custom hook.
+`scenarios/` is a series of tasks Codex builds from the skill alone, each a
+`PROMPT.md` and a `check.sh` that runs in the project Codex built. Together
+they cover the SDK the way an application uses it:
+
+- the agent and its tools: typed answers, checkpointed conversations,
+  playbooks and hooks, guardrails, retrieval, MCP, context compaction, model
+  fallback;
+- the control layer: the gate and its audit trail, holds and resumed runs, a
+  policy file with lint, the tool-call judge, a signed audit export,
+  permission rules, the gated coding harness;
+- agents together: a `StateGraph` fan-out, an orchestrator, a pipeline and an
+  escalation, a peer over A2A;
+- running it: the agent server and its resumable runs, an evaluation suite
+  that gates a build, work across OCI tenancies, a deployment to OCI as a dry
+  run, a live agent on OCI Generative AI.
 
 ```shell
 python codex/scenarios/run.py --skip-live                       # the offline series

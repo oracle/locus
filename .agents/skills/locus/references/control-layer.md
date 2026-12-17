@@ -102,7 +102,7 @@ zero blast-radius cap), `uncovered-environment` and `kind-never-held` for what t
 `report.ok`, `report.findings` (`LintFinding`: `code`, `message`, `rule`, `label`), `report.notes` (what was not
 checked, what auto-allows), `report.policy_hash`, `render()`, `to_dict()`. The last two codes come from weighing probe
 actions with `approve()`, so lint agrees with the gate by construction. `explain(policy, action, *, verdict=None,
-spent_usd=0.0, source="")` is the decision path: `decision`, every `RuleCheck` in `checks` (`rule`, `outcome` or
+spent_usd=0.0, source="")` returns an `Explanation`, the decision path: `action`, `decision`, every `RuleCheck` in `checks` (`rule`, `outcome` or
 `None`, `detail`, `.fired`), `requires_approval`, `render()`, `to_dict()`. `evaluate_rules(action, *, policy,
 finding=None, verdict=None, spent_usd=0.0) -> list[RuleCheck]` is the one evaluation `approve()` (which keeps the fired
 checks as `decision.checks`) and `explain()` share.
@@ -246,8 +246,8 @@ in the arguments. `ToolCallJudge(model=None, *, intent="", guidance=None, trail=
 cache_size=512, max_tokens=200, priority=HookPriority.SECURITY_DEFAULT)` shows a model the proposed call (name and
 arguments as the model sent them), the policy's `intent` in plain words and the per-tool `guidance` line, and returns a
 `JudgeVerdict` (`tool`, `verdict` `"allow"` / `"hold"` / `"deny"`, `reason`, `model`, `source` `"model"` / `"cache"` /
-`"read_only"` / `"budget"` / `"error"`, `error`; `.outcome` is the `ApprovalOutcome`), parsed through the
-structured-output path, so free text is never read for intent. Three rules are enforced in code: it tightens and never
+`"read_only"` / `"budget"` / `"error"`, `error`; `.outcome` is the `ApprovalOutcome`). The judge model's reply is parsed
+through the structured-output path as a `JudgeResponse` (`verdict`, `reason`), so free text is never read for intent. Three rules are enforced in code: it tightens and never
 loosens (`gate_tool(judge=...)` hands the verdict to `admit(judgement=...)`, which keeps the stricter of the policy's
 outcome and the judge's); it fails closed (a model error, an off-schema reply or a spent `budget` is a hold); it is
 recorded (the admission entry carries `judge`: model, verdict, reason, cache hit, the error when it failed, and the event
@@ -392,6 +392,12 @@ password-free `spec` (`memory://`, `file://approvals.json`, `postgresql://host:5
 environment), and `store_spec(store)` reads a store's spec back. Nothing connects until the first call, so
 `PostgresApprovals("postgresql://app:secret@db.internal:5432/locus").spec` prints
 `postgresql://app@db.internal:5432/locus?table=public.locus_approvals` offline.
+
+A store for another database subclasses `DatabaseApprovals(authority=None)` (`locus.control.approvals_db`) and
+implements `_transaction()`, an async context manager that yields a `Transaction` and commits when the block ends,
+`_disconnect()` and the `spec` property. The submit, decide and consume state machine, the approver authority and
+the sync-over-async plumbing are inherited, which is how `PostgresApprovals`, `RedisApprovals` and `OracleApprovals`
+are built.
 
 `ApprovalRecord`: `approval_id`, `digest`, `principal`, `tool`, `arguments`,
 `status` (`pending` → `approved` / `denied` → `consumed`), `reason`,

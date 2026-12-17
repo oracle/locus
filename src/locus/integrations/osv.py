@@ -5,7 +5,7 @@
 """OSV malware check for MCP supply-chain entry points.
 
 Before an MCP server is spawned via ``npx`` / ``uvx`` / ``pipx`` /
-``bunx`` / ``pnpm dlx``, this module queries the public `OSV
+``bunx`` / ``pnpx``, this module queries the public `OSV
 <https://osv.dev>`_ database for **malware** advisories (``MAL-*`` IDs)
 on the requested package. Regular CVEs are intentionally ignored — the
 goal is to block confirmed supply-chain attacks, not to gate on every

@@ -117,8 +117,9 @@ For both the endpoint and the key, the first value found wins:
 
 **Endpoint** — explicit `base_url=` → `LOCUS_<PREFIX>_BASE_URL` → the
 vendor's own variable where one exists (`OLLAMA_BASE_URL`, `VLLM_BASE_URL`,
-`LMSTUDIO_BASE_URL`, `LLAMACPP_BASE_URL`, `LITELLM_GATEWAY_URL`) → the
-default in the table.
+`LMSTUDIO_BASE_URL`, `LLAMACPP_BASE_URL`, `LITELLM_GATEWAY_URL`,
+`RUNPOD_BASE_URL`, `GEMINI_BASE_URL`) → for `runpod:`, the address built
+from `RUNPOD_ENDPOINT_ID` → the default in the table.
 
 **Key** — explicit `api_key=` → the provider's variable from the table. A
 hosted provider with no key raises immediately, naming the variable to set.
