@@ -8,6 +8,8 @@ policy.
 
 ## [Unreleased]
 
+## [6.10.0] - 2026-12-17
+
 ### Added
 
 - **Thirteen more Codex scenarios.** `codex/scenarios/13` to `25` each give
