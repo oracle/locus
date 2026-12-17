@@ -8,6 +8,77 @@ policy.
 
 ## [Unreleased]
 
+### Added
+
+- **Thirteen more Codex scenarios.** `codex/scenarios/13` to `25` each give
+  Codex a task in an empty directory and a check that runs in the project it
+  built: a policy file with `locus policy lint`, the tool-call judge, an
+  evaluation suite with a CI gate, two OCI tenancies, an A2A peer, resumable
+  server runs, a pipeline with a handoff, an MCP tool server, a
+  `locus deploy` dry run, a signed audit export, model fallback, context
+  compaction and guardrails. `python codex/scenarios/run.py` runs the whole
+  series.
+- **The capabilities page covers the whole SDK.** New sections for OCI
+  tenancies, the coding harness and its sandbox backends, and the command
+  line and deployment, and rows for the pages it did not link: DeepAgent,
+  state, prompts, errors, typed decisions, the test doubles, the policy file,
+  the tool-call judge, the cognitive router, the OCI Responses API, Dedicated
+  AI Clusters, the long-term memory manager, `PgCheckpointer` and
+  `locus eval`. `tests/docs/test_capabilities_page.py` requires every concept
+  page and how-to guide in the navigation to be linked from it.
+
+### Changed
+
+- **The Codex skill covers the whole SDK.** `.agents/skills/locus/` (what
+  `locus codex init` places) now teaches OCI tenancies, every `locus`
+  command with its actions, every install extra, every provider prefix and
+  every `Agent` option. Its references gain durable runs and crash replay,
+  tiered compaction, resilience and fallback, the sandbox backends and
+  `locus deploy`, MCP sign-in and serving, the built-in guardrail, steering
+  and telemetry hooks, `locus eval trend`, typed grounding, playbooks v2 and
+  the URL and path guards. `tests/docs/test_codex_skill.py` measures the
+  skill against the installed SDK: every sub-package, command, extra, prefix
+  and `Agent` option has to be named.
+- **The Codex page quotes the scenario list and the skill's reference index**
+  from `codex/scenarios/README.md` and the skill itself, so the page cannot
+  fall behind either.
+
+### Fixed
+
+- **The Codex-on-OCI gateway installs `a2a-sdk`.** The LiteLLM proxy imports
+  it at start-up and stopped with a `TypeError` without it; the install line
+  in `examples/codex-on-oci/`, `codex/README.md` and the Codex page is now
+  `pip install "litellm[proxy]" a2a-sdk oci`.
+- **Install hints name the package.** The messages raised when a checkpoint
+  backend's driver or OpenTelemetry is missing said `pip install
+  locus[...]`; they now say `pip install 'locus-sdk[...]'`. The hint raised
+  when an OpenAI-compatible provider has no endpoint showed
+  `Agent(model=..., base_url=...)`, a keyword `Agent` refuses, and now shows
+  the `get_model(..., base_url=...)` call that works.
+- **Documentation that disagreed with the code.**
+  - A `GuardrailsHook` refusal ends the run with `ValueError`; the
+    guardrails page now says so and shows how to catch it.
+  - `SteeringHook`'s `INTERRUPT` cancels the call and tells the model; it
+    does not pause the run. The guardrails and hooks pages said it paused
+    for a person.
+  - `ContentFilterHook` checks the prompt and tool arguments;
+    `OutputFilterHook` is the output filter.
+  - `locus eval run` stores a report only with `--store`;
+    `LOCUS_EVAL_STORE` is read by `locus eval trend` and `report_store()`.
+  - The environment-variables page separates what the notebook harness
+    reads from what the SDK reads on its own, and the OSV check is listed
+    for `pnpx`, the launcher it recognises.
+  - The `oci:` factory reads `LOCUS_OCI_PROFILE`, then `OCI_PROFILE`, for
+    every transport, and the endpoint resolution order of the
+    OpenAI-compatible providers lists `RUNPOD_BASE_URL`, `GEMINI_BASE_URL`
+    and `RUNPOD_ENDPOINT_ID`.
+  - Smaller corrections: `await agent.arun(...)` in the RAG example,
+    `default_tiers(native=True)` as a function of `locus.memory.tiers`, the
+    scope of `@tool(idempotent=True)` on the tools page, the default span
+    name on the MCP page, and the `RequiredProbe` and `@hook` docstrings.
+- `AGENTS.md` and the `Makefile` no longer name a `packages/` directory the
+  repository does not have.
+
 ## [6.9.0] - 2026-12-10
 
 ### Added

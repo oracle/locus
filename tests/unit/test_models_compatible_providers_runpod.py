@@ -51,6 +51,17 @@ def test_without_any_endpoint_the_error_names_the_endpoint_id(
         get_model("runpod:Qwen/Qwen3-32B-AWQ", api_key="k")
 
 
+def test_the_example_in_the_error_is_a_call_that_works(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clear(monkeypatch)
+    with pytest.raises(ValueError) as raised:
+        get_model("runpod:Qwen/Qwen3-32B-AWQ", api_key="k")
+
+    example = 'get_model("runpod:Qwen/Qwen3-32B-AWQ", base_url="https://your-host/v1")'
+    assert example in str(raised.value)
+    model = get_model("runpod:Qwen/Qwen3-32B-AWQ", base_url="https://your-host/v1", api_key="k")
+    assert model.config.base_url == "https://your-host/v1"
+
+
 def test_key_comes_from_runpod_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     _clear(monkeypatch)
     monkeypatch.setenv("RUNPOD_ENDPOINT_ID", "qwen3-32b-awq")

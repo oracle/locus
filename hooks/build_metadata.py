@@ -28,6 +28,8 @@ EVENT_PREFIXES_TOKEN = "{{ locus_event_prefixes }}"  # noqa: S105 — template p
 MODEL_TABS_TOKEN = "{{ locus_model_tabs }}"  # noqa: S105 — template placeholder, not a secret
 MODEL_TOKEN = "{{ locus_model }}"  # noqa: S105 — template placeholder, not a secret
 CLI_REFERENCE_TOKEN = "{{ locus_cli_reference }}"  # noqa: S105 — template placeholder, not a secret
+CODEX_SCENARIOS_TOKEN = "{{ locus_codex_scenarios }}"  # noqa: S105 — template placeholder, not a secret
+CODEX_REFERENCES_TOKEN = "{{ locus_codex_references }}"  # noqa: S105 — template placeholder, not a secret
 
 _SDK_REPO = "https://github.com/oracle/locus/"
 #: A link into the SDK repo on its moving ``main`` branch.
@@ -293,6 +295,34 @@ def _cli_reference() -> str:
     return "\n".join(rows)
 
 
+def first_table(path: Path, *, after: str = "") -> str:
+    """The first Markdown table in ``path`` at or below the line ``after``.
+
+    The Codex page shows two tables that already exist in the repository: the
+    scenario series in ``codex/scenarios/README.md`` and the reference files in
+    the skill's ``SKILL.md``. Quoting them at build time keeps the page and the
+    files a builder reads in step; a missing file, heading or table fails the
+    build instead of publishing an empty section.
+    """
+    if not path.is_file():
+        raise RuntimeError(f"{path} does not exist, so its table cannot be quoted")
+    lines = path.read_text(encoding="utf-8").splitlines()
+    start = 0
+    if after:
+        if after not in lines:
+            raise RuntimeError(f"{path} has no line {after!r} to quote a table from")
+        start = lines.index(after) + 1
+    table: list[str] = []
+    for line in lines[start:]:
+        if line.startswith("|"):
+            table.append(line)
+        elif table:
+            break
+    if len(table) < 3:
+        raise RuntimeError(f"{path} has no table below {after or 'its first line'!r}")
+    return "\n".join(table)
+
+
 def on_page_markdown(markdown: str, *, config: Any, **_: Any) -> str:
     """Expand build facts only where their explicit tokens appear."""
     extra = config["extra"]
@@ -316,6 +346,16 @@ def on_page_markdown(markdown: str, *, config: Any, **_: Any) -> str:
         rendered = rendered.replace(PROVIDER_TABLE_TOKEN, _provider_table())
     if CLI_REFERENCE_TOKEN in rendered:
         rendered = rendered.replace(CLI_REFERENCE_TOKEN, _cli_reference())
+    if CODEX_SCENARIOS_TOKEN in rendered or CODEX_REFERENCES_TOKEN in rendered:
+        root = Path(config["config_file_path"]).parent
+        if CODEX_SCENARIOS_TOKEN in rendered:
+            scenarios = first_table(root / "codex" / "scenarios" / "README.md")
+            rendered = rendered.replace(CODEX_SCENARIOS_TOKEN, scenarios)
+        if CODEX_REFERENCES_TOKEN in rendered:
+            references = first_table(
+                root / ".agents" / "skills" / "locus" / "SKILL.md", after="## Reference"
+            )
+            rendered = rendered.replace(CODEX_REFERENCES_TOKEN, references)
     if EXAMPLE_MODEL_TOKEN in rendered:
         if not extra.get("example_model"):
             raise RuntimeError(

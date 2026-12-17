@@ -144,7 +144,7 @@ A store is one of:
 - an OCI Object Storage bucket (`oci://`)
 - any S3-compatible bucket (`s3://`)
 
-`LOCUS_EVAL_STORE` supplies the spec when `--store` is not given. `--suite` defaults to the cases file's stem.
+`locus eval run` stores a report only when `--store` is on its command line. `locus eval trend` reads `LOCUS_EVAL_STORE` when `--store` is not given. `--suite` defaults to the cases file's stem.
 
 `trend` prints one line per report, oldest first, with the pass count, the average and how each moved against the one before it; a report whose fingerprint differs from the previous one is marked `suite changed` rather than read as a regression. The command exits 1 when the newest report is worse than the one before it, so a nightly job can fail on a slide the per-build gate never sees.
 

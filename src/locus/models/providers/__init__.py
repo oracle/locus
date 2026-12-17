@@ -293,7 +293,7 @@ def _build(spec: CompatibleProvider, model_id: str, **kwargs: Any) -> ModelProto
         raise ValueError(
             f"{spec.label} needs an endpoint. Pass base_url=... to the model, "
             f"or set {spec.locus_base_url_env}{hint}. Example: "
-            f'Agent(model="{spec.prefix}:{model_id}", base_url="https://your-host/v1")'
+            f'get_model("{spec.prefix}:{model_id}", base_url="https://your-host/v1")'
         )
 
     api_key = spec.resolve_api_key(kwargs.pop("api_key", None))

@@ -38,10 +38,10 @@ there.
 | Path | Purpose |
 |---|---|
 | `src/locus/` | the SDK; the module map is in `README.md` under "Repo layout" |
-| `examples/` | 80 numbered notebooks; each runs against OCI Generative AI with a profile, or against the bundled mock model (`examples/config.py`) without one |
+| `examples/` | the numbered notebooks (`notebook_NN_*.py`); each runs against OCI Generative AI with a profile, or against the bundled mock model (`examples/config.py`) without one |
 | `docs/`, `mkdocs.yml`, `hooks/`, `overrides/` | the documentation site, published at [locusagents.ai](https://locusagents.ai/) |
 | `tests/unit/`, `tests/integration/`, `tests/docs/` | unit tests (no credentials), integration tests (gated on credentials and services), site build tests |
-| `codex/` | the specification and prompt for building a first agent with Codex |
+| `codex/` | the specification and prompt for building a first agent with Codex, and `codex/scenarios/`, the series of tasks Codex builds from the skill, each with a check |
 | `.agents/skills/locus/` | the Codex skill for building with Locus (`SKILL.md` and `references/`); shipped in the wheel, placed by `locus codex init` |
 | `examples/codex-on-oci/` | a loopback gateway that runs Codex itself on OCI Generative AI |
 | `out/` | run output, git-ignored |
@@ -51,8 +51,8 @@ there.
 - Environment: `pip install -e ".[dev,sdk]"`, or `hatch env create`.
 - Before a commit, `hatch run check` (ruff format check, ruff, mypy strict,
   the unit suite under its coverage gate), or the same by hand:
-  `ruff format --check src tests examples packages`,
-  `ruff check src tests examples packages`,
+  `ruff format --check src tests examples`,
+  `ruff check src tests examples`,
   `mypy src/locus`, `pytest tests/unit`.
 - Documentation: `mkdocs build --strict` must pass; every code block on a
   page must run as written; the prose carries no dates, account or tenancy

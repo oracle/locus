@@ -1,5 +1,5 @@
 ---
-description: "The SDK's exception hierarchy: every error subclasses LocusError and carries a stable kind, so one handler catches and routes them all."
+description: "The SDK's exception hierarchy: every class in locus.core.errors subclasses LocusError and carries a stable kind, so one handler routes them."
 ---
 
 # Errors

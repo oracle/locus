@@ -18,7 +18,8 @@ pieces make that work, and this page covers each:
   needs an account outside Oracle Cloud.
 - **The scenarios.** [`codex/scenarios/`](https://github.com/oracle/locus/tree/HEAD/codex/scenarios)
   is a series of tasks Codex builds from the skill alone, each with an
-  automatic check: the proof that the skill produces correct applications.
+  automatic check: the proof that the skill produces correct applications,
+  from a first gated tool to work across OCI tenancies.
 
 In a clone of the repository there is a fifth: [`codex/`](https://github.com/oracle/locus/tree/HEAD/codex)
 holds a specification and the prompt that drives Codex through a first agent,
@@ -85,36 +86,34 @@ not need; files of yours in the skill directory are kept.
 
 ## What the skill teaches
 
-`SKILL.md` is the spine:
+`SKILL.md` is the spine. It is short enough to read whole, and it carries:
 
-- what the SDK is
-- the working procedure (confirm the install, find the provider from the environment, read the reference, write the agent and an offline test, gate every side effect, never show a credential)
-- the install matrix
-- a first agent
-- the gate with `gate_tool()` and `admit()`
-- holding for a person and resuming
-- typed answers and termination
+- what the SDK is, and the rule that matters most: a tool with a side effect
+  runs only through `gate_tool()` or `admit()`
+- the working procedure: confirm the install, find the provider from the
+  environment, read the reference, write the agent and an offline test, gate
+  every side effect, never show a credential
+- the install matrix and a first agent
+- the gate, a policy kept in a file, the tool-call judge and signed tool calls
+- holding for a person and resuming, in code and from a terminal
+- typed answers, termination and streaming
 - how to pick a multi-agent shape
-- memory and RAG
-- the coding harness
-- offline tests with the model doubles
-- the command line
-- known behaviour
-- the rules
+- memory, persistence and RAG
+- the coding harness and its backends
+- offline tests with the model doubles, and evaluation suites that gate a build
+- running and serving an agent from the command line
+- known behaviour, and the rules
 
-The references carry the depth:
+The references carry the depth, one file per area:
 
-| Reference | Covers |
-|---|---|
-| `agent-and-tools.md` | `Agent` and `AgentConfig` options, `@tool` and `ToolContext`, structured output, streaming, hooks, termination, reflexion and grounding, decisions, skills, playbooks, evaluation, MCP, the testing doubles |
-| `control-layer.md` | `ControlPolicy`, `Action`, `admit`, `gate_tool`, approvals and authorities, interrupt and resume, `AuditTrail` and signed exports, permission rules, shell parsing, spend ledgers, the governed wrapper |
-| `multi-agent-harness-deploy.md` | each shape with code, `StateGraph` primitives, A2A, DeepAgent, the harness and its backends, the box runner, `AgentServer`, the command line, observability |
-| `providers-memory-rag.md` | every provider prefix and its environment, OCI transports and errors, checkpointers and backends, memory managers, Oracle Database 26ai, embeddings, vector stores, rerankers |
-| `extending-and-advanced.md` | subagents, voice sessions, external hooks, tool sandboxes, writing a model provider, the ReAct loop, core protocols and settings, DeepAgent internals, graph evaluation, the rest of the router, memory and observability surface |
+{{ locus_codex_references }}
 
 Every Python snippet in the skill is checked against the installed SDK by
-the repository's tests, the same check the documentation pages get, so the
-skill cannot drift from the API it describes.
+the repository's tests, the same check the documentation pages get. The same
+tests measure the skill against the SDK: every package, every command of
+`locus`, every install extra, every provider prefix and every option of
+`Agent` has to be named in it, so a feature added to the SDK without the
+skill fails the build.
 
 ## A first agent in a clone
 
@@ -207,12 +206,15 @@ completions and signs every call with an OCI CLI profile. Nothing from
 
 ```bash
 cd examples/codex-on-oci
-python3 -m venv .venv && .venv/bin/pip install "litellm[proxy]" oci
+python3 -m venv .venv && .venv/bin/pip install "litellm[proxy]" a2a-sdk oci
 
 export LITELLM_MASTER_KEY="sk-$(openssl rand -hex 32)"     # the gateway's own key
 OCI_PROFILE=DEFAULT OCI_REGION=us-chicago-1 \
   .venv/bin/litellm --config config.yaml --host 127.0.0.1 --port 4000
 ```
+
+The three packages are the LiteLLM proxy, the A2A SDK its proxy imports at
+start-up, and the OCI SDK that signs the requests.
 
 In a second shell with the same `LITELLM_MASTER_KEY` exported, install the
 Codex profile and use it:
@@ -233,27 +235,30 @@ change for a shared deployment.
 ## Scenarios
 
 [`codex/scenarios/`](https://github.com/oracle/locus/tree/HEAD/codex/scenarios)
-is a series of tasks Codex builds from the skill alone, each with an
-automatic check: a gated tool and its audit trail, a hold a person approves
-and a run that resumes, a `StateGraph` fan-out, a retrieval tool, the coding
-harness behind the gate, a checkpointed conversation, an agent served over
-HTTP, an orchestrator with specialists, a typed answer with a termination rule
-and an evaluation, an agent on OCI Generative AI, the permission rules of a
-coding agent, and a playbook with a custom hook.
+is a series of tasks Codex builds from the skill alone. Each one is a prompt
+and an automatic check that runs in the project Codex built.
+
+{{ locus_codex_scenarios }}
 
 ```bash
 python codex/scenarios/run.py --skip-live            # the offline series
 python codex/scenarios/run.py --codex-profile oci    # Codex itself on OCI Generative AI
+python codex/scenarios/run.py --only 13-policy-file-and-lint 16-oci-tenancies
 ```
 
-The runner gives each scenario an empty directory, starts
-`locus codex run --exec` with the task, and when Codex returns runs the
-scenario's checks there: the tests Codex wrote must pass, and the behaviour
-the task asked for is exercised once more from outside. Transcripts, reports
-and a summary table land under `out/scenarios/`. The series is how a change
-to the SDK or to the skill is tried before a release:
-`--locus-install "/path/to/checkout[oci]"` makes Codex install from the
-checkout.
+The runner gives each scenario an empty directory and starts
+`locus codex run --exec` there with the task. When Codex returns, the
+scenario's checks run in that directory:
+
+- the tests Codex wrote must pass;
+- the behaviour the task asked for is exercised once more from outside, so a
+  test that asserts nothing does not count.
+
+Transcripts, reports and a summary table land under `out/scenarios/`.
+
+The series is how a change to the SDK or to the skill is tried before a
+release: `--locus-install "/path/to/checkout[oci]"` makes Codex install from
+the checkout.
 
 ## What the agent never does
 
