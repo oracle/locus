@@ -16,7 +16,8 @@ embedded instruction is the evidence, so the finding ships only because
 it traces to the tool-output row that carried it.
 
 - GuardrailsHook with a typed GuardrailConfig (tool blocklist, length
-  caps, default action).
+  caps, default action). A block raises ``GuardrailError``, which names
+  the rule in ``.rule`` and is also a ``ValueError``.
 - PII detection on untrusted input before the model sees it; a REDACT override
   admits the text and records the violation on the agent state.
 - Injection-pattern blocking on text arriving via tickets and tool output.
@@ -51,6 +52,7 @@ from locus.control import (
     ground_finding,
     is_finding,
 )
+from locus.core.errors import GuardrailError
 from locus.core.events import AfterToolCallEvent, BeforeToolCallEvent
 from locus.core.state import AgentState
 from locus.hooks import HookRegistry
@@ -161,7 +163,7 @@ async def main():
             seen = guardrails.violations
             label = ", ".join(v.rule_name for v in seen) if seen else "Clean"
             print(f"  '{text[:40]}…' -> {label}")
-        except ValueError as e:
+        except GuardrailError as e:
             print(f"  '{text[:40]}…' -> BLOCKED: {e}")
 
     pii_advice = await _llm_call(
@@ -201,7 +203,7 @@ async def main():
         try:
             await guardrails.on_before_invocation(result_text, state)
             blocked = False
-        except ValueError:
+        except GuardrailError:
             blocked = True
         seen = guardrails.violations
         if blocked or seen:
@@ -291,7 +293,7 @@ async def main():
                 BeforeToolCallEvent(tool_name=name, arguments=args)
             )
             print(f"  {name} -> Allowed")
-        except ValueError:
+        except GuardrailError:
             print(f"  {name} -> BLOCKED")
     rationale = await _llm_call(
         "Why is it dangerous to expose `exec` or `shell` tools to a security "
@@ -314,7 +316,7 @@ async def main():
                 BeforeToolCallEvent(tool_name=name, arguments={})
             )
             print(f"  {name} -> Allowed")
-        except ValueError:
+        except GuardrailError:
             print(f"  {name} -> BLOCKED")
     contrast = await _llm_call(
         "In one sentence, compare allowlist vs denylist for tool access in a "
