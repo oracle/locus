@@ -211,8 +211,9 @@ nav:
     - A2A protocol: concepts/multi-agent/a2a.md
     - DeepAgent: concepts/deepagent.md
     - Production-readiness: concepts/multi-agent/production.md
-  - Oracle Database 26ai: concepts/oracle-26ai.md
-  - Multi-tenancy on OCI: concepts/tenancy.md
+  - Oracle Cloud:
+    - Oracle Database 26ai: concepts/oracle-26ai.md
+    - Multi-tenancy on OCI: concepts/tenancy.md
   - Agents:
     - State: concepts/state.md
     - Prompts: concepts/prompts.md
@@ -243,6 +244,9 @@ nav:
     - Reasoning patterns: concepts/reasoning.md
     - GSAR (typed grounding): concepts/gsar.md
     - Typed decisions: decision.md
+  - Skills and playbooks:
+    - Skills: concepts/skills.md
+    - Playbooks: concepts/playbooks.md
   - Observability and serving:
     - Observability: concepts/observability.md
     - Events: concepts/events.md
@@ -251,9 +255,6 @@ nav:
     - Agent server: concepts/server.md
     - Testing: concepts/testing.md
     - Evaluation: concepts/evaluation.md
-  - Skills and playbooks:
-    - Skills: concepts/skills.md
-    - Playbooks: concepts/playbooks.md
   - Control layer:
     - Control-layer architecture: concepts/control-layer.md
     - Writing a policy that holds: concepts/policy-authoring.md
@@ -276,10 +277,35 @@ nav:
     - About & maintainers: about.md
 - How-to:
   - how-to/index.md
-  - Quickstart: how-to/quickstart.md
-  - Coming from LangGraph: how-to/coming-from-langgraph.md
-  - Coming from the OpenAI Agents SDK: how-to/coming-from-openai-agents.md
-  - Coming from CrewAI: how-to/coming-from-crewai.md
+  # The groups, their names and their order are the ones the How-to landing
+  # page shows (docs/how-to/index.md); tests/docs/test_nav_organization.py
+  # keeps the two in step.
+  - Get started:
+    - Quickstart: how-to/quickstart.md
+    - First controlled action: how-to/first-controlled-action.md
+    - Install extras: how-to/install-extras.md
+    - The locus command: how-to/command-line.md
+    - Build it with Codex: how-to/codex.md
+  - Models and configuration:
+    - Configure a model provider: how-to/configure-providers.md
+    - Environment variables: how-to/environment-variables.md
+    - OCI Generative AI models: how-to/oci-models.md
+    - Dedicated AI Clusters: how-to/oci-dac.md
+    - LiteLLM gateway: how-to/litellm-gateway.md
+  - Build:
+    - Build a custom tool: how-to/custom-tools.md
+    - Persist conversations: how-to/persist-conversations.md
+    - Add a checkpointer backend: how-to/custom-checkpointer.md
+  - Test and ship:
+    - Evaluate an agent in CI: how-to/evaluate-in-ci.md
+    - Benchmark the router: how-to/router-benchmark.md
+    - Deploy: how-to/deploy.md
+    - Deploy to OCI: how-to/deploy-oci.md
+    - The box runner: runner.md
+  - Coming from another framework:
+    - Coming from LangGraph: how-to/coming-from-langgraph.md
+    - Coming from the OpenAI Agents SDK: how-to/coming-from-openai-agents.md
+    - Coming from CrewAI: how-to/coming-from-crewai.md
   - Use cases:
     - use-cases/index.md
     - Human-in-the-loop agents: use-cases/human-in-the-loop-agents.md
@@ -299,23 +325,6 @@ nav:
     - Testing AI agents: use-cases/testing-ai-agents.md
     - Agents in a web UI: use-cases/agent-web-ui.md
     - Deploy AI agents: use-cases/deploy-ai-agents.md
-  - Install extras: how-to/install-extras.md
-  - The locus command: how-to/command-line.md
-  - Build it with Codex: how-to/codex.md
-  - Configure a model provider: how-to/configure-providers.md
-  - Environment variables: how-to/environment-variables.md
-  - First controlled action: how-to/first-controlled-action.md
-  - Persist conversations: how-to/persist-conversations.md
-  - Build a custom tool: how-to/custom-tools.md
-  - Add a checkpointer backend: how-to/custom-checkpointer.md
-  - OCI Generative AI models: how-to/oci-models.md
-  - Dedicated AI Clusters: how-to/oci-dac.md
-  - LiteLLM gateway: how-to/litellm-gateway.md
-  - Evaluate an agent in CI: how-to/evaluate-in-ci.md
-  - Benchmark the router: how-to/router-benchmark.md
-  - Deploy: how-to/deploy.md
-  - Deploy to OCI: how-to/deploy-oci.md
-  - The box runner: runner.md
 - Notebooks:
   - Examples: notebooks/index.md
   - By topic:
@@ -410,27 +419,37 @@ nav:
       - 81 · Router benchmark: notebooks/notebook_81_router_benchmark.md
 - API reference:
   - Overview: api/index.md
-  - Agent: api/agent.md
-  - Multi-agent: api/multiagent.md
-  - DeepAgent: api/deepagent.md
-  - Control: api/control.md
-  - Tools: api/tools.md
-  - A2A: api/a2a.md
-  - Hooks: api/hooks.md
-  - Termination: api/termination.md
-  - Reasoning: api/reasoning.md
-  - RAG: api/rag.md
-  - Memory: api/memory.md
-  - Tenancy: api/tenancy.md
-  - Checkpointers: api/checkpointers.md
-  - Models: api/models.md
-  - Capability providers: api/providers.md
-  - Streaming: api/streaming.md
-  - Events: api/events.md
-  - Observability: api/observability.md
-  - Agent Server: api/server.md
-  - Evaluation: api/evaluation.md
-  - Playbooks: api/playbooks.md
-  - Skills: api/skills.md
-  - Integrations: api/integrations.md
-  - Core primitives: api/core.md
+  # The groups, their names and their order are the ones the API landing page
+  # shows (docs/api/index.md); tests/docs/test_nav_organization.py keeps the
+  # two in step.
+  - Agents and runs:
+    - Agent: api/agent.md
+    - Termination: api/termination.md
+    - Hooks: api/hooks.md
+    - Events: api/events.md
+    - Streaming: api/streaming.md
+    - Core primitives: api/core.md
+  - Tools and capabilities:
+    - Tools: api/tools.md
+    - Capability providers: api/providers.md
+    - Integrations: api/integrations.md
+    - Skills: api/skills.md
+    - Playbooks: api/playbooks.md
+  - Models and reasoning:
+    - Models: api/models.md
+    - Tenancy: api/tenancy.md
+    - Reasoning: api/reasoning.md
+  - Memory and retrieval:
+    - Memory: api/memory.md
+    - Checkpointers: api/checkpointers.md
+    - RAG: api/rag.md
+  - Multi-agent:
+    - Multi-agent: api/multiagent.md
+    - DeepAgent: api/deepagent.md
+    - A2A: api/a2a.md
+  - Serving, observing and testing:
+    - Agent Server: api/server.md
+    - Observability: api/observability.md
+    - Evaluation: api/evaluation.md
+  - Control:
+    - Control: api/control.md

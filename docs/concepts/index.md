@@ -65,14 +65,19 @@ in one table.
     ---
     A Python function becomes a tool the model can call. MCP brings in tools
     from other servers, and the coding harness runs file and shell tools in a
-    sandbox.
+    sandbox. Skills are instruction bundles the agent loads on demand;
+    playbooks are ordered steps with the tools each one expects.
 
     [Idempotency](idempotency.md) ·
     [Executors](executors.md) ·
     [MCP](mcp.md) ·
     [Multi-modal providers](multi-modal-providers.md) ·
     [The coding harness](../harness.md) ·
-    [OCI GenAI Sandboxes](../harness/oci-sandbox.md)
+    [Sandbox backends](../harness/backends.md) ·
+    [OCI GenAI Sandboxes](../harness/oci-sandbox.md) ·
+    [NVIDIA OpenShell](../harness/openshell.md) ·
+    [Skills](skills.md) ·
+    [Playbooks](playbooks.md)
 
 - {{ locus_glyph memory-rag }} **[Memory, RAG and Oracle Database 26ai](memory.md)**
 
@@ -98,18 +103,6 @@ in one table.
     [GSAR (typed grounding)](gsar.md) ·
     [Typed decisions](../decision.md)
 
-- {{ locus_glyph control }} **[Control layer](control-layer.md)**
-
-    ---
-    The admission gate in front of the actions you route through it: your
-    policy allows each call, holds it for a person or denies it, and every
-    decision is recorded.
-
-    [Control-layer architecture](control-layer.md) ·
-    [Writing a policy that holds](policy-authoring.md) ·
-    [Guardrails](safety.md) ·
-    [Guarantees & boundaries](../why-locus.md)
-
 - {{ locus_glyph observability }} **[Observability and serving](observability.md)**
 
     ---
@@ -122,9 +115,19 @@ in one table.
     [SSE event catalogue](sse-events.md) ·
     [Agent server](server.md) ·
     [Testing](testing.md) ·
-    [Evaluation](evaluation.md) ·
-    [Skills](skills.md) ·
-    [Playbooks](playbooks.md)
+    [Evaluation](evaluation.md)
+
+- {{ locus_glyph control }} **[Control layer](control-layer.md)**
+
+    ---
+    The admission gate in front of the actions you route through it: your
+    policy allows each call, holds it for a person or denies it, and every
+    decision is recorded.
+
+    [Control-layer architecture](control-layer.md) ·
+    [Writing a policy that holds](policy-authoring.md) ·
+    [Guardrails](safety.md) ·
+    [Guarantees & boundaries](../why-locus.md)
 
 - {{ locus_glyph oci-genai }} **[Model providers](models.md)**
 
@@ -141,3 +144,12 @@ in one table.
     [Resilience](providers/resilience.md)
 
 </div>
+
+## Research and the project
+
+- **[Research](../research/index.md)**: findings from building the control layer, with public, runnable methods and scoring code.
+- **[Policy blindness](../research/policy-blindness.md)**: a measured study of the blind spots in admission policies and action classifiers.
+- **[Guarantees & boundaries](../why-locus.md)**: what the SDK enforces, what you configure, and what stays model-dependent.
+- **[Compatibility & releases](../compatibility.md)**: supported Python versions, API stability, deprecations and integration status.
+- **[Release notes](../release-notes.md)**: what changed in each release, newest first.
+- **[About & maintainers](../about.md)**: who maintains the SDK, and how releases, security reports and contributions are managed.

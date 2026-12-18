@@ -11,6 +11,8 @@ pieces make that work, and this page covers each:
 - **The skill.** [`.agents/skills/locus/`](https://github.com/oracle/locus/tree/HEAD/.agents/skills/locus)
   is what Codex reads to use the SDK in any project: a `SKILL.md` with the
   shape of the SDK and the rules, and five reference files with every option.
+  It is placed in a project, or installed once for the machine
+  [as a Codex plugin](#as-a-codex-plugin).
 - **`locus codex`.** The command puts the skill where Codex looks and starts
   Codex with the sandbox settings the skill's recipes need.
 - **Codex on OCI Generative AI.** [`examples/codex-on-oci/`](https://github.com/oracle/locus/tree/HEAD/examples/codex-on-oci)
@@ -33,10 +35,10 @@ checkpoint a person can follow by hand.
 | You want to | Use |
 |---|---|
 | Codex to build or change something with the SDK in your own project | [`locus codex run "…"`](#in-your-project); the skill is placed for you |
-| Codex itself to run on OCI Generative AI, with no other account | [the gateway](#codex-on-oci-generative-ai), then `locus codex run --codex-profile oci "…"` |
-| proof that Codex builds correct applications on the SDK from the skill | [`python codex/scenarios/run.py`](#scenarios) |
 | the skill in every project on a machine, without placing it in each | [the plugin](#as-a-codex-plugin) |
+| Codex itself to run on OCI Generative AI, with no other account | [the gateway](#codex-on-oci-generative-ai), then `locus codex run --codex-profile oci "…"` |
 | to watch Codex do the Quickstart and the first controlled action | [a clone and `codex/PROMPT.md`](#a-first-agent-in-a-clone) |
+| proof that Codex builds correct applications on the SDK from the skill | [`python codex/scenarios/run.py`](#scenarios) |
 
 Codex learns the SDK from the skill, not from the web: the skill is in the
 wheel, placed next to the project, and checked against the installed SDK by
@@ -221,6 +223,69 @@ with the command under [Use it](#use-it).
 | ``plugin `locus-sdk` was not found in marketplace `oracle-locus` `` | The marketplace was not added first | `codex plugin marketplace add oracle/locus`; `codex plugin marketplace list` shows what Codex has |
 | Codex builds the task without the SDK | The task names neither the skill nor the SDK, or the session predates the install | Start a new session and put `$locus-sdk:locus` in the task |
 
+## The Codex sandbox
+
+`-s workspace-write` lets Codex write inside the project, which is where
+`.venv` and the files it creates go, and nowhere else.
+`-c sandbox_workspace_write.network_access=true` lets `pip` reach PyPI and
+the agent reach the model; without it the sandbox has no network.
+`locus codex run` passes both. To make the network setting permanent:
+
+```toml
+# ~/.codex/config.toml
+[sandbox_workspace_write]
+network_access = true
+```
+
+`codex exec` starts read-only, so the same two flags apply there too.
+
+## Credentials
+
+On OCI no secret enters the environment. The SDK reads the profile you name
+from `~/.oci/config`, the OCI SDK signs each request with the key file that
+profile points to, and the skill tells the agent to list the file's section
+names and read nothing else from it. For OpenAI or Anthropic, export the key
+in the shell that starts Codex: Codex passes its environment to the commands
+it runs, which is how a program finds `OPENAI_API_KEY`, and the skill
+forbids any command whose output would show it.
+
+## Codex on OCI Generative AI
+
+Codex speaks the Responses API and authenticates with a bearer token. OCI's
+OpenAI-compatible endpoint serves chat completions and authenticates with an
+OCI request signature. `examples/codex-on-oci/` is the piece between the
+two: a LiteLLM gateway on loopback that translates Responses to chat
+completions and signs every call with an OCI CLI profile. Nothing from
+`~/.oci` leaves the machine, and Codex never holds an OCI credential.
+
+```bash
+cd examples/codex-on-oci
+python3 -m venv .venv && .venv/bin/pip install "litellm[proxy]" a2a-sdk oci
+
+export LITELLM_MASTER_KEY="sk-$(openssl rand -hex 32)"     # the gateway's own key
+OCI_PROFILE=DEFAULT OCI_REGION=us-chicago-1 \
+  .venv/bin/litellm --config config.yaml --host 127.0.0.1 --port 4000
+```
+
+The three packages are the LiteLLM proxy, the A2A SDK its proxy imports at
+start-up, and the OCI SDK that signs the requests.
+
+In a second shell with the same `LITELLM_MASTER_KEY` exported, install the
+Codex profile and use it:
+
+```bash
+cp examples/codex-on-oci/oci.config.toml ~/.codex/
+locus codex run --codex-profile oci "Build a support agent with a gated refund tool, with tests"
+```
+
+`codex -p oci` is the same without the `locus` wrapper. The profile sets
+`openai.gpt-5.5` as the model; `-m` picks any other chat model id the region
+serves, because the gateway's one route is a wildcard. The agent Codex writes
+does not go through the gateway: it calls OCI Generative AI directly with
+`model="oci:<id>"` and the same profile, as every program built with the SDK does. The
+example's README has the files, a `curl` to check the gateway, and what to
+change for a shared deployment.
+
 ## What the skill teaches
 
 `SKILL.md` is the spine. It is short enough to read whole, and it carries:
@@ -305,69 +370,6 @@ EOT
 with no credential and skips the live call. A non-interactive session cannot
 answer approval requests, so the run has to fit inside the sandbox; the flags
 above are enough for every command the specification issues.
-
-## Credentials
-
-On OCI no secret enters the environment. The SDK reads the profile you name
-from `~/.oci/config`, the OCI SDK signs each request with the key file that
-profile points to, and the skill tells the agent to list the file's section
-names and read nothing else from it. For OpenAI or Anthropic, export the key
-in the shell that starts Codex: Codex passes its environment to the commands
-it runs, which is how a program finds `OPENAI_API_KEY`, and the skill
-forbids any command whose output would show it.
-
-## The Codex sandbox
-
-`-s workspace-write` lets Codex write inside the project, which is where
-`.venv` and the files it creates go, and nowhere else.
-`-c sandbox_workspace_write.network_access=true` lets `pip` reach PyPI and
-the agent reach the model; without it the sandbox has no network.
-`locus codex run` passes both. To make the network setting permanent:
-
-```toml
-# ~/.codex/config.toml
-[sandbox_workspace_write]
-network_access = true
-```
-
-`codex exec` starts read-only, so the same two flags apply there too.
-
-## Codex on OCI Generative AI
-
-Codex speaks the Responses API and authenticates with a bearer token. OCI's
-OpenAI-compatible endpoint serves chat completions and authenticates with an
-OCI request signature. `examples/codex-on-oci/` is the piece between the
-two: a LiteLLM gateway on loopback that translates Responses to chat
-completions and signs every call with an OCI CLI profile. Nothing from
-`~/.oci` leaves the machine, and Codex never holds an OCI credential.
-
-```bash
-cd examples/codex-on-oci
-python3 -m venv .venv && .venv/bin/pip install "litellm[proxy]" a2a-sdk oci
-
-export LITELLM_MASTER_KEY="sk-$(openssl rand -hex 32)"     # the gateway's own key
-OCI_PROFILE=DEFAULT OCI_REGION=us-chicago-1 \
-  .venv/bin/litellm --config config.yaml --host 127.0.0.1 --port 4000
-```
-
-The three packages are the LiteLLM proxy, the A2A SDK its proxy imports at
-start-up, and the OCI SDK that signs the requests.
-
-In a second shell with the same `LITELLM_MASTER_KEY` exported, install the
-Codex profile and use it:
-
-```bash
-cp examples/codex-on-oci/oci.config.toml ~/.codex/
-locus codex run --codex-profile oci "Build a support agent with a gated refund tool, with tests"
-```
-
-`codex -p oci` is the same without the `locus` wrapper. The profile sets
-`openai.gpt-5.5` as the model; `-m` picks any other chat model id the region
-serves, because the gateway's one route is a wildcard. The agent Codex writes
-does not go through the gateway: it calls OCI Generative AI directly with
-`model="oci:<id>"` and the same profile, as every program built with the SDK does. The
-example's README has the files, a `curl` to check the gateway, and what to
-change for a shared deployment.
 
 ## Scenarios
 
