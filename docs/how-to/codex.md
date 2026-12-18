@@ -80,9 +80,13 @@ To place the skill without starting Codex:
 | `locus codex init --home` | `~/.agents/skills/locus`, for every project on the machine |
 | `locus codex path` | where the bundled copy is, for a copy or a symlink by hand |
 
-Codex picks the skill up when a task matches its description, or when you
-name it: `$locus` in the prompt. A second `init` writes nothing a file does
-not need; files of yours in the skill directory are kept.
+Codex chooses a skill by its name, so it loads this one when the task or the
+project points at Locus; the section in `AGENTS.md` does that for a project.
+After `init --home` a project has no such section: name Locus in the task, or
+name the skill itself with `$locus` in the prompt, which always loads it.
+
+A second `init` writes nothing a file does not need; files of yours in the
+skill directory are kept.
 
 ## What the skill teaches
 

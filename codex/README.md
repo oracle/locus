@@ -20,9 +20,9 @@ holding for a person and resuming, typed answers, the multi-agent shapes,
 memory and RAG, the coding harness, offline tests and evaluation, the command
 line, known behaviour, the rules) and five reference files carry every option
 with runnable code. Codex discovers a skill at `.agents/skills/<name>/SKILL.md` in
-the project it works in and in `~/.agents/skills`, picks it up when a task
-matches its description, and loads it when you write `$locus`. The wheel
-carries the skill, and `locus codex` places it:
+the project it works in and in `~/.agents/skills`, chooses it by name when
+the task or the project points at Locus, and always loads it when you write
+`$locus`. The wheel carries the skill, and `locus codex` places it:
 
 ```shell
 pip install "locus-sdk[oci]"
