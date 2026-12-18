@@ -35,6 +35,7 @@ checkpoint a person can follow by hand.
 | Codex to build or change something with the SDK in your own project | [`locus codex run "…"`](#in-your-project); the skill is placed for you |
 | Codex itself to run on OCI Generative AI, with no other account | [the gateway](#codex-on-oci-generative-ai), then `locus codex run --codex-profile oci "…"` |
 | proof that Codex builds correct applications on the SDK from the skill | [`python codex/scenarios/run.py`](#scenarios) |
+| the skill in every project on a machine, without placing it in each | [the plugin](#as-a-codex-plugin) |
 | to watch Codex do the Quickstart and the first controlled action | [a clone and `codex/PROMPT.md`](#a-first-agent-in-a-clone) |
 
 Codex learns the SDK from the skill, not from the web: the skill is in the
@@ -87,6 +88,31 @@ name the skill itself with `$locus` in the prompt, which always loads it.
 
 A second `init` writes nothing a file does not need; files of yours in the
 skill directory are kept.
+
+## As a Codex plugin
+
+The repository is also a Codex plugin marketplace. The plugin is the same
+skill with a manifest and an icon, installed once for every project on the
+machine:
+
+```bash
+codex plugin marketplace add oracle/locus
+codex plugin add locus-sdk@oracle-locus
+```
+
+Start a new Codex session after installing. Codex lists the skill as
+`locus-sdk:locus` and loads it as it loads the placed one.
+
+| | `locus codex init` | The plugin |
+|---|---|---|
+| The skill comes from | the `locus-sdk` installed in the project | this repository |
+| It describes | the release that is installed | the SDK on the `main` branch |
+| Refreshed by | upgrading `locus-sdk`, then `locus codex init` | `codex plugin marketplace upgrade` |
+
+Keep `locus codex init` for a project pinned to an older release: its skill
+describes the SDK that is installed. The plugin teaches Codex the SDK and
+does not install it, so the project still needs
+`pip install "locus-sdk[oci]"`.
 
 ## What the skill teaches
 

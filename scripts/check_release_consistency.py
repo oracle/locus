@@ -9,7 +9,9 @@ The version is asserted in four documents that no tool keeps in agreement:
 ``pyproject.toml`` (what PyPI ships), ``src/locus/__init__.py`` (what
 ``locus.__version__`` reports at runtime), ``CHANGELOG.md`` (what shipped in
 it), and ``SECURITY.md`` (which releases get fixes). The release checklist in
-CONTRIBUTING.md asks a human to update them together.
+CONTRIBUTING.md asks a human to update them together. The Codex plugin
+manifest, ``.agents/plugin.json``, states the version of the SDK its skill
+describes, so it is held to the same string.
 
 It also compares every released CHANGELOG section with the same section at
 the release's tag. A PR whose changelog hunk was written under
@@ -36,6 +38,7 @@ Exit 0 when every claim agrees, 1 otherwise with the specific disagreement.
 from __future__ import annotations
 
 import argparse
+import json
 import pathlib
 import re
 import shutil
@@ -140,6 +143,28 @@ def check_security_major(version: str, verbose: bool) -> None:
         )
     if verbose:
         print(f"  SECURITY.md       covers the `{major}.x` line")
+
+
+def check_plugin_version(version: str, verbose: bool) -> None:
+    """The Codex plugin manifest must state the version being shipped.
+
+    The plugin carries the same skill as the wheel. A manifest left at the
+    previous version would publish this release's skill under the last
+    release's number, and a plugin directory would not see an update.
+    """
+    try:
+        declared = json.loads(_read(".agents/plugin.json")).get("version")
+    except ValueError as exc:
+        raise ConsistencyError(f".agents/plugin.json is not valid JSON: {exc}") from exc
+    if declared != version:
+        raise ConsistencyError(
+            "The Codex plugin manifest and the package disagree on the version.\n"
+            f"  pyproject.toml       : {version}\n"
+            f"  .agents/plugin.json  : {declared}\n"
+            "  Set `version` in .agents/plugin.json to the version being shipped."
+        )
+    if verbose:
+        print(f"  .agents/plugin.json states {version}")
 
 
 # The oldest release tagged in this repository. The 1.x and 2.x sections came
@@ -262,6 +287,7 @@ def main() -> int:
         version = check_versions_agree(args.verbose)
         check_changelog(version, args.verbose)
         check_security_major(version, args.verbose)
+        check_plugin_version(version, args.verbose)
         check_released_sections(args.verbose)
     except ConsistencyError as failure:
         print(f"release consistency: FAILED\n\n{failure}\n", file=sys.stderr)
