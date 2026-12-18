@@ -47,6 +47,7 @@ def _repo(
     dunder: str = "2.11.0",
     changelog: str = "2.11.0",
     security_major: str = "2",
+    plugin: str | None = "",
 ) -> Path:
     """A complete repo, consistent unless a caller asks for drift."""
     (tmp_path / "src" / "locus").mkdir(parents=True)
@@ -61,6 +62,11 @@ def _repo(
         f"# Security Policy\n\n## Supported Versions\n\n"
         f"| Latest `{security_major}.x` minor | yes |\n"
     )
+    if plugin is not None:  # "" follows the package version; None leaves the manifest out
+        (tmp_path / ".agents").mkdir()
+        (tmp_path / ".agents" / "plugin.json").write_text(
+            f'{{"name": "locus-sdk", "version": "{plugin or pyproject}"}}\n'
+        )
     return tmp_path
 
 
@@ -118,6 +124,28 @@ def test_security_covering_the_wrong_major_is_caught(tmp_path: Path) -> None:
         module.check_security_major("2.11.0", verbose=False)
     assert "`2.x`" in str(exc.value)
     assert "['9']" in str(exc.value)
+
+
+def test_a_plugin_manifest_left_at_the_last_version_is_caught(tmp_path: Path) -> None:
+    module = _load(_repo(tmp_path, plugin="2.10.0"))
+    with pytest.raises(module.ConsistencyError) as exc:
+        module.check_plugin_version("2.11.0", verbose=False)
+    assert "2.11.0" in str(exc.value)
+    assert "2.10.0" in str(exc.value)
+
+
+def test_a_missing_plugin_manifest_is_a_failure(tmp_path: Path) -> None:
+    module = _load(_repo(tmp_path, plugin=None))
+    with pytest.raises(module.ConsistencyError, match=r"\.agents/plugin\.json is missing"):
+        module.check_plugin_version("2.11.0", verbose=False)
+
+
+def test_a_plugin_manifest_that_is_not_json_is_a_failure(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    (root / ".agents" / "plugin.json").write_text("{not json")
+    module = _load(root)
+    with pytest.raises(module.ConsistencyError, match=r"not valid JSON"):
+        module.check_plugin_version("2.11.0", verbose=False)
 
 
 def test_a_missing_document_is_a_failure_not_a_crash(tmp_path: Path) -> None:

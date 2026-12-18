@@ -8,6 +8,7 @@ this page is the map. The full guide is
 | You want to | Use | Where |
 |---|---|---|
 | Codex to build or change something with Locus in your own project | `locus codex run "…"` (the skill is placed for you) | [`../.agents/skills/locus/`](../.agents/skills/locus/) |
+| the skill in every project on a machine, without placing it in each | `codex plugin marketplace add oracle/locus`, then `codex plugin add locus-sdk@oracle-locus` | [`../.agents/plugin.json`](../.agents/plugin.json) |
 | Codex itself to run on OCI Generative AI, no other account | the gateway, then `locus codex run --codex-profile oci "…"` | [`../examples/codex-on-oci/`](../examples/codex-on-oci/) |
 | proof that Codex builds correct Locus applications from the skill | `python codex/scenarios/run.py` | [`scenarios/`](scenarios/) |
 | to watch Codex do the Quickstart and the first controlled action in a clone | `codex "$(cat codex/PROMPT.md)"` | [`SPEC.md`](SPEC.md), [`PROMPT.md`](PROMPT.md) |
@@ -40,6 +41,25 @@ skill against the installed SDK and measures the skill against it: each
 package's public names, every `locus` command, every install extra, every
 provider prefix and every option of `Agent`. A feature added to the SDK
 without the skill fails that test.
+
+## The plugin
+
+`.agents/` is also a Codex plugin. `plugin.json` is the manifest,
+`skills/locus/` is the skill above, `assets/` holds the icons, and
+`plugins/marketplace.json` lists the plugin, which makes this repository a
+marketplace Codex can add:
+
+```shell
+codex plugin marketplace add oracle/locus
+codex plugin add locus-sdk@oracle-locus
+```
+
+The manifest states the SDK's version, and the release check compares the
+two. `scripts/build_codex_plugin.py --check` holds the package to the rules
+a public plugin directory publishes: the fields and their limits, HTTPS
+links, square icons, no hooks and no MCP servers. Without `--check` it
+writes `dist/locus-sdk-codex-plugin-<version>.zip`, the file such a
+directory takes. `tests/docs/test_codex_plugin.py` runs the same checks.
 
 ## Codex on OCI Generative AI
 

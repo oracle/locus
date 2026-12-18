@@ -43,6 +43,7 @@ there.
 | `tests/unit/`, `tests/integration/`, `tests/docs/` | unit tests (no credentials), integration tests (gated on credentials and services), site build tests |
 | `codex/` | the specification and prompt for building a first agent with Codex, and `codex/scenarios/`, the series of tasks Codex builds from the skill, each with a check |
 | `.agents/skills/locus/` | the Codex skill for building with Locus (`SKILL.md` and `references/`); shipped in the wheel, placed by `locus codex init` |
+| `.agents/plugin.json`, `.agents/assets/`, `.agents/plugins/marketplace.json` | the same skill packaged as a Codex plugin: the manifest, its icons, and the catalog that makes this repository a plugin marketplace; `scripts/build_codex_plugin.py` checks the package and writes its ZIP |
 | `examples/codex-on-oci/` | a loopback gateway that runs Codex itself on OCI Generative AI |
 | `out/` | run output, git-ignored |
 
