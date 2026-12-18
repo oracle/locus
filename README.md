@@ -313,6 +313,8 @@ locus codex run "Build a support agent with an order lookup and a gated refund t
 
 The same skill installs as a Codex plugin, once for every project on the machine:
 `codex plugin marketplace add oracle/locus`, then `codex plugin add locus-sdk@oracle-locus`.
+Start a new Codex session and name the skill in the task with `$locus-sdk:locus`;
+[the guide](https://locusagents.ai/how-to/codex/#as-a-codex-plugin) covers checking, updating and removing it.
 
 In a clone, [`codex/PROMPT.md`](https://github.com/oracle/locus/blob/main/codex/PROMPT.md) drives
 Codex through a first agent with a typed tool, an admission gate allowing, holding and denying, and

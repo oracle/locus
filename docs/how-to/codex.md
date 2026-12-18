@@ -91,28 +91,134 @@ skill directory are kept.
 
 ## As a Codex plugin
 
-The repository is also a Codex plugin marketplace. The plugin is the same
-skill with a manifest and an icon, installed once for every project on the
-machine:
+The skill also installs as a Codex plugin. One install covers the machine:
+every project Codex opens there has the skill, and nothing is written into
+any of them.
+
+Codex installs plugins from marketplaces. A marketplace is a catalogue of
+plugins, a JSON file in a Git repository, and this repository carries one:
+[`.agents/plugins/marketplace.json`](https://github.com/oracle/locus/blob/HEAD/.agents/plugins/marketplace.json)
+lists a single plugin, `locus-sdk`. Codex reads the catalogue from the
+repository on GitHub, so adding the repository is all it takes: installing
+needs no account and no sign-in.
+
+### Before you install
+
+| You need | Why |
+|---|---|
+| Codex CLI 0.142.0 or later | It reads this plugin's manifest. `codex --version` prints yours; `npm install -g @openai/codex@latest` updates it |
+| `git` on the `PATH` | Codex clones the repository with it |
+| HTTPS access to `github.com` | The repository is public |
+
+### Install
 
 ```bash
 codex plugin marketplace add oracle/locus
 codex plugin add locus-sdk@oracle-locus
 ```
 
-Start a new Codex session after installing. Codex lists the skill as
-`locus-sdk:locus` and loads it as it loads the placed one.
+| Command | What it does |
+|---|---|
+| `codex plugin marketplace add oracle/locus` | Clones `github.com/oracle/locus` and registers its catalogue under the name the catalogue gives itself, `oracle-locus` |
+| `codex plugin add locus-sdk@oracle-locus` | Installs the plugin `locus-sdk` from the marketplace `oracle-locus` and enables it |
+
+Both commands write to Codex's own directory, `~/.codex`, and nowhere else.
+
+Four names appear in these commands and in Codex afterwards:
+
+| Name | What it names |
+|---|---|
+| `oracle/locus` | the repository on GitHub |
+| `oracle-locus` | the marketplace |
+| `locus-sdk` | the plugin |
+| `locus-sdk:locus` | the skill inside the plugin, as Codex lists it |
+
+### Check the install
+
+```bash
+codex plugin list -m oracle-locus
+```
+
+The line for `locus-sdk@oracle-locus` reads `installed, enabled`. Recent
+Codex releases print the plugin's version next to it, which is the version
+of the SDK the skill describes. `-m` keeps the listing to this marketplace.
+
+### Use it
+
+Start a new Codex session: a plugin's skill becomes available in the
+sessions started after the install.
+
+The plugin writes nothing into a project, so no `AGENTS.md` section tells
+Codex that the project is built on the SDK. Codex picks a skill when the
+task matches its name, so name it in the task:
+
+| In the task | What Codex does |
+|---|---|
+| the skill by name, `$locus-sdk:locus` | loads the skill before it starts work; this always loads it |
+| the SDK by name, such as "use the Locus SDK" | matches the task to the skill and reads it |
+| neither | decides from the task alone, and may build it without the SDK |
+
+```bash
+codex -s workspace-write -c sandbox_workspace_write.network_access=true \
+  '$locus-sdk:locus Build a support agent with an order lookup and a gated refund tool, with tests'
+```
+
+The single quotes matter: inside double quotes the shell replaces `$locus`
+with nothing. In an interactive session, type `$loc` and choose
+`locus (locus-sdk)` from the list; Codex inserts the name for you.
+
+The two settings before the task are
+[the sandbox settings](#the-codex-sandbox), which `locus codex run` passes
+on its own. With the plugin you start Codex yourself, so you pass them.
+
+The plugin teaches Codex the SDK and does not install it. The project still
+needs `pip install "locus-sdk[oci]"`, or the extra for your provider.
+
+### Update or remove
+
+```bash
+codex plugin marketplace upgrade oracle-locus
+codex plugin remove locus-sdk@oracle-locus
+codex plugin marketplace remove oracle-locus
+```
+
+| Command | What it does |
+|---|---|
+| `codex plugin marketplace upgrade oracle-locus` | Fetches the repository again and brings the installed plugin up to date with it |
+| `codex plugin remove locus-sdk@oracle-locus` | Uninstalls the plugin |
+| `codex plugin marketplace remove oracle-locus` | Removes the marketplace from Codex |
+
+`upgrade` is the whole update: there is no second command to run. Start a
+new session afterwards.
+
+### The plugin or `locus codex init`
 
 | | `locus codex init` | The plugin |
 |---|---|---|
+| Covers | one project, or all of them with `--home` | every project on the machine |
 | The skill comes from | the `locus-sdk` installed in the project | this repository |
 | It describes | the release that is installed | the SDK on the `main` branch |
+| Codex lists it as | `locus` | `locus-sdk:locus` |
+| Named in a task with | `$locus` | `$locus-sdk:locus` |
+| Tells Codex the project uses the SDK | a section in the project's `AGENTS.md` (not with `--home`) | nothing; name it in the task |
 | Refreshed by | upgrading `locus-sdk`, then `locus codex init` | `codex plugin marketplace upgrade` |
 
 Keep `locus codex init` for a project pinned to an older release: its skill
-describes the SDK that is installed. The plugin teaches Codex the SDK and
-does not install it, so the project still needs
-`pip install "locus-sdk[oci]"`.
+describes the SDK that is installed.
+
+The two can be installed together. Codex then lists both skills, `locus`
+and `locus-sdk:locus`. `locus codex run` places the project's copy whether
+or not the plugin is installed, so with the plugin alone, start Codex
+with the command under [Use it](#use-it).
+
+### If it does not work
+
+| You see | Cause | Do |
+|---|---|---|
+| `Error: missing plugin.json` from `codex plugin add`, or no `codex plugin` command at all | Codex is older than 0.142.0 | `npm install -g @openai/codex@latest` |
+| `failed to run git clone`, `No such file or directory` | `git` is not on the `PATH` | Install `git`, then add the marketplace again |
+| ``plugin `locus-sdk` was not found in marketplace `oracle-locus` `` | The marketplace was not added first | `codex plugin marketplace add oracle/locus`; `codex plugin marketplace list` shows what Codex has |
+| Codex builds the task without the SDK | The task names neither the skill nor the SDK, or the session predates the install | Start a new session and put `$locus-sdk:locus` in the task |
 
 ## What the skill teaches
 

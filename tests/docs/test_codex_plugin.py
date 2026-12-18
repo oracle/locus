@@ -94,6 +94,31 @@ def test_the_marketplace_lists_the_plugin_at_the_plugin_root() -> None:
     assert entry["category"] == _interface(plugin.manifest())["category"]
 
 
+@pytest.mark.parametrize("page", ["docs/how-to/codex.md", "codex/README.md", "README.md"])
+def test_the_pages_give_the_commands_the_catalog_and_the_manifest_imply(page: str) -> None:
+    """A renamed marketplace, plugin or skill has to reach the install instructions."""
+    market = json.loads(plugin.MARKETPLACE.read_text(encoding="utf-8"))["name"]
+    name = plugin.manifest()["name"]
+    (skill,) = (path.parent.name for path in plugin.PLUGIN_ROOT.glob("skills/*/SKILL.md"))
+    text = (ROOT / page).read_text(encoding="utf-8")
+    assert "codex plugin marketplace add oracle/locus" in text
+    assert f"codex plugin add {name}@{market}" in text
+    assert f"${name}:{skill}" in text
+
+
+def test_the_guide_covers_the_life_of_an_install() -> None:
+    market = json.loads(plugin.MARKETPLACE.read_text(encoding="utf-8"))["name"]
+    name = plugin.manifest()["name"]
+    text = (ROOT / "docs" / "how-to" / "codex.md").read_text(encoding="utf-8")
+    for command in (
+        f"codex plugin list -m {market}",
+        f"codex plugin marketplace upgrade {market}",
+        f"codex plugin remove {name}@{market}",
+        f"codex plugin marketplace remove {market}",
+    ):
+        assert command in text, command
+
+
 # ---------------------------------------------------------------------- the ZIP
 
 

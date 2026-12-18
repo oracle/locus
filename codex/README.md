@@ -50,9 +50,18 @@ without the skill fails that test.
 marketplace Codex can add:
 
 ```shell
-codex plugin marketplace add oracle/locus
-codex plugin add locus-sdk@oracle-locus
+codex plugin marketplace add oracle/locus          # clone the repository, register its catalogue as oracle-locus
+codex plugin add locus-sdk@oracle-locus            # install the plugin locus-sdk from it
+codex plugin list -m oracle-locus                  # "installed, enabled"
+codex plugin marketplace upgrade oracle-locus      # later: fetch again; the installed plugin follows
 ```
+
+It needs Codex CLI 0.142.0 or later and `git`. Codex lists the skill as
+`locus-sdk:locus`. The plugin writes nothing into a project, so name the
+skill in the task, in single quotes so the shell leaves it alone:
+`codex '$locus-sdk:locus Build a support agent with a gated refund tool, with tests'`.
+[The guide](https://locusagents.ai/how-to/codex/#as-a-codex-plugin) has the
+comparison with `locus codex init` and what to do when an install fails.
 
 The manifest states the SDK's version, and the release check compares the
 two. `scripts/build_codex_plugin.py --check` holds the package to the rules
