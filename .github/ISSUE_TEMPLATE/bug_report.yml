@@ -27,7 +27,7 @@ body:
     attributes:
       label: locus-sdk version
       description: "`pip show locus-sdk`"
-      placeholder: "6.11.0"
+      placeholder: "6.11.1"
     validations:
       required: true
   - type: input
