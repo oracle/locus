@@ -36,11 +36,18 @@ class Instruction:
     text: str
 
 
+#: How the engine runs git for itself. A repository's own configuration can
+#: name a program for git to run (``core.fsmonitor`` is consulted whenever the
+#: index is refreshed), and the engine looks at folders before they are
+#: trusted: what it runs there must not run anything the folder chose.
+GIT = ("git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
+
+
 def git_root(cwd: Path) -> Path | None:
     """The top of the git work tree containing ``cwd``, or ``None``."""
     try:
         done = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
+            [*GIT, "rev-parse", "--show-toplevel"],
             cwd=cwd,
             capture_output=True,
             text=True,
@@ -57,7 +64,7 @@ def git_branch(cwd: Path) -> str | None:
     """The current branch, a short commit id when detached, or ``None``."""
     try:
         done = subprocess.run(
-            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            [*GIT, "rev-parse", "--abbrev-ref", "HEAD"],
             cwd=cwd,
             capture_output=True,
             text=True,
@@ -73,7 +80,7 @@ def git_branch(cwd: Path) -> str | None:
         return branch
     try:
         short = subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"],
+            [*GIT, "rev-parse", "--short", "HEAD"],
             cwd=cwd,
             capture_output=True,
             text=True,
@@ -106,8 +113,11 @@ def load_instructions(cwd: Path) -> list[Instruction]:
     seen: set[Path] = set()
 
     def add(path: Path, shown: str) -> None:
-        resolved = path.resolve()
-        if resolved in seen or not path.is_file():
+        try:
+            resolved = path.resolve()
+            if resolved in seen or not path.is_file():
+                return
+        except (OSError, RuntimeError):  # a link to itself, a folder that cannot be read
             return
         text = _read(path)
         if text is None:

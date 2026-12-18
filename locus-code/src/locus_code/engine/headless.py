@@ -108,6 +108,10 @@ class HeadlessHost(NullHost):
             self.noted.add(description)
 
 
+#: Why a run that was given a schema failed when the agent ended without the answer.
+NO_OUTPUT = "the agent ended without an answer that matches the schema"
+
+
 def result_object(session: Session, result: TurnResult) -> dict[str, Any]:
     return {
         "type": "result",
@@ -122,7 +126,15 @@ def result_object(session: Session, result: TurnResult) -> dict[str, Any]:
             "outputTokens": result.tokens.output,
             "totalTokens": result.tokens.total,
         },
-        "costUsd": session.cost_usd,
+        "costUsd": session.spent,
+        # Present only when the run was given a schema: the answer as a value.
+        **({"structuredOutput": result.output} if session.output is not None else {}),
+        # Present only when a goal was checked: whether it was met, and why.
+        **(
+            {"goal": {"met": result.goal_met, "reason": result.goal_reason}}
+            if result.goal_met is not None
+            else {}
+        ),
     }
 
 
@@ -136,10 +148,16 @@ async def run_headless(
     resume: str | None = None,
     continue_last: bool = False,
     quiet: bool = False,
+    schema: dict[str, Any] | None = None,
     out: TextIO | None = None,
     err: TextIO | None = None,
 ) -> int:
-    """Run one prompt to the end. Returns the process exit code."""
+    """Run one prompt to the end. Returns the process exit code.
+
+    With ``schema`` the answer is a JSON value that matches it: printed alone
+    in the text format, and as ``structuredOutput`` in the result object. A
+    run that ends without one has failed.
+    """
     out = out or sys.stdout
     err = err or sys.stderr
     models.ensure_demo_provider()
@@ -157,9 +175,13 @@ async def run_headless(
             if saved:
                 store = SessionStore(cwd.resolve(), saved[0].session_id)
         if store is not None:
-            session = await Session.open(store=store, host=host, model=model, mode=mode)
+            session = await Session.open(
+                store=store, host=host, model=model, mode=mode, output_schema=schema
+            )
         else:
-            session = await Session.create(cwd=cwd, host=host, model=model, mode=mode)
+            session = await Session.create(
+                cwd=cwd, host=host, model=model, mode=mode, output_schema=schema
+            )
     except models.ModelError as exc:
         err.write(f"locus-code: {exc}\n")
         return 2
@@ -180,14 +202,36 @@ async def run_headless(
     host._emit(
         type="init", sessionId=session.id, model=session.model, mode=session.mode, cwd=str(cwd)
     )
+    await session.tell_opening()
     try:
         result = await session.prompt([{"type": "text", "text": prompt}])
     finally:
         await session.close()
 
+    if (
+        schema is not None
+        and not result.has_output
+        and result.error is None
+        and result.stop_reason == "end_turn"
+    ):
+        result.error = NO_OUTPUT
+    if result.goal_met is False and result.error is None and result.stop_reason == "end_turn":
+        # Nobody is there to send the agent on: a goal that is not met is a failed run.
+        result.error = f"the goal was not met: {result.goal_reason}"
+    if (
+        session.goal is not None
+        and result.goal_met is None
+        and result.error is None
+        and result.stop_reason == "end_turn"
+    ):
+        # A goal was set and no verdict came back: the caller cannot tell, so it is not a pass.
+        result.error = "the goal could not be checked"
     payload = result_object(session, result)
     if fmt == "text":
-        if result.text:
+        if schema is not None:
+            if result.has_output:
+                out.write(json.dumps(result.output, default=str) + "\n")
+        elif result.text:
             out.write(result.text.rstrip("\n") + "\n")
         if result.error and result.error not in host.noted:
             err.write(f"locus-code: the run failed: {result.error}\n")

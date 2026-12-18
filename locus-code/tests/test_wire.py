@@ -33,7 +33,7 @@ async def test_handshake_declares_what_the_engine_can_do(wire: Wire) -> None:
     assert result["agentInfo"]["name"] == "locus-code"
     capabilities = result["agentCapabilities"]
     assert capabilities["loadSession"] is True
-    assert capabilities["promptCapabilities"] == {"image": False, "embeddedContext": True}
+    assert capabilities["promptCapabilities"] == {"image": True, "embeddedContext": True}
     assert set(capabilities["sessionCapabilities"]) == {"list", "resume", "close"}
     assert set(capabilities["_meta"]["locus"]) == {"engine", "sdk"}
 
@@ -60,7 +60,22 @@ async def test_new_session_describes_modes_model_and_status(wire: Wire, project:
 
     await wire.until(lambda: bool(wire.of("available_commands_update")))
     names = [c["name"] for c in wire.of("available_commands_update")[0]["availableCommands"]]
-    assert names == ["compact", "init", "review"]
+    assert names == [
+        "compact",
+        "export",
+        "fork",
+        "goal",
+        "init",
+        "login",
+        "logout",
+        "memory",
+        "remember",
+        "rename",
+        "review",
+        "rewind",
+        "swarm",
+        "tasks",
+    ]
 
 
 async def test_a_turn_streams_chunks_and_answers_with_usage(wire: Wire, project: Path) -> None:
@@ -257,9 +272,7 @@ async def test_the_plan_is_presented_for_approval(wire: Wire, project: Path) -> 
 
 
 async def test_ask_user_is_an_engine_request(wire: Wire, project: Path) -> None:
-    wire.handlers["_locus/ask_user"] = lambda p: {
-        "answers": {p["questions"][0]["question"]: "vitest"}
-    }
+    wire.handlers["_locus/ask_user"] = lambda p: {"answers": ["vitest"]}
     await wire.initialize()
     session_id = (await new_session(wire, project))["sessionId"]
 
@@ -369,5 +382,6 @@ async def test_no_model_configured_is_a_readable_error(
     with pytest.raises(WireError) as failure:
         await new_session(client, project)
 
-    assert "No model is configured" in str(failure.value)
+    assert "No model is connected yet" in str(failure.value)
+    assert "locus-code login" in str(failure.value)
     await client.close()

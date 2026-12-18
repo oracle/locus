@@ -61,6 +61,31 @@ style opinions or praise. If you find nothing wrong, say so. Do not change any f
 $ARGUMENTS"""
 
 
+SWARM = """\
+Work on the goal below as the lead of a team of subagents.
+
+1. Look at the code just enough to split the goal into two to six parts that do not depend \
+on each other. If it does not split, say so and do the work yourself.
+2. Start one subagent per part, all in one step (several task calls together), so they run \
+at the same time. Use `explore` for a part that only needs reading and `general` for a part \
+that changes files. Give each one everything it needs: its part, the files it owns, the \
+checks to run and what to report. No two subagents may change the same file.
+3. When they report, read what they changed, fix what does not fit together, and run the \
+project's checks yourself.
+4. Report what each part did, what you verified, and what is left.
+
+Goal: $ARGUMENTS"""
+
+
+REMEMBER = """\
+Keep what follows for later sessions, with the remember tool: one note, or several when it \
+covers more than one subject. Choose the title and the one-line description yourself, and \
+the scope that fits: "user" when it is about me and how I like to work, "project" otherwise. \
+Then say in one line what you saved.
+
+$ARGUMENTS"""
+
+
 @dataclass(frozen=True)
 class Command:
     """A named prompt."""
@@ -84,6 +109,13 @@ class Command:
 BUILT_IN: tuple[Command, ...] = (
     Command("init", "Write an AGENTS.md describing this codebase", INIT),
     Command("review", "Review the changes on this branch", REVIEW),
+    Command(
+        "swarm",
+        "Split a goal into parts and work on them with several subagents at once",
+        SWARM,
+        hint="<goal>",
+    ),
+    Command("remember", "Keep a note for later sessions", REMEMBER, hint="<what to keep>"),
 )
 
 #: Handled by the engine itself, without a model call.
@@ -91,6 +123,71 @@ COMPACT = CommandInfo(
     name="compact",
     description="Summarize the conversation so far to free up context",
     hint="[what to keep]",
+)
+
+RENAME = CommandInfo(
+    name="rename",
+    description="Give this session a title",
+    hint="<title>",
+)
+
+FORK = CommandInfo(
+    name="fork",
+    description="Save the conversation so far as a second session, to try another way from here",
+    hint="[title]",
+)
+
+MEMORY = CommandInfo(
+    name="memory",
+    description="Show the notes kept between sessions, and where they are",
+)
+
+EXPORT = CommandInfo(
+    name="export",
+    description="Write the conversation to a Markdown file",
+    hint="[file]",
+)
+
+LOGIN = CommandInfo(
+    name="login",
+    description="Sign in to a model provider: an API key, a URL and a key, or Oracle Cloud",
+    hint="[provider | status]",
+)
+
+LOGOUT = CommandInfo(
+    name="logout",
+    description="Remove a stored sign-in",
+    hint="[name]",
+)
+
+GOAL = CommandInfo(
+    name="goal",
+    description=(
+        "Set a condition to work toward: the agent goes on until a check says it is met. "
+        "/goal shows it, /goal clear drops it"
+    ),
+    hint="<condition> | clear",
+)
+
+LOOP = CommandInfo(
+    name="loop",
+    description=(
+        "Run a prompt again and again: /loop 5m <prompt> every five minutes, /loop <prompt> "
+        "at the agent's own pace; /loop lists what is scheduled, /loop stop [id] ends it"
+    ),
+    hint="[interval] <prompt> | stop [id]",
+)
+
+REWIND = CommandInfo(
+    name="rewind",
+    description="Go back to before a turn: the conversation, and the files the agent changed",
+    hint="[turn | last]",
+)
+
+TASKS = CommandInfo(
+    name="tasks",
+    description="Show what is running in the background; /tasks stop [id] ends it",
+    hint="[stop [id]]",
 )
 
 #: Offered only while the folder's own settings are held back.

@@ -34,6 +34,7 @@ dependencies = [
 
 [project.optional-dependencies]
 anthropic = ["locus-sdk[anthropic]>=6.9.0,<7"]
+browser = ["locus-sdk[browser]>=6.9.0,<7"]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6", "mypy>=1.10"]
 
 [project.scripts]

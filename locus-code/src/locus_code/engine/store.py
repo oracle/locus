@@ -10,6 +10,7 @@ One directory per session, grouped by project::
         meta.json          title, cwd, model, mode, totals, timestamps
         transcript.jsonl   what the person saw, in order: the replay source
         checkpoints/       the conversation the model sees (FileCheckpointer)
+        results/           command output too long to show, kept whole
         audit.jsonl        every permission decision, hash-chained
 
 ``transcript.jsonl`` and ``checkpoints/`` are two views of one conversation
@@ -22,6 +23,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
 import re
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -54,6 +56,18 @@ def new_session_id() -> str:
     return uuid.uuid4().hex
 
 
+_SESSION_ID = re.compile(r"[0-9A-Za-z][0-9A-Za-z_-]{0,63}")
+
+
+def valid_session_id(text: str) -> bool:
+    """Whether ``text`` can name a session: a short plain name, never a path.
+
+    An id comes from outside (a flag, a client's request) and becomes a
+    directory name: one with a separator, dots or great length must not.
+    """
+    return bool(_SESSION_ID.fullmatch(text))
+
+
 @dataclass
 class SessionMeta:
     """What is known about a session without opening its conversation."""
@@ -70,6 +84,49 @@ class SessionMeta:
     cost_usd: float | None = None
     #: Tokens in the context after the last model call, for the status line.
     context_used: int = 0
+    #: The goal the session works toward (``/goal``), empty when there is none.
+    goal: str = ""
+
+
+_META_TYPES: dict[str, tuple[type, ...]] = {
+    "session_id": (str,),
+    "cwd": (str,),
+    "title": (str,),
+    "model": (str,),
+    "mode": (str,),
+    "created_at": (str,),
+    "updated_at": (str,),
+    "turns": (int,),
+    "tokens": (dict,),
+    "cost_usd": (int, float, type(None)),
+    "context_used": (int,),
+    "goal": (str,),
+}
+
+
+def meta_from(data: Any) -> SessionMeta | None:
+    """A session's record from what its file holds, or ``None`` when it is not one.
+
+    The file is read back by every listing: a field of the wrong type in one
+    session must cost that session, not the list.
+    """
+    if not isinstance(data, dict):
+        return None
+    fields: dict[str, Any] = {}
+    for name, kinds in _META_TYPES.items():
+        if name not in data:
+            continue
+        value = data[name]
+        if not isinstance(value, kinds) or isinstance(value, bool):
+            return None
+        fields[name] = value
+    tokens = fields.get("tokens", {})
+    if not all(isinstance(k, str) and type(v) is int for k, v in tokens.items()):
+        return None
+    try:
+        return SessionMeta(**fields)
+    except TypeError:  # no id, or no directory
+        return None
 
 
 class SessionStore:
@@ -79,6 +136,9 @@ class SessionStore:
         self.cwd = cwd
         self.session_id = session_id
         self.dir = sessions_root() / project_key(cwd) / session_id
+        #: Why the session can no longer be saved, once a write has failed.
+        self.problem: str | None = None
+        self._claim: Any = None
 
     # ------------------------------------------------------------ layout --
 
@@ -98,42 +158,167 @@ class SessionStore:
     def audit_path(self) -> Path:
         return self.dir / "audit.jsonl"
 
+    @property
+    def results_dir(self) -> Path:
+        return self.dir / "results"
+
+    def results(self) -> Any:
+        """Where a command's output too long to show is kept whole, by key."""
+        from locus.tools.result_storage import ToolResultStore
+
+        def path_of(key: str) -> Path:
+            return self.results_dir / (hashlib.sha256(key.encode()).hexdigest()[:32] + ".txt")
+
+        def save(key: str, content: str) -> None:
+            try:
+                self.results_dir.mkdir(parents=True, exist_ok=True)
+                path_of(key).write_text(content, encoding="utf-8")
+            except OSError as exc:
+                self._failed(exc)
+
+        def load(key: str) -> str | None:
+            try:
+                return path_of(key).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                return None
+
+        # The harness cuts a command's output at 30,000 characters: whatever it
+        # cuts is kept.
+        return ToolResultStore(save=save, load=load, threshold_chars=30_000, preview_chars=8_000)
+
     def exists(self) -> bool:
         return self.meta_path.is_file()
+
+    # ------------------------------------------------------------ in use --
+
+    def claim(self) -> int | None:
+        """Mark the session as open in this process.
+
+        Returns the id of another running process that has it open (``0`` when
+        it cannot be told which), else ``None``. The mark is an advisory lock
+        the system drops when a process ends, however it ends, so a crash
+        leaves nothing to clean up. Two processes on one session are not
+        stopped: each is told, because both write one history and neither sees
+        what the other did.
+        """
+        if self._claim is not None:
+            return None
+        try:
+            import fcntl
+        except ImportError:  # a platform without advisory locks
+            return None
+        try:
+            self.dir.mkdir(parents=True, exist_ok=True)
+            handle = (self.dir / "in-use").open("a+", encoding="utf-8")
+        except OSError:
+            return None
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            holder = 0
+            with contextlib.suppress(OSError, ValueError):
+                handle.seek(0)
+                holder = int(handle.read().strip() or 0)
+            handle.close()
+            # Held by this very process: the same session opened twice in it.
+            return None if holder == os.getpid() else holder
+        with contextlib.suppress(OSError):
+            handle.seek(0)
+            handle.truncate()
+            handle.write(str(os.getpid()))
+            handle.flush()
+        self._claim = handle
+        return None
+
+    def release(self) -> None:
+        """Let go of the mark :meth:`claim` made."""
+        handle, self._claim = self._claim, None
+        if handle is not None:
+            with contextlib.suppress(OSError):
+                handle.close()
+
+    def set_aside(self, path: Path) -> Path | None:
+        """Move a file of the session that cannot be read out of the way, and keep it."""
+        for number in range(1, 1000):
+            target = path.with_name(f"{path.stem}.damaged-{number}{path.suffix}")
+            if target.exists():
+                continue
+            try:
+                path.rename(target)
+            except OSError:
+                return None
+            return target
+        return None
+
+    def damaged(self, path: Path) -> list[str]:
+        """The names of the copies :meth:`set_aside` has kept of ``path``."""
+        try:
+            return sorted(p.name for p in self.dir.glob(f"{path.stem}.damaged-*{path.suffix}"))
+        except OSError:
+            return []
 
     # -------------------------------------------------------------- meta --
 
     def load_meta(self) -> SessionMeta | None:
         try:
             data = json.loads(self.meta_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError, RecursionError):  # unreadable, not UTF-8, or not JSON
             return None
-        known = set(SessionMeta.__dataclass_fields__)
-        try:
-            return SessionMeta(**{k: v for k, v in data.items() if k in known})
-        except TypeError:
-            return None
+        return meta_from(data)
 
     def save_meta(self, meta: SessionMeta) -> None:
-        self.dir.mkdir(parents=True, exist_ok=True)
-        tmp = self.meta_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(asdict(meta), indent=2) + "\n", encoding="utf-8")
-        tmp.replace(self.meta_path)
+        try:
+            self.dir.mkdir(parents=True, exist_ok=True)
+            tmp = self.meta_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(asdict(meta), indent=2) + "\n", encoding="utf-8")
+            tmp.replace(self.meta_path)
+        except OSError as exc:
+            self._failed(exc)
+
+    def _failed(self, exc: OSError) -> None:
+        """A write failed. The conversation goes on; what is lost is its record."""
+        if self.problem is None:
+            self.problem = f"{self.dir}: {exc.strerror or exc}"
 
     # -------------------------------------------------------- transcript --
 
     def append(self, kind: str, **data: Any) -> None:
         """Record one thing the person saw."""
-        self.dir.mkdir(parents=True, exist_ok=True)
         line = json.dumps({"kind": kind, "at": now_iso(), **data}, default=str)
-        with self.transcript_path.open("a", encoding="utf-8") as handle:
-            handle.write(line + "\n")
+        try:
+            self.dir.mkdir(parents=True, exist_ok=True)
+            with self.transcript_path.open("a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
+        except OSError as exc:
+            self._failed(exc)
+
+    def shown(self) -> list[dict[str, Any]]:
+        """The transcript as it stands: without the turns a ``/rewind`` went back over."""
+        kept: list[dict[str, Any]] = []
+        for entry in self.transcript():
+            if entry.get("kind") != "rewind":
+                kept.append(entry)
+                continue
+            back_to = entry.get("to")
+            start = next(
+                (
+                    index
+                    for index, earlier in enumerate(kept)
+                    if earlier.get("kind") == "user" and earlier.get("turn") == back_to
+                ),
+                None,
+            )
+            if start is not None:
+                del kept[start:]
+        return kept
 
     def transcript(self) -> list[dict[str, Any]]:
         """The recorded transcript, skipping any line that does not parse."""
         entries: list[dict[str, Any]] = []
         try:
-            lines = self.transcript_path.read_text(encoding="utf-8").splitlines()
+            # A damaged byte costs one line, not the whole transcript.
+            text = self.transcript_path.read_text(encoding="utf-8", errors="replace")
+            lines = text.splitlines()
         except OSError:
             return entries
         for line in lines:
@@ -160,13 +345,11 @@ def list_sessions(cwd: Path | None = None) -> list[SessionMeta]:
             if not meta_file.is_file():
                 continue
             try:
-                data = json.loads(meta_file.read_text(encoding="utf-8"))
-                known = set(SessionMeta.__dataclass_fields__)
-                meta = SessionMeta(**{k: v for k, v in data.items() if k in known})
-            except (OSError, json.JSONDecodeError, TypeError):
+                meta = meta_from(json.loads(meta_file.read_text(encoding="utf-8")))
+            except (OSError, ValueError, RecursionError):
                 continue
             # A session nobody typed into is not worth offering to resume.
-            if meta.turns > 0:
+            if meta is not None and meta.turns > 0:
                 found.append(meta)
     found.sort(key=lambda m: m.updated_at, reverse=True)
     return found
@@ -175,7 +358,7 @@ def list_sessions(cwd: Path | None = None) -> list[SessionMeta]:
 def find_session(session_id: str) -> SessionStore | None:
     """The store of a session id (or a unique prefix of one), in any project."""
     root = sessions_root()
-    if not root.is_dir() or not session_id:
+    if not valid_session_id(session_id) or not root.is_dir():
         return None
     matches: list[tuple[Path, str]] = []
     for project in root.iterdir():
@@ -190,9 +373,12 @@ def find_session(session_id: str) -> SessionStore | None:
         return None
     meta_file = chosen[0] / "meta.json"
     try:
-        cwd = Path(json.loads(meta_file.read_text(encoding="utf-8"))["cwd"])
-    except (OSError, json.JSONDecodeError, KeyError):
+        meta = meta_from(json.loads(meta_file.read_text(encoding="utf-8")))
+    except (OSError, ValueError, RecursionError):
         return None
+    if meta is None:
+        return None
+    cwd = Path(meta.cwd)
     store = SessionStore(cwd, chosen[1])
     store.dir = chosen[0]
     return store

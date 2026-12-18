@@ -4,12 +4,29 @@
 
 /**
  * Turns styled lines into a string with ANSI escapes. Chalk decides what the
- * terminal supports: under NO_COLOR every style is dropped and the text alone
+ * terminal supports; under NO_COLOR every style is dropped and the text alone
  * is written.
  */
 import chalk, { type ChalkInstance } from "chalk";
 import type { Style } from "../theme";
 import type { Line } from "./text";
+
+/**
+ * True when the environment asks for no colour: `NO_COLOR` set to anything
+ * but the empty string (https://no-color.org). Chalk does not read it. An
+ * explicit `FORCE_COLOR` still wins, as it does in Node itself.
+ */
+export function noColorRequested(env: Record<string, string | undefined> = process.env): boolean {
+  const value = env["NO_COLOR"];
+  return value !== undefined && value !== "" && env["FORCE_COLOR"] === undefined;
+}
+
+/** Applies `NO_COLOR` to the painter. Called once when the module loads. */
+export function applyColorEnvironment(env: Record<string, string | undefined> = process.env): void {
+  if (noColorRequested(env)) chalk.level = 0;
+}
+
+applyColorEnvironment();
 
 /** 0 no colour, 1 sixteen colours, 2 256 colours, 3 true colour. */
 export function colorLevel(): number {

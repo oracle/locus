@@ -15,6 +15,7 @@ import { EngineConnection } from "../src/acp/connection";
 import { memoryStreamPair } from "../src/acp/stream";
 import { Controller, type StartOptions } from "../src/app/controller";
 import { memoryHistory, type HistoryStore } from "../src/input/history";
+import type { PictureReader } from "../src/input/pictures";
 import { App } from "../src/ui/App";
 import { Interaction } from "../src/ui/interaction";
 import { serveMock } from "./mock-engine";
@@ -38,6 +39,7 @@ export const KEY = {
   ctrlO: "\u000f",
   ctrlL: "\u000c",
   ctrlJ: "\n",
+  ctrlV: "\u0016",
   altEnter: "\u001b\r",
 };
 
@@ -109,7 +111,14 @@ export interface SessionOptions {
   history?: HistoryStore;
   delay?: number;
   cwd?: string;
+  /** What the client reads the terminal's abilities from; a UTF-8 colour terminal by default. */
+  env?: Record<string, string | undefined>;
+  /** Where pictures come from (the clipboard, dragged files); none by default. */
+  pictures?: PictureReader;
 }
+
+/** Fixed, so the tests do not depend on the locale of whoever runs them. */
+const TERMINAL_ENV = { LANG: "en_US.UTF-8", TERM: "xterm-256color" };
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 const open: Session[] = [];
@@ -130,8 +139,9 @@ export async function startSession(options: SessionOptions = {}): Promise<Sessio
       exited = true;
     },
     fileDebounceMs: 5,
+    pictures: options.pictures,
   });
-  const tree = createElement(App, { controller, interaction, home: "/home/dev", rows: options.rows ?? 50 });
+  const tree = createElement(App, { controller, interaction, home: "/home/dev", rows: options.rows ?? 50, env: options.env ?? TERMINAL_ENV });
 
   let lastFrame: () => string | undefined;
   let stdin: { write(data: string): void };

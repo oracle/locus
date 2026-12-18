@@ -14,6 +14,8 @@
  *   error          a failed turn (`_meta.locus.error`) and an error notice
  *   crash          the process exits non-zero with text on stderr
  *   slow           runs until cancelled, answers `cancelled`
+ *   loop           starts a loop: a round now, then `_locus/wake` for the next
+ *   unloop         takes back the wake that is waiting
  *   anything else  a streamed Markdown answer with thinking first
  *
  * Bundled to `dist-test/mock-engine.js`; run directly it serves stdio.
@@ -39,6 +41,8 @@ interface Session {
   cancelled: boolean;
   wake: (() => void) | null;
   allowed: Set<string>;
+  /** Wakes sent to the client and not started yet: id to the prompt of the round. */
+  rounds: Map<string, string>;
   used: number;
   cost: number;
   tokens: { input: number; output: number; cached: number; total: number };
@@ -64,6 +68,8 @@ export const MOCK_FILES = [
   "package.json",
   "docs/protocol.md",
   "docs/architecture.md",
+  "docs/release notes.md",
+  'docs/the "big" plan.md',
   "src/app.py",
   "src/auth/login.py",
   "src/auth/session.py",
@@ -169,6 +175,8 @@ export function createMockAgent(options: MockOptions = {}): AgentApp {
     title: "",
     sessionId: session.id,
     engine: "mock",
+    // Scripted: the open-weights model stands for one that cannot see pictures.
+    vision: !session.model.includes("llama"),
     problems: [],
   });
 
@@ -187,6 +195,7 @@ export function createMockAgent(options: MockOptions = {}): AgentApp {
       cancelled: false,
       wake: null,
       allowed: new Set(),
+      rounds: new Map(),
       used: 1200,
       cost: 0,
       tokens: { input: 0, output: 0, cached: 0, total: 0 },
@@ -464,39 +473,37 @@ export function createMockAgent(options: MockOptions = {}): AgentApp {
         return stopReason(session);
       }
       const id = await startCall(client, session, { title: "AskUser(2 questions)", kind: "other", tool: "ask_user", rawInput: {} });
-      const answer = (await client.request("_locus/ask_user", {
-        sessionId: session.id,
-        toolCallId: id,
-        questions: [
-          {
-            question: "Which test runner should the project use?",
-            header: "Runner",
-            multiSelect: false,
-            options: [
-              { label: "pytest", description: "The default for Python projects" },
-              { label: "unittest", description: "Standard library only" },
-            ],
-          },
-          {
-            question: "Which checks should run before a commit?",
-            header: "Checks",
-            multiSelect: true,
-            options: [
-              { label: "lint", description: "ruff check" },
-              { label: "types", description: "mypy --strict" },
-              { label: "tests", description: "the fast suite" },
-            ],
-          },
-        ],
-      })) as Json;
+      const questions = [
+        {
+          question: "Which test runner should the project use?",
+          header: "Runner",
+          multiSelect: false,
+          options: [
+            { label: "pytest", description: "The default for Python projects" },
+            { label: "unittest", description: "Standard library only" },
+          ],
+        },
+        {
+          question: "Which checks should run before a commit?",
+          header: "Checks",
+          multiSelect: true,
+          options: [
+            { label: "lint", description: "ruff check" },
+            { label: "types", description: "mypy --strict" },
+            { label: "tests", description: "the fast suite" },
+          ],
+        },
+      ];
+      const answer = (await client.request("_locus/ask_user", { sessionId: session.id, toolCallId: id, questions })) as Json;
       if (answer["cancelled"] === true) {
         await endCall(client, session, id, { status: "failed", summary: "Declined" });
         await say(client, session, "No answer given; I will not guess.");
         return stopReason(session);
       }
-      const answers = (answer["answers"] ?? {}) as Record<string, string>;
-      await endCall(client, session, id, { status: "completed", summary: "2 answers" });
-      const lines = Object.entries(answers).map(([question, value]) => `- ${question} → **${value}**`);
+      // One answer per question, in the order the questions were asked.
+      const answers = Array.isArray(answer["answers"]) ? (answer["answers"] as unknown[]) : [];
+      await endCall(client, session, id, { status: "completed", summary: `${answers.length} answers` });
+      const lines = questions.map((entry, index) => `- ${entry.question} → **${String(answers[index] ?? "")}**`);
       await say(client, session, `You answered:\n\n${lines.join("\n")}\n`);
       return stopReason(session);
     },
@@ -541,6 +548,41 @@ export function createMockAgent(options: MockOptions = {}): AgentApp {
   };
   const aliases: Record<string, string> = { run: "bash", todo: "plan", explore: "task" };
 
+  const LOOP_TITLE = "Loop w1 (every 5m)";
+  /** Asks the client for the next round of the loop, once this turn's answer is out. */
+  const askForRound = (client: AgentContext, session: Session, prompt: string): void => {
+    const wakeId = `w1.${(counter += 1)}`;
+    session.rounds.set(wakeId, prompt);
+    setTimeout(() => {
+      void client.notify("_locus/wake", { sessionId: session.id, wakeId, title: LOOP_TITLE } as never).catch(() => {});
+    }, delay);
+  };
+  scenarios["loop"] = async (client, session, text) => {
+    const prompt = text.replace(/^\S+\s*/, "") || "check the build";
+    await update(client, session, { sessionUpdate: "notice", severity: "info", title: `${LOOP_TITLE} started`, description: "/loop stop w1 ends it." });
+    if (await say(client, session, `Round 1 of: ${prompt}`)) return stopReason(session);
+    askForRound(client, session, prompt);
+    return stopReason(session);
+  };
+  scenarios["unloop"] = async (client, session) => {
+    for (const wakeId of session.rounds.keys()) {
+      await client.notify("_locus/wake", { sessionId: session.id, wakeId, title: LOOP_TITLE, withdrawn: true } as never);
+    }
+    session.rounds.clear();
+    await update(client, session, { sessionUpdate: "notice", severity: "info", title: `Stopped ${LOOP_TITLE}`, description: "" });
+    return stopReason(session);
+  };
+  /** The turn a wake asked for: what started it, its prompt, then the answer. */
+  const runRound = async (client: AgentContext, session: Session, wakeId: string): Promise<Json> => {
+    const prompt = session.rounds.get(wakeId);
+    session.rounds.delete(wakeId);
+    if (prompt === undefined) return stopReason(session);
+    await update(client, session, { sessionUpdate: "notice", severity: "info", title: LOOP_TITLE, description: "/loop stop w1 ends it." });
+    await update(client, session, { sessionUpdate: "user_message_chunk", content: { type: "text", text: prompt }, messageId: `wake-${wakeId}` });
+    await say(client, session, `Another round of: ${prompt}`);
+    return stopReason(session);
+  };
+
   const replay = async (client: AgentContext, session: Session): Promise<void> => {
     const message = (kind: string, text: string, messageId: string): Promise<void> =>
       update(client, session, { sessionUpdate: kind, content: { type: "text", text }, messageId });
@@ -578,7 +620,7 @@ export function createMockAgent(options: MockOptions = {}): AgentApp {
         agentInfo: { name: "locus-code", title: "Locus Code (mock engine)", version: "0.0.0-mock" },
         agentCapabilities: {
           loadSession: true,
-          promptCapabilities: { image: false, embeddedContext: true },
+          promptCapabilities: { image: true, embeddedContext: true },
           sessionCapabilities: { list: {}, resume: {}, close: {} },
           _meta: { locus: { engine: "0.0.0-mock", sdk: "mock" } },
         },
@@ -651,6 +693,8 @@ export function createMockAgent(options: MockOptions = {}): AgentApp {
       const session = requireSession(params.sessionId);
       session.cancelled = false;
       session.turns += 1;
+      const wakeId = (((params._meta ?? {}) as Json)["locus"] as Json | undefined)?.["wake"];
+      if (typeof wakeId === "string") return any(await runRound(client, session, wakeId));
       const text = params.prompt
         .map((block) => (block.type === "text" ? block.text : ""))
         .join("")
@@ -665,6 +709,17 @@ export function createMockAgent(options: MockOptions = {}): AgentApp {
           severity: "info",
           title: "Attached",
           description: links.map((block) => (block.type === "resource_link" ? block.uri : "")).join(", "),
+        });
+      }
+      const pictures = params.prompt.flatMap((block) => (block.type === "image" ? [block] : []));
+      if (pictures.length > 0) {
+        // What arrived, as a person would check it: the type and the size of each picture.
+        const described = pictures.map((block) => `${block.mimeType} ${Buffer.from(block.data, "base64").length} bytes`);
+        await update(client, session, {
+          sessionUpdate: "notice",
+          severity: "info",
+          title: pictures.length === 1 ? "1 picture received" : `${pictures.length} pictures received`,
+          description: described.join(", "),
         });
       }
       return any(await run(client, session, text));

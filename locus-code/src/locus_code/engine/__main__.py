@@ -40,10 +40,9 @@ def main(argv: list[str] | None = None) -> int:
     from locus_code.engine.acp_agent import serve
 
     try:
-        asyncio.run(serve(model=args.model, mode=args.mode))
+        return asyncio.run(serve(model=args.model, mode=args.mode))
     except KeyboardInterrupt:
         return 130
-    return 0
 
 
 if __name__ == "__main__":

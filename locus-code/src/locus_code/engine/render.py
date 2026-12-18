@@ -42,10 +42,28 @@ _KINDS: dict[str, ToolKind] = {
     "fetch_tool_result": "read",
     "web_fetch": "fetch",
     "web_search": "fetch",
+    "browser_open": "fetch",
+    "browser_read": "read",
+    "browser_links": "read",
+    "browser_screenshot": "read",
+    "browser_tabs": "read",
+    "browser_click": "execute",
+    "browser_type": "execute",
+    "remember": "think",
+    "recall": "read",
+    "forget": "think",
     "task": "think",
+    "task_output": "read",
+    "lsp": "search",
+    "advisor": "think",
+    "tool_search": "search",
+    "task_stop": "execute",
+    "wait_shell": "read",
     "ask_user": "other",
+    "enter_plan_mode": "switch_mode",
     "exit_plan_mode": "switch_mode",
-    "skill": "read",
+    "skills": "read",
+    "skill_file": "read",
 }
 
 #: Display names: what the call is titled with.
@@ -68,10 +86,28 @@ _NAMES: dict[str, str] = {
     "fetch_tool_result": "FetchResult",
     "web_fetch": "Fetch",
     "web_search": "Search",
+    "browser_open": "Open page",
+    "browser_read": "Read page",
+    "browser_links": "Page links",
+    "browser_screenshot": "Screenshot",
+    "browser_tabs": "Browser tabs",
+    "browser_click": "Click",
+    "browser_type": "Type",
+    "remember": "Remember",
+    "recall": "Recall",
+    "forget": "Forget",
     "task": "Task",
+    "task_output": "TaskOutput",
+    "lsp": "LSP",
+    "advisor": "Advisor",
+    "tool_search": "ToolSearch",
+    "task_stop": "TaskStop",
+    "wait_shell": "Wait",
     "ask_user": "Ask",
+    "enter_plan_mode": "Plan mode",
     "exit_plan_mode": "Plan ready",
-    "skill": "Skill",
+    "skills": "Skill",
+    "skill_file": "Skill file",
 }
 
 
@@ -94,6 +130,9 @@ def display_name(tool: str) -> str:
 def _one_line(text: str, limit: int = 120) -> str:
     flat = " ".join(str(text).split())
     return flat if len(flat) <= limit else flat[: limit - 1] + "…"
+
+
+one_line = _one_line
 
 
 def patch_paths(patch: str) -> list[str]:
@@ -125,18 +164,35 @@ def _subject(tool: str, args: Mapping[str, Any]) -> str:
     if tool == "grep":
         where = args.get("path") or args.get("glob_filter")
         return f'"{_one_line(args.get("pattern", ""), 80)}"' + (f" in {where}" if where else "")
-    if tool in ("bash_output", "kill_shell", "write_stdin"):
+    if tool in ("bash_output", "kill_shell", "write_stdin", "wait_shell"):
         return str(args.get("handle", ""))
+    if tool in ("task_output", "task_stop"):
+        return str(args.get("task_id", ""))
+    if tool == "lsp":
+        about = str(args.get("symbol") or args.get("query") or "")
+        where = str(args.get("path") or "")
+        if where and args.get("line"):
+            where += f":{args['line']}"
+        subject = " ".join(part for part in (str(args.get("operation", "")), about) if part)
+        return f"{subject} in {where}" if where else subject
+    if tool == "advisor":
+        return _one_line(args.get("question", ""), 100)
     if tool == "web_fetch":
         return _one_line(args.get("url", ""), 120)
     if tool == "web_search":
         return _one_line(args.get("query", ""), 120)
     if tool == "task":
         return _one_line(args.get("description") or args.get("prompt", ""), 100)
-    if tool == "skill":
-        return str(args.get("name", ""))
+    if tool == "skills":
+        return str(args.get("skill_name", ""))
+    if tool == "skill_file":
+        where = f"{args.get('skill_name', '')}/{args.get('path') or ''}".rstrip("/")
+        looked = args.get("pattern")
+        return f'"{_one_line(looked, 60)}" in {where}' if looked else where
     if tool in ("todo_write", "todo_read", "ask_user", "exit_plan_mode"):
         return ""
+    if tool == "enter_plan_mode":
+        return _one_line(args.get("reason", ""), 100)
     # An unknown tool (MCP, a plugin): its first short string argument.
     for value in args.values():
         if isinstance(value, str) and value.strip():
@@ -254,7 +310,10 @@ def looks_like_failure(tool: str, result: str) -> bool:
             return status != "exit 0"
         return status.startswith("timed out")
     head = result.lstrip()[:200].lower()
-    return head.startswith(("error:", "refused:", "exc ")) or "nothing was written" in head
+    return (
+        head.startswith(("error:", "refused:", "exc ", "patch not applied"))
+        or "nothing was written" in head
+    )
 
 
 def summarize(
@@ -279,6 +338,12 @@ def summarize(
     lines = body.count("\n") + 1 if body else 0
     if tool == "read":
         return _count(lines, "line")
+    if tool == "skills":
+        return "Not found" if body.startswith(("Unknown skill", "Error:")) else "Loaded"
+    if tool == "skill_file":
+        if body.startswith("Error:"):
+            return _one_line(body, 80)
+        return _count(lines, "match", "matches") if args.get("pattern") else _count(lines, "line")
     if tool == "grep":
         return (
             "no matches"
@@ -294,6 +359,8 @@ def summarize(
     if tool == "web_fetch":
         return f"{len(body):,} characters"
     if tool == "task":
+        if body.startswith("Started in the background as "):
+            return "running in the background as " + body.split()[5]
         return " · ".join(part for part in ("done", took) if part)
     if tool == "ask_user":
         answers = [
@@ -312,7 +379,7 @@ def shown_text(tool: str, result: str, diffs: list[Diff]) -> str | None:
     if tool == "bash":
         _, output = _bash_parts(result)
         return cap(output.strip("\n")) if output.strip() else None
-    if tool in ("todo_write", "todo_read", "ask_user", "exit_plan_mode"):
+    if tool in ("todo_write", "todo_read", "ask_user", "exit_plan_mode", "skills", "skill_file"):
         return None
     text = result.strip("\n")
     if tool == "task":

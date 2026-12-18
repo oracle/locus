@@ -155,7 +155,8 @@ export function renderDiff(input: DiffInput, width: number, options: DiffOptions
     }
     const style = row.kind === "add" ? addStyle : row.kind === "del" ? delStyle : undefined;
     const marker = row.kind === "add" ? "+" : row.kind === "del" ? "-" : " ";
-    const text = expandTabs(sanitize(row.text));
+    // File content: a carriage return inside a line is shown, not obeyed.
+    const text = expandTabs(sanitize(row.text, "mark"));
     const pieces = text === "" ? [BLANK] : hardWrapLine([{ text, style }], textRoom);
     pieces.forEach((piece, index) => {
       const number = index === 0 ? String(row.number ?? "").padStart(numberWidth) : " ".repeat(numberWidth);

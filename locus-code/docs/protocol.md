@@ -35,7 +35,7 @@ must be ignored when received.
 ```json
 {"protocolVersion": 1,
  "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false,
-                        "_meta": {"locus": {"askUser": true}}},
+                        "_meta": {"locus": {"askUser": true, "secretInput": true, "wake": true}}},
  "clientInfo": {"name": "locus-code-cli", "title": "Locus Code", "version": "0.1.0"}}
 ```
 
@@ -43,7 +43,7 @@ The engine answers with `protocolVersion: 1`, `agentInfo`
 (`name: "locus-code"`), and `agentCapabilities`:
 
 - `loadSession: true`
-- `promptCapabilities: {image: false, embeddedContext: true}`
+- `promptCapabilities: {image: true, embeddedContext: true}`
 - `sessionCapabilities: {list: {}, resume: {}, close: {}}`
 - `_meta.locus: {"engine": "<version>", "sdk": "<locus-sdk version>"}`
 
@@ -98,11 +98,23 @@ asks, `allow` runs.
 - `{"type": "resource", "resource": {"uri": "...", "text": "..."}}` for text
   the client already holds.
 
-Image blocks are not accepted; the `image` prompt capability is `false`.
+- `{"type": "image", "mimeType": "image/png", "data": "<base64>"}` for a
+  picture. The text names it `[Image #n]`, with `n` its place among the image
+  blocks; the engine adds a label the text lacks.
+
+A picture is PNG, JPEG, GIF or WebP, at most 5 MB, and a message carries at
+most ten. The engine goes by the bytes, not by `mimeType`. A picture it
+cannot send is left out and reported in a warning notice, and the rest of the
+message runs. When the status object's `vision` is `false` the model cannot
+see pictures: none is sent, and a notice says so. A replayed session sends
+the labels in the user text and no picture data. A `resource_link` to a
+picture file is attached as a picture.
 
 A prompt whose text starts with `/<command>` runs the engine command of that
-name (see `available_commands_update`). `/compact [instructions]` and
-`/trust` are engine commands as well.
+name (see `available_commands_update`). `/compact [instructions]`,
+`/rename <title>`, `/fork [title]`, `/memory` and `/trust` are engine commands as well.
+`/fork` saves the conversation so far under a new session id, named in the
+notice it sends; the session it was run in continues.
 
 The result is `{"stopReason": ..., "usage": {inputTokens, outputTokens,
 totalTokens, cachedReadTokens}}`.
@@ -225,21 +237,85 @@ The status object:
 
 ```json
 {"model": "oci:openai.gpt-4.1", "mode": "default", "cwd": "/abs", "branch": "main",
+ "worktree": null, "goal": null,
  "workspace": "host shell", "contextUsed": 1234, "contextSize": 1047576,
+ "vision": true,
  "costUsd": 0.0123, "tokens": {"input": 0, "output": 0, "cached": 0, "total": 0},
  "tools": ["read", "..."], "instructions": ["AGENTS.md"], "skills": ["..."],
- "title": "...", "sessionId": "...", "engine": "0.1.0", "problems": []}
+ "title": "...", "sessionId": "...", "engine": "0.1.0", "problems": [],
+ "signedIn": [{"name": "anthropic", "label": "Anthropic", "source": "stored",
+               "detail": "key ending 1a2b"}]}
 ```
 
-`costUsd` is `null` when the model has no price. `problems` lists what the
-engine could not load from the settings.
+`worktree` is `null` in a main checkout and outside git; in a git worktree it
+is a line for a person, `"<name>, a worktree of <repository>"`. `goal` is
+`null` without a goal; with one it is the goal and where it stands, also a
+line for a person.
+
+`costUsd` is `null` when no price is known for the model, and `0` when it
+has one and nothing was spent yet. `problems` lists what the engine could
+not load from the settings.
+
+`signedIn` lists the model providers the machine can reach. `source` says
+how: `stored` (a sign-in made with `/login`), `environment` (a key in the
+environment), `settings` or `oci config`. A key is never part of it.
 
 Requests the **engine** sends:
 
 | Method | Params | Result |
 |---|---|---|
-| `_locus/ask_user` | `sessionId`, `toolCallId`, `questions: [{question, header, multiSelect, options: [{label, description}]}]` | `{"answers": {"<question>": "<label or text>"}}` or `{"cancelled": true}` |
+| `_locus/ask_user` | `sessionId`, `toolCallId`, `questions: [{question, header, multiSelect, options: [{label, description}]}]` | `{"answers": ["<label or text>", ...]}`, one answer for each question in order, or `{"cancelled": true}` |
 
 The engine sends `_locus/ask_user` only to a client that declared
 `clientCapabilities._meta.locus.askUser`. Without it the agent is not given
 the `ask_user` tool.
+
+A question may carry `"secret": true`: what is typed in answer is a secret,
+an API key asked for by `/login`. A client that takes such a question:
+
+- shows how much was typed and nothing of what;
+- keeps the answer out of its logs, its history and its transcript;
+- returns it in `answers` like any other.
+
+The engine sends one only to a client that declared
+`clientCapabilities._meta.locus.secretInput`. To any other, `/login` answers
+with a notice that names the terminal command instead.
+
+A question with an empty `options` list is its text field: there is nothing
+to choose, and the client opens the field at once. `toolCallId` is empty when
+the question does not belong to a tool call.
+
+Notifications the **engine** sends:
+
+| Method | Params |
+|---|---|
+| `_locus/wake` | `sessionId`, `wakeId`, `title`, `withdrawn?` |
+
+### Turns the engine asks for
+
+The protocol lets only the client start a turn. A loop, a scheduled prompt
+and background work that ended need one nobody typed, so the engine asks:
+
+1. The engine sends `_locus/wake` with a `wakeId` and a `title` that says
+   what it is for (`Loop w1 (every 5m)`).
+2. The client starts the turn when nothing else is running and the person's
+   own queued messages have gone first. It sends `session/prompt` with an
+   empty `prompt` and `_meta.locus.wake` set to the `wakeId`.
+3. The engine runs the turn. What started it arrives as a `notice`, and its
+   prompt, if it has one, as a `user_message_chunk`: the client adds no line
+   of its own.
+
+- `"withdrawn": true` takes a wake back: the schedule was ended before its
+  turn began. The client drops it.
+- A `session/prompt` that names a wake the engine no longer holds ends at
+  once with `end_turn` and shows nothing. One that arrives while another
+  turn runs ends the same way, and the wake is sent again when that turn is
+  over.
+- A wake belongs to its session and is not kept across `session/load`. The
+  schedules behind it are: a session loaded by a client that declares `wake`
+  takes them up again, and says so in a `notice`.
+
+The engine sends `_locus/wake` only to a client that declared
+`clientCapabilities._meta.locus.wake`. Without it the `/loop` command and
+the scheduling tools are not offered, and finished background work waits for
+the person's next message.

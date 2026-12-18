@@ -162,14 +162,21 @@ class Question:
     header: str = ""
     multi_select: bool = False
     options: list[dict[str, str]] = field(default_factory=list)
+    #: What is typed in answer is a secret: a host does not echo it, and does
+    #: not keep it in a log or a transcript. Asked only of a host that says
+    #: it can (``can_secret``).
+    secret: bool = False
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        asked: dict[str, Any] = {
             "question": self.question,
             "header": self.header,
             "multiSelect": self.multi_select,
             "options": self.options,
         }
+        if self.secret:
+            asked["secret"] = True
+        return asked
 
 
 @dataclass
@@ -181,6 +188,14 @@ class TurnResult:
     error: str | None = None
     #: The last message the agent wrote, for a caller that wants only the answer.
     text: str = ""
+    #: The answer as a value that matches the caller's JSON Schema, when the
+    #: session was given one and the agent delivered it (``has_output``).
+    output: Any = None
+    has_output: bool = False
+    #: Whether the session's goal was met when the turn ended, and why the
+    #: check said so; ``None`` when no goal was checked.
+    goal_met: bool | None = None
+    goal_reason: str = ""
 
 
 class Host(Protocol):
@@ -192,6 +207,9 @@ class Host(Protocol):
     #: Whether :meth:`permission` reaches a person. When false a call that
     #: would ask is refused instead.
     can_approve: bool
+    #: Whether :meth:`wake` gets a turn started. When false nothing is
+    #: scheduled and a session works only when it is sent a message.
+    can_wake: bool
 
     async def agent_text(self, text: str, message_id: str) -> None: ...
 
@@ -217,7 +235,16 @@ class Host(Protocol):
 
     async def permission(self, request: PermissionRequest) -> PermissionReply: ...
 
-    async def ask(self, tool_call_id: str, questions: list[Question]) -> dict[str, str] | None: ...
+    async def ask(self, tool_call_id: str, questions: list[Question]) -> list[str] | None:
+        """The person's answers, one for each question in order, or ``None`` if dismissed."""
+        ...
+
+    async def wake(self, wake_id: str, title: str, *, withdrawn: bool = False) -> None:
+        """Ask for a turn nobody typed: the host answers by prompting with ``wake_id``.
+
+        ``withdrawn`` takes back a wake that was asked for and not started.
+        """
+        ...
 
 
 class NullHost:
@@ -225,6 +252,7 @@ class NullHost:
 
     can_ask = False
     can_approve = False
+    can_wake = False
 
     async def agent_text(self, text: str, message_id: str) -> None:
         return None
@@ -262,5 +290,8 @@ class NullHost:
     async def permission(self, request: PermissionRequest) -> PermissionReply:
         return PermissionReply(option=None)
 
-    async def ask(self, tool_call_id: str, questions: list[Question]) -> dict[str, str] | None:
+    async def ask(self, tool_call_id: str, questions: list[Question]) -> list[str] | None:
+        return None
+
+    async def wake(self, wake_id: str, title: str, *, withdrawn: bool = False) -> None:
         return None

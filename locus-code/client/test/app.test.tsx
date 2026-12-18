@@ -4,7 +4,9 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { memoryHistory } from "../src/input/history";
+import type { PictureRead, PictureReader } from "../src/input/pictures";
 import { textWidth } from "../src/render/text";
+import { DIALOG_GUARD_MS } from "../src/ui/interaction";
 import { closeSessions, KEY, startSession, widestLine } from "./harness";
 
 afterEach(async () => {
@@ -704,5 +706,248 @@ describe("width", () => {
     expect(screen).toContain("That is the whole fix");
     // Once: the old copy went with the cleared screen.
     expect(screen.split("● Session handling")).toHaveLength(2);
+  });
+});
+
+describe("defects found by driving the terminal", () => {
+  it("runs !command as a shell command when it arrives in one chunk, enter included", async () => {
+    const s = await startSession();
+    await s.send("!ls");
+    await s.waitFor("! shell mode");
+    await s.send(KEY.enter);
+    await s.waitFor("! ls\n  ⎿  README.md");
+    // The whole line at once, as when it is typed while the client is busy.
+    await s.send("!echo batched\r");
+    await s.waitFor("! echo batched\n  ⎿  ran: echo batched");
+    expect(s.screen()).not.toContain("> !echo batched");
+    expect(s.live()).not.toContain("! shell mode");
+  });
+
+  it("drops what was queued for a session that /clear leaves", async () => {
+    const s = await startSession();
+    await s.submit("slow");
+    await s.waitFor("Bash(sleep 30)");
+    await s.submit("a follow-up for the old session");
+    await s.waitFor("queued: a follow-up for the old session");
+    const before = s.controller.getState().session.id;
+    await s.submit("/clear");
+    await s.waitFor(() => s.controller.getState().session.id !== null && s.controller.getState().session.id !== before);
+    await s.waitFor(() => !s.screen().includes("Bash(sleep 30)"));
+    expect(s.controller.getState().queue).toEqual([]);
+    expect(s.screen()).not.toContain("queued:");
+    // The new session starts idle and the dropped message never runs.
+    await s.submit("hello");
+    await s.waitFor("That is the whole fix");
+    await s.waitFor(() => !s.controller.getState().turn.running);
+    expect(s.screen()).not.toContain("a follow-up for the old session");
+  });
+
+  it("keeps the session and the screen when /resume names no session", async () => {
+    const s = await startSession();
+    await s.submit("hello");
+    await s.waitFor("That is the whole fix");
+    await s.waitFor(() => !s.controller.getState().turn.running);
+    const before = s.controller.getState().session.id;
+    await s.submit("/resume no-such-session");
+    await s.waitFor("✖ No session no-such-session in this directory");
+    expect(s.controller.getState().session.id).toBe(before);
+    expect(s.screen()).toContain("> hello");
+    expect(s.screen()).toContain("That is the whole fix");
+    // The session still answers.
+    await s.submit("hello again");
+    await s.waitFor("> hello again");
+    await s.waitFor(() => !s.controller.getState().turn.running);
+    expect(s.controller.getState().session.id).toBe(before);
+  });
+
+  it("shows the ctrl+c hint in an open dialog before the second press leaves", async () => {
+    const s = await startSession();
+    await s.submit("edit");
+    await s.waitFor("Do you want to proceed?");
+    await s.send(KEY.ctrlC);
+    await s.waitFor("Press Ctrl+C again to exit");
+    expect(s.exited()).toBe(false);
+    expect(s.live()).toContain("Do you want to proceed?");
+    expect(s.live()).not.toContain("enter to confirm");
+    await s.send(KEY.ctrlC);
+    await s.waitFor(() => s.exited());
+  });
+
+  it("does not let what is being typed answer a dialog that opens meanwhile", async () => {
+    const s = await startSession({ delay: 15 });
+    await s.submit("edit");
+    // Typing goes on while the turn works; the dialog opens under it.
+    await s.send("echo my next");
+    await s.waitFor("Do you want to proceed?");
+    await s.send(" message");
+    await s.send(KEY.enter);
+    await s.waitFor("Ignored: this opened while you were typing");
+    expect(s.controller.getState().permissions).toHaveLength(1);
+    expect(s.screen()).not.toContain("⎿  Updated 2 lines");
+    await s.settle(DIALOG_GUARD_MS + 50);
+    await s.send(KEY.enter);
+    await s.waitFor("⎿  Updated 2 lines");
+  });
+
+  it("goes back to an answered question with left and finds it as it was left", async () => {
+    const s = await startSession();
+    await s.submit("ask");
+    await s.waitFor("Question 1 of 2");
+    await s.send(KEY.down);
+    await s.send(KEY.enter);
+    await s.waitFor("Question 2 of 2");
+    expect(s.live()).toContain("← previous question");
+    await s.send(" ");
+    await s.send(KEY.down);
+    await s.send(KEY.down);
+    await s.send(" ");
+    await s.waitFor("❯ 3. [x] tests");
+    await s.send(KEY.left);
+    await s.waitFor("Question 1 of 2");
+    expect(s.live()).toContain("❯ 2. unittest");
+    await s.send(KEY.right);
+    await s.waitFor("Question 2 of 2");
+    expect(s.live()).toContain("  1. [x] lint");
+    expect(s.live()).toContain("❯ 3. [x] tests");
+    await s.send(KEY.enter);
+    await s.waitFor("You answered:");
+    await s.waitFor(() => !s.controller.getState().turn.running);
+    expect(s.screen()).toContain("Which test runner should the project use? → unittest");
+    expect(s.screen()).toContain("Which checks should run before a commit? → lint, tests");
+  });
+
+  it("completes a file name with a space or quotes so that it attaches", async () => {
+    const s = await startSession();
+    await s.send("open @rel");
+    await s.waitFor("❯ docs/release notes.md");
+    await s.send(KEY.tab);
+    await s.waitFor('│ > open @"docs/release notes.md"');
+    await s.send("and @big");
+    await s.waitFor('❯ docs/the "big" plan.md');
+    await s.send(KEY.tab);
+    await s.waitFor('@"docs/the \\"big\\" plan.md"');
+    await s.send(KEY.enter);
+    await s.waitFor("Attached  file:///home/dev/project/docs/release%20notes.md");
+    expect(s.screen()).toContain("file:///home/dev/project/docs/the%20%22big%22%20plan.md");
+  });
+
+  it("reprints after a resize that ends at the width it started from", async () => {
+    const s = await startSession({ columns: 100, rows: 40 });
+    await s.submit("hello");
+    await s.waitFor("That is the whole fix");
+    await s.waitFor(() => !s.controller.getState().turn.running);
+    const before = s.interaction.getState().redraw;
+    s.resize!(60, 40);
+    await s.settle(30);
+    s.resize!(100, 40);
+    await s.waitFor(() => s.interaction.getState().redraw === before + 1, 3000);
+    await s.waitFor(() => widestLine(s.live(), textWidth).width === 100);
+    expect(s.screen()).toContain("That is the whole fix");
+    // One reprint, not one per step.
+    await s.settle(300);
+    expect(s.interaction.getState().redraw).toBe(before + 1);
+  });
+
+  it("scrolls a change longer than the dialog and counts what is out of sight", async () => {
+    const s = await startSession({ columns: 80, rows: 16 });
+    await s.submit("edit");
+    await s.waitFor("Do you want to proceed?");
+    const hidden = Number(/… \+(\d+) lines \(pgdn to scroll\)/.exec(s.live())?.[1]);
+    expect(hidden).toBeGreaterThan(0);
+    // ctrl+o changes nothing about what the dialog counts.
+    await s.send(KEY.ctrlO);
+    await s.settle(40);
+    expect(Number(/… \+(\d+) lines/.exec(s.live())?.[1])).toBe(hidden);
+    await s.send("\u001b[6~");
+    await s.waitFor(() => /lines above/.test(s.live()));
+    expect(s.live()).toContain("❯ 1. Yes");
+    await s.send("\u001b[5~");
+    await s.waitFor(() => !/lines above/.test(s.live()));
+  });
+});
+
+describe("pictures", () => {
+  /** A valid 1x1 PNG. */
+  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  const png: PictureRead = { ok: true, picture: { mimeType: "image/png", data: PNG, bytes: 70 } };
+  /** A clipboard that holds the picture, and one picture file on disk. */
+  const pictures = (): PictureReader => ({
+    clipboard: async () => png,
+    dragged: (text) => (text.trim() === "/home/dev/Desktop/shot.png" ? ["/home/dev/Desktop/shot.png"] : null),
+    file: async () => ({ ok: true, picture: { mimeType: "image/jpeg", data: "/9j/4AAQ", bytes: 6 } }),
+  });
+  const paste = (text: string): string => `\u001b[200~${text}\u001b[201~`;
+
+  it("pastes a picture with ctrl+v and sends it to the engine as an image block", async () => {
+    const s = await startSession({ pictures: pictures() });
+    await s.send("what does this show");
+    await s.send(KEY.ctrlV);
+    await s.waitFor("│ > what does this show [Image #1]");
+    await s.send(KEY.enter);
+    // The transcript keeps the label; the engine received the picture itself.
+    await s.waitFor("> what does this show [Image #1]");
+    await s.waitFor("1 picture received  image/png 70 bytes");
+  });
+
+  it("attaches a picture file dragged into the terminal, next to a pasted one", async () => {
+    const s = await startSession({ pictures: pictures() });
+    await s.send(KEY.ctrlV);
+    await s.waitFor("│ > [Image #1]");
+    await s.send("and ");
+    await s.send(paste("/home/dev/Desktop/shot.png"));
+    await s.waitFor("│ > [Image #1] and [Image #2]");
+    // A path that is no picture file is pasted as the text it is.
+    await s.send(paste("/home/dev/notes.txt"));
+    await s.waitFor("[Image #2] /home/dev/notes.txt");
+    await s.send(KEY.enter);
+    await s.waitFor("2 pictures received  image/png 70 bytes, image/jpeg 6 bytes");
+  });
+
+  it("removes a chip as one unit, and then sends no picture", async () => {
+    const s = await startSession({ pictures: pictures() });
+    await s.send("answer ");
+    await s.send(KEY.ctrlV);
+    await s.waitFor("│ > answer [Image #1]");
+    await s.send(KEY.backspace);
+    await s.send(KEY.backspace);
+    await s.waitFor(() => !s.live().includes("[Image"));
+    await s.send(KEY.enter);
+    await s.waitFor("That is the whole fix");
+    expect(s.screen()).not.toContain("picture received");
+  });
+
+  it("says that the model cannot see pictures instead of attaching one", async () => {
+    const s = await startSession({ pictures: pictures() });
+    await s.submit("/model oci:meta.llama-3.3-70b-instruct");
+    await s.waitFor("ℹ Model  oci:meta.llama-3.3-70b-instruct");
+    await s.waitFor(() => s.controller.getState().session.status.vision === false);
+    await s.send(KEY.ctrlV);
+    // The notice wraps at this width; its words are all there.
+    await s.waitFor("⚠ Picture not attached  oci:meta.llama-3.3-70b-instruct cannot see pictures. Choose another model");
+    expect(s.screen()).toContain("with /model.");
+    expect(s.live()).not.toContain("[Image #1]");
+    await s.submit("/status");
+    await s.waitFor("the model cannot see them");
+  });
+
+  it("keeps the pictures of a message that waits in the queue", async () => {
+    const s = await startSession({ pictures: pictures() });
+    await s.submit("slow");
+    await s.waitFor("Bash(sleep 30)");
+    await s.send("then look at ");
+    await s.send(KEY.ctrlV);
+    await s.waitFor("│ > then look at [Image #1]");
+    await s.send(KEY.enter);
+    await s.waitFor("queued: then look at [Image #1]");
+    expect(s.controller.getState().queue[0]!.images).toHaveLength(1);
+    await s.send(KEY.escape);
+    await s.waitFor("1 picture received  image/png 70 bytes");
+  });
+
+  it("lists the key in /help", async () => {
+    const s = await startSession();
+    await s.submit("/help");
+    await s.waitFor("ctrl+v");
+    expect(s.screen()).toContain("paste a picture from the clipboard");
   });
 });

@@ -4,15 +4,15 @@
 
 import { describe, expect, it } from "vitest";
 import { Controller } from "../src/app/controller";
-import { editorFromText, insertText, EMPTY_EDITOR } from "../src/input/buffer";
+import { editorFromText, insertImage, insertText, EMPTY_EDITOR } from "../src/input/buffer";
 import { memoryHistory } from "../src/input/history";
 import { dedent, renderBlock, type RenderContext } from "../src/render/items";
 import { lineText, lineWidth, type Line } from "../src/render/text";
 import { initialState, reduce, type Action } from "../src/state/reducer";
 import { partition } from "../src/state/selectors";
 import type { AppState, PermissionRequest, QuestionRequest } from "../src/state/types";
-import { Interaction, type UiState } from "../src/ui/interaction";
-import { composerView, permissionView, renderLive, statusRow, workingLine, type FrameContext } from "../src/ui/views";
+import { Interaction, newPermissionUi, newQuestionUi, type UiState } from "../src/ui/interaction";
+import { composerView, permissionView, questionView, renderLive, statusRow, windowRows, workingLine, type FrameContext } from "../src/ui/views";
 
 const LONG = "a-very-long-token-without-any-space-".repeat(8);
 
@@ -140,7 +140,7 @@ describe("every line fits the terminal, from 60 to 200 columns", () => {
       for (const rows of [24, 40]) {
         const asking = run(busyState(), { type: "permission_requested", request: permission });
         const { ui } = uiFor(asking);
-        for (const state of [ui, { ...ui, permission: { id: "p1", selected: 2, feedback: insertText(EMPTY_EDITOR, `do this instead ${LONG}`) } }]) {
+        for (const state of [ui, { ...ui, permission: { id: "p1", selected: 2, feedback: insertText(EMPTY_EDITOR, `do this instead ${LONG}`), scroll: 0 } }]) {
           const frame = renderLive(asking, state, [], ctx(width, rows));
           expectFits(frame.lines, width, "permission");
           expect(frame.lines.length).toBeLessThanOrEqual(rows - 1);
@@ -280,12 +280,30 @@ describe("composer", () => {
     expect(body).not.toContain("line 0 ");
     expect(view.cursor!.y).toBeLessThan(view.lines.length - 1);
   });
+
+  it("sets a picture chip apart from the words, and leaves a bare label as words", () => {
+    const app = baseState();
+    const { ui } = uiFor(app);
+    const editor = insertText(insertImage(insertText(EMPTY_EDITOR, "see"), { mimeType: "image/png", data: "AAAA", bytes: 3 }), "not [Image #9]");
+    const view = composerView(app, { ...ui, editor }, ctx(80));
+    const row = view.lines[1]!;
+    expect(lineText(row)).toMatch(/^│ > see \[Image #1\] not \[Image #9\] +│$/);
+    const chip = row.find((segment) => segment.text === "[Image #1]");
+    expect(chip?.style?.fg).toBeDefined();
+    // The words around it, the label without a picture among them, carry no colour of their own.
+    expect(row.filter((segment) => segment.text.includes("[Image #9]")).every((segment) => segment.style === undefined)).toBe(true);
+    expect(view.cursor).toEqual({ x: 4 + "see [Image #1] not [Image #9]".length, y: 1 });
+    // In a box too narrow for it the chip moves to the next row whole.
+    const narrow = composerView(app, { ...ui, editor }, ctx(20));
+    expect(narrow.lines.map(lineText).some((line) => line.includes("[Image #1]"))).toBe(true);
+    for (const line of narrow.lines) expect(lineWidth(line)).toBeLessThanOrEqual(20);
+  });
 });
 
 describe("permission dialog", () => {
   const render = (request: PermissionRequest, width = 80): string => {
     const app = baseState();
-    return permissionView(request, { id: request.id, selected: 0, feedback: null }, { index: 1, total: 1 }, app, ctx(width), 39)
+    return permissionView(request, { id: request.id, selected: 0, feedback: null, scroll: 0 }, { index: 1, total: 1 }, app, ctx(width), 39)
       .lines.map(lineText)
       .join("\n");
   };
@@ -342,7 +360,7 @@ describe("permission dialog", () => {
 
   it("numbers the request when several wait", () => {
     const app = baseState();
-    const view = permissionView(permission, { id: "p1", selected: 0, feedback: null }, { index: 1, total: 3 }, app, ctx(80), 20);
+    const view = permissionView(permission, { id: "p1", selected: 0, feedback: null, scroll: 0 }, { index: 1, total: 3 }, app, ctx(80), 20);
     expect(lineText(view.lines[0]!)).toContain("Edit file  1 of 3");
     // The dialog takes the rows it was given, no more: the diff gives way.
     expect(view.lines.length).toBe(20);
@@ -350,5 +368,256 @@ describe("permission dialog", () => {
     expect(text).toMatch(/… \+\d+ lines/);
     expect(text).toContain("a permission rule asks for it");
     expect(text).toContain("3. No, and tell the agent what to do instead");
+  });
+});
+
+describe("the live area fits the window, however short", () => {
+  const menu = { kind: "slash" as const, selected: 7, from: 0, to: 1, items: Array.from({ length: 12 }, (_, i) => ({ value: `cmd${i}`, label: `/cmd${i}`, detail: "what it does" })) };
+  const picker = {
+    request: { title: "Select a model", empty: "none", current: "m3", items: Array.from({ length: 15 }, (_, i) => ({ id: `m${i}`, label: `model number ${i}`, detail: `detail ${i}` })), onSelect: () => {} },
+    filter: EMPTY_EDITOR,
+    selected: 9,
+  };
+  const many: QuestionRequest = {
+    id: "q9",
+    toolCallId: "ask",
+    questions: [{ question: "Which deployment target should the release pipeline use for this service?", header: "Target", multiSelect: false, options: Array.from({ length: 30 }, (_, i) => ({ label: `Option ${i}`, description: "a fairly detailed description of what choosing this option means for the project ".repeat(2).trim() })) }],
+  };
+
+  /** Every thing that can have the keyboard, with what must stay on screen. */
+  function cases(): Array<{ name: string; app: AppState; ui: UiState; must: RegExp }> {
+    const idle = baseState();
+    const busy = busyState();
+    const asking = run(busy, { type: "permission_requested", request: permission });
+    const questioning = run(busy, { type: "question_requested", request: question });
+    const choosing = run(busy, { type: "question_requested", request: many });
+    const ui = uiFor(idle).ui;
+    return [
+      { name: "composer", app: idle, ui, must: /> / },
+      { name: "composer, draft", app: busy, ui: { ...ui, editor: editorFromText("a draft\nof three\nlines") }, must: /lines/ },
+      { name: "composer, slash menu", app: idle, ui: { ...ui, editor: editorFromText("/"), menu }, must: /> \// },
+      { name: "permission", app: asking, ui, must: /❯ 1\. Yes/ },
+      { name: "permission, last option", app: asking, ui: { ...ui, permission: { ...newPermissionUi("p1"), selected: 2 } }, must: /❯ 3\. No/ },
+      { name: "permission, text entry", app: asking, ui: { ...ui, permission: { ...newPermissionUi("p1"), selected: 2, feedback: editorFromText("use tabs") } }, must: /use tabs/ },
+      { name: "question", app: questioning, ui, must: /❯ 1\./ },
+      { name: "question, second", app: questioning, ui: { ...ui, question: { ...newQuestionUi("q1"), index: 1 } }, must: /❯ 1\. yes/ },
+      { name: "question, other", app: questioning, ui: { ...ui, question: { ...newQuestionUi("q1"), selected: 2, other: editorFromText("mine") } }, must: /mine/ },
+      { name: "question, option 25 of 31", app: choosing, ui: { ...ui, question: { ...newQuestionUi("q9"), selected: 24 } }, must: /❯ 25\. Option 24/ },
+      { name: "picker", app: busy, ui: { ...ui, picker }, must: /❯ (10\. )?model number 9/ },
+    ];
+  }
+
+  it("never reaches the height of the window and keeps the pointer or the input on screen", () => {
+    for (const width of [20, 30, 60, 80]) {
+      for (let rows = 2; rows <= 14; rows += 1) {
+        for (const { name, app, ui, must } of cases()) {
+          const frame = renderLive(app, ui, partition(app).live, ctx(width, rows));
+          const label = `${name} at ${width}x${rows}`;
+          expect(frame.lines.length, label).toBeLessThanOrEqual(Math.max(1, rows - 1));
+          expect(frame.lines.length, label).toBeGreaterThan(0);
+          expectFits(frame.lines, width, label);
+          if (frame.cursor) {
+            expect(frame.cursor.y, label).toBeLessThan(frame.lines.length);
+            expect(frame.cursor.y, label).toBeGreaterThanOrEqual(0);
+            expect(frame.cursor.x, label).toBeLessThan(width);
+          }
+          // Narrow windows cut the row; the pointer or the input is still on it.
+          if (width >= 60) expect(frame.lines.map(lineText).join("\n"), label).toMatch(must);
+          else expect(frame.lines.map(lineText).join("\n"), label).toMatch(/❯|> |›/);
+        }
+      }
+    }
+  });
+
+  it("draws a dialog whole, top border included, in ten rows", () => {
+    const asking = run(baseState(), { type: "permission_requested", request: permission });
+    for (const [width, rows] of [[30, 10], [60, 10], [80, 11]] as const) {
+      const text = renderLive(asking, uiFor(asking).ui, [], ctx(width, rows)).lines.map(lineText);
+      expect(text[0]!.startsWith("╭─ Edit file")).toBe(true);
+      expect(text.some((row) => row.startsWith("╰"))).toBe(true);
+      expect(text.filter((row) => /^│ (❯|\s) \d\. /.test(row))).toHaveLength(3);
+      expect(text[text.length - 1]).toContain("enter to confirm");
+    }
+  });
+
+  it("keeps the input row above a slash menu that is cut to the rows left", () => {
+    const idle = baseState();
+    const ui: UiState = { ...uiFor(idle).ui, editor: editorFromText("/"), menu };
+    const text = renderLive(idle, ui, [], ctx(60, 10)).lines.map(lineText);
+    expect(text.some((row) => row.startsWith("│ > /"))).toBe(true);
+    expect(text.some((row) => row.includes("❯ /cmd7"))).toBe(true);
+    expect(text[text.length - 1]).toContain("8 of 12");
+    // Four rows: the box and one menu row.
+    const tiny = renderLive(idle, ui, [], ctx(60, 5)).lines.map(lineText);
+    expect(tiny).toHaveLength(4);
+    expect(tiny[3]).toContain("❯ /cmd7");
+  });
+
+  it("falls back to a one-line form that still shows what the keys act on", () => {
+    const asking = run(baseState(), { type: "permission_requested", request: permission });
+    const ui = uiFor(asking).ui;
+    const two = renderLive(asking, ui, [], ctx(80, 3)).lines.map(lineText);
+    expect(two).toHaveLength(2);
+    expect(two[0]).toContain("Edit file");
+    expect(two[1]).toMatch(/^❯ 1\. Yes {2}1 of 3 · ↑↓ enter esc$/);
+    const one = renderLive(asking, { ...ui, permission: { ...newPermissionUi("p1"), selected: 1 } }, [], ctx(80, 2)).lines.map(lineText);
+    expect(one).toHaveLength(1);
+    expect(one[0]).toMatch(/^❯ 2\. Yes, and don't ask again/);
+    expect(one[0]).toContain("2 of 3 · ↑↓ enter esc");
+  });
+
+  it("scrolls a list around the selected row and counts what is out of sight", () => {
+    const rows = Array.from({ length: 10 }, (_, i) => [{ text: `row ${i}` }]);
+    const shown = (selected: number, room: number): string[] => windowRows(rows, selected, room).map(lineText);
+    expect(shown(0, 12)).toHaveLength(10);
+    expect(shown(0, 5)).toEqual(["row 0", "row 1", "row 2", "row 3", "  ↓ 6 more"]);
+    expect(shown(5, 5)).toEqual(["  ↑ 4 more", "row 4", "row 5", "row 6", "  ↓ 3 more"]);
+    expect(shown(9, 5)).toEqual(["  ↑ 6 more", "row 6", "row 7", "row 8", "row 9"]);
+    expect(shown(4, 1)).toEqual(["row 4"]);
+    expect(shown(4, 2)).toEqual(["row 4", "  ↕ 9 more"]);
+    for (let selected = 0; selected < 10; selected += 1) {
+      for (let room = 1; room <= 10; room += 1) {
+        const out = shown(selected, room);
+        expect(out.length).toBeLessThanOrEqual(room);
+        expect(out).toContain(`row ${selected}`);
+      }
+    }
+  });
+});
+
+describe("question dialog", () => {
+  const view = (request: QuestionRequest, ui = newQuestionUi(request.id), rows = 22): string[] => questionView(request, ui, ctx(80), rows).lines.map(lineText);
+  const options = (count: number, description: string): QuestionRequest["questions"][number]["options"] => Array.from({ length: count }, (_, i) => ({ label: `Option ${i}`, description }));
+  const TWO_ROWS = "a fairly detailed description of what choosing this option means for the project ".repeat(2).trim();
+
+  it("keeps the question and the pointer on screen with more options than rows", () => {
+    for (const count of [8, 12, 30]) {
+      const request: QuestionRequest = { id: "q", toolCallId: "ask", questions: [{ question: "Which deployment target should the release pipeline use for this service, given the constraints above?", header: "Target", multiSelect: false, options: options(count, TWO_ROWS) }] };
+      for (const selected of [0, Math.floor(count / 2), count]) {
+        const rows = view(request, { ...newQuestionUi("q"), selected });
+        const text = rows.join("\n");
+        expect(rows.length).toBeLessThanOrEqual(22);
+        expect(text).toContain("Which deployment target");
+        expect(text).toContain("given the constraints above?");
+        expect(text).toMatch(new RegExp(`❯ ${selected + 1}\\. `));
+        expect(rows[0]).toContain("╭─ Question");
+        expect(rows[rows.length - 1]).toContain("enter to choose · esc to cancel");
+      }
+    }
+  });
+
+  it("says how many options are out of sight on each side", () => {
+    const request: QuestionRequest = { id: "q", toolCallId: "ask", questions: [{ question: "Which one?", header: "", multiSelect: false, options: options(30, "short") }] };
+    const top = view(request).join("\n");
+    expect(top).toMatch(/↓ \d+ more/);
+    expect(top).not.toContain("↑");
+    const middle = view(request, { ...newQuestionUi("q"), selected: 15 }).join("\n");
+    expect(middle).toMatch(/↑ \d+ more/);
+    expect(middle).toMatch(/↓ \d+ more/);
+    const end = view(request, { ...newQuestionUi("q"), selected: 30 }).join("\n");
+    expect(end).toContain("❯ 31. Other…");
+    expect(end).not.toContain("↓");
+  });
+
+  it("cuts long option texts before it hides any of a long question", () => {
+    const long = "The migration can run in three ways. " + "Each has a different cost and a different rollback story, and the right one depends on how much downtime is acceptable. ".repeat(3) + "Which one do you want?";
+    const request: QuestionRequest = { id: "q", toolCallId: "ask", questions: [{ question: long, header: "Migration", multiSelect: false, options: Array.from({ length: 4 }, (_, i) => ({ label: `Approach ${i}`, description: "This description is long enough to take three rows in the dialog because a model wrote several sentences about the trade-offs, the risks and the follow-up work it would need afterwards." })) }] };
+    const rows = view(request);
+    const text = rows.join("\n");
+    expect(rows.length).toBeLessThanOrEqual(22);
+    expect(text).toContain("The migration can run in three ways.");
+    expect(text).toContain("Which one do you want?");
+    for (let n = 1; n <= 5; n += 1) expect(text).toContain(` ${n}. `);
+    expect(text).toContain("❯ 1. Approach 0");
+  });
+
+  it("names the key that goes back once there is a question to go back to", () => {
+    const first = view(question);
+    expect(first[first.length - 1]).toContain("space to toggle · enter to confirm · esc to cancel");
+    expect(first[first.length - 1]).not.toContain("previous question");
+    const second = view(question, { ...newQuestionUi("q1"), index: 1, answers: ["first"] });
+    expect(second[second.length - 1]).toContain("enter to choose · esc to cancel · ← previous question");
+    expect(second.join("\n")).toContain("✓ Pick");
+  });
+
+  it("shows the ticks a question was left with", () => {
+    const rows = view(question, { ...newQuestionUi("q1"), checked: [0, 2], otherText: "mine", selected: 1 }).join("\n");
+    expect(rows).toContain("1. [x] first");
+    expect(rows).toContain("❯ 2. [ ]");
+    expect(rows).toContain("3. [x] Other: mine");
+  });
+});
+
+describe("a long change in the approval dialog", () => {
+  const big: PermissionRequest = {
+    ...permission,
+    id: "p7",
+    reason: null,
+    content: [{ type: "diff", path: "/home/dev/p/big.txt", oldText: Array.from({ length: 500 }, (_, i) => `line number ${i}\n`).join(""), newText: Array.from({ length: 500 }, (_, i) => (i % 3 === 0 ? `LINE NUMBER ${i} changed\nplus an added line ${i}\n` : `line number ${i}\n`)).join("") }],
+  };
+  const at = (scroll: number, detail = false, rows = 22) => permissionView(big, { ...newPermissionUi("p7"), scroll }, { index: 1, total: 1 }, baseState(), ctx(80, 40, { detail }), rows);
+  const hidden = (text: string): number => Number(/… \+(\d+) lines/.exec(text)?.[1] ?? -1);
+
+  it("counts every row that is out of sight, the same with and without ctrl+o", () => {
+    const normal = at(0);
+    const text = normal.lines.map(lineText).join("\n");
+    expect(normal.lines).toHaveLength(22);
+    expect(normal.scroll).toBeDefined();
+    // What the count says is what scrolling to the end uncovers.
+    expect(hidden(text)).toBe(normal.scroll!.max);
+    expect(hidden(text)).toBeGreaterThan(500);
+    expect(text).toContain("(pgdn to scroll)");
+    const detailed = at(0, true);
+    expect(hidden(detailed.lines.map(lineText).join("\n"))).toBe(hidden(text));
+    expect(detailed.lines).toHaveLength(22);
+  });
+
+  it("shows the rest page by page, down to the last line", () => {
+    const first = at(0);
+    const { max, page } = first.scroll!;
+    expect(page).toBeGreaterThan(0);
+    const seen = new Set<string>();
+    for (let scroll = 0; scroll <= max; scroll += page) for (const row of at(scroll).lines.map(lineText)) seen.add(row);
+    const end = at(max);
+    for (const row of end.lines.map(lineText)) seen.add(row);
+    const all = [...seen].join("\n");
+    for (const i of [0, 3, 250, 498, 499]) expect(all).toContain(i % 3 === 0 ? `plus an added line ${i}` : `line number ${i}`);
+    const text = end.lines.map(lineText).join("\n");
+    expect(text).toContain("line number 499");
+    expect(text).toMatch(/… \d+ lines above \(pgup to scroll\)/);
+    expect(text).not.toMatch(/… \+\d+ lines/);
+    // In between both counts show, and they add up.
+    const middle = at(page).lines.map(lineText).join("\n");
+    const counts = /… \+(\d+) lines, (\d+) above/.exec(middle)!;
+    expect(Number(counts[1]) + Number(counts[2])).toBe(max);
+    // A position past the end is the end.
+    expect(at(max + 500).lines.map(lineText)).toEqual(end.lines.map(lineText));
+  });
+
+  it("does not scroll a change that fits", () => {
+    const small: PermissionRequest = { ...permission, id: "p8", content: [{ type: "diff", path: "/home/dev/p/a.txt", oldText: "a\n", newText: "b\n" }] };
+    const view = permissionView(small, newPermissionUi("p8"), { index: 1, total: 1 }, baseState(), ctx(80), 30);
+    expect(view.scroll).toBeUndefined();
+    expect(view.lines.map(lineText).join("\n")).not.toContain("to scroll");
+  });
+});
+
+describe("a passing hint with a dialog open", () => {
+  it("takes the place of the key hints and gives it back", () => {
+    const base = baseState();
+    const picker = { request: { title: "Select a mode", empty: "none", current: null, items: [{ id: "a", label: "A", detail: "" }], onSelect: () => {} }, filter: EMPTY_EDITOR, selected: 0 };
+    const cases: Array<[AppState, Partial<UiState>, string]> = [
+      [run(base, { type: "permission_requested", request: permission }), {}, "enter to confirm · esc to cancel"],
+      [run(base, { type: "question_requested", request: question }), {}, "space to toggle · enter to confirm · esc to cancel"],
+      [base, { picker }, "enter to select · esc to close · type to filter"],
+    ];
+    for (const [app, extra, keys] of cases) {
+      const ui: UiState = { ...uiFor(app).ui, ...extra };
+      const hinted = renderLive(app, { ...ui, hint: { text: "Press Ctrl+C again to exit", until: 61_000 } }, [], ctx(80, 24)).lines.map(lineText);
+      expect(hinted[hinted.length - 1]).toBe("  Press Ctrl+C again to exit");
+      expect(hinted.join("\n")).not.toContain(keys);
+      const after = renderLive(app, { ...ui, hint: { text: "Press Ctrl+C again to exit", until: 59_000 } }, [], ctx(80, 24)).lines.map(lineText);
+      expect(after[after.length - 1]).toBe(`  ${keys}`);
+    }
   });
 });

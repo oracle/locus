@@ -15,6 +15,7 @@ describe("parseArgs", () => {
       mode: null,
       resume: false,
       continueLast: false,
+      atExit: null,
       debug: false,
       version: false,
       help: false,
@@ -28,6 +29,14 @@ describe("parseArgs", () => {
     expect(options.model).toBe("oci:x");
     expect(options.mode).toBe("plan");
     expect(options.debug).toBe(true);
+  });
+
+  it("takes the command line to run once the session has closed", () => {
+    expect(parseArgs(["--engine", "e"]).atExit).toBeNull();
+    expect(parseArgs(["--engine", "e", "--at-exit", "python -m locus_code worktree finish /w"]).atExit).toBe(
+      "python -m locus_code worktree finish /w",
+    );
+    expect(() => parseArgs(["--engine", "e", "--at-exit"])).toThrow("--at-exit needs a value");
   });
 
   it("joins positional words into the first prompt", () => {

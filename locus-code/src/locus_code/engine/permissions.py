@@ -16,11 +16,14 @@ A call is decided in this order, first match wins:
 2. **A deny rule** refuses.
 3. **The agent's own bookkeeping** runs: its task list, reading or stopping a
    command it started.
-4. **Plan mode** refuses anything that changes a file or runs a command.
-5. **An ask rule** asks, in every mode.
-6. **An allow rule**, from the settings files or added during the session
+4. **A target the file tools cannot handle** is refused: a named pipe, a
+   socket or a device, which could block for ever, and a change to a file
+   that is not UTF-8 text, which the tool would damage.
+5. **Plan mode** refuses anything that changes a file or runs a command.
+6. **An ask rule** asks, in every mode.
+7. **An allow rule**, from the settings files or added during the session
    with "don't ask again", runs the call.
-7. **The mode's default** for the kind of action: reads run; file changes ask
+8. **The mode's default** for the kind of action: reads run; file changes ask
    unless the mode accepts edits; commands and fetches ask unless the mode is
    ``auto``.
 
@@ -28,18 +31,72 @@ Asking means a :class:`~locus_code.engine.views.PermissionRequest` to the
 host, with the diff or the command. Every decision, with who made it, is
 recorded on the session's hash-chained audit trail through
 :func:`locus.control.admit`.
+
+Shell command lines
+-------------------
+
+A line runs without a question only when every command on it is accounted
+for. :mod:`locus_code.engine.shellguard` reads the line a second time,
+independently of the SDK's parser, and the gate holds to this:
+
+- **Read-only.** A line counts as a read only if the SDK calls it one, the
+  second reading finds it *plain* (words, quotes, variables as arguments,
+  ``;`` ``&&`` ``||`` ``|``, harmless redirections: nothing else), both
+  readings found the same words, and every program is on the read-only list
+  by its exact name and is not given an option that writes or runs something
+  (``sort -o``, ``sed -i``, ``file -C``, ``git -c …``). Anything else is a
+  command: default mode asks, plan mode refuses.
+- **Allow rules.** A pattern rule (``Bash(npm test:*)``, ``Bash(npm run *)``)
+  approves plain lines only, on which every command matches. A line that is
+  not plain (a here-document, a substitution, ANSI-C quoting, a keyword or a
+  group, ``&``, a redirection that writes, ``NAME=value`` in front of a
+  command, a program given by path) is approved only by ``Bash`` with no
+  pattern, or by a rule that spells out the whole line, which is what "don't
+  ask again" saves for such a line.
+- **Deny and ask rules** are tested against the line as the SDK reads it and
+  against every command the second reading finds, each reduced to its bare
+  program name: after ``then`` and ``do``, inside substitutions, after a
+  here-document, behind ``env`` and ``nice``, as ``/usr/bin/touch``. The
+  strictest answer holds.
+- **What cannot be read is not waved through.** If the line holds something
+  outside the plain grammar, so that a command could be hidden on it, and
+  any deny or ask rule for ``Bash`` exists, the line asks (plan mode
+  refuses) unless a rule spells out that exact line. This holds in ``auto``
+  mode too.
+- **Length.** A line longer than :data:`shellguard.MAX_LINE` characters is
+  not parsed at all. It asks in every mode, plan mode refuses it, only a
+  hook's answer or the person's can run it, and "don't ask again" is not
+  offered.
+
+Paths
+-----
+
+A path rule is tested against the path as given, against the file it really
+is once symbolic links are followed, and, on a volume that ignores case,
+against both with case set aside. A deny wins over an ask, and an allow holds
+only if it holds for every one of those names. A ``Read`` rule that denies or
+asks about a file also covers changing it, because a change is shown as a
+diff of its text, and ``grep`` leaves out the lines of files such a rule
+covers.
 """
 
 from __future__ import annotations
 
 import asyncio
+import codecs
 import contextlib
 import inspect
 import json
+import os
+import re
+import stat
+import sys
 import threading
-from collections.abc import Awaitable, Callable, Mapping
+import unicodedata
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse
@@ -48,6 +105,8 @@ from locus.control import (
     VERDICT_POLICY,
     AdmissionError,
     AuditTrail,
+    PermissionMatch,
+    PermissionRule,
     PermissionRules,
     admit,
     parse_command,
@@ -57,7 +116,7 @@ from locus.control import (
 from locus.harness import KIND_EXEC, KIND_NETWORK, KIND_READ, KIND_WRITE, classify_command
 from locus.tools.context import current_tool_context
 
-from locus_code.engine import render
+from locus_code.engine import connections, filelock, render, shellguard
 from locus_code.engine.views import (
     Diff,
     Host,
@@ -76,6 +135,11 @@ Outcome = Literal["allow", "ask", "deny"]
 #: The id of the tool call running in this task or thread. The harness reports
 #: file changes from a worker thread; this is how a change finds its call.
 CURRENT_CALL: ContextVar[str | None] = ContextVar("locus_code_current_call", default=None)
+
+#: True in the code of a subagent working in the background. Stopping the turn
+#: the person is watching (Esc, or declining a call without a reason) does not
+#: stop it: it is stopped by name, or with the session.
+IN_BACKGROUND: ContextVar[bool] = ContextVar("locus_code_in_background", default=False)
 
 FILE_TOOLS = frozenset({"edit", "multi_edit", "write", "apply_patch", "notebook_edit"})
 #: Tools whose path is matched by ``Read(...)`` rules.
@@ -105,12 +169,22 @@ _NO_PREFIX_PROGRAMS = frozenset(
     }
 )  # fmt: skip
 
+#: The tag of a call that acts where the person is signed in (their browser).
+ACTS_AS_THE_PERSON = "browser:as-the-person"
+
+#: The kind of a call that starts a language server in the project: a program
+#: that may run the project's own build scripts. It asks in every mode but auto,
+#: plan mode included, since what it gives back is reading.
+KIND_SERVER = "server.start"
+
 PLAN_REFUSAL = (
     "Refused: plan mode is on, so nothing is changed or run yet. Keep researching with the "
     "read-only tools. When the plan is ready, call exit_plan_mode with it and wait for the "
     "user's answer."
 )
 STOPPED_REFUSAL = "Not run: the user stopped the turn before this call started."
+#: The label a refused call is shown with, by the step that refused it.
+_REFUSED_AS = {"plan": "Plan mode", "guard": "Refused"}
 
 
 @dataclass(frozen=True)
@@ -132,8 +206,12 @@ class Decision:
     reason: str
     #: The rule that decided, as written in the settings.
     rule: str | None = None
-    #: Which step decided: ``floor``, ``rule``, ``plan``, ``session``, ``mode``.
+    #: Which step decided: ``floor``, ``rule``, ``guard``, ``plan``, ``hook``,
+    #: ``session``, ``mode``.
     by: str = "mode"
+    #: What the model is told when the call is refused, when the usual
+    #: wording would not say enough.
+    say: str = ""
 
 
 @dataclass
@@ -152,24 +230,294 @@ def _rule_text(match: Any) -> str:
     return f"{rule.tool}({rule.specifier})" if rule.specifier else str(rule.tool)
 
 
-def always_rule_for_command(command: str) -> tuple[str, str]:
+# ------------------------------------------------------------- settings --
+
+
+def rules_from_settings(
+    permissions: Mapping[str, Any] | None,
+    root: Path,
+    problems: list[str],
+    source: str = "settings",
+) -> PermissionRules:
+    """The rules a ``permissions`` block holds, taken one entry at a time.
+
+    An entry that is not a rule is added to ``problems``, with the list it is
+    in, and left out. Every other entry stays in force: a typo, or a project
+    file somebody else wrote, must not switch off the person's own rules.
+    """
+    kept: dict[str, list[PermissionRule]] = {"allow": [], "ask": [], "deny": []}
+    for outcome, rules in kept.items():
+        raw = (permissions or {}).get(outcome)
+        if raw is None:
+            continue
+        if isinstance(raw, (str, bytes, Mapping)) or not isinstance(raw, Iterable):
+            problems.append(
+                f"permissions.{outcome} must be a list of rules, not {type(raw).__name__}, so it "
+                "is ignored. The other rules stay in force."
+            )
+            continue
+        for entry in raw:
+            try:
+                if not isinstance(entry, str):
+                    raise ValueError("not text")
+                rules.append(PermissionRule.parse(entry, source=source))
+            except ValueError:
+                shown = repr(entry)
+                shown = shown if len(shown) <= 80 else shown[:79] + "…"
+                problems.append(
+                    f"permissions.{outcome}: {shown} is not a permission rule (expected Tool or "
+                    "Tool(pattern)), so this entry is ignored. The other rules stay in force."
+                )
+    return PermissionRules(
+        allow=tuple(kept["allow"]), ask=tuple(kept["ask"]), deny=tuple(kept["deny"]), root=root
+    )
+
+
+# ----------------------------------------------------------- rule views --
+
+#: Rule names whose pattern is a path.
+_PATH_RULES = frozenset(
+    {"read", "edit", "write", "multi_edit", "multiedit", "notebook_edit", "append", "*"}
+)
+_GLOB = re.compile(r"[*?]")
+
+
+def _fold(text: str) -> str:
+    """``text`` the way a volume that ignores case compares it."""
+    return unicodedata.normalize("NFC", text).casefold()
+
+
+def _anchored(spec: str, root: Path) -> str | None:
+    """The absolute pattern a path rule stands for; ``None`` for a bare name.
+
+    Anchored as the SDK's matcher anchors it: ``//abs``, ``~/home``, and
+    everything else under the project.
+    """
+    if "/" not in spec:
+        return None
+    if spec.startswith("//"):
+        return spec[1:]
+    if spec.startswith("~/"):
+        return str(Path.home()) + spec[1:]
+    if spec.startswith("/"):
+        return str(root) + spec
+    return str(root / spec.removeprefix("./"))
+
+
+def _resolved(pattern: str) -> str:
+    """An absolute pattern, with the symbolic links of its literal part followed."""
+    parts = pattern.split("/")
+    literal = next((at for at, part in enumerate(parts) if _GLOB.search(part)), len(parts))
+    head = os.path.realpath("/".join(parts[:literal]) or "/")
+    return "/".join([head.rstrip("/"), *parts[literal:]]) if literal < len(parts) else head
+
+
+@dataclass(frozen=True)
+class _Paths:
+    """A rule set, ready to be asked about a path under each of the path's names."""
+
+    #: The rules as written, and with their patterns' symbolic links followed.
+    spelled: tuple[PermissionRules, ...]
+    #: The same with case set aside, for a volume that ignores it.
+    folded: tuple[PermissionRules, ...]
+    #: Each rewritten rule, back to the rule as it was written.
+    written: Mapping[PermissionRule, PermissionRule]
+
+    @classmethod
+    def of(cls, rules: PermissionRules, root: Path) -> _Paths:
+        written: dict[PermissionRule, PermissionRule] = {}
+
+        def rewritten(given: PermissionRules, rewrite: Callable[[str], str]) -> PermissionRules:
+            def each(group: tuple[PermissionRule, ...]) -> tuple[PermissionRule, ...]:
+                out: list[PermissionRule] = []
+                for rule in group:
+                    spec = rule.specifier
+                    if (
+                        spec is None
+                        or rule.tool.lower() not in _PATH_RULES
+                        or spec.startswith("domain:")
+                    ):
+                        out.append(rule)
+                        continue
+                    changed = replace(rule, specifier=rewrite(spec))
+                    if changed != rule:
+                        written[changed] = written.get(rule, rule)
+                    out.append(changed)
+                return tuple(out)
+
+            return replace(
+                given, allow=each(given.allow), ask=each(given.ask), deny=each(given.deny)
+            )
+
+        def followed(spec: str) -> str:
+            anchored = _anchored(spec, root)
+            return spec if anchored is None else "/" + _resolved(anchored)
+
+        def folded(spec: str) -> str:
+            anchored = _anchored(spec, root)
+            return _fold(spec if anchored is None else "/" + anchored)
+
+        resolved = rewritten(rules, followed)
+        spelled = (rules,) if resolved == rules else (rules, resolved)
+        return cls(
+            spelled=spelled,
+            folded=tuple(rewritten(each, folded) for each in spelled),
+            written=written,
+        )
+
+
+def _covers(rule: PermissionRule, tool: str, aliases: Mapping[str, frozenset[str]]) -> bool:
+    """Whether a rule's name covers ``tool``, as the SDK matches names."""
+    named = PermissionRules(allow=(PermissionRule(rule.tool),), aliases=aliases)
+    return named.match(tool) is not None
+
+
+@dataclass(frozen=True)
+class _Views:
+    """One rule set, prepared for the questions the gate puts to it."""
+
+    rules: PermissionRules
+    #: The deny and ask rules alone, and the allow rules alone.
+    limits: PermissionRules
+    grants: PermissionRules
+    #: For paths: every rule, then the deny and ask rules alone.
+    paths: _Paths
+    limit_paths: _Paths
+    #: Allow rules that spell out one whole command line, by that line.
+    exact: Mapping[str, PermissionRule]
+    #: Whether any deny or ask rule is about the shell, and about reading.
+    limits_bash: bool
+    limits_read: bool
+
+    @classmethod
+    def of(cls, rules: PermissionRules, cwd: Path) -> _Views:
+        root = rules.root or cwd
+        limits = replace(rules, allow=())
+        exact: dict[str, PermissionRule] = {}
+        for rule in rules.allow:
+            spec = rule.specifier
+            if spec is not None and "*" not in spec and _covers(rule, "bash", rules.aliases):
+                exact.setdefault(spec.strip(), rule)
+        limiting = (*rules.deny, *rules.ask)
+        return cls(
+            rules=rules,
+            limits=limits,
+            grants=replace(rules, deny=(), ask=()),
+            paths=_Paths.of(rules, root),
+            limit_paths=_Paths.of(limits, root),
+            exact=exact,
+            limits_bash=any(_covers(rule, "bash", rules.aliases) for rule in limiting),
+            limits_read=any(_covers(rule, "read", rules.aliases) for rule in limiting),
+        )
+
+
+def _strictest(matches: Iterable[Any]) -> Any:
+    """The deny among ``matches``, else the ask, else nothing."""
+    found = [m for m in matches if m is not None]
+    for wanted in ("deny", "ask"):
+        for match in found:
+            if match.outcome == wanted:
+                return match
+    return None
+
+
+@lru_cache(maxsize=512)
+def _ignores_case(directory: str) -> bool:
+    """Whether the volume ``directory`` is on treats ``A`` and ``a`` as one name."""
+    swapped = directory.swapcase()
+    if swapped == directory:
+        return sys.platform in ("darwin", "win32")
+    try:
+        return os.path.samefile(directory, swapped)
+    except OSError:
+        return False
+
+
+# ---------------------------------------------------------- shell lines --
+
+
+@dataclass(frozen=True)
+class _Reading:
+    """What the gate knows about one command line before deciding on it."""
+
+    line: shellguard.Line
+    #: Plain, and the SDK's parser found the same words on it.
+    vouched: bool = False
+    #: Vouched for, and every program on it only reads.
+    reads: bool = False
+    #: Why a command found on a line that is not vouched for is never run.
+    never: tuple[str, ...] = ()
+
+
+def _read(command: str) -> _Reading:
+    """Read ``command`` both ways. A line over the limit is not parsed at all."""
+    if len(command) > shellguard.MAX_LINE:
+        return _Reading(shellguard.inspect(command))
+    return _read_cached(command)
+
+
+@lru_cache(maxsize=128)
+def _read_cached(command: str) -> _Reading:
+    line = shellguard.inspect(command)
+    vouched = line.plain and shellguard.agrees(line, parse_command(command))
+    never: list[str] = []
+    if not vouched:
+        # The SDK judges the floor by the programs its parser found. Where the
+        # two readings differ, judge the commands this one found as well.
+        for candidate in line.candidates:
+            judged = classify_command(candidate)
+            if judged.never:
+                never.extend(judged.reasons)
+    return _Reading(
+        line=line,
+        vouched=vouched,
+        reads=vouched and shellguard.reads_only(line),
+        never=tuple(dict.fromkeys(never)),
+    )
+
+
+def _exact_rule(command: str) -> tuple[str, str] | None:
+    """A rule for exactly this line, when a rule can say exactly that.
+
+    A line with a ``*`` in it cannot be spelled out as a rule: the ``*`` would
+    be read as a wildcard and the rule would cover other lines too.
+    """
+    whole = command.strip()
+    if not whole or "*" in whole:
+        return None
+    rule = f"Bash({whole})"
+    try:
+        parsed = PermissionRule.parse(rule)
+    except ValueError:
+        return None
+    if parsed.specifier != whole:
+        return None
+    return rule, "this exact command"
+
+
+def always_rule_for_command(command: str) -> tuple[str, str] | None:
     """The allow rule "don't ask again" adds for ``command``, and how to say it.
 
-    A single simple command gets a prefix rule: its program, plus the
-    subcommand for programs that have them. A compound line, one with a
-    substitution, or a program that runs arbitrary input gets a rule for the
-    exact line only.
+    A single plain command gets a prefix rule: its program, plus the
+    subcommand for programs that have them. A compound line, a line that is
+    not plain (a substitution, a redirection, a variable set in front of the
+    command, a program given by path), or a program that runs arbitrary input
+    gets a rule for the exact line only. ``None`` when no rule can stand for
+    the line: it is too long to read, or holds a ``*``.
     """
-    exact = (f"Bash({command})", "this exact command")
+    reading = _read(command)
+    if reading.line.too_long:
+        return None
+    exact = _exact_rule(command)
     parsed = parse_command(command)
-    if not parsed.parsed or parsed.has_substitution or len(parsed.commands) != 1:
+    if not reading.vouched or parsed.has_substitution or len(parsed.commands) != 1:
         return exact
     simple = parsed.commands[0]
     argv = list(simple.argv)
-    if not argv or simple.redirects or simple.wrappers:
+    if not argv or simple.redirects or simple.wrappers or list(simple.words) != argv:
         return exact
     program = argv[0]
-    if "/" in program or program in _NO_PREFIX_PROGRAMS or "=" in program:
+    if "/" in program or program in _NO_PREFIX_PROGRAMS or "=" in program or "*" in program:
         return exact
     if program in _SUBCOMMAND_PROGRAMS:
         if len(argv) < 2 or argv[1].startswith("-"):
@@ -178,8 +526,82 @@ def always_rule_for_command(command: str) -> tuple[str, str]:
         # ``npm run build`` and ``uv run pytest`` name what runs one word later.
         if argv[1] in ("run", "exec", "x") and len(argv) > 2 and not argv[2].startswith("-"):
             prefix = f"{prefix} {argv[2]}"
+        if "*" in prefix:
+            return exact
         return f"Bash({prefix}:*)", f"{prefix} commands"
     return f"Bash({program}:*)", f"{program} commands"
+
+
+# ---------------------------------------------------------- file targets --
+
+_PATCH_FILE = re.compile(r"^\*\*\* (Add|Update|Delete) File: (.+?)\s*$", re.MULTILINE)
+_PATCH_MOVE = re.compile(r"^\*\*\* Move to: (.+?)\s*$", re.MULTILINE)
+#: A line of ``grep`` output: ``name:number: text``.
+_GREP_LINE = re.compile(r"^(.+?):(\d+): ")
+#: Added to a search that found nothing, when a rule keeps some files from being read.
+GREP_NOTE = " (files that a permission rule keeps from being read were not searched)"
+
+
+def _odd_file(mode: int) -> str:
+    """What a file that is neither a regular file nor a directory is, in words."""
+    if stat.S_ISFIFO(mode):
+        return "a named pipe (FIFO)"
+    if stat.S_ISSOCK(mode):
+        return "a socket"
+    if stat.S_ISCHR(mode) or stat.S_ISBLK(mode):
+        return "a device"
+    return "not a regular file"
+
+
+def _written(tool: str, arguments: Mapping[str, Any], cwd: Path) -> list[Path]:
+    """The files a call to ``tool`` writes: what it must hold its turn for."""
+    if tool not in FILE_TOOLS:
+        return []
+    if tool == "apply_patch":
+        text = str(arguments.get("input", ""))
+        named = [path for _, path in _PATCH_FILE.findall(text)] + _PATCH_MOVE.findall(text)
+    else:
+        named = [str(arguments.get("path") or "")]
+    found = []
+    for name in named:
+        if name:
+            target = Path(name).expanduser()
+            found.append(target if target.is_absolute() else cwd / target)
+    return found
+
+
+def _is_utf8(path: str) -> bool:
+    """Whether a regular file decodes as UTF-8 from its first byte to its last."""
+    decoder = codecs.getincrementaldecoder("utf-8")()
+    try:
+        with open(path, "rb") as handle:
+            while chunk := handle.read(1 << 20):
+                decoder.decode(chunk)
+        decoder.decode(b"", final=True)
+    except UnicodeDecodeError:
+        return False
+    except OSError:
+        return True  # unreadable: the tool reports that itself
+    return True
+
+
+#: What a model is told after a patch it wrote was rejected. Two things go
+#: wrong without it: the same malformed patch is sent again, and the other
+#: changes the patch carried (a file to delete, a file to add) are taken as done.
+PATCH_HELP = (
+    "\nNothing was changed: a patch applies completely or not at all, so no file named in it "
+    "was updated, created or deleted. Inside a hunk every line begins with one of three "
+    "characters: a space (unchanged), '-' (removed) or '+' (added). That includes blank lines "
+    "and every line of a multi-line addition. Correct the patch, or make the same changes "
+    "with edit, write or bash."
+)
+
+
+def _explained(tool: str, result: Any) -> Any:
+    """``result``, with what to do next when it is a rejected patch."""
+    if tool == "apply_patch" and isinstance(result, str) and result.startswith("patch not applied"):
+        return result + PATCH_HELP
+    return result
 
 
 class PermissionGate:
@@ -207,7 +629,7 @@ class PermissionGate:
         self._on_mode = on_mode
         self._on_stop = on_stop
         self._session_allow: list[str] = []
-        self._session_rules = PermissionRules.from_settings({}, source="session", root=cwd)
+        self._session = _Views.of(PermissionRules(root=cwd), cwd)
         self._prompt = asyncio.Lock()
         self._lock = threading.Lock()
         self._records: dict[str, CallRecord] = {}
@@ -222,6 +644,25 @@ class PermissionGate:
     def record(self, call_id: str) -> CallRecord:
         with self._lock:
             return self._records.setdefault(call_id, CallRecord())
+
+    def _emptied_note(self, tool: str, call_id: str) -> str:
+        """A reminder when an edit left a file with nothing in it.
+
+        A model without a tool that deletes tends to "delete" by replacing a
+        file's whole content with nothing, then report the file as removed.
+        """
+        if tool not in ("edit", "multi_edit", "write"):
+            return ""
+        with self._lock:
+            record = self._records.get(call_id)
+            emptied = [d.path for d in record.diffs if d.old and not d.new] if record else []
+        if not emptied:
+            return ""
+        names = ", ".join(emptied)
+        return (
+            f"\nNote: {names} is now empty but still exists. If the file was meant to be "
+            f"deleted, remove it with bash (`rm`) or with apply_patch when that tool is offered."
+        )
 
     def take(self, call_id: str) -> CallRecord:
         """The record of a finished call; it is forgotten once taken."""
@@ -261,51 +702,281 @@ class PermissionGate:
     # ------------------------------------------------------------- rules --
 
     @property
+    def rules(self) -> PermissionRules:
+        """The rules from the settings files."""
+        return self._views.rules
+
+    @rules.setter
+    def rules(self, rules: PermissionRules) -> None:
+        self._views = _Views.of(rules, self.cwd)
+
+    @property
     def session_rules(self) -> list[str]:
         return list(self._session_allow)
 
     def allow_for_session(self, rule: str) -> None:
         if rule in self._session_allow:
             return
+        try:
+            PermissionRule.parse(rule)
+        except ValueError:
+            return
         self._session_allow.append(rule)
-        self._session_rules = PermissionRules.from_settings(
-            {"allow": self._session_allow}, source="session", root=self.cwd
+        self._session = _Views.of(
+            PermissionRules.from_settings(
+                {"allow": self._session_allow}, source="session", root=self.cwd
+            ),
+            self.cwd,
         )
 
-    def _match(self, rules: PermissionRules, call: Pending) -> Any:
-        """The rule in ``rules`` that decides ``call``, or ``None``."""
+    # ------------------------------------------------------------- paths --
+
+    def _names(self, path: str) -> tuple[list[str], list[str]]:
+        """The names one path goes by: as given and with links followed, then case-folded.
+
+        The folded names are empty on a volume that tells ``A`` from ``a``.
+        """
+        target = Path(path).expanduser()
+        if not target.is_absolute():
+            target = self.cwd / target
+        names = [str(target)]
+        # The file system follows a link before it applies the ``..`` after it.
+        real = os.path.realpath(str(target))
+        if real != os.path.normpath(str(target)):
+            names.append(real)
+        at = Path(real)
+        while not at.is_dir() and at != at.parent:
+            at = at.parent
+        folded = list(dict.fromkeys(_fold(name) for name in names))
+        return names, folded if _ignores_case(str(at)) else []
+
+    def _path_match(self, paths: _Paths, tool: str, path: str) -> Any:
+        """The rule that decides ``path``, weighed under every name the path has.
+
+        A deny under any name refuses and an ask under any name asks. An
+        allow holds only if the rules allow the path under each of its names.
+        """
+        if not len(paths.spelled[0]):
+            return None
+        names, folded_names = self._names(path)
+        answers = [[rules.match(tool, path=name) for rules in paths.spelled] for name in names]
+        answers += [
+            [rules.match(tool, path=name) for rules in paths.folded] for name in folded_names
+        ]
+        found = _strictest(match for answer in answers for match in answer)
+        if found is None:
+            allowed = [next((m for m in answer if m is not None), None) for answer in answers]
+            if not allowed or any(m is None for m in allowed):
+                return None
+            found = allowed[0]
+        # Report the rule as it is written in the settings, not as it was matched.
+        return PermissionMatch(
+            outcome=found.outcome, rule=paths.written.get(found.rule, found.rule)
+        )
+
+    def _file_match(self, views: _Views, tool: str, path: str) -> Any:
+        """The rule for changing ``path``: its own, or a ``Read`` rule that limits it.
+
+        A change is shown as a diff of the file's text, so a file the rules
+        keep from being read is kept from being changed through these tools.
+        """
+        own = self._path_match(views.paths, tool, path)
+        limit = self._path_match(views.limit_paths, "read", path)
+        return _strictest((own, limit)) or own
+
+    def _match(self, views: _Views, call: Pending) -> Any:
+        """The rule in ``views`` that decides ``call``, or ``None``. Not for ``bash``."""
         tool, args = call.tool, call.arguments
-        if tool == "bash":
-            return rules.match("bash", command=str(args.get("command", "")))
         if tool in READ_TOOLS:
-            return rules.match("read", path=str(args.get("path") or "."))
+            return self._path_match(views.paths, "read", str(args.get("path") or "."))
         if tool == "apply_patch":
             # A patch names several files; the strictest answer among them holds.
             paths = render.patch_paths(str(args.get("input", "")))
-            matches = [rules.match("edit", path=p) for p in paths]
-            for wanted in ("deny", "ask"):
-                for m in matches:
-                    if m is not None and m.outcome == wanted:
-                        return m
+            matches = [self._file_match(views, "edit", p) for p in paths]
+            strict = _strictest(matches)
+            if strict is not None:
+                return strict
             if matches and all(m is not None and m.outcome == "allow" for m in matches):
                 return matches[0]
             return None
         if tool in FILE_TOOLS:
-            return rules.match(tool, path=str(args.get("path", "")))
+            return self._file_match(views, tool, str(args.get("path", "")))
         if tool == "web_fetch":
-            return rules.match("web_fetch", url=str(args.get("url", "")))
-        return rules.match(tool)
+            return views.rules.match("web_fetch", url=str(args.get("url", "")))
+        return views.rules.match(tool)
+
+    def _unsafe_target(self, call: Pending) -> Decision | None:
+        """Why a file tool must not run on what it was pointed at, if it must not.
+
+        Opening a named pipe, a socket or a device can block for ever, and
+        nothing downstream has a timeout for it. The tools that change a file
+        read it as UTF-8 with replacement characters and write the result
+        back, which damages every byte that was not UTF-8.
+        """
+        tool, args = call.tool, call.arguments
+        targets: list[tuple[str, bool]]
+        if tool == "apply_patch":
+            found = _PATCH_FILE.findall(str(args.get("input", "")))
+            targets = [(path, how != "Delete") for how, path in found]
+        elif tool in FILE_TOOLS:
+            targets = [(str(args.get("path") or ""), True)]
+        elif tool in ("read", "grep"):
+            targets = [(str(args.get("path") or ""), False)]
+        else:
+            return None
+        for path, changes in targets:
+            if not path:
+                continue
+            target = Path(path).expanduser()
+            full = str(target if target.is_absolute() else self.cwd / target)
+            if connections.is_store(Path(full)):
+                return Decision(
+                    "deny",
+                    "it is where the sign-ins are stored",
+                    by="guard",
+                    say=(
+                        f"Refused: {path} holds the person's sign-ins to model providers and is "
+                        "not for the agent to read or change. Nothing was read or changed. Do "
+                        "not try another way: a sign-in is managed by the person, with /login "
+                        "and /logout."
+                    ),
+                )
+            try:
+                mode = os.stat(full).st_mode
+            except (OSError, ValueError):
+                continue  # missing or out of reach: the tool says so itself
+            if stat.S_ISDIR(mode):
+                continue
+            if not stat.S_ISREG(mode):
+                what = _odd_file(mode)
+                return Decision(
+                    "deny",
+                    f"{path} is {what}, not a regular file",
+                    by="guard",
+                    say=(
+                        f"Refused: {path} is {what}, not a regular file, and {tool} works on "
+                        "regular files only: opening it could block for ever. Nothing was read "
+                        "or changed. Do not retry it with this tool."
+                    ),
+                )
+            if changes and not _is_utf8(full):
+                return Decision(
+                    "deny",
+                    f"{path} is not UTF-8 text",
+                    by="guard",
+                    say=(
+                        f"Refused: {path} is not valid UTF-8 text (it is in another encoding, or "
+                        f"it is binary), and {tool} would rewrite every byte it cannot decode, "
+                        "damaging the file. Nothing was changed. To change this file use bash "
+                        "with a program that works on bytes or is told the encoding, for "
+                        "example perl -pi -e, or python3 opening the file with its encoding. "
+                        "Tell the user the file is not UTF-8."
+                    ),
+                )
+        return None
+
+    # ------------------------------------------------------- shell lines --
+
+    def _weighed(self, call: Pending) -> Pending:
+        """``call``, with a command line's kind and floor as this gate reads them.
+
+        The SDK's label is kept unless the second reading disagrees: a line it
+        calls a read is a command unless :mod:`shellguard` vouches for it, and
+        a never-run command found only by the second reading is on the floor.
+        """
+        if call.tool != "bash":
+            return call
+        reading = _read(str(call.arguments.get("command", "")))
+        kind, tags, reasons = call.kind, call.tags, call.reasons
+        if kind == KIND_READ and not reading.reads:
+            kind = KIND_EXEC
+        if reading.never and "exec:never" not in tags:
+            tags = tags | {"exec:never"}
+            reasons = tuple(dict.fromkeys((*reasons, *reading.never)))
+        if kind == call.kind and tags == call.tags:
+            return call
+        return replace(call, kind=kind, tags=tags, reasons=reasons)
+
+    def _bash_limit(self, reading: _Reading) -> Any:
+        """The deny or ask rule that covers any command found on the line."""
+        views = self._views
+        if not views.limits_bash:
+            return None
+        line = reading.line
+        if line.too_long:
+            # Not parsed: only a rule for every command can be told to apply.
+            return views.limits.match("bash")
+        texts = dict.fromkeys((line.source, *line.candidates))
+        return _strictest(views.limits.match("bash", command=text) for text in texts)
+
+    def _bash_allow(self, views: _Views, reading: _Reading) -> Any:
+        """The allow rule in ``views`` that covers the whole line, or ``None``.
+
+        A rule that spells out the line covers it whatever is on it. ``Bash``
+        alone covers every line. A pattern covers a line only when the line
+        is vouched for: every command on it is known.
+        """
+        line = reading.line
+        if line.too_long:
+            return None
+        rule = views.exact.get(line.source.strip())
+        if rule is not None:
+            return PermissionMatch(outcome="allow", rule=rule)
+        bare = views.grants.match("bash")
+        if bare is not None:
+            return bare
+        if reading.vouched:
+            return views.grants.match("bash", command=line.source)
+        return None
+
+    def _bash_rest(self, call: Pending, reading: _Reading) -> Decision:
+        """A command line no deny rule, ask rule, plan mode or hook has settled."""
+        line = reading.line
+        if line.too_long:
+            return Decision(
+                "ask",
+                f"the command is longer than {shellguard.MAX_LINE:,} characters, too long to check",
+                by="guard",
+            )
+        whole = line.source.strip()
+        sources = (
+            (self._views, "a permission rule allows it", "rule"),
+            (self._session, "allowed earlier in this session", "session"),
+        )
+        for views, reason, by in sources:
+            rule = views.exact.get(whole)
+            if rule is not None:
+                return Decision("allow", reason, str(rule), by=by)
+        if not line.accountable and self._views.limits_bash:
+            return Decision(
+                "ask",
+                f"the command has {line.why}, so the permission rules cannot be checked "
+                "against everything it runs",
+                by="guard",
+            )
+        for views, reason, by in sources:
+            match = self._bash_allow(views, reading)
+            if match is not None:
+                return Decision("allow", reason, _rule_text(match), by=by)
+        return self._mode_default(call)
+
+    # ------------------------------------------------------------ decide --
 
     def decide(self, call: Pending) -> Decision:
-        """What happens to ``call``. Pure: asks nobody, records nothing."""
+        """What happens to ``call``. Asks nobody, records nothing."""
+        call = self._weighed(call)
         if "exec:never" in call.tags:
             why = ", ".join(call.reasons) or "it is on the never-run list"
             return Decision("deny", f"this command is never run ({why})", by="floor")
-        match = self._match(self.rules, call)
+        reading = _read(str(call.arguments.get("command", ""))) if call.tool == "bash" else None
+        match = self._match(self._views, call) if reading is None else self._bash_limit(reading)
         if match is not None and match.outcome == "deny":
             return Decision("deny", "a permission rule denies it", _rule_text(match), by="rule")
         if call.tool in OWN_TOOLS:
             return Decision("allow", "the agent's own bookkeeping")
+        unsafe = self._unsafe_target(call)
+        if unsafe is not None:
+            return unsafe
         if self.mode == "plan" and call.kind in (KIND_WRITE, KIND_EXEC):
             return Decision("deny", "plan mode is on", by="plan")
         if match is not None and match.outcome == "ask":
@@ -320,13 +991,18 @@ class PermissionGate:
                 why or f"a hook said {said}",
                 by="rule" if said == "ask" else "hook",
             )
+        if reading is not None:
+            return self._bash_rest(call, reading)
         if match is not None and match.outcome == "allow":
             return Decision("allow", "a permission rule allows it", _rule_text(match), by="rule")
-        session = self._match(self._session_rules, call)
+        session = self._match(self._session, call)
         if session is not None and session.outcome == "allow":
             return Decision(
                 "allow", "allowed earlier in this session", _rule_text(session), by="session"
             )
+        if ACTS_AS_THE_PERSON in call.tags:
+            # No mode answers for the person here: only they do, or a rule of theirs.
+            return Decision("ask", "it acts in your own browser, signed in as you", by="guard")
         return self._mode_default(call)
 
     def _mode_default(self, call: Pending) -> Decision:
@@ -342,6 +1018,8 @@ class PermissionGate:
             return Decision("ask", "runs a command")
         if call.kind == KIND_NETWORK:
             return Decision("ask", "fetches from the network")
+        if call.kind == KIND_SERVER:
+            return Decision("ask", "starts a language server in this project")
         return Decision("ask", "runs a tool that was not reviewed")
 
     # ---------------------------------------------------------- wrapping --
@@ -355,26 +1033,60 @@ class PermissionGate:
         """
 
         def describe(arguments: dict[str, Any]) -> Pending:
-            action = resolve_action(spec, tool.name, arguments)
             reasons: tuple[str, ...] = ()
             if tool.name == "bash":
-                reasons = tuple(classify_command(str(arguments.get("command", ""))).reasons)
-            return Pending(
-                tool=tool.name,
-                arguments=arguments,
-                kind=str(action.kind),
-                tags=frozenset(action.tags),
-                asset=str(action.asset),
-                reasons=reasons,
+                command = str(arguments.get("command", ""))
+                if len(command) > shellguard.MAX_LINE:
+                    # Labelling a line means parsing it, several times over, and
+                    # the cost grows faster than the line. This one is not read.
+                    tags = {"bash", "exec:unparsed"}
+                    if arguments.get("background"):
+                        tags.add("exec:background")
+                    return Pending(
+                        tool="bash",
+                        arguments=arguments,
+                        kind=KIND_EXEC,
+                        tags=frozenset(tags),
+                        asset=command,
+                        reasons=("too long to check",),
+                    )
+                reasons = tuple(classify_command(command).reasons)
+            action = resolve_action(spec, tool.name, arguments)
+            return self._weighed(
+                Pending(
+                    tool=tool.name,
+                    arguments=arguments,
+                    kind=str(action.kind),
+                    tags=frozenset(action.tags),
+                    asset=str(action.asset),
+                    reasons=reasons,
+                )
             )
 
         return self._gated(tool, describe)
 
-    def guard(self, tool: Tool, *, kind: str, asset: Callable[[dict[str, Any]], str]) -> Tool:
-        """Gate a tool that is not the harness's: a fetch, an MCP tool."""
+    def guard(
+        self,
+        tool: Tool,
+        *,
+        kind: str | Callable[[dict[str, Any]], str],
+        asset: Callable[[dict[str, Any]], str],
+        tags: frozenset[str] = frozenset(),
+    ) -> Tool:
+        """Gate a tool that is not the harness's: a fetch, an MCP tool.
+
+        ``kind`` may depend on the call: a tool that starts something the
+        first time and only reads afterwards is two kinds of call.
+        """
 
         def describe(arguments: dict[str, Any]) -> Pending:
-            return Pending(tool=tool.name, arguments=arguments, kind=kind, asset=asset(arguments))
+            return Pending(
+                tool=tool.name,
+                arguments=arguments,
+                kind=kind(arguments) if callable(kind) else kind,
+                tags=tags,
+                asset=asset(arguments),
+            )
 
         return self._gated(tool, describe)
 
@@ -388,21 +1100,32 @@ class PermissionGate:
             if context is None:
                 context = current_tool_context()
             call_id = getattr(context, "tool_call_id", None) or f"call-{id(kwargs):x}"
+            filelock.keep_line_endings(tool.name, kwargs, self.cwd)
             arguments = {k: v for k, v in kwargs.items() if k not in context_names}
 
             async def perform() -> Any:
                 token = CURRENT_CALL.set(call_id)
                 try:
-                    if inspect.iscoroutinefunction(inner):
-                        return await inner(**kwargs)
-                    # A tool body that blocks (a command, a large read) must not
-                    # block the loop that hears "stop".
-                    result = await asyncio.to_thread(inner, **kwargs)
-                    return await result if inspect.isawaitable(result) else result
+                    # One change to a file at a time, whoever else is working on it.
+                    async with filelock.writing(_written(tool.name, arguments, self.cwd)):
+                        if inspect.iscoroutinefunction(inner):
+                            return await inner(**kwargs)
+                        # A tool body that blocks (a command, a large read) must not
+                        # block the loop that hears "stop".
+                        result = await asyncio.to_thread(inner, **kwargs)
+                        return await result if inspect.isawaitable(result) else result
                 finally:
                     CURRENT_CALL.reset(token)
 
-            return await self._call(describe(arguments), call_id, perform)
+            result = _explained(tool.name, await self._call(describe(arguments), call_id, perform))
+            # A provider key is not for the model or the transcript, however
+            # it got into what a tool returned.
+            result = connections.scrub(result)
+            if isinstance(result, str):
+                result += self._emptied_note(tool.name, call_id)
+                if tool.name == "grep" and not self.record(call_id).refused:
+                    result = self._screened(result, str(arguments.get("pattern", "")))
+            return result
 
         # ``Tool.execute`` reads the signature to coerce argument types and to
         # hand over the tool context, so the wrapper presents the original's.
@@ -417,7 +1140,8 @@ class PermissionGate:
         self, call: Pending, call_id: str, perform: Callable[[], Awaitable[Any]]
     ) -> Any:
         record = self.record(call_id)
-        if self.halted:
+        background = IN_BACKGROUND.get()
+        if self.halted and not background:
             record.refused, record.label = True, "Not run"
             return STOPPED_REFUSAL
         decision = self.decide(call)
@@ -425,14 +1149,13 @@ class PermissionGate:
             record.decision = decision.reason
             return await self._admit(call, "allow", perform, decision)
         if decision.outcome == "deny":
-            record.refused = True
-            record.label = "Plan mode" if decision.by == "plan" else "Denied"
+            record.refused, record.label = True, _REFUSED_AS.get(decision.by, "Denied")
             return await self._refuse(call, decision)
 
         # It needs a person. One question at a time, and the answer to the
         # previous one may have settled this one.
         async with self._prompt:
-            if self.halted:
+            if self.halted and not background:
                 record.refused, record.label = True, "Not run"
                 return STOPPED_REFUSAL
             decision = self.decide(call)
@@ -440,7 +1163,7 @@ class PermissionGate:
                 record.decision = decision.reason
                 return await self._admit(call, "allow", perform, decision)
             if decision.outcome == "deny":
-                record.refused, record.label = True, "Denied"
+                record.refused, record.label = True, _REFUSED_AS.get(decision.by, "Denied")
                 return await self._refuse(call, decision)
             if not self.host.can_approve:
                 record.refused, record.label = True, "Needs approval"
@@ -484,6 +1207,13 @@ class PermissionGate:
                 f"{feedback}\n"
                 "Follow that instead of retrying the same call."
             )
+        if IN_BACKGROUND.get():
+            # A background subagent's call: it ends, and the turn the person is
+            # watching goes on.
+            return (
+                "The user declined this call. Stop here: do not retry it or try another way. "
+                "Report what you did and what you could not do."
+            )
         # No reason given: stop and let them say what they want.
         self.halted = True
         if self._on_stop is not None:
@@ -522,8 +1252,11 @@ class PermissionGate:
         elif call.tool == "bash":
             command = str(call.arguments.get("command", ""))
             view.text = command
-            rule, label = always_rule_for_command(command)
-            always = f"Yes, and don't ask again for {label} in this session"
+            offered = always_rule_for_command(command)
+            # Offered only when saving it would settle this very line next time.
+            if offered is not None and self._would_allow(offered[0], command):
+                rule, label = offered
+                always = f"Yes, and don't ask again for {label} in this session"
         elif call.tool == "web_fetch":
             url = str(call.arguments.get("url", ""))
             view.text = url
@@ -548,6 +1281,47 @@ class PermissionGate:
             )
         )
         return PermissionRequest(view=view, options=options, reason=decision.reason, rule=rule), ""
+
+    def _would_allow(self, rule: str, command: str) -> bool:
+        """Whether ``rule``, saved for the session, would let ``command`` run unasked."""
+        try:
+            saved = PermissionRules.from_settings({"allow": [rule]}, root=self.cwd)
+        except (ValueError, TypeError):
+            return False
+        return self._bash_allow(_Views.of(saved, self.cwd), _read(command)) is not None
+
+    def _screened(self, result: str, pattern: str) -> str:
+        """A ``grep`` result without the lines of files a rule keeps from being read.
+
+        The tool searches a tree; a ``Read`` rule names files in it. What is
+        returned depends only on the lines that may be shown: a search whose
+        every hit was in a protected file reads exactly like a search with no
+        hit at all, so searching cannot be used to learn what such a file
+        holds one pattern at a time.
+        """
+        if not self._views.limits_read:
+            return result
+        hidden: dict[str, bool] = {}
+        kept: list[str] = []
+        shown = 0
+        for line in result.split("\n"):
+            found = _GREP_LINE.match(line)
+            if found is None:
+                kept.append(line)
+                continue
+            name = found.group(1)
+            if name not in hidden:
+                limit = self._path_match(self._views.limit_paths, "read", name)
+                hidden[name] = limit is not None
+            if not hidden[name]:
+                kept.append(line)
+                shown += 1
+        if any(hidden.values()) and not shown:
+            kept = [line for line in kept if line.startswith("... more matches")]
+            kept = kept or [f"no matches for {pattern}"]
+        return "\n".join(
+            line + GREP_NOTE if line.startswith("no matches for ") else line for line in kept
+        )
 
     def _planned(self, call: Pending) -> tuple[list[Diff], str | None]:
         """The change a file tool would make, or why it would be refused."""
@@ -618,6 +1392,8 @@ class PermissionGate:
             )
         if decision.by == "plan":
             return PLAN_REFUSAL
+        if decision.say:
+            return decision.say
         rule = f" ({decision.rule})" if decision.rule else ""
         return (
             f"Refused: {decision.reason}{rule}. Do not retry it or look for another way to do "

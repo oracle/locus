@@ -65,6 +65,37 @@ class Settings:
     mcp_servers: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: Environment variables for the commands the agent runs.
     env: dict[str, str] = field(default_factory=dict)
+    #: The Locus documentation: ``{"online": false}`` keeps to the guide shipped
+    #: with the SDK, ``{"url": ...}`` names a mirror of the site.
+    docs: dict[str, Any] = field(default_factory=dict)
+    #: Web search: ``{"model": ...}`` names the model that searches,
+    #: ``{"enabled": false}`` turns the tool off.
+    web_search: dict[str, Any] = field(default_factory=dict)
+    #: The browser the agent drives: ``{"connect": "http://127.0.0.1:9222"}``
+    #: attaches to a running Chrome, ``{"enabled": false}`` turns the tools off.
+    browser: dict[str, Any] = field(default_factory=dict)
+    #: Notes kept between sessions: ``{"enabled": false}`` turns them off.
+    memory: dict[str, Any] = field(default_factory=dict)
+    #: Loading MCP tools on demand: ``true`` always, ``false`` never,
+    #: ``{"above": 12}`` when the servers offer more tools than that.
+    tool_search: dict[str, Any] = field(default_factory=dict)
+    #: A second model the agent may consult: ``{"model": "provider:name"}``.
+    advisor: dict[str, Any] = field(default_factory=dict)
+    #: Language servers: ``false`` turns them off, ``{"python": {"command":
+    #: [...]}}`` names the server for a language.
+    lsp: dict[str, Any] = field(default_factory=dict)
+    #: What a model costs, in USD per million tokens, where the list price is
+    #: unknown or is not what is billed: ``{"oci:openai.gpt-5.5": {"input":
+    #: 1.25, "output": 10}}``, with ``cacheRead`` and ``cacheWrite`` if known.
+    prices: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: Turns nobody typed (loops, scheduled prompts, going on when background
+    #: work ends): ``false`` turns them all off, ``{"background": false}`` only
+    #: the last.
+    wake: dict[str, Any] = field(default_factory=dict)
+    #: ``/goal``: ``false`` turns it off; ``{"model": "provider:model"}`` names
+    #: the model that checks a goal (default: the session's), ``{"checks": 10}``
+    #: how many times a turn it may send the agent on.
+    goal: dict[str, Any] = field(default_factory=dict)
     #: The files that were read, in order, and what was wrong with any of them.
     sources: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
@@ -82,10 +113,17 @@ def _read(path: Path, problems: list[str]) -> dict[str, Any] | None:
     except OSError as exc:
         problems.append(f"{path}: {exc.strerror or exc}")
         return None
+    except UnicodeDecodeError:
+        problems.append(f"{path}: not UTF-8 text")
+        return None
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
         problems.append(f"{path}: not valid JSON (line {exc.lineno}: {exc.msg})")
+        return None
+    except (ValueError, RecursionError):
+        # A number too long to read, or nesting too deep: still not settings.
+        problems.append(f"{path}: not valid JSON (a value is too large or too deeply nested)")
         return None
     if not isinstance(data, dict):
         problems.append(f"{path}: expected a JSON object")
@@ -95,6 +133,34 @@ def _read(path: Path, problems: list[str]) -> dict[str, Any] | None:
 
 def _strings(value: Any) -> list[str]:
     return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
+def _rules(
+    permissions: dict[str, Any], outcome: str, source: str, problems: list[str]
+) -> list[str]:
+    """One outcome's rules. What cannot be read as rules is said, never dropped quietly.
+
+    A rule written alone, without the list around it, is taken as that one
+    rule: ignoring a lone ``deny`` would leave the person believing in a
+    protection that is not there.
+    """
+    value = permissions.get(outcome)
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value]
+    if not isinstance(value, list):
+        problems.append(
+            f"{source}: permissions.{outcome} is not a list of rules, so it is not used"
+        )
+        return []
+    odd = sum(1 for rule in value if not isinstance(rule, str))
+    if odd:
+        problems.append(
+            f"{source}: permissions.{outcome} has {odd} "
+            f"{'entry that is' if odd == 1 else 'entries that are'} not a rule, left out"
+        )
+    return [rule for rule in value if isinstance(rule, str)]
 
 
 def _merge(into: Settings, data: dict[str, Any], source: str) -> None:
@@ -115,7 +181,10 @@ def _merge(into: Settings, data: dict[str, Any], source: str) -> None:
     if isinstance(permissions, dict):
         for outcome in ("allow", "ask", "deny"):
             rules = into.permissions.setdefault(outcome, [])
-            rules.extend(r for r in _strings(permissions.get(outcome)) if r not in rules)
+            found = _rules(permissions, outcome, source, into.problems)
+            rules.extend(r for r in found if r not in rules)
+    elif permissions is not None:
+        into.problems.append(f"{source}: permissions is not an object, so it is not used")
     hooks = data.get("hooks")
     if isinstance(hooks, dict):
         for event, entries in hooks.items():
@@ -134,6 +203,35 @@ def _merge(into: Settings, data: dict[str, Any], source: str) -> None:
     env = data.get("env")
     if isinstance(env, dict):
         into.env.update({str(k): str(v) for k, v in env.items()})
+    prices = data.get("prices")
+    if isinstance(prices, dict):
+        for name, price in prices.items():
+            if isinstance(price, dict):
+                into.prices[str(name)] = price
+            else:
+                into.problems.append(
+                    f"{source}: prices.{name} is not an object with input and output, "
+                    "so it is not used"
+                )
+    for key, held in (
+        ("docs", into.docs),
+        ("webSearch", into.web_search),
+        ("browser", into.browser),
+        ("memory", into.memory),
+        ("toolSearch", into.tool_search),
+        ("advisor", into.advisor),
+        ("lsp", into.lsp),
+        ("wake", into.wake),
+        ("goal", into.goal),
+    ):
+        value = data.get(key)
+        if isinstance(value, dict):
+            held.update(value)
+        elif value is False:
+            held["enabled"] = False
+            held["online"] = False
+        elif value is True:
+            held["enabled"] = True
 
 
 def settings_files(cwd: Path) -> list[Path]:
@@ -160,13 +258,23 @@ _WITHHELD_LABELS = {
     "providers": "provider settings",
     "mcpServers": "MCP servers",
     "env": "environment variables",
+    "docs": "the documentation address",
+    "webSearch": "web search settings",
+    "browser": "browser settings",
+    "memory": "memory settings",
+    "toolSearch": "tool search settings",
+    "advisor": "the advisor model",
+    "lsp": "language server settings",
+    "wake": "loop and schedule settings",
+    "goal": "goal settings",
+    "prices": "model prices",
 }
 
 
 def _trusted_folders() -> list[str]:
     try:
         data = json.loads((home() / TRUST_FILE).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError, RecursionError):  # unreadable, not UTF-8, or not JSON
         return []
     folders = data.get("folders") if isinstance(data, dict) else None
     return [f for f in folders if isinstance(f, str)] if isinstance(folders, list) else []
@@ -204,7 +312,7 @@ def _restricting_only(data: dict[str, Any], source: str, withheld: list[str]) ->
     permissions = data.get("permissions")
     if isinstance(permissions, dict):
         kept["permissions"] = {k: permissions[k] for k in _RESTRICTING if k in permissions}
-        allowed = _strings(permissions.get("allow"))
+        allowed = _rules(permissions, "allow", source, [])
         if allowed:
             withheld.append(f"{source}: {len(allowed)} allow rule(s)")
     for key, label in _WITHHELD_LABELS.items():

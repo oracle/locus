@@ -6,9 +6,18 @@
  * The text editor behind the composer, as pure functions over an immutable
  * state. The cursor is a UTF-16 offset that always sits on a unit boundary,
  * where a unit is a grapheme cluster (so emoji and combining marks move and
- * delete as one) or a whole paste chip.
+ * delete as one) or a whole chip: a large paste or an attached picture.
  */
 import { graphemeWidth, graphemes } from "../render/text";
+
+/** A picture attached to the message being written. */
+export interface EditorImage {
+  mimeType: string;
+  /** The picture, base64-encoded. */
+  data: string;
+  /** Its size before encoding. */
+  bytes: number;
+}
 
 export interface EditorState {
   text: string;
@@ -18,16 +27,27 @@ export interface EditorState {
   /** Contents of large pastes, shown in the text as chips. */
   pastes: Readonly<Record<number, string>>;
   nextPaste: number;
+  /** Attached pictures, shown in the text as `[Image #n]` chips. */
+  images: Readonly<Record<number, EditorImage>>;
+  nextImage: number;
   /** Column that vertical movement tries to keep. */
   goalColumn: number | null;
 }
 
-export const EMPTY_EDITOR: EditorState = { text: "", cursor: 0, kill: "", pastes: {}, nextPaste: 1, goalColumn: null };
+export const EMPTY_EDITOR: EditorState = { text: "", cursor: 0, kill: "", pastes: {}, nextPaste: 1, images: {}, nextImage: 1, goalColumn: null };
 
 export const PASTE_CHIP_CHARS = 2000;
 export const PASTE_CHIP_LINES = 30;
 
 const CHIP = /\[Pasted text #(\d+) \+(\d+) lines\]/g;
+/** A picture label; group 1 is its number. */
+const IMAGE_LABEL = /\[Image #(\d+)\]/g;
+/** Either chip: group 1 is a paste number, group 3 a picture number. */
+const ANY_CHIP = /\[Pasted text #(\d+) \+(\d+) lines\]|\[Image #(\d+)\]/g;
+
+export function imageLabel(id: number): string {
+  return `[Image #${id}]`;
+}
 
 export function editorFromText(text: string, base: EditorState = EMPTY_EDITOR): EditorState {
   return { ...base, text, cursor: text.length, goalColumn: null };
@@ -40,8 +60,29 @@ interface Unit {
   width: number;
 }
 
-/** Splits the text into editing units: paste chips first, grapheme clusters otherwise. */
-function unitsOf(state: Pick<EditorState, "text" | "pastes">): Unit[] {
+/** A chip in the text: a paste or a picture this editor holds. */
+export interface ChipSpan {
+  start: number;
+  end: number;
+  kind: "paste" | "image";
+  id: number;
+}
+
+/** Where the chips are. A label whose paste or picture is not held is plain text. */
+export function chipSpans(state: Pick<EditorState, "text" | "pastes" | "images">): ChipSpan[] {
+  const spans: ChipSpan[] = [];
+  ANY_CHIP.lastIndex = 0;
+  for (let match = ANY_CHIP.exec(state.text); match !== null; match = ANY_CHIP.exec(state.text)) {
+    const paste = match[1] !== undefined;
+    const id = Number(paste ? match[1] : match[3]);
+    if (!(id in (paste ? state.pastes : state.images))) continue;
+    spans.push({ start: match.index, end: match.index + match[0].length, kind: paste ? "paste" : "image", id });
+  }
+  return spans;
+}
+
+/** Splits the text into editing units: chips first, grapheme clusters otherwise. */
+function unitsOf(state: Pick<EditorState, "text" | "pastes" | "images">): Unit[] {
   const { text } = state;
   const units: Unit[] = [];
   const pushPlain = (from: number, to: number): void => {
@@ -53,12 +94,10 @@ function unitsOf(state: Pick<EditorState, "text" | "pastes">): Unit[] {
     }
   };
   let last = 0;
-  CHIP.lastIndex = 0;
-  for (let match = CHIP.exec(text); match !== null; match = CHIP.exec(text)) {
-    if (!(Number(match[1]) in state.pastes)) continue;
-    pushPlain(last, match.index);
-    units.push({ start: match.index, end: match.index + match[0].length, text: match[0], width: match[0].length });
-    last = match.index + match[0].length;
+  for (const span of chipSpans(state)) {
+    pushPlain(last, span.start);
+    units.push({ start: span.start, end: span.end, text: text.slice(span.start, span.end), width: span.end - span.start });
+    last = span.end;
   }
   pushPlain(last, text.length);
   return units;
@@ -123,6 +162,86 @@ export function pasteText(state: EditorState, text: string): EditorState {
 /** The text to send: every chip replaced by the paste it stands for. */
 export function expandPastes(state: Pick<EditorState, "text" | "pastes">): string {
   return state.text.replace(CHIP, (whole, id: string) => state.pastes[Number(id)] ?? whole);
+}
+
+/** The numbers of the picture labels written in `text`, in order, repeats included. */
+export function imageLabels(text: string): number[] {
+  return [...text.matchAll(IMAGE_LABEL)].map((match) => Number(match[1]));
+}
+
+/** How many pictures the text refers to and this editor holds. */
+export function attachedImages(state: Pick<EditorState, "text" | "pastes" | "images">): number {
+  return new Set(chipSpans(state).filter((span) => span.kind === "image").map((span) => span.id)).size;
+}
+
+/**
+ * Attaches a picture: its chip goes in at the cursor, set off from the words
+ * around it by a space. The number is one no label in the text carries, so a
+ * label left over from an earlier message never comes to mean this picture.
+ */
+export function insertImage(state: EditorState, image: EditorImage): EditorState {
+  const id = Math.max(state.nextImage, ...imageLabels(state.text).map((used) => used + 1));
+  const before = state.text[state.cursor - 1];
+  const lead = before !== undefined && !/\s/.test(before) ? " " : "";
+  const next = replaceRange(state, state.cursor, state.cursor, `${lead}${imageLabel(id)} `);
+  return { ...next, images: { ...state.images, [id]: image }, nextImage: id + 1 };
+}
+
+/** An editor holding `text` and the pictures its labels 1..n stand for. */
+export function editorWithImages(text: string, images: readonly EditorImage[], base: EditorState = EMPTY_EDITOR): EditorState {
+  const held: Record<number, EditorImage> = {};
+  images.forEach((image, index) => {
+    held[index + 1] = image;
+  });
+  return { ...editorFromText(text, base), images: held, nextImage: images.length + 1 };
+}
+
+/**
+ * The message to send: the text with every paste chip expanded, and the
+ * pictures it refers to. Pictures are numbered 1..n in the order their labels
+ * first appear, and picture k is the one `[Image #k]` stands for; a picture
+ * whose label was deleted is not sent. A label that stands for no picture is
+ * left as written, unless it would read as one of the pictures sent: then it
+ * says that nothing is attached to it.
+ */
+export function composeMessage(state: Pick<EditorState, "text" | "pastes" | "images">): { text: string; images: EditorImage[] } {
+  const images: EditorImage[] = [];
+  const numbers = new Map<number, number>();
+  // Text as written or pasted, and the pictures between: a label inside a
+  // paste is words, never a picture.
+  const parts: Array<string | number> = [];
+  let last = 0;
+  for (const span of chipSpans(state)) {
+    parts.push(state.text.slice(last, span.start));
+    last = span.end;
+    if (span.kind === "paste") {
+      parts.push(state.pastes[span.id]!);
+      continue;
+    }
+    let number = numbers.get(span.id);
+    if (number === undefined) {
+      images.push(state.images[span.id]!);
+      number = images.length;
+      numbers.set(span.id, number);
+    }
+    parts.push(number);
+  }
+  parts.push(state.text.slice(last));
+  const unattached = (text: string): string =>
+    text.replace(IMAGE_LABEL, (whole, id: string) => (Number(id) <= images.length ? `[Image #${id}: not attached]` : whole));
+  // Neighbouring text is read as one piece: a label is never missed for
+  // lying across two of them.
+  let text = "";
+  let run = "";
+  for (const part of parts) {
+    if (typeof part === "string") {
+      run += part;
+      continue;
+    }
+    text += unattached(run) + imageLabel(part);
+    run = "";
+  }
+  return { text: text + unattached(run), images };
 }
 
 export function moveLeft(state: EditorState): EditorState {
@@ -248,7 +367,7 @@ export interface Layout {
  * Wraps the text into visual rows of at most `width` cells, breaking after a
  * space where one exists, and locates the cursor.
  */
-export function layoutEditor(state: Pick<EditorState, "text" | "pastes" | "cursor">, width: number): Layout {
+export function layoutEditor(state: Pick<EditorState, "text" | "pastes" | "images" | "cursor">, width: number): Layout {
   const limit = Math.max(2, width);
   const units = unitsOf(state);
   const rows: VisualRow[] = [];

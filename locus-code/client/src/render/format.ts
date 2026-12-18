@@ -84,3 +84,18 @@ export function formatRelativeTime(iso: string | null, now: number): string {
 export function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
+
+/** The most characters of a command's output the client keeps for one row. */
+export const OUTPUT_LIMIT = 30_000;
+
+/**
+ * Cuts very long output in the middle, keeping its start and its end. The
+ * engine already bounds what it sends; this holds when one does not.
+ */
+export function capOutput(text: string, limit = OUTPUT_LIMIT): string {
+  if (text.length <= limit) return text;
+  const head = Math.ceil(limit / 2);
+  const tail = Math.floor(limit / 2);
+  const dropped = text.length - head - tail;
+  return `${text.slice(0, head)}\n… ${dropped.toLocaleString("en-US")} characters not shown …\n${text.slice(text.length - tail)}`;
+}

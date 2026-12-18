@@ -8,24 +8,31 @@
  * Whatever way the client leaves, the terminal is restored, the session is
  * closed and the engine process is terminated.
  */
+import { spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { createElement } from "react";
 import { render, type Instance } from "ink";
 import { EngineConnection } from "./acp/connection";
-import { nodeMessageStream, type Trace } from "./acp/stream";
+import { nodeMessageStream, withoutSecrets, type Trace } from "./acp/stream";
 import { Controller } from "./app/controller";
 import { parseArgs, USAGE, UsageError, type CliOptions } from "./args";
 import { createDebugLog, debugLogPath, historyPath, spawnEngine, type DebugLog, type EngineProcess } from "./engine";
 import { fileHistory } from "./input/history";
+import { createPictureSource } from "./input/pictures";
 import { ShellWordsError, splitCommandLine } from "./shellwords";
-import { App } from "./ui/App";
+import { App, type ReleaseTerminal } from "./ui/App";
 import { Interaction } from "./ui/interaction";
 import { VERSION } from "./version";
 
 const NAME = "locus-code";
 /** Upper bound for the whole shutdown; the engine is killed when it is reached. */
 const SHUTDOWN_LIMIT_MS = 5000;
+/**
+ * After asking to be stopped, how long before the client concludes that it
+ * was not: without job control the system discards the stop.
+ */
+const SUSPEND_FALLBACK_MS = 100;
 
 function fail(message: string): number {
   process.stderr.write(`${NAME}: ${message}\n`);
@@ -68,7 +75,7 @@ async function run(options: CliOptions, engineArgv: string[], cwd: string): Prom
   const log = options.debug ? createDebugLog(debugLogPath(process.pid)) : null;
   log?.write("client", `${NAME} ${VERSION} engine=${safeJson(engineArgv)} cwd=${cwd}`);
   silenceConsole(log);
-  const trace: Trace | undefined = log ? (direction, payload) => log.write(direction, safeJson(payload)) : undefined;
+  const trace: Trace | undefined = log ? withoutSecrets((direction, payload) => log.write(direction, safeJson(payload))) : undefined;
 
   const engine: EngineProcess = spawnEngine(engineArgv, cwd, log ? (line) => log.write("stderr", line) : undefined);
   const controller = new Controller({ cwd, clientVersion: VERSION });
@@ -92,8 +99,14 @@ async function run(options: CliOptions, engineArgv: string[], cwd: string): Prom
       finish(code);
     }, SHUTDOWN_LIMIT_MS);
     try {
+      // What is still running is closed where it stands, so the rows of a
+      // turn that is cut stay on the last screen; then the live area goes.
+      controller.settleForExit();
       interaction.close();
       if (instance) {
+        // The store tells the view on the next turn of the event loop.
+        await new Promise((r) => setImmediate(r));
+        await new Promise((r) => setImmediate(r));
         await Promise.race([instance.waitUntilRenderFlush(), new Promise((r) => setTimeout(r, 200))]).catch(() => {});
         instance.unmount();
       }
@@ -113,9 +126,63 @@ async function run(options: CliOptions, engineArgv: string[], cwd: string): Prom
     finish(code);
   };
 
+  // Suspending: Ctrl+Z, or SIGTSTP from outside. The terminal goes back to the
+  // shell in the state the shell expects, then the whole process group (the
+  // engine and what it runs included) is stopped, as the terminal would have
+  // done in line mode. SIGCONT (`fg`) takes the terminal again and redraws.
+  let releaseTerminal: ReleaseTerminal | null = null;
+  let held: { resume(): Promise<void> } | null = null;
+  let releasing = false;
+  let continued = false;
+  let takenBackAt = 0;
+  const onStopSignal = (): void => void suspend();
+
+  const takeBack = async (): Promise<void> => {
+    const handle = held;
+    if (!handle) return;
+    held = null;
+    takenBackAt = Date.now();
+    if (!process.listeners("SIGTSTP").includes(onStopSignal)) process.on("SIGTSTP", onStopSignal);
+    await handle.resume().catch(() => {});
+  };
+
+  const suspend = async (): Promise<void> => {
+    if (leaving || held || releasing || !releaseTerminal) return;
+    releasing = true;
+    try {
+      held = await releaseTerminal();
+    } catch {
+      return;
+    } finally {
+      releasing = false;
+    }
+    continued = false;
+    // With no listener the signal has its default action again: it stops the process.
+    process.removeListener("SIGTSTP", onStopSignal);
+    try {
+      process.kill(0, "SIGTSTP");
+    } catch {
+      // Not stopped: the terminal is taken back below.
+    }
+    // Execution goes on from here once the shell continues the process. If
+    // the stop was discarded (no shell with job control above the client),
+    // nothing will: take the terminal back and say so. The check runs after
+    // pending signals, so a real SIGCONT is seen first.
+    setTimeout(() => {
+      setImmediate(() => {
+        const discarded = !continued;
+        void takeBack().then(() => {
+          if (discarded && !leaving) interaction.hint("Cannot suspend here: no shell to return to");
+        });
+      });
+    }, SUSPEND_FALLBACK_MS);
+  };
+
   const interaction = new Interaction(controller, {
     history: fileHistory(historyPath(), cwd),
     onExit: () => void leave(crashed ? 1 : 0),
+    onSuspend: () => void suspend(),
+    pictures: createPictureSource(),
   });
 
   /** A failure the screen cannot recover from: leave and say why. */
@@ -146,6 +213,23 @@ async function run(options: CliOptions, engineArgv: string[], cwd: string): Prom
   ] as const) {
     process.on(signal, () => void leave(code));
   }
+  process.on("SIGTSTP", onStopSignal);
+  process.on("SIGCONT", () => {
+    continued = true;
+    if (leaving) return;
+    if (held) {
+      void takeBack();
+    } else if (releaseTerminal && Date.now() - takenBackAt > 1000) {
+      // Stopped and continued by other means (SIGSTOP): the shell had the
+      // terminal in between. Take it again, in raw mode, and redraw.
+      void releaseTerminal()
+        .then((handle) => handle.resume())
+        .catch(() => {});
+    }
+  });
+  // Node starts its inspector on SIGUSR1 and prints over the screen. The
+  // launcher switches that off where Node can; a listener does it everywhere.
+  process.on("SIGUSR1", () => {});
   process.on("exit", () => {
     engine.killNow();
     restoreTerminal();
@@ -158,7 +242,10 @@ async function run(options: CliOptions, engineArgv: string[], cwd: string): Prom
     log?.write("client", `unhandled rejection: ${reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)}`);
   });
 
-  instance = render(createElement(App, { controller, interaction }), {
+  const onTerminalControl = (release: ReleaseTerminal | null): void => {
+    releaseTerminal = release;
+  };
+  instance = render(createElement(App, { controller, interaction, onTerminalControl }), {
     exitOnCtrlC: false,
     patchConsole: false,
     maxFps: 30,
@@ -208,6 +295,7 @@ async function main(): Promise<number> {
     }
     throw error;
   }
+  atExit = options.atExit;
   if (options.help) {
     process.stdout.write(USAGE);
     return 0;
@@ -235,8 +323,26 @@ async function main(): Promise<number> {
   return run(options, engineArgv, cwd);
 }
 
+/** Runs the launcher's closing command on the restored terminal. Its result does not change the exit code. */
+function runAtExit(commandLine: string | null): void {
+  if (!commandLine) return;
+  try {
+    const argv = splitCommandLine(commandLine);
+    if (argv.length === 0) return;
+    restoreTerminal();
+    spawnSync(argv[0]!, argv.slice(1), { stdio: "inherit", timeout: 60_000 });
+  } catch {
+    // What it would have said is lost; the session itself ended well.
+  }
+}
+
+let atExit: string | null = null;
+
 main().then(
-  (code) => process.exit(code),
+  (code) => {
+    runAtExit(atExit);
+    process.exit(code);
+  },
   (error: unknown) => {
     restoreTerminal();
     process.stderr.write(`${NAME}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`);

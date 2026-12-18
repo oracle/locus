@@ -520,6 +520,34 @@ describe("prompt queue", () => {
     state = run(state, { type: "queue_shift" });
     expect(state.queue.map((entry) => entry.text)).toEqual(["ls"]);
   });
+
+  it("drops what was queued when the session it was meant for is left", () => {
+    const state = run(running(), { type: "queue_push", text: "for the old session", shell: false }, { type: "queue_push", text: "ls", shell: true });
+    expect(run(state, { type: "session_reset" }).queue).toEqual([]);
+  });
+});
+
+describe("leaving the client", () => {
+  it("closes a running turn where it stands: the tool row stays, marked interrupted", () => {
+    let state = run(running(), say("Half an answer"), call("c1"), callUpdate("c1", { status: "in_progress" }), { type: "queue_push", text: "later", shell: false });
+    expect(partition(state).live.length).toBeGreaterThan(0);
+    state = run(state, { type: "client_closing", now: 9000 });
+    expect(state.turn.running).toBe(false);
+    expect(state.queue).toEqual([]);
+    expect(state.items.every((item) => item.settled)).toBe(true);
+    expect(tool(state, "c1")).toMatchObject({ interrupted: true, settled: true });
+    // Everything is printed: nothing is left for the live area to take away.
+    expect(partition(state).live).toEqual([]);
+    expect(types(state)).toEqual(["banner", "user", "assistant", "tool"]);
+  });
+
+  it("closes a running ! command and the dialogs, and changes nothing else when idle", () => {
+    let state = run(opened(), { type: "shell_started", key: "sh1", command: "sleep 30" });
+    state = run(state, { type: "client_closing", now: 9000 });
+    expect(last(state)).toMatchObject({ type: "shell", running: false, settled: true, error: "Interrupted" });
+    const idle = run(opened(), say("Done."), { type: "prompt_finished", stopReason: "end_turn", error: null, now: 5000 });
+    expect(run(idle, { type: "client_closing", now: 9000 }).items).toEqual(idle.items);
+  });
 });
 
 describe("replay of a loaded session", () => {

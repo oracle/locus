@@ -88,25 +88,38 @@ export function expandTabs(text: string, tabWidth = 4): string {
   return out;
 }
 
+/** Shown in place of a carriage return inside a line of file content. */
+export const CR_MARK = "␍";
+
 /**
  * Makes untrusted text safe to print: escape sequences and control characters
- * are removed, carriage-return overwrites keep the last write of each line,
- * and tabs become spaces. Newlines are kept.
+ * are removed and tabs become spaces. Newlines are kept, and CRLF line ends
+ * read as newlines.
+ *
+ * A carriage return inside a line is handled as `carriageReturn` says.
+ * "overwrite" (the default) is what a terminal does with the output of a
+ * command: the last write of each line stays, as with a progress bar. "mark"
+ * is for the content of a file, where nothing was overwritten: the line stays
+ * whole and the carriage return shows as a visible mark.
  */
-export function sanitize(text: string): string {
+export function sanitize(text: string, carriageReturn: "overwrite" | "mark" = "overwrite"): string {
   let out = text.replace(ANSI_PATTERN, "");
   if (out.includes("\r")) {
-    out = out
-      .replace(/\r\n/g, "\n")
-      .split("\n")
-      .map((line) => {
-        const parts = line.split("\r");
-        for (let i = parts.length - 1; i >= 0; i -= 1) {
-          if (parts[i] !== "") return parts[i]!;
-        }
-        return "";
-      })
-      .join("\n");
+    out = out.replace(/\r\n/g, "\n");
+    if (carriageReturn === "mark") {
+      out = out.replace(/\r$/, "").replace(/\r/g, CR_MARK);
+    } else {
+      out = out
+        .split("\n")
+        .map((line) => {
+          const parts = line.split("\r");
+          for (let i = parts.length - 1; i >= 0; i -= 1) {
+            if (parts[i] !== "") return parts[i]!;
+          }
+          return "";
+        })
+        .join("\n");
+    }
   }
   out = out.replace(CONTROL_PATTERN, "");
   return expandTabs(out);

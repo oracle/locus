@@ -334,3 +334,84 @@ async def test_trust_puts_the_folders_settings_in_force(project: Path) -> None:
 async def make_default(project: Path, host: RecordingHost) -> Session:
     """A session that takes its mode from the settings, not from the caller."""
     return await Session.create(cwd=project, host=host, model="demo:coder")
+
+
+# What the model is told when an edit goes wrong, so it does not repeat it.
+
+
+def _raw(tool: str, **args: Any) -> list[dict[str, Any]]:
+    return say("json " + json.dumps({"tool": tool, "args": args}))
+
+
+async def test_a_rejected_patch_says_nothing_changed_and_what_to_do(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LOCUS_CODE_EDIT_TOOLS", "both")
+    (project / "old.py").write_text("X = 1\n", encoding="utf-8")
+    host = RecordingHost()
+    session = await Session.create(cwd=project, host=host, model="demo:coder", mode="auto")
+    # The second hunk line has no leading space, '-' or '+': the patch is malformed.
+    patch = (
+        "*** Begin Patch\n*** Delete File: old.py\n*** Update File: src/calc.py\n@@\n"
+        "-def add(a, b):\ndef added(a, b):\n*** End Patch"
+    )
+    try:
+        await session.prompt(_raw("apply_patch", input=patch))
+    finally:
+        await session.close()
+
+    (view,) = host.by_tool("apply_patch")
+    assert view.is_error, "a patch that was not applied is shown as a failure"
+    assert "Nothing was changed" in host.text
+    assert "edit, write or bash" in host.text
+    assert (project / "old.py").exists(), "the delete in the same patch did not happen either"
+
+
+async def test_emptying_a_file_is_answered_with_how_to_delete_it(project: Path) -> None:
+    host = RecordingHost()
+    session = await Session.create(cwd=project, host=host, model="demo:coder", mode="auto")
+    try:
+        await session.prompt(_raw("read", path="README.md"))
+        await session.prompt(_raw("write", path="README.md", content=""))
+    finally:
+        await session.close()
+
+    assert (project / "README.md").read_text(encoding="utf-8") == ""
+    assert "is now empty but still exists" in host.text
+    assert "`rm`" in host.text
+
+
+async def test_an_ordinary_edit_carries_no_note(project: Path) -> None:
+    host = RecordingHost()
+    session = await Session.create(cwd=project, host=host, model="demo:coder", mode="auto")
+    try:
+        await session.prompt(_raw("read", path="README.md"))
+        await session.prompt(_raw("write", path="README.md", content="# New\n"))
+    finally:
+        await session.close()
+
+    assert "still exists" not in host.text
+
+
+async def test_a_patch_model_is_offered_both_ways_of_editing(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from locus_code.engine.session import _edit_tools
+
+    monkeypatch.delenv("LOCUS_CODE_EDIT_TOOLS", raising=False)
+    patching = _edit_tools("apply_patch")
+    replacing = _edit_tools("str_replace")
+
+    assert {"apply_patch", "edit", "multi_edit", "write"} <= set(patching)
+    assert "apply_patch" not in replacing
+    assert {"edit", "multi_edit", "write"} <= set(replacing)
+
+
+def test_a_model_without_a_profile_gets_a_window_to_plan_with() -> None:
+    from locus_code.engine import models
+
+    unknown = models.ModelInfo("oci:some.new-model", "oci", None, None, "str_replace", False)
+    known = models.ModelInfo("oci:openai.gpt-4.1", "oci", 1_000_000, 32_768, "apply_patch", False)
+
+    assert models.working_window(unknown) == models.ASSUMED_WINDOW
+    assert models.working_window(known) == 1_000_000

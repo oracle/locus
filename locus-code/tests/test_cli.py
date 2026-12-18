@@ -13,13 +13,18 @@ import sys
 from pathlib import Path
 
 from conftest import SRC
+from locus_code import cli
 
 
 def run(
     home: Path, cwd: Path, *args: str, stdin: str | None = None
 ) -> subprocess.CompletedProcess[str]:
     env = dict(
-        os.environ, LOCUS_CODE_HOME=str(home), LOCUS_CODE_DEMO_DELAY="0", PYTHONPATH=str(SRC)
+        os.environ,
+        LOCUS_CODE_HOME=str(home),
+        LOCUS_CODE_DEMO_DELAY="0",
+        LOCUS_CODE_OFFLINE="1",
+        PYTHONPATH=str(SRC),
     )
     env.pop("LOCUS_CODE_MODEL", None)
     return subprocess.run(
@@ -173,3 +178,12 @@ def test_version(home: Path, project: Path) -> None:
 
     assert done.returncode == 0
     assert done.stdout.strip().startswith("locus-code 0.")
+
+
+def test_the_debugger_signal_is_turned_off_where_node_can() -> None:
+    assert cli.node_flags(None) == []
+    assert cli.node_flags((22, 13)) == []
+    assert cli.node_flags((22, 14)) == ["--disable-sigusr1"]
+    assert cli.node_flags((23, 6)) == []
+    assert cli.node_flags((23, 7)) == ["--disable-sigusr1"]
+    assert cli.node_flags((24, 0)) == ["--disable-sigusr1"]

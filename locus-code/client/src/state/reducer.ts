@@ -19,6 +19,7 @@ import type {
   ModeInfo,
   PermissionRequest,
   PlanEntry,
+  PromptImage,
   QuestionRequest,
   Severity,
   ThinkingItem,
@@ -29,8 +30,9 @@ import type {
 } from "./types";
 
 export type Action =
-  | { type: "agent_info"; name: string; version: string; engine: string; sdk: string }
+  | { type: "agent_info"; name: string; version: string; engine: string; sdk: string; image?: boolean }
   | { type: "session_reset" }
+  | { type: "client_closing"; now: number }
   | { type: "replay_started" }
   | { type: "session_opened"; sessionId: string; modes: unknown; configOptions: unknown; meta: unknown; resumed: boolean; now: number }
   | { type: "session_update"; update: unknown; now: number }
@@ -42,7 +44,7 @@ export type Action =
   | { type: "permission_resolved"; id: string; feedback?: string; now?: number }
   | { type: "question_requested"; request: QuestionRequest }
   | { type: "question_resolved"; id: string }
-  | { type: "queue_push"; text: string; shell: boolean }
+  | { type: "queue_push"; text: string; shell: boolean; images?: PromptImage[] }
   | { type: "queue_shift" }
   | { type: "queue_pop" }
   | { type: "mode_changed"; modeId: string }
@@ -63,7 +65,7 @@ export function initialState(init: { cwd: string; clientVersion: string }): AppS
     phase: "starting",
     cwd: init.cwd,
     clientVersion: init.clientVersion,
-    agent: { name: "", version: "", engine: "", sdk: "" },
+    agent: { name: "", version: "", engine: "", sdk: "", image: null },
     session: { id: null, title: "", modes: [], modeId: "default", configOptions: [], status: {} },
     items: [],
     nextId: 1,
@@ -515,7 +517,7 @@ function endTurn(state: AppState, now: number, extra: (id: string) => Item | nul
 export function reduce(state: AppState, action: Action): AppState {
   switch (action.type) {
     case "agent_info":
-      return { ...state, agent: { name: action.name, version: action.version, engine: action.engine, sdk: action.sdk } };
+      return { ...state, agent: { name: action.name, version: action.version, engine: action.engine, sdk: action.sdk, image: action.image ?? null } };
 
     case "session_reset":
       return {
@@ -527,9 +529,20 @@ export function reduce(state: AppState, action: Action): AppState {
         usage: EMPTY_USAGE,
         permissions: [],
         questions: [],
+        // What was queued was meant for the session that is gone.
+        queue: [],
         replaying: false,
         epoch: state.epoch + 1,
       };
+
+    case "client_closing": {
+      // The client is leaving: what is still open is closed where it stands,
+      // so the last screen keeps the rows of the turn that was cut, marked
+      // as interrupted.
+      const closed = state.turn.running ? endTurn(state, action.now, () => null) : { ...state, items: settleAll(state.items, action.now) };
+      const items = closed.items.map((item): Item => (item.type === "shell" && item.running ? { ...item, running: false, settled: true, error: "Interrupted" } : item));
+      return { ...closed, items, queue: [], permissions: [], questions: [] };
+    }
 
     case "replay_started":
       return { ...state, replaying: true };
@@ -616,7 +629,7 @@ export function reduce(state: AppState, action: Action): AppState {
 
     case "queue_push": {
       const [id, next] = nextId(state);
-      return { ...next, queue: [...next.queue, { id, text: action.text, shell: action.shell }] };
+      return { ...next, queue: [...next.queue, { id, text: action.text, shell: action.shell, images: action.images ?? [] }] };
     }
     case "queue_shift":
       return { ...state, queue: state.queue.slice(1) };

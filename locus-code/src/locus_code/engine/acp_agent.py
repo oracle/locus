@@ -13,7 +13,10 @@ it turns protocol requests into session calls and what a session reports into
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import json
 import logging
+import signal
 from importlib import metadata
 from pathlib import Path
 from typing import Any, cast
@@ -26,7 +29,12 @@ from locus_code import __version__
 from locus_code.engine import models
 from locus_code.engine.session import Session
 from locus_code.engine.settings import load_settings
-from locus_code.engine.store import SessionStore, find_session, list_sessions
+from locus_code.engine.store import (
+    SessionStore,
+    find_session,
+    list_sessions,
+    valid_session_id,
+)
 from locus_code.engine.views import (
     MODES,
     CommandInfo,
@@ -38,6 +46,11 @@ from locus_code.engine.views import (
     ToolView,
     UsageView,
 )
+
+#: Sessions in one answer to ``session/list``; the rest follow by cursor.
+LIST_PAGE = 200
+#: The longest line read from standard input, as the protocol library sets it.
+STDIO_LIMIT_BYTES = 50 * 1024 * 1024
 
 log = logging.getLogger("locus_code.acp")
 
@@ -89,12 +102,28 @@ class AcpHost:
     """A session's host on an ACP connection."""
 
     can_approve = True
+    #: A person stays with the session between turns: work may go on in the
+    #: background, and what it reports reaches them.
+    interactive = True
 
-    def __init__(self, conn: Any, session_id: str, *, can_ask: bool, owner: LocusCodeAgent) -> None:
+    def __init__(
+        self,
+        conn: Any,
+        session_id: str,
+        *,
+        can_ask: bool,
+        owner: LocusCodeAgent,
+        can_secret: bool = False,
+        can_wake: bool = False,
+    ) -> None:
         self._conn = conn
         self._id = session_id
         self._owner = owner
         self.can_ask = can_ask
+        #: The client hides what is typed in answer to a secret question.
+        self.can_secret = can_ask and can_secret
+        #: The client starts a turn when it is sent a wake.
+        self.can_wake = can_wake
         #: Held back while a saved conversation is replayed during ``session/load``.
         self.quiet = False
 
@@ -262,7 +291,7 @@ class AcpHost:
             option = None
         return PermissionReply(option=option, feedback=feedback)
 
-    async def ask(self, tool_call_id: str, questions: list[Question]) -> dict[str, str] | None:
+    async def ask(self, tool_call_id: str, questions: list[Question]) -> list[str] | None:
         try:
             result = await self._conn.ext_method(
                 "locus/ask_user",
@@ -278,9 +307,24 @@ class AcpHost:
         if not isinstance(result, dict) or result.get("cancelled"):
             return None
         answers = result.get("answers")
-        if not isinstance(answers, dict):
+        if isinstance(answers, list):
+            given = [str(answer) for answer in answers]
+        elif isinstance(answers, dict):
+            # The earlier form, keyed by the question's text: two questions
+            # with the same text could not both be answered in it.
+            given = [str(answers.get(q.question, "")) for q in questions]
+        else:
             return None
-        return {str(k): str(v) for k, v in answers.items()}
+        return (given + [""] * len(questions))[: len(questions)]
+
+    async def wake(self, wake_id: str, title: str, *, withdrawn: bool = False) -> None:
+        params: dict[str, Any] = {"sessionId": self._id, "wakeId": wake_id, "title": title}
+        if withdrawn:
+            params["withdrawn"] = True
+        try:
+            await self._conn.ext_notification("locus/wake", params)
+        except Exception:
+            log.debug("wake not delivered", exc_info=True)
 
 
 def mode_state(session: Session) -> s.SessionModeState:
@@ -324,10 +368,17 @@ def _block(block: Any) -> dict[str, Any] | None:
         resource = block.resource
         text = getattr(resource, "text", None)
         if text is None:
+            blob = getattr(resource, "blob", None)
+            kind = str(getattr(resource, "mime_type", "") or "")
+            if blob and kind.startswith("image/"):
+                return {"type": "image", "data": blob}
             return None
         uri = str(getattr(resource, "uri", "") or "")
         name = unquote(urlparse(uri).path) if uri.startswith("file://") else uri
         return {"type": "embedded", "name": name or "attachment", "text": text}
+    if kind == "image":
+        # The type the sender names is not passed on: the bytes say what they are.
+        return {"type": "image", "data": block.data}
     return None
 
 
@@ -339,6 +390,8 @@ class LocusCodeAgent:
         self._default_mode = mode
         self._conn: Any = None
         self._can_ask = False
+        self._can_secret = False
+        self._can_wake = False
         self.sessions: dict[str, Session] = {}
         self._hosts: dict[str, AcpHost] = {}
 
@@ -357,12 +410,14 @@ class LocusCodeAgent:
         meta = getattr(client_capabilities, "field_meta", None) or {}
         locus = meta.get("locus") if isinstance(meta, dict) else None
         self._can_ask = bool(isinstance(locus, dict) and locus.get("askUser"))
+        self._can_secret = bool(isinstance(locus, dict) and locus.get("secretInput"))
+        self._can_wake = bool(isinstance(locus, dict) and locus.get("wake"))
         return s.InitializeResponse(
             protocol_version=PROTOCOL_VERSION,
             agent_info=s.Implementation(name="locus-code", title="Locus Code", version=__version__),
             agent_capabilities=s.AgentCapabilities(
                 load_session=True,
-                prompt_capabilities=s.PromptCapabilities(image=False, embedded_context=True),
+                prompt_capabilities=s.PromptCapabilities(image=True, embedded_context=True),
                 session_capabilities=s.SessionCapabilities(
                     list=s.SessionListCapabilities(),
                     resume=s.SessionResumeCapabilities(),
@@ -383,12 +438,20 @@ class LocusCodeAgent:
         model = self._default_model
         mode = self._default_mode
         if isinstance(locus, dict):
-            model = locus.get("model") or model
-            mode = locus.get("mode") or mode
+            asked_model, asked_mode = locus.get("model"), locus.get("mode")
+            model = asked_model if isinstance(asked_model, str) and asked_model else model
+            mode = asked_mode if isinstance(asked_mode, str) and asked_mode else mode
         return model, mode
 
     def _attach(self, session_id: str) -> AcpHost:
-        host = AcpHost(self._conn, session_id, can_ask=self._can_ask, owner=self)
+        host = AcpHost(
+            self._conn,
+            session_id,
+            can_ask=self._can_ask,
+            owner=self,
+            can_secret=self._can_secret,
+            can_wake=self._can_wake,
+        )
         self._hosts[session_id] = host
         return host
 
@@ -412,11 +475,23 @@ class LocusCodeAgent:
         model, mode = self._requested(kwargs)
         # The session id is not known until the session exists, so the host is
         # made first with a placeholder and told its id afterwards.
-        host = AcpHost(self._conn, "", can_ask=self._can_ask, owner=self)
+        host = AcpHost(
+            self._conn,
+            "",
+            can_ask=self._can_ask,
+            owner=self,
+            can_secret=self._can_secret,
+            can_wake=self._can_wake,
+        )
+        folder = Path(cwd)
+        if not folder.is_dir():
+            raise acp.RequestError.invalid_params({"message": f"cwd is not a directory: {cwd}"})
         try:
-            session = await Session.create(cwd=Path(cwd), host=host, model=model, mode=mode)
+            session = await Session.create(cwd=folder, host=host, model=model, mode=mode)
         except models.ModelError as exc:
             raise acp.RequestError.invalid_params({"message": str(exc)}) from exc
+        except OSError as exc:
+            raise acp.RequestError.invalid_params({"message": _os_error(exc)}) from exc
         host._id = session.id
         self._hosts[session.id] = host
         self.sessions[session.id] = session
@@ -432,6 +507,8 @@ class LocusCodeAgent:
         existing = self.sessions.get(session_id)
         if existing is not None:
             return existing
+        if not valid_session_id(session_id):
+            raise acp.RequestError.resource_not_found("session")
         store = SessionStore(Path(cwd).resolve(), session_id)
         if not store.exists():
             found = find_session(session_id)
@@ -454,6 +531,8 @@ class LocusCodeAgent:
             raise acp.RequestError.invalid_params({"message": str(exc)}) from exc
         except LookupError as exc:
             raise acp.RequestError.resource_not_found(f"session:{session_id}") from exc
+        except OSError as exc:
+            raise acp.RequestError.invalid_params({"message": _os_error(exc)}) from exc
         self.sessions[session.id] = session
         return session
 
@@ -482,6 +561,12 @@ class LocusCodeAgent:
         self, cwd: str | None = None, cursor: str | None = None, **kwargs: Any
     ) -> s.ListSessionsResponse:
         saved = list_sessions(Path(cwd) if cwd else None)
+        try:
+            start = max(0, int(cursor)) if cursor else 0
+        except ValueError:
+            start = 0
+        page = saved[start : start + LIST_PAGE]
+        more = start + LIST_PAGE < len(saved)
         return s.ListSessionsResponse(
             sessions=[
                 s.SessionInfo(
@@ -491,8 +576,9 @@ class LocusCodeAgent:
                     updated_at=m.updated_at,
                     field_meta={"locus": {"model": m.model, "turns": m.turns}},
                 )
-                for m in saved[:200]
-            ]
+                for m in page
+            ],
+            next_cursor=str(start + LIST_PAGE) if more else None,
         )
 
     async def close_session(self, session_id: str, **kwargs: Any) -> s.CloseSessionResponse:
@@ -529,8 +615,15 @@ class LocusCodeAgent:
     async def prompt(self, session_id: str, prompt: list[Any], **kwargs: Any) -> s.PromptResponse:
         session = self._session(session_id)
         blocks = [b for b in (_block(block) for block in prompt) if b is not None]
+        # A prompt that names a wake is the client starting the turn the engine
+        # asked for: what it runs is the engine's, not what the request carries.
+        asked = kwargs.get("locus")
+        wake_id = asked.get("wake") if isinstance(asked, dict) else None
         try:
-            result = await session.prompt(blocks)
+            if isinstance(wake_id, str) and wake_id:
+                result = await session.wake(wake_id)
+            else:
+                result = await session.prompt(blocks)
         except RuntimeError as exc:
             raise acp.RequestError.invalid_request({"message": str(exc)}) from exc
         meta = {"locus": {"error": result.error}} if result.error else None
@@ -561,7 +654,8 @@ class LocusCodeAgent:
             return session.status()
         if name == "files":
             query = str(params.get("query", ""))
-            limit = int(params.get("limit", 20) or 20)
+            asked = params.get("limit", 20)
+            limit = asked if isinstance(asked, int) and not isinstance(asked, bool) else 20
             return {"files": await asyncio.to_thread(session.files, query, limit)}
         if name == "shell":
             command = str(params.get("command", "")).strip()
@@ -586,15 +680,101 @@ class LocusCodeAgent:
         self.sessions.clear()
 
 
-async def serve(*, model: str | None = None, mode: str | None = None) -> None:
-    """Run the engine on this process's standard input and output."""
+def _os_error(exc: OSError) -> str:
+    """An operating-system error as one line a person can act on."""
+    where = f" ({exc.filename})" if exc.filename else ""
+    return f"{exc.strerror or exc}{where}"
+
+
+def checked_line(line: bytes) -> bytes:
+    """``line`` as the protocol library can safely read it.
+
+    Two kinds of line stop the library's reader, and with it the engine: one
+    Python's JSON reader gives up on in a way that is not a syntax error (a
+    number thousands of digits long, nesting thousands deep), and a response
+    whose ``error`` is not an object. The first becomes a line that is plainly
+    malformed, which is answered with a parse error; the second gets the
+    object it should have had.
+    """
+    if not line.strip():
+        return line
+    try:
+        message = json.loads(line)
+    except json.JSONDecodeError:
+        return line  # the library answers these itself
+    except (ValueError, RecursionError):
+        return b"{\n"
+    if (
+        isinstance(message, dict)
+        and "method" not in message
+        and "error" in message
+        and not isinstance(message["error"], dict)
+    ):
+        message["error"] = {"code": -32603, "message": str(message["error"])[:500]}
+        return json.dumps(message).encode("utf-8") + b"\n"
+    return line
+
+
+def _check_lines(reader: asyncio.StreamReader) -> asyncio.StreamReader:
+    """Pass each complete line ``reader`` hands out through :func:`checked_line`.
+
+    The protocol library accepts only a real stream reader, so the reader
+    itself is kept and its line read is the one thing replaced.
+    """
+    plain = reader.readuntil
+
+    async def readuntil(separator: bytes = b"\n") -> bytes:
+        return checked_line(await plain(separator))
+
+    reader.readuntil = readuntil  # type: ignore[method-assign,assignment]
+    return reader
+
+
+async def serve(*, model: str | None = None, mode: str | None = None) -> int:
+    """Run the engine on this process's standard input and output.
+
+    Returns the exit code: 0 when the client closed the connection, 128 plus
+    the signal number when a signal ended it.
+    """
+    from acp.stdio import stdio_streams
+
     models.ensure_demo_provider()
     agent = LocusCodeAgent(model=model, mode=mode)
+    loop = asyncio.get_running_loop()
+    serving = asyncio.current_task()
+    ended_by: list[int] = []
+
+    def on_signal(signum: int) -> None:
+        # The commands first, and now: the loop may never get to shutdown().
+        ended_by.append(signum)
+        for session in list(agent.sessions.values()):
+            with contextlib.suppress(Exception):
+                session.backend.interrupt()
+                session.backend._stop()
+        if serving is not None:
+            serving.cancel()
+
+    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        with contextlib.suppress(NotImplementedError, ValueError, RuntimeError):
+            loop.add_signal_handler(signum, on_signal, signum)
+
+    reader, writer = await stdio_streams(limit=STDIO_LIMIT_BYTES)
     try:
-        # The router finds the protocol's methods on the object by name.
-        await acp.run_agent(cast("Any", agent), use_unstable_protocol=True)
+        # The router finds the protocol's methods on the object by name. The
+        # library names its streams from the client's side: it writes to
+        # "input" and reads from "output".
+        await acp.run_agent(
+            cast("Any", agent),
+            input_stream=writer,
+            output_stream=_check_lines(reader),
+            use_unstable_protocol=True,
+        )
+    except asyncio.CancelledError:
+        if not ended_by:
+            raise
     finally:
         await agent.shutdown()
+    return 128 + ended_by[0] if ended_by else 0
 
 
 # Kept importable for hosts that want settings without a session.

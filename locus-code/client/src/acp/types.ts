@@ -24,6 +24,10 @@ export interface StatusObject {
   mode?: string;
   cwd?: string;
   branch?: string;
+  /** Set when the session works in a git worktree: its name and the repository it belongs to. */
+  worktree?: string;
+  /** Set while the session has a goal: the goal and where it stands. */
+  goal?: string;
   workspace?: string;
   contextUsed?: number;
   contextSize?: number;
@@ -35,8 +39,20 @@ export interface StatusObject {
   title?: string;
   sessionId?: string;
   engine?: string;
+  /** Whether the current model can see pictures. */
+  vision?: boolean;
   /** What the engine could not load from the settings. It also sends each as a notice. */
   problems?: string[];
+  /** The model providers this machine can reach, and how. */
+  signedIn?: SignedIn[];
+}
+
+export interface SignedIn {
+  name: string;
+  label: string;
+  /** `stored`, `environment`, `settings` or `oci config`. */
+  source: string;
+  detail: string;
 }
 
 export interface FilesResult {
@@ -74,6 +90,12 @@ export interface AskQuestion {
   header: string;
   multiSelect: boolean;
   options: AskOption[];
+  /**
+   * What is typed in answer is a secret (an API key): it is shown as dots, and
+   * it is kept out of the debug log. The engine asks one only of a client that
+   * declared `secretInput`.
+   */
+  secret?: boolean;
 }
 
 export interface AskUserParams {
@@ -82,7 +104,11 @@ export interface AskUserParams {
   questions: AskQuestion[];
 }
 
-export type AskUserResult = { answers: Record<string, string> } | { cancelled: true };
+/**
+ * The answer to `_locus/ask_user`: one string per question, in the order the
+ * questions were asked (several choices of a multi-select joined with ", ").
+ */
+export type AskUserResult = { answers: string[] } | { cancelled: true };
 
 export interface SessionSummary {
   sessionId: string;
@@ -146,12 +172,22 @@ export function parseStatus(value: unknown): StatusObject {
   text("mode");
   text("cwd");
   text("branch");
+  text("worktree");
+  text("goal");
   text("workspace");
   text("title");
   text("sessionId");
   text("engine");
+  if (typeof value["vision"] === "boolean") status.vision = value["vision"];
   if (Array.isArray(value["problems"])) status.problems = value["problems"].filter((t): t is string => typeof t === "string");
   if (Array.isArray(value["skills"])) status.skills = value["skills"].filter((t): t is string => typeof t === "string");
+  if (Array.isArray(value["signedIn"])) {
+    status.signedIn = value["signedIn"].flatMap((row): SignedIn[] => {
+      if (!isRecord(row)) return [];
+      const name = str(row["name"]);
+      return name ? [{ name, label: str(row["label"]) ?? name, source: str(row["source"]) ?? "", detail: str(row["detail"]) ?? "" }] : [];
+    });
+  }
   const number = (key: "contextUsed" | "contextSize" | "costUsd"): void => {
     const v = num(value[key]);
     if (v !== undefined) status[key] = v;

@@ -42,11 +42,32 @@ def skill_dirs(cwd: Path) -> list[Path]:
     return [home() / "skills", cwd / ".agents" / "skills", cwd / ".locus" / "skills"]
 
 
-def load_skills(cwd: Path, problems: list[str]) -> list[Any]:
-    """Every skill for a project. A closer directory wins on a repeated name."""
+def builtin_skills(problems: list[str]) -> list[Any]:
+    """The skills that come with the SDK: today its own guide, ``locus``.
+
+    The guide is the one the installed ``locus-sdk`` ships, so what the agent
+    reads about the SDK always matches the version it runs on.
+    """
     from locus.skills import Skill
 
-    found: dict[str, Any] = {}
+    try:
+        from locus.codex import skill_source
+
+        return [Skill.from_file(skill_source())]
+    except Exception as exc:
+        problems.append(f"the built-in locus skill did not load: {exc}")
+        return []
+
+
+def load_skills(cwd: Path, problems: list[str]) -> list[Any]:
+    """Every skill for a project. A closer directory wins on a repeated name.
+
+    The built-in skills come first, so a person's or a project's own skill of
+    the same name replaces them.
+    """
+    from locus.skills import Skill
+
+    found: dict[str, Any] = {skill.name: skill for skill in builtin_skills(problems)}
     for directory in skill_dirs(cwd):
         if not directory.is_dir():
             continue
@@ -56,6 +77,36 @@ def load_skills(cwd: Path, problems: list[str]) -> list[Any]:
         except Exception as exc:
             problems.append(f"skills in {directory}: {exc}")
     return list(found.values())
+
+
+def skills_plugin(skills: list[Any], *, uses_locus: bool) -> Any:
+    """The SDK's skills plugin for a session: a catalog, and the guide when it applies.
+
+    The model sees the catalog and loads a skill itself. The ``locus`` guide is
+    not left to that choice: it is in force for a turn that names Locus, and
+    for every turn in a project built on the SDK.
+    """
+    from locus.skills import SkillsPlugin
+
+    from locus_code.engine.knowledge import about_locus
+
+    has_guide = any(str(skill.name) == "locus" for skill in skills)
+
+    def route(text: str, run: Any) -> list[str]:
+        return ["locus"] if has_guide and (uses_locus or about_locus(text)) else []
+
+    # After the prompt: what was already sent stays the same from turn to
+    # turn, so a provider's cache keeps serving it when the guide comes and goes.
+    # After the system prompt, not after the person's message: what the model
+    # reads last is the request and the engine's notes on it (plan mode, an
+    # interruption), and a list of skills placed after those draws it away.
+    return SkillsPlugin(skills, catalog=True, router=route, placement="after_system")
+
+
+#: Hook events the settings may name that nothing fires yet. Saying so beats a
+#: hook that is accepted and silently never runs. ``PreCompact`` runs before
+#: ``/compact``; the compaction the agent does by itself mid-turn has no hook.
+NOT_RUN = ("SubagentStop", "Notification")
 
 
 def build_hooks(
@@ -79,6 +130,9 @@ def build_hooks(
         problems.append(f"hooks: {exc}")
         return []
     problems.extend(f"hooks: {problem}" for problem in config.problems)
+    for event in NOT_RUN:
+        if config.has(event):
+            problems.append(f"hooks: {event} hooks are not run in this version")
     return [
         ExternalHooks(
             config,
@@ -150,6 +204,29 @@ async def connect_mcp(
             )
             tools.append(gate.guard(named, kind=KIND_MCP, asset=_subject))
     return tools, clients
+
+
+#: MCP tools beyond this many are loaded on demand instead of all at once.
+EAGER_MCP_TOOLS = 12
+
+
+def on_demand(settings: Settings, tools: list[Tool]) -> list[Tool]:
+    """``tools`` as the agent gets them: all at once, or found through ``tool_search``.
+
+    Every tool's description is sent with every request. A few servers can
+    bring a hundred tools, most of them never used in a session: past a
+    count they are held back, and the SDK's ``tool_search`` loads the ones a
+    task needs. Only what the model is shown changes: a tool found this way
+    is gated like any other.
+    """
+    choice = settings.tool_search.get("enabled")
+    if choice is False or not tools:
+        return tools
+    above = settings.tool_search.get("above", EAGER_MCP_TOOLS)
+    limit = above if isinstance(above, int) and not isinstance(above, bool) else EAGER_MCP_TOOLS
+    if choice is not True and len(tools) <= limit:
+        return tools
+    return [tool.model_copy(update={"deferred": True}) for tool in tools]
 
 
 async def close_mcp(clients: list[Any]) -> None:

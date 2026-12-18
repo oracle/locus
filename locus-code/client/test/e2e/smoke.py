@@ -41,6 +41,27 @@ REPO = CLIENT.parent
 CLI = CLIENT / "dist" / "cli.js"
 MOCK = CLIENT / "dist-test" / "mock-engine.js"
 
+# The first row of the Locus mark in the banner (see src/render/mark.ts).
+MARK_TOP = "⣠⠞⠳⣄"
+# The banner shows the mark from this size up; under it the banner is compact.
+MARK_MIN = (60, 16)
+
+# A shell with job control on the pseudo-terminal, to suspend the client from.
+JOB_CONTROL_SHELL = (
+    "import fcntl, os, termios\n"
+    "fcntl.ioctl(0, termios.TIOCSCTTY, 0)\n"
+    "os.execv('/bin/bash', ['bash', '--norc', '--noprofile', '-i'])\n"
+)
+SHELL_PROMPT = "SHELL$"
+
+# A 1x1 PNG, and the marks a terminal puts around pasted text.
+PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000"
+    "000d4944415478da6338ee66f21f00055a024126902e400000000049454e44ae426082"
+)
+PASTE_START = "\x1b[200~"
+PASTE_END = "\x1b[201~"
+
 CALC = """def add(a, b):
     return a + b
 
@@ -57,6 +78,13 @@ class Stop(Exception):
 def command_of(pid: int) -> str:
     return subprocess.run(
         ["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, check=False
+    ).stdout.strip()
+
+
+def state_of(pid: int) -> str:
+    """The process state letters of `ps` (T: stopped)."""
+    return subprocess.run(
+        ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False
     ).stdout.strip()
 
 
@@ -89,10 +117,12 @@ class Run:
         debug: bool,
         argv: list[str] | None = None,
         root: Path | None = None,
+        shell: bool = False,
     ) -> None:
         self.label = label
         self.columns = columns
         self.rows = rows
+        self.colour = colour
         self.show_frames = frames
         self.failures: list[str] = []
         self.passed = 0
@@ -136,6 +166,12 @@ class Run:
             *(argv or []),
         ]
         self.debug = debug
+        # Under a shell the client is started by typing this line at its prompt.
+        self.client_command = shlex.join(command)
+        if shell:
+            env["PS1"] = f"{SHELL_PROMPT} "
+            env["BASH_SILENCE_DEPRECATION_WARNING"] = "1"
+            command = [sys.executable, "-c", JOB_CONTROL_SHELL]
         self.term = Terminal(command, columns, rows, env=env, cwd=str(self.workspace))
 
     # Checks --------------------------------------------------------------------
@@ -173,6 +209,15 @@ class Run:
         return self.check(
             needle not in self.text(where), f"did not expect {needle!r} on the {where}"
         )
+
+    def banner(self) -> None:
+        """The banner carries the Locus mark on a terminal large enough for it."""
+        if self.columns >= MARK_MIN[0] and self.rows >= MARK_MIN[1]:
+            self.see(f"│ {' ' * 4}{MARK_TOP}{' ' * 4}  Locus Code  v")
+            self.absent("● Locus Code  v")
+        else:
+            self.see("│ ● Locus Code  v")
+            self.absent(MARK_TOP)
 
     def idle(self, timeout: float = 30.0) -> None:
         """Waits until the turn is over: no working line and no dialog."""
@@ -241,6 +286,11 @@ class Run:
         )
         longest = max((len(line) for line in term.screen.transcript().split("\n")), default=0)
         self.check(longest <= self.columns, f"the longest line has {longest} characters")
+        if not self.colour:
+            styled = re.findall(r"\x1b\[[0-9;]*m", term.raw)
+            self.check(
+                not styled, f"NO_COLOR: no colour or style sequence is written, got {styled[:3]}"
+            )
 
     def successor(self, argv: list[str]) -> Run:
         """A second client on the same home and workspace, after this one has exited."""
@@ -286,6 +336,7 @@ def mock_flow(run: Run) -> None:
     run.see("Locus Code")
     run.see("~/project")
     run.see("model oci:openai.gpt-4.1")
+    run.banner()
     run.frame("banner")
 
     run.step("streamed answer")
@@ -389,6 +440,164 @@ def mock_signal_flow(run: Run) -> None:
     run.finish(engine_tree, 143)
 
 
+def mock_fixes_flow(run: Run) -> None:
+    """Defects found by driving the terminal: each one stays fixed."""
+    term = run.term
+    run.step("banner")
+    run.wait("/help for commands")
+
+    run.step("!command written in one chunk is a shell command")
+    term.send("!echo batched\r")
+    run.wait("! echo batched", where="transcript")
+    run.wait("ran: echo batched", where="transcript")
+    run.absent("> !echo batched", "transcript")
+    run.idle()
+
+    run.step("a picture file dragged into the terminal is sent as a picture")
+    shot = run.workspace / "shot of the bug.png"
+    shot.write_bytes(PNG)
+    # What a terminal types for a dragged file: its path, spaces escaped, as a paste.
+    term.send(PASTE_START + str(shot).replace(" ", "\\ ") + " " + PASTE_END)
+    run.wait("[Image #1]")
+    run.absent("shot of the bug.png")
+    term.type("what is this")
+    run.wait("> [Image #1] what is this")
+    term.send(ENTER)
+    run.wait("1 picture received", where="transcript")
+    run.see(f"image/png {len(PNG)} bytes", "transcript")
+    run.see("> [Image #1] what is this", "transcript")
+    run.idle()
+    # The same path inside a sentence is words.
+    term.send(PASTE_START + f"look at {shot}" + PASTE_END)
+    run.wait("bug.png")
+    run.absent("[Image #2]")
+    term.send(CTRL_C)
+    run.check(term.wait_gone("bug.png", 5), "ctrl+c clears the pasted text")
+
+    run.step("ctrl+c in a dialog shows the hint before it leaves")
+    run.submit("edit")
+    run.wait("Do you want to proceed?")
+    term.send(CTRL_C)
+    run.wait("Press Ctrl+C again to exit", 5)
+    run.see("Do you want to proceed?")
+    run.check(term.process.poll() is None, "the client is still running after one ctrl+c")
+    run.check(term.wait_gone("Press Ctrl+C again to exit", 6), "the hint goes away")
+    run.wait("enter to confirm", 5)
+    term.send(ESC)
+    run.idle()
+
+    run.step("/clear during a turn drops what was queued")
+    run.submit("slow")
+    run.wait("Bash(sleep 30)")
+    run.wait("esc to interrupt")
+    run.submit("a message for the old session")
+    run.wait("queued: a message for the old session")
+    run.submit("/clear")
+    run.check(term.wait_gone("queued:", 10), "the queued row goes with the session")
+    run.wait("/help for commands")
+    run.idle()
+    run.absent("Bash(sleep 30)", "transcript")
+    run.submit("why does the login test fail on CI?")
+    run.wait("session.expires_at = now() + TTL", where="transcript")
+    run.idle()
+    run.absent("a message for the old session", "transcript")
+
+    run.step("a failed /resume changes nothing")
+    run.submit("/resume no-such-session")
+    run.wait("No session no-such-session in this directory", where="transcript")
+    run.see("> why does the login test fail on CI?", "transcript")
+    run.see("session.expires_at = now() + TTL", "transcript")
+    run.submit("/status")
+    run.wait("● Status", where="transcript")
+
+    run.step("quitting during a turn keeps the running tool row")
+    run.submit("slow")
+    run.wait("Bash(sleep 30)")
+    run.wait("esc to interrupt")
+    engine_tree = descendants(term.process.pid)
+    run.check(len(engine_tree) >= 1, "the client has an engine process")
+    run.submit("/exit")
+    run.finish(engine_tree, 0)
+    # Without colour the bullet of an interrupted call is hollow: look for the title.
+    final = run.text("transcript")
+    run.check("Bash(sleep 30)" in final, "the tool row of the cut turn is on the last screen")
+    run.check(
+        "⎿  Interrupted" in final[final.rfind("Bash(sleep 30)") :], "the row is marked interrupted"
+    )
+    run.frame("after quitting during a turn")
+
+
+def mock_suspend_flow(run: Run) -> None:
+    """Under a shell with job control: ctrl+z stops the client, fg brings it back."""
+    term = run.term
+
+    def prompts() -> int:
+        return run.text("transcript").count(SHELL_PROMPT)
+
+    def back_at_shell(seen: int, what: str) -> None:
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline and prompts() <= seen:
+            term.pump(0.05)
+        if not run.check(prompts() > seen, what):
+            raise Stop(what)
+
+    run.step("shell")
+    run.wait(SHELL_PROMPT, 10)
+    term.type(run.client_command, 0.001)
+    term.send(ENTER)
+    run.step("banner")
+    run.wait("/help for commands")
+    clients = [pid for pid in descendants(term.process.pid) if "cli.js" in command_of(pid)]
+    if not run.check(len(clients) == 1, f"one client process under the shell, got {clients}"):
+        raise Stop("client")
+    client = clients[0]
+
+    run.step("ctrl+z suspends")
+    term.type("a draft")
+    seen = prompts()
+    term.send("\x1a")
+    back_at_shell(seen, "the shell prompt comes back after ctrl+z")
+    run.check("T" in state_of(client), f"the client is stopped, state {state_of(client)!r}")
+    run.check(not term.screen.bracketed_paste, "bracketed paste is off while suspended")
+    run.check(term.screen.cursor_visible, "the cursor is visible while suspended")
+    term.type("echo shell-is-usable")
+    term.send(ENTER)
+    run.wait("shell-is-usable\n", 5, "transcript")
+
+    run.step("fg resumes")
+    term.type("fg")
+    term.send(ENTER)
+    run.wait("│ > a draft", 8)
+    run.check("T" not in state_of(client), "the client runs again")
+    term.type(" that goes on")
+    term.send(ENTER)
+    run.wait("> a draft that goes on", where="transcript")
+    run.idle()
+
+    run.step("stopped from outside, then fg")
+    seen = prompts()
+    os.kill(client, signal.SIGTSTP)
+    back_at_shell(seen, "the shell prompt comes back after SIGTSTP")
+    run.check("T" in state_of(client), f"the client is stopped, state {state_of(client)!r}")
+    term.type("fg")
+    term.send(ENTER)
+    run.wait("│ > ", 8)
+    run.submit("why does the login test fail on CI?")
+    run.wait("> why does the login test fail on CI?", where="transcript")
+    run.idle()
+
+    run.step("exit")
+    seen = prompts()
+    term.send(CTRL_C)
+    run.wait("Press Ctrl+C again to exit", 5)
+    term.send(CTRL_C)
+    back_at_shell(seen, "the shell prompt comes back after the client exits")
+    run.check(not alive(client), "the client process is gone")
+    term.type("exit")
+    term.send(ENTER)
+    run.check(term.wait_exit(5) is not None, "the shell exits")
+
+
 # Scenarios against the Python engine with its offline demo model ---------------------
 
 
@@ -421,6 +630,7 @@ def real_flow(run: Run) -> None:
     run.see("Locus Code")
     run.see("model demo:coder")
     run.see("~/project")
+    run.banner()
     run.frame("banner")
 
     run.step("streamed answer")
@@ -643,6 +853,96 @@ def real_resume_flow(run: Run) -> None:
         second.close()
 
 
+def real_fixes_flow(run: Run) -> None:
+    """The same defects against the Python engine."""
+    term = run.term
+    run.step("banner")
+    run.wait("/help for commands", 30)
+
+    run.step("!command written in one chunk is a shell command")
+    term.send("!echo batched\r")
+    run.wait("! echo batched", where="transcript")
+    run.idle()
+    run.see("  ⎿  batched", "transcript")
+    run.absent("> !echo batched", "transcript")
+
+    run.step("a picture is not attached for a model that cannot see it")
+    # The engine says of each model whether it sees pictures; the offline
+    # demo model does not, and the client says so in place of attaching.
+    shot = run.workspace / "shot.png"
+    shot.write_bytes(PNG)
+    term.send(PASTE_START + str(shot) + PASTE_END)
+    run.wait("Picture not attached", where="transcript")
+    run.see_wrapped(
+        "demo:coder cannot see pictures. Choose another model with /model.", "transcript"
+    )
+    run.absent("[Image #1]")
+    run.absent("shot.png")
+
+    run.step("ctrl+c in a dialog shows the hint before it leaves")
+    run.submit("write hint.txt")
+    run.wait("Do you want to proceed?")
+    term.send(CTRL_C)
+    run.wait("Press Ctrl+C again to exit", 5)
+    run.see("Do you want to proceed?")
+    run.check(term.wait_gone("Press Ctrl+C again to exit", 6), "the hint goes away")
+    term.send(ESC)
+    run.idle()
+    run.check(not (run.workspace / "hint.txt").exists(), "the cancelled file was not written")
+
+    run.step("/clear during a turn drops what was queued")
+    run.submit("slow")
+    run.wait("Do you want to proceed?")
+    term.send(ENTER)
+    run.wait("esc to interrupt")
+    run.submit("echo queued-message")
+    run.wait("queued: echo queued-message")
+    run.submit("/clear")
+    run.check(term.wait_gone("queued:", 10), "the queued row goes with the session")
+    run.wait("/help for commands")
+    run.idle()
+    run.submit("echo next-message")
+    run.wait("● next-message", where="transcript")
+    run.idle()
+    term.pump(1.0)
+    run.absent("queued-message", "transcript")
+
+    run.step("a failed /resume changes nothing")
+    run.submit("/status")
+    run.wait("● Status", where="transcript")
+    term.pump(0.3)
+    before = re.findall(r"Session +(\S+)", run.text("transcript"))
+    run.submit("/resume no-such-session")
+    run.wait("No session no-such-session in this directory", where="transcript")
+    run.see("● next-message", "transcript")
+    run.submit("/status")
+    term.pump(1.0)
+    after = re.findall(r"Session +(\S+)", run.text("transcript"))
+    run.check(
+        len(after) == len(before) + 1 and after[-1] == before[-1],
+        f"the session is the same one, {before[-1:]} then {after[-1:]}",
+    )
+
+    run.step("quitting during a turn keeps the running tool row")
+    run.submit("slow")
+    run.wait("Do you want to proceed?")
+    term.send(ENTER)
+    run.wait("esc to interrupt")
+    term.pump(0.5)
+    run.see("Bash(sleep 30; echo finished)")
+    run.leave()
+    final = run.text("transcript")
+    run.check(
+        "Bash(sleep 30; echo finished)" in final,
+        "the tool row of the cut turn is on the last screen",
+    )
+    run.check(
+        "⎿  Interrupted" in final[final.rfind("Bash(sleep 30; echo finished)") :],
+        "the row is marked interrupted",
+    )
+    run.frame("after quitting during a turn")
+
+
 def real_crash_flow(run: Run) -> None:
     """A turn that fails says so once; the session goes on."""
     run.step("banner")
@@ -705,6 +1005,8 @@ def main() -> int:
             ("", mock_flow, []),
             (" crash", mock_crash_flow, []),
             (" signal", mock_signal_flow, []),
+            (" fixes", mock_fixes_flow, []),
+            (" suspend", mock_suspend_flow, []),
         ]
     else:
         engine, engine_env = real_engine()
@@ -714,6 +1016,7 @@ def main() -> int:
             (" plan", real_plan_flow, ["--mode", "plan"]),
             (" failure", real_crash_flow, []),
             (" resume", real_resume_flow, []),
+            (" fixes", real_fixes_flow, []),
         ]
 
     sizes = args.size or [(80, 24), (120, 40)]
@@ -728,7 +1031,18 @@ def main() -> int:
     for columns, rows, colour, suffix, flow, argv in plan:
         label = f"{args.engine}{suffix} {columns}x{rows}{' colour' if colour else ''}"
         started = time.monotonic()
-        run = Run(label, columns, rows, engine, engine_env, colour, args.frames, args.debug, argv)
+        run = Run(
+            label,
+            columns,
+            rows,
+            engine,
+            engine_env,
+            colour,
+            args.frames,
+            args.debug,
+            argv,
+            shell=flow is mock_suspend_flow,
+        )
         try:
             flow(run)
         except Stop:

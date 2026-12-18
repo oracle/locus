@@ -36,6 +36,8 @@ export interface ConnectionHandlers {
   onPermissionRequest(params: Json): Promise<PermissionReply>;
   /** Called with the raw params of `_locus/ask_user`. */
   onAskUser(params: Json): Promise<AskUserResult>;
+  /** Called with the raw params of `_locus/wake`: the engine asks for a turn. */
+  onWake?(params: Json): void;
 }
 
 export interface SessionOpened {
@@ -110,7 +112,9 @@ export class EngineConnection {
         throw RequestError.methodNotFound(method);
       })
       // Unknown notifications are skipped without an error.
-      .onNotification("*", () => {});
+      .onNotification("*", ({ method, params }) => {
+        if (method === "_locus/wake" && isRecord(params)) handlers.onWake?.(params);
+      });
     const tapped = tapStream(stream, {
       trace,
       onSessionUpdate: (params) => {
@@ -159,7 +163,7 @@ export class EngineConnection {
       clientCapabilities: {
         fs: { readTextFile: false, writeTextFile: false },
         terminal: false,
-        _meta: { locus: { askUser: true } },
+        _meta: { locus: { askUser: true, secretInput: true, wake: true } },
       },
       clientInfo: { name: "locus-code-cli", title: "Locus Code", version: clientVersion },
     });
@@ -249,8 +253,16 @@ export class EngineConnection {
     return isRecord(response) ? response["configOptions"] : undefined;
   }
 
-  async prompt(sessionId: string, prompt: ContentBlock[]): Promise<PromptOutcome> {
-    const response = await this.request<Json>(methods.agent.session.prompt, { sessionId, prompt });
+  /**
+   * Runs a turn. With `wake`, the turn is one the engine asked for with
+   * `_locus/wake`: the engine supplies what it runs, and `prompt` is empty.
+   */
+  async prompt(sessionId: string, prompt: ContentBlock[], wake?: string): Promise<PromptOutcome> {
+    const response = await this.request<Json>(methods.agent.session.prompt, {
+      sessionId,
+      prompt,
+      ...(wake ? { _meta: { locus: { wake } } } : {}),
+    });
     const result = isRecord(response) ? response : {};
     return { stopReason: str(result["stopReason"]) ?? "end_turn", error: str(locusMeta(result)["error"]) ?? null };
   }

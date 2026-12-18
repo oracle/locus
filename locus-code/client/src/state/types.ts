@@ -185,10 +185,19 @@ export interface QuestionRequest {
   questions: AskQuestion[];
 }
 
+/** A picture sent with a message: picture k is the one `[Image #k]` in its text stands for. */
+export interface PromptImage {
+  mimeType: string;
+  /** The picture, base64-encoded. */
+  data: string;
+  bytes: number;
+}
+
 export interface QueuedPrompt {
   id: string;
   text: string;
   shell: boolean;
+  images: PromptImage[];
 }
 
 export interface TurnState {
@@ -205,7 +214,8 @@ export interface AppState {
   phase: Phase;
   cwd: string;
   clientVersion: string;
-  agent: { name: string; version: string; engine: string; sdk: string };
+  /** `image`: whether the engine takes pictures in a prompt; null until it has said. */
+  agent: { name: string; version: string; engine: string; sdk: string; image: boolean | null };
   session: {
     id: string | null;
     title: string;

@@ -64,6 +64,13 @@ describe("parseKeys", () => {
     expect(one("\u001b[127;3u")).toMatchObject({ name: "backspace", alt: true });
   });
 
+  it("reads the keys that paste a picture: ctrl+v and alt+v, in each protocol", () => {
+    expect(one("\u0016")).toMatchObject({ name: "v", ctrl: true, alt: false });
+    expect(one("\u001bv")).toMatchObject({ name: "v", ctrl: false, alt: true });
+    expect(one("\u001b[118;5u")).toMatchObject({ name: "v", ctrl: true, alt: false });
+    expect(one("\u001b[118;3u")).toMatchObject({ name: "v", ctrl: false, alt: true });
+  });
+
   it("never throws on unknown sequences", () => {
     for (const token of ["\u001b[999;999~", "\u001b[", "\u001bO", "\u001b[?1;2c", "\u0000", "\u001b[200~", ""]) {
       expect(() => parseKeys(token)).not.toThrow();

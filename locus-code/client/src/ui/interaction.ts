@@ -11,14 +11,18 @@
 import type { Controller, PickerItem, PickerRequest, UiHooks } from "../app/controller";
 import { CLIENT_COMMANDS } from "../app/commands";
 import {
+  attachedImages,
   backspace,
+  composeMessage,
   deleteForward,
   deleteWordBackward,
   deleteWordBackwardAlnum,
   deleteWordForward,
   editorFromText,
+  editorWithImages,
   EMPTY_EDITOR,
-  expandPastes,
+  imageLabels,
+  insertImage,
   insertText,
   isEmpty,
   killToEnd,
@@ -33,10 +37,14 @@ import {
   moveWordRight,
   pasteText,
   yank,
+  type EditorImage,
   type EditorState,
 } from "../input/buffer";
 import { historyNext, historyPrevious, NO_HISTORY, type HistoryCursor, type HistoryStore } from "../input/history";
 import type { KeyEvent } from "../input/keys";
+import { mentionAt, quoteMention } from "../input/mention";
+import { formatBytes, PICTURES_PER_MESSAGE, type PictureReader } from "../input/pictures";
+import { currentModel } from "../state/selectors";
 import type { AppState, PermissionRequest, QuestionRequest } from "../state/types";
 
 export interface MenuEntry {
@@ -67,6 +75,15 @@ export interface PermissionUi {
   selected: number;
   /** The feedback being typed for a rejection, or null. */
   feedback: EditorState | null;
+  /** First row shown of a body (a long diff, a plan) taller than the dialog. */
+  scroll: number;
+}
+
+/** How a question looked when it was left, so going back shows it again. */
+export interface QuestionChoice {
+  selected: number;
+  checked: number[];
+  otherText: string;
 }
 
 export interface QuestionUi {
@@ -78,7 +95,28 @@ export interface QuestionUi {
   /** The "Other" text field while it is being edited. */
   other: EditorState | null;
   otherText: string;
-  answers: Record<string, string>;
+  /** The answer given to each question, by position; undefined until given. */
+  answers: Array<string | undefined>;
+  /** The state each question was left in, by position. */
+  saved: Array<QuestionChoice | undefined>;
+}
+
+export function newPermissionUi(id: string): PermissionUi {
+  return { id, selected: 0, feedback: null, scroll: 0 };
+}
+
+export function newQuestionUi(id: string): QuestionUi {
+  return { id, index: 0, selected: 0, checked: [], other: null, otherText: "", answers: [], saved: [] };
+}
+
+/**
+ * A question with no suggested answers is its text field: there is nothing to
+ * choose first, so the field is open from the start.
+ */
+export function withOpenField(ui: QuestionUi, request: QuestionRequest): QuestionUi {
+  const question = request.questions[ui.index];
+  if (!question || question.options.length > 0 || ui.other) return ui;
+  return { ...ui, selected: 0, other: editorFromText(ui.otherText) };
 }
 
 export interface UiState {
@@ -97,6 +135,8 @@ export interface UiState {
   closed: boolean;
 }
 
+export { mentionAt };
+
 export type Focus = "picker" | "question" | "permission" | "composer";
 
 export interface InteractionOptions {
@@ -107,12 +147,29 @@ export interface InteractionOptions {
   /** Writes raw bytes to the terminal (clipboard, clear screen). */
   write?: (data: string) => void;
   onExit?: () => void;
+  /** Ctrl+Z: hand the terminal back to the shell and stop. */
+  onSuspend?: () => void;
   setTimeout?: (fn: () => void, ms: number) => unknown;
   /** Debounce of `@` completion requests, in milliseconds. */
   fileDebounceMs?: number;
+  /** Reads pictures from the clipboard and from dragged files; without it none can be attached. */
+  pictures?: PictureReader;
 }
 
 const HINT_MS = 2000;
+/** Pictures of the messages sent in this run are kept for the history, up to this much. */
+const REMEMBERED_PICTURE_BYTES = 32 * 1024 * 1024;
+/**
+ * A dialog that opens while the person is typing must not take those keys as
+ * its answer. Keys that confirm (Enter, a number, Space on a choice) are
+ * ignored for this long after the dialog opened, and after any key typed into
+ * a dialog that has no use for it.
+ */
+export const DIALOG_GUARD_MS = 500;
+/** A key reached the composer this recently: the person is typing. */
+export const TYPING_WINDOW_MS = 1000;
+/** Rows a long dialog body moves per PageUp or PageDown. */
+export const DIALOG_PAGE_ROWS = 10;
 const CLEAR_SCREEN = "\u001b[2J\u001b[3J\u001b[H";
 export const PLACEHOLDERS = [
   "Ask Locus Code to explain this codebase",
@@ -172,14 +229,6 @@ export function applyEditKey(editor: EditorState, ev: KeyEvent): EditorState | n
     }
   }
   return null;
-}
-
-/** The `@token` under the cursor: its start (at the `@`) and the text after it. */
-export function mentionAt(text: string, cursor: number): { from: number; query: string } | null {
-  let index = cursor;
-  while (index > 0 && !/\s/.test(text[index - 1]!)) index -= 1;
-  if (text[index] !== "@") return null;
-  return { from: index, query: text.slice(index + 1, cursor) };
 }
 
 /** Commands for the slash menu: the exact name first, then prefix matches, then substring matches. */
@@ -247,6 +296,21 @@ export class Interaction {
   private menuClosedFor: string | null = null;
   private writer: ((data: string) => void) | null = null;
   private widthOverride: number | null = null;
+  /** When a key last added to what is being typed; -Infinity when nothing is. */
+  private typedAt = Number.NEGATIVE_INFINITY;
+  /** The dialog that has the keyboard, and until when its confirming keys wait. */
+  private dialogId: string | null = null;
+  private guardUntil = 0;
+  /** How far the body of the open dialog scrolls, as the view laid it out. */
+  private bodyScroll = { max: 0, page: DIALOG_PAGE_ROWS };
+  /** Pictures still being read from the clipboard or a file. */
+  private picturesPending = 0;
+  /** Enter was pressed while a picture was being read: send once it is in. */
+  private submitWaiting = false;
+  /** The pictures of messages sent in this run, by the text sent, for the history. */
+  private readonly sentPictures = new Map<string, EditorImage[]>();
+  /** The pictures of the draft that a walk through the history set aside. */
+  private draftPictures: Pick<EditorState, "images" | "nextImage"> | null = null;
 
   constructor(
     private readonly controller: Controller,
@@ -268,6 +332,7 @@ export class Interaction {
       closed: false,
     };
     controller.setUi(this.hooks());
+    controller.subscribe(() => this.noteDialog());
   }
 
   getState = (): UiState => this.state;
@@ -295,6 +360,11 @@ export class Interaction {
   /** Width of the composer's text area, as the view lays it out. */
   setTextWidth(width: number): void {
     this.widthOverride = width;
+  }
+
+  /** How far the open dialog's body scrolls and how many rows a page is, from the view. */
+  setBodyScroll(max: number, page: number): void {
+    this.bodyScroll = { max: Math.max(0, max), page: Math.max(1, page) };
   }
 
   private write(data: string): boolean {
@@ -338,14 +408,51 @@ export class Interaction {
   /** The permission dialog state for the request at the head of the queue. */
   permissionUi(request: PermissionRequest): PermissionUi {
     const current = this.state.permission;
-    return current && current.id === request.id ? current : { id: request.id, selected: 0, feedback: null };
+    return current && current.id === request.id ? current : newPermissionUi(request.id);
   }
 
   questionUi(request: QuestionRequest): QuestionUi {
     const current = this.state.question;
-    return current && current.id === request.id
-      ? current
-      : { id: request.id, index: 0, selected: 0, checked: [], other: null, otherText: "", answers: {} };
+    return withOpenField(current && current.id === request.id ? current : newQuestionUi(request.id), request);
+  }
+
+  // Type-ahead guard ----------------------------------------------------------
+
+  /**
+   * Notes the dialog that now has the keyboard. One that opens while the
+   * person is typing keeps its confirming keys off for a moment: the Enter
+   * that ends their sentence is not an answer to a question they have not
+   * read. Pickers are opened by the person and are not guarded.
+   */
+  private noteDialog(): void {
+    const app = this.app();
+    const id = app.questions[0]?.id ?? app.permissions[0]?.id ?? null;
+    if (id === this.dialogId) return;
+    this.dialogId = id;
+    this.bodyScroll = { max: 0, page: DIALOG_PAGE_ROWS };
+    if (id === null) return;
+    const now = this.now();
+    this.guardUntil = now - this.typedAt < TYPING_WINDOW_MS ? now + DIALOG_GUARD_MS : 0;
+  }
+
+  /**
+   * True when a key in a dialog must be ignored as type-ahead. `shortcut` is
+   * set for text the dialog acts on (a number, Space on a choice). Any other
+   * text is dropped and counts as typing, which holds Enter off a little
+   * longer; a held-off Enter does not, so pressing it again gets through.
+   */
+  private typeAhead(ev: KeyEvent, shortcut: boolean): boolean {
+    const text = ev.name === "text" || (ev.name === "space" && !ev.ctrl && !ev.alt);
+    const confirms = ev.name === "enter" || (text && shortcut);
+    if (!text && !confirms) return false;
+    const now = this.now();
+    const guarded = now < this.guardUntil || now - this.typedAt < DIALOG_GUARD_MS;
+    if (text && (guarded || !shortcut)) this.typedAt = now;
+    if (confirms && guarded) {
+      this.hint("Ignored: this opened while you were typing");
+      return true;
+    }
+    return text && !shortcut;
   }
 
   // Keys ------------------------------------------------------------------------
@@ -354,6 +461,28 @@ export class Interaction {
     const app = this.app();
     const focus = focusOf(app, this.state);
     if (focus === "composer") {
+      this.typedAt = this.now();
+      if (!this.state.shellMode && this.options.pictures) {
+        // A terminal with nothing to paste as text (the clipboard holds a
+        // picture) may send an empty paste: look for the picture.
+        if (text === "") {
+          void this.pasteClipboardPicture(true);
+          return;
+        }
+        // A picture file dragged into the terminal arrives as its path.
+        const dragged = this.options.pictures.dragged(text);
+        if (dragged) {
+          void this.attachFiles(dragged);
+          return;
+        }
+      }
+      // A pasted "!command" on an empty line is a shell command, as when typed.
+      if (text.startsWith("!") && isEmpty(this.state.editor) && !this.state.shellMode) {
+        this.set({ shellMode: true, menu: null });
+        const rest = text.slice(1);
+        if (rest !== "") this.setEditor(pasteText(this.state.editor, rest));
+        return;
+      }
       this.setEditor(pasteText(this.state.editor, text));
       return;
     }
@@ -371,6 +500,7 @@ export class Interaction {
 
   handleKey(ev: KeyEvent): void {
     if (this.state.closed) return;
+    this.noteDialog();
     const app = this.app();
     const focus = focusOf(app, this.state);
 
@@ -386,6 +516,10 @@ export class Interaction {
       this.redraw();
       return;
     }
+    if (ev.ctrl && !ev.alt && ev.name === "z") {
+      this.options.onSuspend?.();
+      return;
+    }
     switch (focus) {
       case "picker":
         this.pickerKey(ev);
@@ -396,12 +530,18 @@ export class Interaction {
       case "permission":
         this.permissionKey(ev, app.permissions[0]!);
         return;
-      case "composer":
+      case "composer": {
+        const before = this.state.editor.text;
         this.composerKey(ev, app);
+        // Text was added or changed: the person is typing. Sending it is not.
+        const after = this.state.editor.text;
+        if (after !== before && after !== "") this.typedAt = this.now();
+      }
     }
   }
 
   private handleCtrlC(focus: Focus): void {
+    this.submitWaiting = false;
     if (focus === "composer" && (!isEmpty(this.state.editor) || this.state.shellMode)) {
       this.lastCtrlC = 0;
       this.menuClosedFor = null;
@@ -437,6 +577,13 @@ export class Interaction {
     }
     if (ev.ctrl && !ev.alt && ev.name === "d" && isEmpty(editor)) {
       this.options.onExit?.();
+      return;
+    }
+    // Enter was held for a picture still being read; any other key takes it back.
+    if (this.submitWaiting && ev.name !== "enter") this.submitWaiting = false;
+    // Ctrl+V, or Alt+V where the terminal keeps Ctrl+V for its own paste.
+    if (ev.ctrl !== ev.alt && ev.name === "v") {
+      void this.pasteClipboardPicture(false);
       return;
     }
 
@@ -486,7 +633,7 @@ export class Interaction {
     if (ev.name === "up") {
       if (isEmpty(editor) && app.queue.length > 0) {
         const queued = this.controller.popQueued();
-        if (queued) this.setEditor(editorFromText(queued.text, editor), { shellMode: queued.shell });
+        if (queued) this.setEditor(editorWithImages(queued.text, queued.images, editor), { shellMode: queued.shell });
         return;
       }
       const moved = moveUp(editor, this.textWidth());
@@ -507,8 +654,13 @@ export class Interaction {
       return;
     }
 
-    if (ev.name === "text" && ev.text === "!" && isEmpty(editor) && !this.state.shellMode) {
+    if (ev.name === "text" && ev.text.startsWith("!") && isEmpty(editor) && !this.state.shellMode) {
+      // "!" on an empty line switches to shell mode. Keys typed fast, or while
+      // the client was busy, arrive as one chunk ("!ls -la"): the rest of the
+      // chunk is the command.
       this.set({ shellMode: true, menu: null });
+      const rest = ev.text.slice(1);
+      if (rest !== "") this.setEditor(insertText(this.state.editor, rest));
       return;
     }
     if (ev.name === "backspace" && isEmpty(editor) && this.state.shellMode) {
@@ -528,18 +680,153 @@ export class Interaction {
     if (!step) return;
     const shell = step.text.startsWith("!");
     const text = shell ? step.text.slice(1) : step.text;
-    const next = editorFromText(text, editor);
+    // The draft keeps its pictures while the history is walked; an earlier
+    // message shows with its own, when it was sent in this run. A label never
+    // comes to mean a picture of another message.
+    if (history.index === null) this.draftPictures = { images: editor.images, nextImage: editor.nextImage };
+    let next: EditorState;
+    if (step.cursor.index === null) {
+      next = { ...editorFromText(text, editor), ...(this.draftPictures ?? { images: {}, nextImage: 1 }) };
+      this.draftPictures = null;
+    } else {
+      const pictures = shell ? [] : (this.sentPictures.get(step.text) ?? []);
+      next = editorWithImages(text, pictures, editor);
+      if (!shell && pictures.length === 0 && imageLabels(text).length > 0) this.hint("The pictures of this message are no longer attached");
+    }
     // Walking back lands on the first row so the next Up keeps walking.
     this.menuClosedFor = text;
     this.set({ editor: next, history: step.cursor, shellMode: shell, menu: null });
   }
 
+  // Pictures --------------------------------------------------------------------
+
+  /** Whether a picture can go into the message now; says why when it cannot. */
+  private takesPictures(): boolean {
+    const app = this.app();
+    if (this.state.shellMode) {
+      this.hint("A shell command takes no pictures");
+      return false;
+    }
+    if (app.agent.image === false) {
+      this.controller.dispatch({ type: "add_notice", severity: "warning", title: "Picture not attached", description: "This engine does not take pictures." });
+      return false;
+    }
+    if (app.session.status.vision === false) {
+      const model = currentModel(app) || "This model";
+      this.controller.dispatch({
+        type: "add_notice",
+        severity: "warning",
+        title: "Picture not attached",
+        description: `${model} cannot see pictures. Choose another model with /model.`,
+      });
+      return false;
+    }
+    return true;
+  }
+
+  /** Puts a picture into the message at the cursor. False when the message is full. */
+  private addPicture(picture: EditorImage): boolean {
+    const { editor } = this.state;
+    if (attachedImages(editor) >= PICTURES_PER_MESSAGE) {
+      this.hint(`A message takes up to ${PICTURES_PER_MESSAGE} pictures`);
+      return false;
+    }
+    this.typedAt = this.now();
+    this.setEditor(insertImage(editor, picture));
+    return true;
+  }
+
+  /** Runs a picture read; a message sent meanwhile waits for it. */
+  private async reading(read: () => Promise<void>): Promise<void> {
+    this.picturesPending += 1;
+    try {
+      await read();
+    } catch {
+      this.hint("Could not read the picture");
+    } finally {
+      this.picturesPending -= 1;
+      if (this.picturesPending === 0 && this.submitWaiting) {
+        this.submitWaiting = false;
+        this.submit();
+      }
+    }
+  }
+
+  /** Ctrl+V: attaches the picture on the system clipboard. `quiet` says nothing when there is none. */
+  private async pasteClipboardPicture(quiet: boolean): Promise<void> {
+    const pictures = this.options.pictures;
+    if (!pictures) {
+      if (!quiet) this.hint("Pictures cannot be pasted here");
+      return;
+    }
+    if (quiet) {
+      if (this.state.shellMode || this.app().agent.image === false || this.app().session.status.vision === false) return;
+    } else if (!this.takesPictures()) {
+      return;
+    }
+    await this.reading(async () => {
+      const read = await pictures.clipboard();
+      if (this.state.closed) return;
+      if (!read.ok) {
+        if (!quiet) this.refused(read.message);
+        return;
+      }
+      if (this.addPicture(read.picture)) this.hint(`Picture attached (${formatBytes(read.picture.bytes)})`);
+    });
+  }
+
+  /** Picture files dragged into the terminal: each becomes a picture of the message. */
+  private async attachFiles(paths: string[]): Promise<void> {
+    const pictures = this.options.pictures;
+    if (!pictures || !this.takesPictures()) return;
+    await this.reading(async () => {
+      let attached = 0;
+      for (const path of paths) {
+        const read = await pictures.file(path);
+        if (this.state.closed) return;
+        if (!read.ok) this.refused(read.message);
+        else if (this.addPicture(read.picture)) attached += 1;
+        else break;
+      }
+      if (attached > 0) this.hint(attached === 1 ? "Picture attached" : `${attached} pictures attached`);
+    });
+  }
+
+  /** Says why a picture was not attached: briefly when there was none, on the record otherwise. */
+  private refused(message: string): void {
+    if (/^No picture\b/.test(message)) this.hint(message);
+    else this.controller.dispatch({ type: "add_notice", severity: "warning", title: "Picture not attached", description: message });
+  }
+
   private submit(): void {
-    const { editor, shellMode } = this.state;
-    const text = expandPastes(editor);
-    if (text.trim() === "") return;
-    this.options.history.add(shellMode ? `!${text}` : text);
+    if (this.picturesPending > 0) {
+      // The picture belongs to this message: it goes once the picture is in.
+      this.submitWaiting = true;
+      this.hint("Adding the picture…");
+      return;
+    }
+    const { editor } = this.state;
+    const composed = composeMessage(editor);
+    let text = composed.text;
+    let shell = this.state.shellMode;
+    // What is sent decides, not how it was typed: a line that starts with "!"
+    // is a shell command even when the mode switch never saw a lone "!".
+    if (!shell && text.startsWith("!")) {
+      shell = true;
+      text = text.slice(1);
+    }
+    if (text.trim() === "") {
+      if (shell && !this.state.shellMode) this.set({ editor: { ...EMPTY_EDITOR, kill: editor.kill, nextPaste: editor.nextPaste }, shellMode: true, menu: null });
+      return;
+    }
+    // A shell command is words only.
+    const images = shell ? [] : composed.images;
+    const entry = shell ? `!${text}` : text;
+    this.options.history.add(entry);
+    this.rememberPictures(entry, images);
     this.menuClosedFor = null;
+    this.typedAt = Number.NEGATIVE_INFINITY;
+    this.draftPictures = null;
     this.controller.cancelFileRequests();
     this.set({
       editor: { ...EMPTY_EDITOR, kill: editor.kill, nextPaste: editor.nextPaste },
@@ -548,7 +835,21 @@ export class Interaction {
       menu: null,
       placeholder: (this.state.placeholder + 1) % PLACEHOLDERS.length,
     });
-    this.controller.submit(text, { shell: shellMode });
+    this.controller.submit(text, { shell, images });
+  }
+
+  /** Keeps the pictures of a sent message for when the history brings it back, newest first, within a budget. */
+  private rememberPictures(entry: string, images: EditorImage[]): void {
+    this.sentPictures.delete(entry);
+    if (images.length === 0) return;
+    this.sentPictures.set(entry, images);
+    let total = 0;
+    for (const held of this.sentPictures.values()) for (const image of held) total += image.bytes;
+    for (const [oldest, held] of this.sentPictures) {
+      if (total <= REMEMBERED_PICTURE_BYTES || oldest === entry) break;
+      for (const image of held) total -= image.bytes;
+      this.sentPictures.delete(oldest);
+    }
   }
 
   private acceptMenu(menu: MenuState, run: boolean): void {
@@ -556,7 +857,7 @@ export class Interaction {
     if (!entry) return;
     const { editor } = this.state;
     if (menu.kind === "file") {
-      const insert = `@${entry.value} `;
+      const insert = `@${quoteMention(entry.value)} `;
       const text = editor.text.slice(0, menu.from) + insert + editor.text.slice(menu.to);
       this.controller.cancelFileRequests();
       this.menuClosedFor = text;
@@ -683,12 +984,21 @@ export class Interaction {
       this.controller.answerPermission(request.id, { outcome: { outcome: "cancelled" } });
       return;
     }
+    // A body taller than the dialog (a long diff, a plan) scrolls.
+    const scrolls = ev.name === "pagedown" || ev.name === "pageup" || (ev.shift && (ev.name === "down" || ev.name === "up"));
+    if (scrolls) {
+      const forward = ev.name === "pagedown" || ev.name === "down";
+      const scroll = Math.max(0, Math.min(this.bodyScroll.max, ui.scroll + (forward ? this.bodyScroll.page : -this.bodyScroll.page)));
+      if (scroll !== ui.scroll) this.set({ permission: { ...ui, scroll } });
+      return;
+    }
     if (ev.name === "up" || ev.name === "down") {
       const delta = ev.name === "up" ? -1 : 1;
       this.set({ permission: { ...ui, selected: (ui.selected + delta + count) % count } });
       return;
     }
     const digit = digitOf(ev);
+    if (this.typeAhead(ev, digit !== null && digit <= count)) return;
     if (digit !== null && digit <= count) {
       // A number picks the option. On "no, and say what to do instead" it
       // also opens the text entry: that choice is not complete without it.
@@ -721,6 +1031,12 @@ export class Interaction {
 
     if (ui.other) {
       if (ev.name === "escape") {
+        if (question.options.length === 0) {
+          // The field is the whole question: leaving it leaves the question.
+          this.set({ question: null });
+          this.controller.answerQuestion(request.id, { cancelled: true });
+          return;
+        }
         this.set({ question: { ...ui, other: null } });
         return;
       }
@@ -749,16 +1065,23 @@ export class Interaction {
       this.set({ question: { ...ui, selected: (ui.selected + delta + count) % count } });
       return;
     }
+    // Left goes back to the question before, as it was answered; Right returns
+    // to the next one once this one has an answer.
     if (ev.name === "left" && ui.index > 0) {
-      this.set({ question: { ...ui, index: ui.index - 1, selected: 0, checked: [], otherText: "" } });
+      this.set({ question: moveToQuestion(ui, ui.index - 1) });
+      return;
+    }
+    if (ev.name === "right" && ui.index + 1 < request.questions.length && ui.answers[ui.index] !== undefined) {
+      this.set({ question: moveToQuestion(ui, ui.index + 1) });
       return;
     }
     const digit = digitOf(ev);
+    const space = (ev.name === "text" && ev.text === " ") || (ev.name === "space" && !ev.ctrl && !ev.alt);
+    if (this.typeAhead(ev, (digit !== null && digit <= count) || (space && question.multiSelect))) return;
     if (digit !== null && digit <= count) {
       this.set({ question: { ...ui, selected: digit - 1 } });
       return;
     }
-    const space = (ev.name === "text" && ev.text === " ") || (ev.name === "space" && !ev.ctrl && !ev.alt);
     if (space && question.multiSelect) {
       if (ui.selected === otherIndex && !ui.checked.includes(otherIndex)) {
         this.set({ question: { ...ui, other: editorFromText(ui.otherText) } });
@@ -788,13 +1111,24 @@ export class Interaction {
   }
 
   private answerQuestion(request: QuestionRequest, ui: QuestionUi, answer: string): void {
-    const question = request.questions[ui.index]!;
-    const answers = { ...ui.answers, [question.question]: answer };
+    const answers = [...ui.answers];
+    answers[ui.index] = answer;
+    const answered: QuestionUi = { ...ui, answers };
     if (ui.index + 1 < request.questions.length) {
-      this.set({ question: { id: request.id, index: ui.index + 1, selected: 0, checked: [], other: null, otherText: "", answers } });
+      this.set({ question: moveToQuestion(answered, ui.index + 1) });
       return;
     }
     this.set({ question: null });
-    this.controller.answerQuestion(request.id, { answers });
+    // One answer per question, in the order they were asked: two questions
+    // with the same wording keep their own answers.
+    this.controller.answerQuestion(request.id, { answers: request.questions.map((_, index) => answers[index] ?? "") });
   }
+}
+
+/** Leaves the current question as it stands and shows another as it was left. */
+function moveToQuestion(ui: QuestionUi, index: number): QuestionUi {
+  const saved = [...ui.saved];
+  saved[ui.index] = { selected: ui.selected, checked: ui.checked, otherText: ui.otherText };
+  const next = saved[index] ?? { selected: 0, checked: [], otherText: "" };
+  return { ...ui, index, selected: next.selected, checked: next.checked, other: null, otherText: next.otherText, answers: ui.answers, saved };
 }

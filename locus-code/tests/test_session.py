@@ -7,11 +7,17 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from pathlib import Path
 
+import pytest
+
 from conftest import RecordingHost, say
-from locus_code.engine.session import Session
+from locus_code.engine import models
+from locus_code.engine import prompt as prompt_mod
+from locus_code.engine.session import Session, _tokens
+from locus_code.engine.settings import load_settings
 from locus_code.engine.store import SessionStore, list_sessions
 from locus_code.engine.views import PermissionReply
 
@@ -211,6 +217,42 @@ async def test_cancel_stops_a_running_command_quickly(project: Path) -> None:
     await session.close()
 
 
+async def test_the_turn_after_an_interrupt_is_told_about_it(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    told: list[list[str]] = []
+    real = prompt_mod.turn_prompt
+
+    def recording(text: str, *, attachments: list[str], notes: list[str]) -> str:
+        told.append(list(notes))
+        return real(text, attachments=attachments, notes=notes)
+
+    monkeypatch.setattr(prompt_mod, "turn_prompt", recording)
+    host = RecordingHost()
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+    turn = asyncio.create_task(session.prompt(say("slow")))
+    while not any(v.status == "in_progress" and v.tool == "bash" for v in host.tools.values()):
+        await asyncio.sleep(0.02)
+    session.cancel()
+    await asyncio.wait_for(turn, 10)
+
+    await session.prompt(say("hello"))
+    await session.prompt(say("hello again"))
+
+    assert told[0] == []
+    assert len(told[1]) == 1 and told[1][0].startswith("The user interrupted your previous turn")
+    assert told[2] == [], "said once, not on every turn after"
+    await session.close()
+
+
+def test_the_interrupt_note_repeats_the_reply_that_was_cut() -> None:
+    assert "began" not in prompt_mod.interrupted_note("  ")
+    note = prompt_mod.interrupted_note("Half a reply")
+    assert note.endswith("began:\nHalf a reply")
+    long = prompt_mod.interrupted_note("x" * 5000)
+    assert long.endswith("x…") and len(long) < 2400
+
+
 async def test_cancel_while_a_permission_is_pending_refuses_it(project: Path) -> None:
     host = RecordingHost()
     host.gate = asyncio.Event()  # never released: the person is looking at the prompt
@@ -408,3 +450,71 @@ async def test_compacting_a_short_conversation_is_an_answer_not_a_failure(
     counts = await session.compact()
     assert counts["compacted"] is False
     assert counts["before"] == counts["after"]
+
+
+def test_models_that_need_the_responses_endpoint_get_it(home: Path, project: Path) -> None:
+    settings = load_settings(project)
+
+    for name in ("oci:openai.gpt-5.3-codex", "oci:openai.gpt-5.5-pro", "oci:openai.gpt-6.3-astra"):
+        kwargs = models.provider_kwargs(name, settings)
+        assert kwargs["transport"] == "responses" and kwargs["store"] is False, name
+    for name in ("oci:openai.gpt-4.1", "oci:openai.gpt-5.5", "oci:google.gemini-2.5-flash"):
+        assert "transport" not in models.provider_kwargs(name, settings), name
+    assert not models.needs_responses("openai:gpt-5.3-codex"), "only OCI has the two endpoints"
+
+
+def test_a_claude_session_caches_its_prompt_and_leaves_room_to_think(
+    home: Path, project: Path
+) -> None:
+    settings = load_settings(project)
+    assert models.provider_kwargs("anthropic:claude-opus-5-5", settings)["prompt_cache"] is True
+    assert "prompt_cache" not in models.provider_kwargs("oci:openai.gpt-4.1", settings)
+
+    (home / "settings.json").write_text(
+        json.dumps({"providers": {"anthropic": {"prompt_cache": False}}})
+    )
+    told = models.provider_kwargs("anthropic:claude-opus-5-5", load_settings(project))
+    assert told["prompt_cache"] is False, "the settings have the last word"
+
+    # Thinking counts toward a Claude model's reply cap.
+    assert models.reply_cap(models.info("anthropic:claude-opus-5-5")) == 64_000
+    assert models.reply_cap(models.info("oci:openai.gpt-4.1")) == models.MAX_REPLY_TOKENS
+    # A member of the family is known by its name where the SDK has no numbers yet.
+    for name in ("anthropic:claude-fable-5-2", "anthropic:claude-haiku-5-5"):
+        details = models.info(name)
+        assert details.context_window == 1_000_000 and models.reply_cap(details) == 64_000, name
+    assert models.detect_default.__doc__ and models.PROVIDER_DEFAULTS["anthropic"].endswith(
+        "claude-opus-5-5"
+    )
+
+
+def test_a_cached_prompt_counts_in_full_whichever_way_the_provider_reports_it() -> None:
+    # Claude reports what it read from and wrote to the cache next to the rest.
+    claude = _tokens(
+        {
+            "prompt_tokens": 14,
+            "completion_tokens": 100,
+            "cache_creation_input_tokens": 900,
+            "cache_read_input_tokens": 9_000,
+        }
+    )
+    assert (claude.input, claude.output, claude.cached) == (9_914, 100, 9_000)
+
+    # OpenAI-style usage has the cached part inside the prompt.
+    openai = _tokens({"prompt_tokens": 10_000, "completion_tokens": 100, "cached_tokens": 9_000})
+    assert (openai.input, openai.output, openai.cached) == (10_000, 100, 9_000)
+
+
+async def test_commands_do_not_inherit_the_model_credentials(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-real-key")
+    monkeypatch.setenv("TEAM_SETTING", "kept")
+    session = await Session.create(cwd=project, host=RecordingHost(), model="demo:coder")
+
+    seen = await asyncio.to_thread(
+        session.backend.run, "echo [${ANTHROPIC_API_KEY}] [${TEAM_SETTING}]", timeout=20
+    )
+
+    assert b"[] [kept]" in seen.output
+    await session.close()

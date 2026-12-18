@@ -22,6 +22,7 @@ import type {
 import { colors, glyphs, S, type Background, type Style } from "../theme";
 import { renderDiff } from "./diff";
 import { displayPath, formatDuration, plural, tildify } from "./format";
+import { markLines, MARK_WIDTH } from "./mark";
 import { renderMarkdown } from "./markdown";
 import { renderPart, renderTail } from "./stream";
 import {
@@ -57,6 +58,8 @@ export interface RenderContext {
   now: number;
   /** Tool calls with an open permission dialog: their body is in the dialog. */
   awaiting: ReadonlySet<string>;
+  /** The start-up banner shows the Locus mark: the terminal is large enough and can draw it. */
+  mark?: boolean;
 }
 
 const EXPAND_HINT = "(ctrl+o to expand)";
@@ -84,26 +87,44 @@ export function boxLines(content: Line[], width: number, style: Style, title?: S
   return out;
 }
 
+/** Cells between the mark and the text beside it. */
+const MARK_GAP = 2;
+
 export function renderBanner(state: AppState, ctx: RenderContext): Line[] {
   const boxWidth = Math.max(30, Math.min(ctx.width, 68));
   const inner = boxWidth - 4;
-  const label = (name: string, value: string): Line => [
-    { text: `  ${name.padEnd(6)}`, style: S.dim },
-    { text: truncateStart(value || "…", Math.max(4, inner - 8)), style: S.dim },
+  const name: Line = [
+    { text: "Locus Code", style: S.accentBold },
+    { text: `  v${state.clientVersion}`, style: S.dim },
   ];
-  const content: Line[] = [
-    [
-      { text: `${glyphs.bullet} `, style: S.accent },
-      { text: "Locus Code", style: S.accentBold },
-      { text: `  v${state.clientVersion}`, style: S.dim },
-    ],
-    BLANK,
-    label("model", currentModel(state)),
-    label("mode", modeName(state)),
-    label("cwd", tildify(state.cwd, ctx.home)),
+  const facts: Array<[string, string]> = [
+    ["model", currentModel(state)],
+    ["mode", modeName(state)],
+    ["cwd", tildify(state.cwd, ctx.home)],
   ];
   const hint = "/help for commands · @ to mention a file · ! to run a command";
-  return [...boxLines(content, boxWidth, S.accent), ...indentLines(wrapText(hint, Math.max(10, ctx.width - 2), S.dim), 2)];
+  const footer = indentLines(wrapText(hint, Math.max(10, ctx.width - 2), S.dim), 2);
+
+  if (ctx.mark === true) {
+    // The mark at the left, the text beside it, centred against its rows.
+    const room = inner - MARK_WIDTH - MARK_GAP;
+    const label = ([key, value]: [string, string]): Line => [
+      { text: key.padEnd(6), style: S.dim },
+      { text: truncateStart(value || "…", Math.max(4, room - 6)), style: S.dim },
+    ];
+    const text: Line[] = [name, BLANK, ...facts.map(label)];
+    const mark = markLines();
+    const first = Math.floor((mark.length - text.length) / 2);
+    const content = mark.map((row, index): Line => [...row, { text: " ".repeat(MARK_GAP) }, ...(text[index - first] ?? [])]);
+    return [...boxLines(content, boxWidth, S.accent), ...footer];
+  }
+
+  const label = ([key, value]: [string, string]): Line => [
+    { text: `  ${key.padEnd(6)}`, style: S.dim },
+    { text: truncateStart(value || "…", Math.max(4, inner - 8)), style: S.dim },
+  ];
+  const content: Line[] = [[{ text: `${glyphs.bullet} `, style: S.accent }, ...name], BLANK, ...facts.map(label)];
+  return [...boxLines(content, boxWidth, S.accent), ...footer];
 }
 
 function renderUser(item: UserItem, ctx: RenderContext): Line[] {
@@ -170,7 +191,9 @@ export function dedent(lines: readonly string[]): string[] {
 }
 
 function textPreview(text: string, kind: string, room: number, ctx: RenderContext): Line[] {
-  const lines = dedent(sanitize(text).replace(/\n+$/, "").split("\n"));
+  // A command's output is read as a terminal shows it; anything else is file
+  // content or a listing, where a carriage return must not eat the line.
+  const lines = dedent(sanitize(text, kind === "execute" ? "overwrite" : "mark").replace(/\n+$/, "").split("\n"));
   if (lines.length === 1 && lines[0] === "") return [];
   if (ctx.detail) return lines.flatMap((ln) => (ln === "" ? [BLANK] : hardWrapLine([{ text: ln, style: S.dim }], room)));
   const fromEnd = kind === "execute";
@@ -326,6 +349,24 @@ function renderError(item: ErrorItem, ctx: RenderContext): Line[] {
   return out;
 }
 
+/** Rows of output a `!` command shows before the earlier lines are left out. */
+const SHELL_ROWS = 30;
+/** Rows one line of that output may take before the rest of the line is left out. */
+const SHELL_LINE_ROWS = 3;
+
+/** One line of command output, wrapped; a very long line keeps its first rows and says what is missing. */
+function shellLineRows(ln: string, room: number, maxRows: number): Line[] {
+  if (ln === "") return [BLANK];
+  if (!Number.isFinite(maxRows)) return hardWrapLine([{ text: ln }], room);
+  // No need to wrap a hundred thousand characters to keep three rows of them.
+  const rows = hardWrapLine([{ text: ln.slice(0, room * (maxRows + 1)) }], room);
+  if (rows.length <= maxRows && ln.length <= room * (maxRows + 1)) return rows;
+  const kept = rows.slice(0, maxRows);
+  const shown = kept.reduce((count, row) => count + row.reduce((n, segment) => n + segment.text.length, 0), 0);
+  if (shown >= ln.length) return kept;
+  return [...kept, [{ text: `… ${(ln.length - shown).toLocaleString("en-US")} characters not shown ${EXPAND_HINT}`, style: S.dim }]];
+}
+
 function renderShell(item: ShellItem, ctx: RenderContext): Line[] {
   const room = Math.max(10, ctx.width - 2);
   const head = prefixLines(wrapText(sanitize(item.command), room), [{ text: `${glyphs.shellPrompt} `, style: { fg: colors.shell, bold: true } }], [{ text: "  " }]);
@@ -338,11 +379,23 @@ function renderShell(item: ShellItem, ctx: RenderContext): Line[] {
   } else {
     const lines = sanitize(item.output).replace(/\n+$/, "").split("\n");
     const hasOutput = !(lines.length === 1 && lines[0] === "");
-    const limit = ctx.detail ? Infinity : 30;
     if (hasOutput) {
-      const shown = lines.length > limit ? lines.slice(-limit) : lines;
-      if (lines.length > limit) body.push([{ text: `… +${lines.length - limit} lines ${EXPAND_HINT}`, style: S.dim }]);
-      for (const ln of shown) body.push(...(ln === "" ? [BLANK] : hardWrapLine([{ text: ln }], bodyRoom)));
+      // A budget of rows, not of lines: one very long line is not a screenful.
+      // The end of the output is kept, where a command says how it went.
+      const budget = ctx.detail ? Infinity : SHELL_ROWS;
+      const perLine = ctx.detail ? Infinity : SHELL_LINE_ROWS;
+      const shown: Line[][] = [];
+      let used = 0;
+      let first = lines.length;
+      while (first > 0) {
+        const rows = shellLineRows(lines[first - 1]!, bodyRoom, perLine);
+        if (used + rows.length > budget && shown.length > 0) break;
+        shown.unshift(rows);
+        used += rows.length;
+        first -= 1;
+      }
+      if (first > 0) body.push([{ text: `… +${first} lines ${EXPAND_HINT}`, style: S.dim }]);
+      for (const rows of shown) body.push(...rows);
     }
     if (item.exitCode !== null && item.exitCode !== 0) body.push([{ text: `exit ${item.exitCode}`, style: S.error }]);
     else if (!hasOutput) body.push([{ text: "(no output)", style: S.dim }]);

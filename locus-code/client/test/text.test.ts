@@ -51,6 +51,14 @@ describe("sanitize", () => {
     expect(sanitize("a\r\nb")).toBe("a\nb");
   });
 
+  it("shows a carriage return inside file content instead of obeying it", () => {
+    expect(sanitize("over\rwrite\nsecond line", "mark")).toBe("over␍write\nsecond line");
+    expect(sanitize("10%\r50%\r100%", "mark")).toBe("10%␍50%␍100%");
+    // CRLF line ends stay invisible, and so does one carriage return at the very end.
+    expect(sanitize("a\r\nb\r\n", "mark")).toBe("a\nb\n");
+    expect(sanitize("one line\r", "mark")).toBe("one line");
+  });
+
   it("expands tabs", () => {
     expect(sanitize("a\tb")).not.toContain("\t");
   });

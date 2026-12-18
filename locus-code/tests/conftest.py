@@ -38,6 +38,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     directory.mkdir()
     monkeypatch.setenv("LOCUS_CODE_HOME", str(directory))
     monkeypatch.setenv("LOCUS_CODE_DEMO_DELAY", "0")
+    monkeypatch.setenv("LOCUS_CODE_OFFLINE", "1")
     monkeypatch.delenv("LOCUS_CODE_MODEL", raising=False)
     return directory
 
@@ -76,7 +77,7 @@ class RecordingHost(NullHost):
         self.questions: list[list[Question]] = []
         self.command_names: list[str] = []
         self.titles: list[str] = []
-        self.answers: dict[str, str] | None = {}
+        self.answers: list[str] | None = []
         #: Set to hold a permission request open until the test releases it.
         self.gate: asyncio.Event | None = None
 
@@ -128,11 +129,11 @@ class RecordingHost(NullHost):
             return self.answer(request)
         return PermissionReply(option=self.answer)
 
-    async def ask(self, tool_call_id: str, questions: list[Question]) -> dict[str, str] | None:
+    async def ask(self, tool_call_id: str, questions: list[Question]) -> list[str] | None:
         self.questions.append(questions)
         if self.answers is None:
             return None
-        return self.answers or {q.question: q.options[0]["label"] for q in questions}
+        return self.answers or [q.options[0]["label"] for q in questions]
 
 
 # ``tool`` is a Host method taking (view, started=); defined after the helpers
@@ -187,6 +188,7 @@ class Wire:
             os.environ,
             LOCUS_CODE_HOME=str(home),
             LOCUS_CODE_DEMO_DELAY="0",
+            LOCUS_CODE_OFFLINE="1",
             PYTHONPATH=str(SRC),
         )
         proc = await asyncio.create_subprocess_exec(

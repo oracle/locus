@@ -14,6 +14,8 @@ export interface CliOptions {
   /** `true` opens the picker, a string loads that session. */
   resume: boolean | string;
   continueLast: boolean;
+  /** A command line to run once the session and the engine are closed. */
+  atExit: string | null;
   debug: boolean;
   version: boolean;
   help: boolean;
@@ -30,12 +32,13 @@ Options:
   --mode <id>           Mode to select: default, accept-edits, plan, auto
   --resume [id]         Resume a session: pick from a list, or load <id>
   --continue            Resume the newest session of this directory
+  --at-exit <cmd>       Command line to run after the session has closed
   --debug               Log engine stderr and JSON-RPC to ~/.locus/logs
   --version             Print the client version
   --help                Show this help
 `;
 
-const VALUE_OPTIONS = new Set(["--engine", "--cwd", "--model", "--mode"]);
+const VALUE_OPTIONS = new Set(["--engine", "--cwd", "--model", "--mode", "--at-exit"]);
 
 export function parseArgs(argv: readonly string[], env: Record<string, string | undefined> = {}): CliOptions {
   const options: CliOptions = {
@@ -46,6 +49,7 @@ export function parseArgs(argv: readonly string[], env: Record<string, string | 
     mode: null,
     resume: false,
     continueLast: false,
+    atExit: null,
     debug: false,
     version: false,
     help: false,
@@ -80,6 +84,7 @@ export function parseArgs(argv: readonly string[], env: Record<string, string | 
       if (name === "--engine") options.engine = value;
       else if (name === "--cwd") options.cwd = value;
       else if (name === "--model") options.model = value;
+      else if (name === "--at-exit") options.atExit = value;
       else options.mode = value;
       continue;
     }

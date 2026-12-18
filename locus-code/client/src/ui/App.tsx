@@ -10,15 +10,16 @@
  */
 import { homedir } from "node:os";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from "react";
-import { Static, Text, useCursor, usePaste, useStdout, useWindowSize } from "ink";
+import { Static, Text, useApp, useCursor, usePaste, useStdout, useWindowSize } from "ink";
 import type { Controller } from "../app/controller";
 import { colorLevel, linesToAnsi } from "../render/ansi";
 import { renderBlock } from "../render/items";
+import { showsMark } from "../render/mark";
 import { partition, type Block } from "../state/selectors";
 import { detectBackground } from "../theme";
-import type { Interaction } from "./interaction";
+import { DIALOG_PAGE_ROWS, type Interaction } from "./interaction";
 import { useKeys } from "./useKeys";
-import { renderLive, type FrameContext } from "./views";
+import { renderLive, type FrameContext, type LiveFrame } from "./views";
 
 export interface AppProps {
   controller: Controller;
@@ -28,7 +29,17 @@ export interface AppProps {
   rows?: number;
   now?: () => number;
   home?: string;
+  /** The environment the terminal is read from (locale, TERM); the process's own otherwise. */
+  env?: Record<string, string | undefined>;
+  /**
+   * Receives the function that hands the terminal back (modes restored, the
+   * live area erased) and returns the one that takes it again and redraws;
+   * null when the view goes away. Used to suspend the client.
+   */
+  onTerminalControl?: (release: ReleaseTerminal | null) => void;
 }
+
+export type ReleaseTerminal = () => Promise<{ resume(): Promise<void> }>;
 
 const MIN_WIDTH = 20;
 const TICK_MS = 100;
@@ -40,9 +51,11 @@ export function App(props: AppProps): ReactElement {
   const ui = useSyncExternalStore(interaction.subscribe, interaction.getState);
   const size = useWindowSize();
   const { write } = useStdout();
+  const { suspendTerminal } = useApp();
   const { setCursorPosition } = useCursor();
   const width = Math.max(MIN_WIDTH, props.columns ?? size.columns);
-  const rows = Math.max(12, props.rows ?? size.rows);
+  // The real height, however small: the live area is fitted into it.
+  const rows = Math.max(1, props.rows ?? size.rows);
   const now = (props.now ?? Date.now)();
 
   // Animation: the spinner and the elapsed time move only while something runs.
@@ -60,12 +73,26 @@ export function App(props: AppProps): ReactElement {
   }, [interaction, write]);
   interaction.setTextWidth(Math.max(10, width - 6));
 
-  // A new width reprints the transcript, once the resize has settled.
-  const printedWidth = useRef(width);
+  const { onTerminalControl } = props;
   useEffect(() => {
-    if (printedWidth.current === width) return;
+    if (!onTerminalControl) return;
+    onTerminalControl(() => suspendTerminal());
+    return () => onTerminalControl(null);
+  }, [onTerminalControl, suspendTerminal]);
+
+  // A new width reprints the transcript, once the resize has settled. The
+  // terminal has already redrawn what was printed at each width on the way,
+  // so a resize that ends at the width it started from needs the reprint too.
+  const seenWidth = useRef(width);
+  const resized = useRef(false);
+  useEffect(() => {
+    if (seenWidth.current !== width) {
+      seenWidth.current = width;
+      resized.current = true;
+    }
+    if (!resized.current) return;
     const timer = setTimeout(() => {
-      printedWidth.current = width;
+      resized.current = false;
       interaction.redraw();
     }, RESIZE_SETTLE_MS);
     return () => clearTimeout(timer);
@@ -78,12 +105,15 @@ export function App(props: AppProps): ReactElement {
     const level = colorLevel();
     return { color: level > 0, tint: level >= 2, background: detectBackground(), home: props.home ?? homedir() };
   }, [props.home]);
+  const env = props.env ?? process.env;
+  const mark = useMemo(() => showsMark(env, width, rows), [env, width, rows]);
   const awaiting = useMemo(() => new Set(app.permissions.map((request) => request.toolCallId)), [app.permissions]);
-  const ctx: FrameContext = { ...base, width, rows, detail: app.detail, frame, now, awaiting };
+  const ctx: FrameContext = { ...base, width, rows, detail: app.detail, frame, now, awaiting, mark };
 
   const { fixed, live } = partition(app);
-  const liveFrame = ui.closed ? { lines: [], cursor: null } : renderLive(app, ui, live, ctx);
+  const liveFrame: LiveFrame = ui.closed ? { lines: [], cursor: null } : renderLive(app, ui, live, ctx);
   setCursorPosition(liveFrame.cursor ? { x: liveFrame.cursor.x, y: liveFrame.cursor.y } : undefined);
+  interaction.setBodyScroll(liveFrame.scroll?.max ?? 0, liveFrame.scroll?.page ?? DIALOG_PAGE_ROWS);
 
   return (
     <>

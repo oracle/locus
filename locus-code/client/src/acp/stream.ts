@@ -18,6 +18,31 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * A trace that leaves out what the person typed in answer to a secret
+ * question. The debug log records every message; an API key is not one of the
+ * things it is for.
+ */
+export function withoutSecrets(trace: Trace): Trace {
+  const asked = new Set<string>();
+  return (direction, payload) => {
+    if (isObject(payload)) {
+      const id = payload["id"];
+      const key = typeof id === "string" || typeof id === "number" ? String(id) : null;
+      if (direction === "recv" && key !== null && payload["method"] === "_locus/ask_user") {
+        const params = payload["params"];
+        const questions = isObject(params) && Array.isArray(params["questions"]) ? params["questions"] : [];
+        if (questions.some((question) => isObject(question) && question["secret"] === true)) asked.add(key);
+      } else if (direction === "send" && key !== null && !("method" in payload) && asked.delete(key)) {
+        const { result: _answer, ...rest } = payload;
+        trace(direction, { ...rest, result: "[withheld: the answer to a secret question]" });
+        return;
+      }
+    }
+    trace(direction, payload);
+  };
+}
+
+/**
  * JSON-RPC messages over a pair of Node streams, one JSON object per line.
  * A line that is not a JSON object (a stray print from the engine) is dropped
  * and traced; it never reaches the protocol layer and is never answered.

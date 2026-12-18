@@ -24,6 +24,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from locus.core.events import ModelChunkEvent
+from locus.core.media import estimate_tokens, strip_images
 from locus.core.messages import Message
 from locus.models.base import ModelResponse
 from locus.testing import FunctionModel, text, tool_call
@@ -132,8 +133,11 @@ class DemoModel(FunctionModel):
             inner = schema.get("function")
             offered.add(str((inner if isinstance(inner, dict) else schema).get("name", "")))
         last_user = max((i for i, m in enumerate(messages) if _role(m) == "user"), default=-1)
-        prompt = (messages[last_user].content or "") if last_user >= 0 else ""
-        results = [m.content or "" for m in messages[last_user + 1 :] if _role(m) == "tool"]
+        # It reads words only: a picture is a placeholder to it, as to a person.
+        prompt = strip_images(messages[last_user].content or "") if last_user >= 0 else ""
+        results = [
+            strip_images(m.content or "") for m in messages[last_user + 1 :] if _role(m) == "tool"
+        ]
         self._calls += 1
         if not offered and prompt.lstrip().startswith(("<conversation>", "<previous_summary>")):
             # Asked to summarize a conversation (compaction): say what it can.
@@ -151,7 +155,7 @@ class DemoModel(FunctionModel):
             response = self._script(_request(prompt), prompt, results, offered)
         if isinstance(response, str):
             response = text(response)
-        sent = sum(len(m.content or "") for m in messages) // 4
+        sent = sum(estimate_tokens(m.content) for m in messages)
         said = len(response.message.content or "") // 4 + 12 * len(response.message.tool_calls)
         return response.model_copy(
             update={"usage": {"prompt_tokens": sent, "completion_tokens": max(said, 1)}}

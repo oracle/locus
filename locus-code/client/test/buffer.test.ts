@@ -4,14 +4,19 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  attachedImages,
   backspace,
+  chipSpans,
+  composeMessage,
   deleteForward,
   deleteWordBackward,
   deleteWordBackwardAlnum,
   deleteWordForward,
   editorFromText,
+  editorWithImages,
   EMPTY_EDITOR,
   expandPastes,
+  insertImage,
   insertText,
   isEmpty,
   killToEnd,
@@ -27,6 +32,7 @@ import {
   moveWordRight,
   pasteText,
   yank,
+  type EditorImage,
   type EditorState,
 } from "../src/input/buffer";
 
@@ -215,5 +221,96 @@ describe("pastes", () => {
     const state = insertText(EMPTY_EDITOR, "[Pasted text #7 +3 lines]");
     expect(expandPastes(state)).toBe("[Pasted text #7 +3 lines]");
     expect(backspace(state).text).toBe("[Pasted text #7 +3 lines");
+  });
+});
+
+describe("pictures", () => {
+  const picture = (name: string): EditorImage => ({ mimeType: "image/png", data: Buffer.from(name).toString("base64"), bytes: name.length });
+  const [one, two, three] = [picture("one"), picture("two"), picture("three")];
+
+  it("puts a chip at the cursor, set off from the words around it", () => {
+    const first = insertImage(EMPTY_EDITOR, one);
+    expect(show(first)).toBe("[Image #1] |");
+    expect(first.images).toEqual({ 1: one });
+    const second = insertImage(insertText(first, "and"), two);
+    expect(show(second)).toBe("[Image #1] and [Image #2] |");
+    // In the middle of a line the words keep their own spaces.
+    const middle = insertImage(at("compare  with this", 8), one);
+    expect(show(middle)).toBe("compare [Image #1] | with this");
+  });
+
+  it("treats a chip as one unit: one backspace removes it, one arrow steps over it", () => {
+    const state = insertText(insertImage(insertText(EMPTY_EDITOR, "see "), one), "ok");
+    expect(state.text).toBe("see [Image #1] ok");
+    const afterChip = { ...state, cursor: "see [Image #1]".length };
+    expect(show(backspace(afterChip))).toBe("see | ok");
+    expect(show(moveLeft(afterChip))).toBe("see |[Image #1] ok");
+    expect(show(moveRight({ ...state, cursor: 4 }))).toBe("see [Image #1]| ok");
+    expect(show(deleteForward({ ...state, cursor: 4 }))).toBe("see | ok");
+    expect(chipSpans(state)).toEqual([{ start: 4, end: 14, kind: "image", id: 1 }]);
+    // The chip is never split across two rows.
+    const rows = layoutEditor(state, 10).rows.map((row) => row.text);
+    expect(rows.some((row) => row.includes("[Image #1]"))).toBe(true);
+  });
+
+  it("leaves a label with no picture behind it as plain text", () => {
+    const typed = insertText(EMPTY_EDITOR, "[Image #1]");
+    expect(chipSpans(typed)).toEqual([]);
+    expect(backspace(typed).text).toBe("[Image #1");
+    expect(attachedImages(typed)).toBe(0);
+    expect(composeMessage(typed)).toEqual({ text: "[Image #1]", images: [] });
+  });
+
+  it("never gives a new picture a number some label already carries", () => {
+    // A message brought back from the history: its picture is gone, its label is not.
+    const recalled = editorFromText("what is in [Image #2]? ");
+    const state = insertImage(recalled, one);
+    expect(state.text).toBe("what is in [Image #2]? [Image #3] ");
+    expect(state.images).toEqual({ 3: one });
+  });
+
+  it("sends the pictures the text still refers to, numbered in the order they appear", () => {
+    let state = insertImage(EMPTY_EDITOR, one);
+    state = insertImage(state, two);
+    state = insertImage(state, three);
+    expect(state.text).toBe("[Image #1] [Image #2] [Image #3] ");
+    expect(attachedImages(state)).toBe(3);
+    // The second is deleted, the third moved in front of the first.
+    const edited: EditorState = { ...state, text: "compare [Image #3] with [Image #1]" };
+    expect(attachedImages(edited)).toBe(2);
+    expect(composeMessage(edited)).toEqual({ text: "compare [Image #1] with [Image #2]", images: [three, one] });
+  });
+
+  it("sends a picture once however often its label is written", () => {
+    const state: EditorState = { ...insertImage(EMPTY_EDITOR, one), text: "[Image #1] is the before; again [Image #1]" };
+    expect(composeMessage(state)).toEqual({ text: "[Image #1] is the before; again [Image #1]", images: [one] });
+  });
+
+  it("does not let a label without a picture read as one of the pictures sent", () => {
+    // "[Image #1]" came back with an earlier message; the new picture is #2 and goes out as picture 1.
+    const state = insertImage(editorFromText("like [Image #1] but see "), one);
+    expect(state.text).toBe("like [Image #1] but see [Image #2] ");
+    expect(composeMessage(state)).toEqual({ text: "like [Image #1: not attached] but see [Image #1] ", images: [one] });
+    // A label beyond the pictures sent stands for nothing and is left as written.
+    const beyond: EditorState = { ...state, text: "[Image #2] and [Image #9]" };
+    expect(composeMessage(beyond)).toEqual({ text: "[Image #1] and [Image #9]", images: [one] });
+  });
+
+  it("expands pastes in the same pass; a label inside a paste is words", () => {
+    const big = `${"log line\n".repeat(40)}see [Image #1] in the log`;
+    let state = pasteText(EMPTY_EDITOR, big);
+    state = insertImage(insertText(state, " vs"), one);
+    expect(state.text).toBe("[Pasted text #1 +41 lines] vs [Image #1] ");
+    const sent = composeMessage(state);
+    expect(sent.images).toEqual([one]);
+    expect(sent.text).toBe(`${"log line\n".repeat(40)}see [Image #1: not attached] in the log vs [Image #1] `);
+  });
+
+  it("opens a message again with its pictures", () => {
+    const state = editorWithImages("before [Image #1] after [Image #2]", [one, two]);
+    expect(state.cursor).toBe(state.text.length);
+    expect(state.images).toEqual({ 1: one, 2: two });
+    expect(insertImage(state, three).text).toBe("before [Image #1] after [Image #2] [Image #3] ");
+    expect(composeMessage(state)).toEqual({ text: "before [Image #1] after [Image #2]", images: [one, two] });
   });
 });

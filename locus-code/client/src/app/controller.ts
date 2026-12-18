@@ -10,12 +10,13 @@
 import type { ContentBlock } from "@agentclientprotocol/sdk";
 import { resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
-import { EngineError, type ConnectionHandlers, type EngineConnection, type PermissionReply, type SessionOpened, type SessionOverrides } from "../acp/connection";
+import { EngineError, type ConnectionHandlers, type EngineConnection, type PermissionReply, type PromptOutcome, type SessionOpened, type SessionOverrides } from "../acp/connection";
 import { arr, bool, isRecord, locusMeta, str, type AskQuestion, type AskUserResult, type Json, type SessionSummary } from "../acp/types";
-import { formatCost, formatRelativeTime, formatTokens, modelShortName } from "../render/format";
+import { MENTION_PATTERN, unquoteMention } from "../input/mention";
+import { capOutput, formatCost, formatRelativeTime, formatTokens, modelShortName } from "../render/format";
 import { initialState, parseToolContent, reduce, type Action } from "../state/reducer";
 import { contextPercent, currentModel, lastAssistantText, modeName, nextMode } from "../state/selectors";
-import type { AppState, PermissionRequest, QuestionRequest, QueuedPrompt } from "../state/types";
+import type { AppState, PermissionRequest, PromptImage, QuestionRequest, QueuedPrompt } from "../state/types";
 import { CLIENT_COMMANDS, HELP_KEYS } from "./commands";
 
 export interface PickerItem {
@@ -63,8 +64,15 @@ export interface ControllerOptions {
 
 const NO_UI: UiHooks = { openPicker: () => {}, exit: () => {}, copy: () => false, hint: () => {}, clearScreen: () => {} };
 const CLOSE_TIMEOUT_MS = 1000;
+/** Shown for the cost of a session whose model has no price the engine knows. */
+const NO_PRICE = 'no price is known for this model: set "prices" in the settings to see it';
 const CONNECTION_LOST_GRACE_MS = 400;
-const MENTION = /(^|\s)@([^\s]+)/g;
+/** A session id is echoed in messages up to this length. */
+const ID_SHOWN = 40;
+
+function shownId(sessionId: string): string {
+  return sessionId.length > ID_SHOWN ? `${sessionId.slice(0, ID_SHOWN)}…` : sessionId;
+}
 
 export class Controller {
   private state: AppState;
@@ -82,6 +90,9 @@ export class Controller {
   private turnSeq = 0;
   private counter = 0;
   private shellRunning = false;
+  private compacting = false;
+  /** Turns the engine asked for (`_locus/wake`) that have not started yet. */
+  private wakes: Array<{ id: string; title: string }> = [];
   private closing = false;
   private overrides: SessionOverrides = {};
   private readonly permissionResolvers = new Map<string, (reply: PermissionReply) => void>();
@@ -90,6 +101,8 @@ export class Controller {
   private fileSeq = 0;
   private exitReported = false;
   private lostTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A turn was running when the client began to leave: it is still to be cancelled. */
+  private turnCutAtExit = false;
 
   constructor(private readonly options: ControllerOptions) {
     this.state = initialState({ cwd: options.cwd, clientVersion: options.clientVersion });
@@ -142,7 +155,10 @@ export class Controller {
   readonly handlers: ConnectionHandlers = {
     onSessionUpdate: (sessionId, update) => {
       if (sessionId === this.sessionId) {
+        const model = currentModel(this.state);
         this.dispatch({ type: "session_update", update, now: this.now() });
+        // Another model: what the status says of it (can it see pictures) is asked again.
+        if (currentModel(this.state) !== model) void this.refreshStatus();
       } else if (this.opening) {
         const queue = this.early.get(sessionId) ?? [];
         queue.push(update);
@@ -152,7 +168,24 @@ export class Controller {
     },
     onPermissionRequest: (params) => this.permissionRequested(params),
     onAskUser: (params) => this.askRequested(params),
+    onWake: (params) => this.wakeRequested(params),
   };
+
+  /**
+   * The engine asks for a turn nobody typed: a loop's round, a scheduled
+   * prompt, or background work that ended. It starts once nothing else is
+   * running and the person's own queued messages have gone first.
+   */
+  private wakeRequested(params: Json): void {
+    const id = str(params["wakeId"]);
+    if (!id || str(params["sessionId"]) !== this.sessionId) return;
+    if (params["withdrawn"] === true) {
+      this.wakes = this.wakes.filter((wake) => wake.id !== id);
+      return;
+    }
+    if (!this.wakes.some((wake) => wake.id === id)) this.wakes.push({ id, title: str(params["title"]) ?? "" });
+    this.drainQueue();
+  }
 
   private permissionRequested(params: Json): Promise<PermissionReply> {
     const toolCall = isRecord(params["toolCall"]) ? params["toolCall"] : {};
@@ -192,6 +225,7 @@ export class Controller {
         question,
         header: str(entry["header"]) ?? "",
         multiSelect: bool(entry["multiSelect"]) ?? false,
+        secret: bool(entry["secret"]) ?? false,
         options: arr(entry["options"]).flatMap((option) => {
           if (!isRecord(option)) return [];
           const label = str(option["label"]);
@@ -234,16 +268,29 @@ export class Controller {
     const connection = this.require();
     this.overrides = { model: options.model ?? null, mode: options.mode ?? null };
     const info = await connection.initialize(this.options.clientVersion);
-    this.dispatch({ type: "agent_info", name: info.name, version: info.version, engine: info.engine, sdk: info.sdk });
+    this.dispatch({ type: "agent_info", name: info.name, version: info.version, engine: info.engine, sdk: info.sdk, image: info.image });
 
     let opened = false;
+    let problem: string | null = null;
     if (typeof options.resume === "string") {
-      opened = await this.loadSession(options.resume);
+      // The engine lists what it can resume here. An id it does not list is
+      // still tried (the list is not endless), but a refusal is then reported
+      // in the client's words: the engine's own may be a file-system error.
+      const listed = await this.findSession(options.resume).catch(() => undefined);
+      const refusal = await this.loadSession(listed ?? options.resume);
+      opened = refusal === null;
+      if (refusal !== null) problem = listed ? `Could not load session ${shownId(listed)}: ${refusal}` : `No session ${shownId(options.resume)} in this directory`;
     } else if (options.continueLast) {
       const sessions = await this.listSessions();
-      if (sessions.length > 0) opened = await this.loadSession(sessions[0]!.sessionId);
-      else this.dispatch({ type: "add_notice", severity: "info", title: "No earlier session in this directory", description: "starting a new one" });
+      if (sessions.length > 0) {
+        const refusal = await this.loadSession(sessions[0]!.sessionId);
+        opened = refusal === null;
+        if (refusal !== null) problem = `Could not load session ${shownId(sessions[0]!.sessionId)}: ${refusal}`;
+      } else {
+        this.dispatch({ type: "add_notice", severity: "info", title: "No earlier session in this directory", description: "starting a new one" });
+      }
     }
+    if (problem !== null) this.dispatch({ type: "add_error", message: problem });
     if (!opened) await this.newSession();
     if (options.resume === true) await this.pickSession();
     if (options.prompt) this.submit(options.prompt);
@@ -287,8 +334,11 @@ export class Controller {
     }
   }
 
-  /** Loads a session and shows its history. False when the engine refused. */
-  private async loadSession(sessionId: string): Promise<boolean> {
+  /**
+   * Loads a session and shows its history. Returns null when it loaded, or
+   * the engine's refusal; the caller says what happens next.
+   */
+  private async loadSession(sessionId: string): Promise<string | null> {
     const connection = this.require();
     const previous = this.sessionId;
     this.sessionId = sessionId;
@@ -296,13 +346,24 @@ export class Controller {
     try {
       const opened = await connection.loadSession(sessionId, this.options.cwd, this.overrides);
       await this.afterOpen(opened, true);
-      return true;
+      return null;
     } catch (error) {
       this.sessionId = previous;
       this.dispatch({ type: "session_reset" });
-      this.dispatch({ type: "add_error", message: `Could not load session ${sessionId}: ${messageOf(error)}` });
-      return false;
+      return messageOf(error);
     }
+  }
+
+  /**
+   * The id of the session `wanted` names among those the engine can resume
+   * here: the id itself, or the one id it is a prefix of. Null when it names
+   * none, or more than one.
+   */
+  private async findSession(wanted: string): Promise<string | null> {
+    const ids = (await this.listSessions()).map((session) => session.sessionId);
+    if (ids.includes(wanted)) return wanted;
+    const starting = wanted === "" ? [] : ids.filter((id) => id.startsWith(wanted));
+    return starting.length === 1 ? starting[0]! : null;
   }
 
   /** Ends the current session: the turn is abandoned and the transcript cleared. */
@@ -312,6 +373,8 @@ export class Controller {
     this.turnSeq += 1;
     this.cancelPending();
     this.sessionId = null;
+    // What the engine asked for was for the session that is being left.
+    this.wakes = [];
     if (sessionId) {
       if (this.state.turn.running) await connection.cancel(sessionId);
       await withTimeout(connection.closeSession(sessionId), CLOSE_TIMEOUT_MS).catch(() => {});
@@ -329,10 +392,37 @@ export class Controller {
     }
   }
 
-  async switchSession(sessionId: string): Promise<void> {
+  /**
+   * Opens another session in place of the current one. Nothing is given up
+   * before the engine has said the session exists: an id that names none
+   * leaves the session, the transcript and a running turn as they are.
+   */
+  async switchSession(wanted: string): Promise<void> {
+    let sessionId: string | null;
+    try {
+      sessionId = await this.findSession(wanted);
+    } catch {
+      // An engine that cannot list its sessions: only loading tells. If that
+      // fails, the session that was open is loaded again below.
+      sessionId = wanted;
+    }
+    if (sessionId === null) {
+      this.dispatch({ type: "add_error", message: `No session ${shownId(wanted)} in this directory` });
+      return;
+    }
+    const previous = this.sessionId;
+    if (sessionId === previous) {
+      this.dispatch({ type: "add_notice", severity: "info", title: "Already in this session" });
+      return;
+    }
     try {
       await this.leaveSession();
-      if (!(await this.loadSession(sessionId))) await this.newSession();
+      const refusal = await this.loadSession(sessionId);
+      if (refusal === null) return;
+      // Listed but not loadable: go back to the session that was open.
+      const back = previous !== null && (await this.loadSession(previous)) === null;
+      if (!back) await this.newSession();
+      this.dispatch({ type: "add_error", message: `Could not load session ${shownId(sessionId)}: ${refusal}` });
     } catch (error) {
       this.dispatch({ type: "add_error", message: `Could not open the session: ${messageOf(error)}` });
     }
@@ -373,15 +463,17 @@ export class Controller {
   // Turns ----------------------------------------------------------------------
 
   private busy(): boolean {
-    return this.state.turn.running || this.shellRunning || this.state.phase === "starting" || this.sessionId === null;
+    return this.state.turn.running || this.shellRunning || this.compacting || this.state.phase === "starting" || this.sessionId === null;
   }
 
   /**
    * Handles a submitted line: a client command runs at once, anything else is
-   * sent as a turn, or queued while the engine is busy.
+   * sent as a turn, or queued while the engine is busy. `images` are the
+   * pictures the text refers to, in the order of its `[Image #n]` labels.
    */
-  submit(text: string, options: { shell?: boolean } = {}): void {
+  submit(text: string, options: { shell?: boolean; images?: PromptImage[] } = {}): void {
     const shell = options.shell === true;
+    const images = shell ? [] : (options.images ?? []);
     const trimmed = text.trim();
     if (trimmed === "") return;
     if (!shell && trimmed.startsWith("/")) {
@@ -395,11 +487,11 @@ export class Controller {
       return;
     }
     if (this.busy()) {
-      this.dispatch({ type: "queue_push", text, shell });
+      this.dispatch({ type: "queue_push", text, shell, images });
       return;
     }
     if (shell) void this.runShell(trimmed);
-    else void this.sendPrompt(text);
+    else void this.sendPrompt(text, images);
   }
 
   /** Takes the newest queued message back for editing. */
@@ -413,19 +505,27 @@ export class Controller {
   private drainQueue(): void {
     if (this.busy() || this.state.phase === "crashed") return;
     const next = this.state.queue[0];
-    if (!next) return;
-    this.dispatch({ type: "queue_shift" });
-    if (next.shell) void this.runShell(next.text.trim());
-    else void this.sendPrompt(next.text);
+    if (next) {
+      this.dispatch({ type: "queue_shift" });
+      if (next.shell) void this.runShell(next.text.trim());
+      else void this.sendPrompt(next.text, next.images);
+      return;
+    }
+    // The person's messages first; then what the engine asked to run.
+    const wake = this.wakes.shift();
+    if (wake) void this.sendWake(wake.id);
   }
 
-  private promptBlocks(text: string): ContentBlock[] {
+  private promptBlocks(text: string, images: readonly PromptImage[]): ContentBlock[] {
     const blocks: ContentBlock[] = [{ type: "text", text }];
+    // Picture k is the one `[Image #k]` in the text stands for.
+    for (const image of images) blocks.push({ type: "image", mimeType: image.mimeType, data: image.data });
     const seen = new Set<string>();
-    for (const match of text.matchAll(MENTION)) {
-      let path = match[2]!;
+    for (const match of text.matchAll(MENTION_PATTERN)) {
+      // A quoted mention names the file exactly, escapes undone.
+      let path = match[2] !== undefined ? unquoteMention(match[2]) : match[3]!;
       // Trailing punctuation belongs to the sentence unless the file has it.
-      while (!this.knownFiles.has(path) && /[.,;:!?)\]]$/.test(path)) path = path.slice(0, -1);
+      if (match[2] === undefined) while (!this.knownFiles.has(path) && /[.,;:!?)\]]$/.test(path)) path = path.slice(0, -1);
       if (!this.knownFiles.has(path) || seen.has(path)) continue;
       seen.add(path);
       blocks.push({ type: "resource_link", uri: pathToFileURL(resolvePath(this.options.cwd, path)).href, name: path });
@@ -433,14 +533,23 @@ export class Controller {
     return blocks;
   }
 
-  private async sendPrompt(text: string): Promise<void> {
+  private sendPrompt(text: string, images: readonly PromptImage[] = []): Promise<void> {
+    return this.runTurn({ type: "prompt_started", text, now: this.now() }, (connection, sessionId) => connection.prompt(sessionId, this.promptBlocks(text, images)));
+  }
+
+  /** Starts the turn the engine asked for. What it runs, and what it shows of it, is the engine's. */
+  private sendWake(wakeId: string): Promise<void> {
+    return this.runTurn({ type: "prompt_started", text: "", now: this.now(), echo: false }, (connection, sessionId) => connection.prompt(sessionId, [], wakeId));
+  }
+
+  private async runTurn(started: Action, send: (connection: EngineConnection, sessionId: string) => Promise<PromptOutcome>): Promise<void> {
     const connection = this.require();
     const sessionId = this.sessionId;
     if (!sessionId) return;
     const seq = (this.turnSeq += 1);
-    this.dispatch({ type: "prompt_started", text, now: this.now() });
+    this.dispatch(started);
     try {
-      const outcome = await connection.prompt(sessionId, this.promptBlocks(text));
+      const outcome = await send(connection, sessionId);
       if (seq !== this.turnSeq) return;
       this.cancelPending();
       this.dispatch({ type: "prompt_finished", stopReason: outcome.stopReason, error: outcome.error, now: this.now() });
@@ -467,7 +576,7 @@ export class Controller {
         this.dispatch({ type: "shell_finished", key, output: "", exitCode: null, error: "This engine cannot run shell commands for you" });
       } else {
         const error = result.timedOut ? "The command timed out" : null;
-        this.dispatch({ type: "shell_finished", key, output: result.output, exitCode: result.exitCode, error: error && !result.output ? error : null });
+        this.dispatch({ type: "shell_finished", key, output: capOutput(result.output), exitCode: result.exitCode, error: error && !result.output ? error : null });
         if (error && result.output) this.dispatch({ type: "add_notice", severity: "warning", title: error });
       }
     } catch (error) {
@@ -521,6 +630,8 @@ export class Controller {
       const configOptions = await this.require().setConfigOption(this.sessionId, option?.id ?? "model", target);
       this.dispatch({ type: "config_options", configOptions });
       this.dispatch({ type: "add_notice", severity: "info", title: "Model", description: currentModel(this.state) || target });
+      // Whether the model can see pictures is part of the status.
+      await this.refreshStatus();
     } catch (error) {
       this.dispatch({ type: "add_error", message: `Could not switch to model ${target}: ${messageOf(error)}` });
     }
@@ -665,16 +776,20 @@ export class Controller {
       ["Directory", status.cwd ?? state.cwd],
     ];
     if (status.branch) rows.push(["Branch", status.branch]);
+    if (status.worktree) rows.push(["Worktree", status.worktree]);
+    if (status.goal) rows.push(["Goal", status.goal]);
     if (status.workspace) rows.push(["Workspace", status.workspace]);
     if (state.usage.used !== null) {
       const size = state.usage.size ? ` of ${formatTokens(state.usage.size)}` : "";
       rows.push(["Context", `${formatTokens(state.usage.used)}${size} tokens${percent !== null ? ` (${percent}%)` : ""}`]);
     }
-    rows.push(["Cost", state.usage.cost ? formatCost(state.usage.cost.amount, state.usage.cost.currency) : "not reported"]);
+    rows.push(["Cost", state.usage.cost ? formatCost(state.usage.cost.amount, state.usage.cost.currency) : NO_PRICE]);
     if (state.usage.tokens) rows.push(["Tokens", tokenLine(state.usage.tokens)]);
     if (status.tools) rows.push(["Tools", `${status.tools.length}: ${status.tools.join(", ")}`]);
     if (status.instructions) rows.push(["Instructions", status.instructions.length > 0 ? status.instructions.join(", ") : "none"]);
     if (status.skills && status.skills.length > 0) rows.push(["Skills", status.skills.join(", ")]);
+    if (status.vision !== undefined) rows.push(["Pictures", status.vision ? "the model can see them" : "the model cannot see them"]);
+    for (const signed of status.signedIn ?? []) rows.push(["Signed in", `${signed.label} (${signed.name})${signed.detail ? `: ${signed.detail}` : ""}`]);
     for (const problem of status.problems ?? []) rows.push(["Problem", problem]);
     if (this.sessionId) rows.push(["Session", this.sessionId]);
     const engine = [state.agent.name, state.agent.engine || state.agent.version, state.agent.sdk ? `locus-sdk ${state.agent.sdk}` : ""].filter(Boolean).join(" ");
@@ -686,7 +801,7 @@ export class Controller {
   private async showCost(): Promise<void> {
     await this.refreshStatus();
     const { usage } = this.state;
-    const rows: Array<[string, string]> = [["Cost", usage.cost ? formatCost(usage.cost.amount, usage.cost.currency) : "not reported"]];
+    const rows: Array<[string, string]> = [["Cost", usage.cost ? `${formatCost(usage.cost.amount, usage.cost.currency)} (from the model's list price, or the prices in your settings)` : NO_PRICE]];
     if (usage.tokens) rows.push(["Tokens", tokenLine(usage.tokens)]);
     else rows.push(["Tokens", "not reported"]);
     this.dispatch({ type: "add_info", title: "Session cost", rows });
@@ -720,8 +835,11 @@ export class Controller {
       this.ui.hint("Wait for the turn to end before compacting");
       return;
     }
+    this.compacting = true;
     try {
-      const result = await this.require().compact(this.sessionId, instructions || undefined);
+      const result = await this.require().compact(this.sessionId, instructions || undefined).finally(() => {
+        this.compacting = false;
+      });
       if (!result) {
         // No extension: the engine may still offer it as a command.
         void this.sendPrompt(instructions ? `/compact ${instructions}` : "/compact");
@@ -737,6 +855,9 @@ export class Controller {
       await this.refreshStatus();
     } catch (error) {
       this.dispatch({ type: "add_error", message: `Compaction failed: ${messageOf(error)}` });
+    } finally {
+      // What was typed, or asked for by the engine, while it ran.
+      this.drainQueue();
     }
   }
 
@@ -749,9 +870,23 @@ export class Controller {
     if (this.closing || this.exitReported) return;
     this.exitReported = true;
     this.turnSeq += 1;
+    this.wakes = [];
     this.permissionResolvers.clear();
     this.questionResolvers.clear();
     this.dispatch({ type: "engine_exited", code, signal, stderr, now: this.now() });
+  }
+
+  /**
+   * The client is about to leave: whatever is still running is closed where
+   * it stands, so the last screen keeps the rows of a turn that was cut,
+   * marked as interrupted. `shutdown` then tells the engine.
+   */
+  settleForExit(): void {
+    if (this.closing) return;
+    this.turnCutAtExit = this.turnCutAtExit || this.state.turn.running;
+    // The answer of the turn that is cut is not waited for.
+    this.turnSeq += 1;
+    this.dispatch({ type: "client_closing", now: this.now() });
   }
 
   /** Closes the session before the client exits. Never throws. */
@@ -765,7 +900,7 @@ export class Controller {
     try {
       this.cancelPending();
       if (sessionId) {
-        if (this.state.turn.running) await connection.cancel(sessionId);
+        if (this.state.turn.running || this.turnCutAtExit) await connection.cancel(sessionId);
         await withTimeout(connection.closeSession(sessionId), CLOSE_TIMEOUT_MS);
       }
     } catch {
