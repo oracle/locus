@@ -14,7 +14,8 @@ import sys
 import warnings
 
 from locus_code import __version__
-from locus_code.engine.views import MODE_IDS
+from locus_code.engine.effort import LEVELS as EFFORT_LEVELS
+from locus_code.engine.views import BYPASS, MODE_IDS
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -23,7 +24,14 @@ def main(argv: list[str] | None = None) -> int:
         description="The Locus Code engine, speaking the Agent Client Protocol on stdio.",
     )
     parser.add_argument("--model", help="the model new sessions start on (provider:model)")
-    parser.add_argument("--mode", choices=sorted(MODE_IDS), help="the mode new sessions start in")
+    parser.add_argument(
+        "--mode", choices=[*sorted(MODE_IDS), BYPASS], help="the mode new sessions start in"
+    )
+    parser.add_argument(
+        "--effort",
+        choices=EFFORT_LEVELS,
+        help="how hard the model thinks in the sessions of this run",
+    )
     parser.add_argument("--version", action="version", version=f"locus-code engine {__version__}")
     args = parser.parse_args(argv)
 
@@ -40,7 +48,7 @@ def main(argv: list[str] | None = None) -> int:
     from locus_code.engine.acp_agent import serve
 
     try:
-        return asyncio.run(serve(model=args.model, mode=args.mode))
+        return asyncio.run(serve(model=args.model, mode=args.mode, effort=args.effort))
     except KeyboardInterrupt:
         return 130
 

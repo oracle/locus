@@ -9,17 +9,20 @@
  * (`<Static>`), everything still changing is one text node redrawn in place.
  */
 import { homedir } from "node:os";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from "react";
 import { Static, Text, useApp, useCursor, usePaste, useStdout, useWindowSize } from "ink";
+import { useCallback, useEffect, useMemo, useSyncExternalStore, type ReactElement } from "react";
 import type { Controller } from "../app/controller";
 import { colorLevel, linesToAnsi } from "../render/ansi";
-import { renderBlock } from "../render/items";
 import { showsMark } from "../render/mark";
+import { detectBackground } from "../render/theme";
 import { partition, type Block } from "../state/selectors";
-import { detectBackground } from "../theme";
-import { DIALOG_PAGE_ROWS, type Interaction } from "./interaction";
+import { useRedrawOnResize, useTicks } from "./hooks";
+import type { Interaction } from "./interaction";
+import { renderBlock } from "./items";
+import { DIALOG_PAGE_ROWS } from "./state";
 import { useKeys } from "./useKeys";
-import { renderLive, type FrameContext, type LiveFrame } from "./views";
+import { renderLive, type LiveFrame } from "./views";
+import type { FrameContext } from "./widgets";
 
 export interface AppProps {
   controller: Controller;
@@ -42,8 +45,6 @@ export interface AppProps {
 export type ReleaseTerminal = () => Promise<{ resume(): Promise<void> }>;
 
 const MIN_WIDTH = 20;
-const TICK_MS = 100;
-const RESIZE_SETTLE_MS = 150;
 
 export function App(props: AppProps): ReactElement {
   const { controller, interaction } = props;
@@ -60,16 +61,13 @@ export function App(props: AppProps): ReactElement {
 
   // Animation: the spinner and the elapsed time move only while something runs.
   const animating = app.turn.running || app.phase === "starting" || ui.hint !== null;
-  const [frame, setFrame] = useState(0);
-  useEffect(() => {
-    if (!animating) return;
-    const timer = setInterval(() => setFrame((value) => value + 1), TICK_MS);
-    return () => clearInterval(timer);
-  }, [animating]);
+  const frame = useTicks(animating);
 
   useEffect(() => {
     interaction.setWriter(write);
-    return () => interaction.setWriter(null);
+    return () => {
+      interaction.setWriter(null);
+    };
   }, [interaction, write]);
   interaction.setTextWidth(Math.max(10, width - 6));
 
@@ -77,48 +75,65 @@ export function App(props: AppProps): ReactElement {
   useEffect(() => {
     if (!onTerminalControl) return;
     onTerminalControl(() => suspendTerminal());
-    return () => onTerminalControl(null);
+    return () => {
+      onTerminalControl(null);
+    };
   }, [onTerminalControl, suspendTerminal]);
 
-  // A new width reprints the transcript, once the resize has settled. The
-  // terminal has already redrawn what was printed at each width on the way,
-  // so a resize that ends at the width it started from needs the reprint too.
-  const seenWidth = useRef(width);
-  const resized = useRef(false);
-  useEffect(() => {
-    if (seenWidth.current !== width) {
-      seenWidth.current = width;
-      resized.current = true;
-    }
-    if (!resized.current) return;
-    const timer = setTimeout(() => {
-      resized.current = false;
-      interaction.redraw();
-    }, RESIZE_SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, [width, interaction]);
+  // A new width reprints the transcript, once the resize has settled.
+  const redraw = useCallback(() => {
+    interaction.redraw();
+  }, [interaction]);
+  useRedrawOnResize(width, redraw);
 
-  useKeys((event) => interaction.handleKey(event));
-  usePaste((text) => interaction.handlePaste(text));
+  useKeys((event) => {
+    interaction.handleKey(event);
+  });
+  usePaste((text) => {
+    interaction.handlePaste(text);
+  });
 
   const base = useMemo(() => {
     const level = colorLevel();
-    return { color: level > 0, tint: level >= 2, background: detectBackground(), home: props.home ?? homedir() };
+    return {
+      color: level > 0,
+      tint: level >= 2,
+      background: detectBackground(),
+      home: props.home ?? homedir(),
+    };
   }, [props.home]);
   const env = props.env ?? process.env;
   const mark = useMemo(() => showsMark(env, width, rows), [env, width, rows]);
-  const awaiting = useMemo(() => new Set(app.permissions.map((request) => request.toolCallId)), [app.permissions]);
-  const ctx: FrameContext = { ...base, width, rows, detail: app.detail, frame, now, awaiting, mark };
+  const awaiting = useMemo(
+    () => new Set(app.permissions.map((request) => request.toolCallId)),
+    [app.permissions],
+  );
+  const ctx: FrameContext = {
+    ...base,
+    width,
+    rows,
+    detail: app.detail,
+    frame,
+    now,
+    awaiting,
+    mark,
+  };
 
   const { fixed, live } = partition(app);
-  const liveFrame: LiveFrame = ui.closed ? { lines: [], cursor: null } : renderLive(app, ui, live, ctx);
-  setCursorPosition(liveFrame.cursor ? { x: liveFrame.cursor.x, y: liveFrame.cursor.y } : undefined);
+  const liveFrame: LiveFrame = ui.closed
+    ? { lines: [], cursor: null }
+    : renderLive(app, ui, live, ctx);
+  setCursorPosition(
+    liveFrame.cursor ? { x: liveFrame.cursor.x, y: liveFrame.cursor.y } : undefined,
+  );
   interaction.setBodyScroll(liveFrame.scroll?.max ?? 0, liveFrame.scroll?.page ?? DIALOG_PAGE_ROWS);
 
   return (
     <>
       <Static key={`${app.epoch}:${ui.redraw}`} items={fixed}>
-        {(block: Block) => <Text key={block.key}>{linesToAnsi(renderBlock(block, app, { ...ctx, frame: -1 }))}</Text>}
+        {(block: Block) => (
+          <Text key={block.key}>{linesToAnsi(renderBlock(block, app, { ...ctx, frame: -1 }))}</Text>
+        )}
       </Static>
       {liveFrame.lines.length > 0 ? <Text>{linesToAnsi(liveFrame.lines)}</Text> : null}
     </>

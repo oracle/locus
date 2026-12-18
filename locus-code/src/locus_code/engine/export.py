@@ -95,8 +95,14 @@ def _tool(view: dict[str, Any]) -> list[str]:
     return out
 
 
-def to_markdown(entries: list[dict[str, Any]], *, title: str, facts: dict[str, str]) -> str:
-    """The transcript ``entries`` as one Markdown document."""
+def to_markdown(
+    entries: list[dict[str, Any]], *, title: str, facts: dict[str, str], produced: str = ""
+) -> str:
+    """The transcript ``entries`` as one Markdown document.
+
+    ``produced`` is the listing of what the session recorded for the person
+    to take away: it closes the document.
+    """
     lines = [f"# {title or 'Locus Code session'}", ""]
     lines += [f"- {name}: {value}" for name, value in facts.items() if value]
     lines.append("")
@@ -132,4 +138,6 @@ def to_markdown(entries: list[dict[str, Any]], *, title: str, facts: dict[str, s
         elif kind == "notice":
             head = str(entry.get("title") or "").strip()
             lines += [f"> {head}" + (f": {text}" if text else ""), ""]
+    if produced.strip():
+        lines += ["## Produced", "", _block(produced.strip("\n")), ""]
     return "\n".join(lines).rstrip() + "\n"

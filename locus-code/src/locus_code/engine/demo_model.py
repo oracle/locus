@@ -44,10 +44,16 @@ Try:
 - `explore` hands a question to a subagent
 - `ask` asks you a question
 - `markdown` prints formatted text
+- `think about it` shows reasoning before the answer
 - `slow` runs a long command, to try Esc
 
 For real work, pick a model: `/model`, or start with `--model oci:openai.gpt-4.1`.
 """
+
+THOUGHT = (
+    "The request starts with the word think, so the reasoning comes first.\n\n"
+    "Then the answer follows it."
+)
 
 MARKDOWN = """\
 # Formatting sample
@@ -109,7 +115,7 @@ def _strip_numbers(read_result: str) -> list[str]:
     return lines
 
 
-def _call(name: str, call_no: int, **arguments: Any) -> ModelResponse:
+def _call(name: str, call_no: int, /, **arguments: Any) -> ModelResponse:
     return tool_call(name, call_id=f"demo_{name}_{call_no}", arguments=arguments)
 
 
@@ -356,6 +362,9 @@ class DemoModel(FunctionModel):
         if low.startswith(("markdown", "format")):
             return MARKDOWN
 
+        if low.startswith("think"):
+            return "After thinking it over: " + (request[5:].strip() or "nothing was asked.")
+
         if low.startswith("crash"):
             raise RuntimeError("the demo model was asked to fail")
 
@@ -375,6 +384,8 @@ class DemoModel(FunctionModel):
         """Stream the reply a few characters at a time, like a model would."""
         response = await self.complete(messages, tools, **kwargs)
         content = response.message.content or ""
+        for piece in re.findall(r"\S+\s*|\s+", self._thought(messages)):
+            yield ModelChunkEvent(reasoning=piece)
         for piece in re.findall(r"\S+\s*|\s+", content):
             if self._delay:
                 await asyncio.sleep(self._delay)
@@ -382,6 +393,15 @@ class DemoModel(FunctionModel):
         if response.message.tool_calls:
             yield ModelChunkEvent(tool_calls=list(response.message.tool_calls))
         yield ModelChunkEvent(done=True, usage=response.usage, stop_reason=response.stop_reason)
+
+    @staticmethod
+    def _thought(messages: list[Message]) -> str:
+        """The reasoning shown before an answer: only when the request asks to think."""
+        last_user = max((i for i, m in enumerate(messages) if _role(m) == "user"), default=-1)
+        if last_user < 0 or last_user != len(messages) - 1:
+            return ""
+        request = _request(strip_images(messages[last_user].content or ""))
+        return THOUGHT if request.lower().startswith("think") else ""
 
 
 def demo_factory(model_id: str, **kwargs: Any) -> DemoModel:

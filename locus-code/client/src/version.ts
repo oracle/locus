@@ -5,4 +5,5 @@
 /** The client version, written in by the bundler from package.json. */
 declare const __LOCUS_CODE_VERSION__: string | undefined;
 
-export const VERSION: string = typeof __LOCUS_CODE_VERSION__ === "string" ? __LOCUS_CODE_VERSION__ : "0.0.0-dev";
+export const VERSION: string =
+  typeof __LOCUS_CODE_VERSION__ === "string" ? __LOCUS_CODE_VERSION__ : "0.0.0-dev";

@@ -3,18 +3,26 @@
 // https://oss.oracle.com/licenses/upl/
 
 import { describe, expect, it } from "vitest";
-import { ShellWordsError, splitCommandLine } from "../src/shellwords";
+import { ShellWordsError, splitCommandLine } from "../src/input/shellwords";
 
 describe("splitCommandLine", () => {
   it("splits on whitespace", () => {
-    expect(splitCommandLine("python -m locus_code.engine")).toEqual(["python", "-m", "locus_code.engine"]);
+    expect(splitCommandLine("python -m locus_code.engine")).toEqual([
+      "python",
+      "-m",
+      "locus_code.engine",
+    ]);
     expect(splitCommandLine("  a\t b \n c  ")).toEqual(["a", "b", "c"]);
     expect(splitCommandLine("")).toEqual([]);
     expect(splitCommandLine("   ")).toEqual([]);
   });
 
   it("keeps quoted words together", () => {
-    expect(splitCommandLine(`node "my engine.js" --flag`)).toEqual(["node", "my engine.js", "--flag"]);
+    expect(splitCommandLine(`node "my engine.js" --flag`)).toEqual([
+      "node",
+      "my engine.js",
+      "--flag",
+    ]);
     expect(splitCommandLine(`sh -c 'echo "hi there"'`)).toEqual(["sh", "-c", 'echo "hi there"']);
     expect(splitCommandLine(`a"b c"d`)).toEqual(["ab cd"]);
   });

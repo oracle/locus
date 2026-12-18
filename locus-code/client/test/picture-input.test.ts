@@ -3,8 +3,8 @@
 // https://oss.oracle.com/licenses/upl/
 
 /** Pictures in the composer: pasting, dragging, and what is sent, queued and brought back. */
-import { describe, expect, it, vi } from "vitest";
 import type { ContentBlock } from "@agentclientprotocol/sdk";
+import { describe, expect, it, vi } from "vitest";
 import type { EngineConnection } from "../src/acp/connection";
 import { Controller } from "../src/app/controller";
 import type { EditorImage } from "../src/input/buffer";
@@ -14,10 +14,21 @@ import type { PictureRead, PictureReader } from "../src/input/pictures";
 import type { NoticeItem } from "../src/state/types";
 import { Interaction } from "../src/ui/interaction";
 
-const key = (name: string, mods: Partial<KeyEvent> = {}): KeyEvent => ({ name, text: "", ctrl: false, alt: false, shift: false, ...mods });
+const key = (name: string, mods: Partial<KeyEvent> = {}): KeyEvent => ({
+  name,
+  text: "",
+  ctrl: false,
+  alt: false,
+  shift: false,
+  ...mods,
+});
 const text = (value: string): KeyEvent => key("text", { text: value });
 const CTRL_V = key("v", { ctrl: true });
-const picture = (name: string, bytes = name.length): EditorImage => ({ mimeType: "image/png", data: Buffer.from(name).toString("base64"), bytes });
+const picture = (name: string, bytes = name.length): EditorImage => ({
+  mimeType: "image/png",
+  data: Buffer.from(name).toString("base64"),
+  bytes,
+});
 const got = (name: string): PictureRead => ({ ok: true, picture: picture(name) });
 
 interface Rig {
@@ -37,13 +48,19 @@ interface Rig {
   settle(): Promise<void>;
   editor(): string;
   hint(): string | null;
-  notices(): Array<{ title: string; description: string }>;
-  queue(): Array<{ text: string; shell: boolean; images: string[] }>;
+  notices(): { title: string; description: string }[];
+  queue(): { text: string; shell: boolean; images: string[] }[];
 }
 
 /** A controller with no engine behind it: what is submitted waits in its queue. */
 function rig(options: { reader?: boolean } = {}): Rig {
-  const controller = new Controller({ cwd: "/work", clientVersion: "0.1.0", schedule: (flush) => flush() });
+  const controller = new Controller({
+    cwd: "/work",
+    clientVersion: "0.1.0",
+    schedule: (flush) => {
+      flush();
+    },
+  });
   const history = memoryHistory();
   const clipboard: PictureRead[] = [];
   const files: Record<string, PictureRead> = {};
@@ -60,7 +77,11 @@ function rig(options: { reader?: boolean } = {}): Rig {
     },
     file: async (path) => files[path] ?? { ok: false, message: `Cannot read ${path}` },
   };
-  const interaction = new Interaction(controller, { history, fileDebounceMs: 0, pictures: options.reader === false ? undefined : pictures });
+  const interaction = new Interaction(controller, {
+    history,
+    fileDebounceMs: 0,
+    pictures: options.reader === false ? undefined : pictures,
+  });
   const name = (image: EditorImage): string => Buffer.from(image.data, "base64").toString();
   const r: Rig = {
     controller,
@@ -86,7 +107,12 @@ function rig(options: { reader?: boolean } = {}): Rig {
         .getState()
         .items.filter((item): item is NoticeItem => item.type === "notice")
         .map((item) => ({ title: item.title, description: item.description })),
-    queue: () => controller.getState().queue.map((entry) => ({ text: entry.text, shell: entry.shell, images: entry.images.map(name) })),
+    queue: () =>
+      controller.getState().queue.map((entry) => ({
+        text: entry.text,
+        shell: entry.shell,
+        images: entry.images.map(name),
+      })),
   };
   return r;
 }
@@ -101,7 +127,9 @@ describe("ctrl+v", () => {
     expect(r.editor()).toBe("what is wrong here [Image #1] ");
     expect(r.hint()).toBe("Picture attached (10 bytes)");
     r.press(key("enter"));
-    expect(r.queue()).toEqual([{ text: "what is wrong here [Image #1] ", shell: false, images: ["screenshot"] }]);
+    expect(r.queue()).toEqual([
+      { text: "what is wrong here [Image #1] ", shell: false, images: ["screenshot"] },
+    ]);
     expect(r.editor()).toBe("");
     expect(r.interaction.getState().editor.images).toEqual({});
   });
@@ -118,24 +146,46 @@ describe("ctrl+v", () => {
 
   it("puts a refusal on the record: a picture over the limit, with its size", async () => {
     const r = rig();
-    r.clipboard.push({ ok: false, message: "The picture on the clipboard is 7.3 MB; a picture may be up to 5.0 MB. A smaller copy would work." });
+    r.clipboard.push({
+      ok: false,
+      message:
+        "The picture on the clipboard is 7.3 MB; a picture may be up to 5.0 MB. A smaller copy would work.",
+    });
     r.press(CTRL_V);
     await r.settle();
     expect(r.editor()).toBe("");
-    expect(r.notices()).toEqual([{ title: "Picture not attached", description: "The picture on the clipboard is 7.3 MB; a picture may be up to 5.0 MB. A smaller copy would work." }]);
+    expect(r.notices()).toEqual([
+      {
+        title: "Picture not attached",
+        description:
+          "The picture on the clipboard is 7.3 MB; a picture may be up to 5.0 MB. A smaller copy would work.",
+      },
+    ]);
   });
 
   it("does not attach when the model cannot see pictures, and says which model", async () => {
     const r = rig();
     r.clipboard.push(got("screenshot"));
-    r.controller.dispatch({ type: "status", status: { model: "oci:meta.llama-3.3-70b-instruct", vision: false } });
+    r.controller.dispatch({
+      type: "status",
+      status: { model: "oci:meta.llama-3.3-70b-instruct", vision: false },
+    });
     r.press(CTRL_V);
     await r.settle();
     expect(r.clipboardReads()).toBe(0);
     expect(r.editor()).toBe("");
-    expect(r.notices()).toEqual([{ title: "Picture not attached", description: "oci:meta.llama-3.3-70b-instruct cannot see pictures. Choose another model with /model." }]);
+    expect(r.notices()).toEqual([
+      {
+        title: "Picture not attached",
+        description:
+          "oci:meta.llama-3.3-70b-instruct cannot see pictures. Choose another model with /model.",
+      },
+    ]);
     // Another model that can: the same key attaches.
-    r.controller.dispatch({ type: "status", status: { model: "oci:openai.gpt-4.1", vision: true } });
+    r.controller.dispatch({
+      type: "status",
+      status: { model: "oci:openai.gpt-4.1", vision: true },
+    });
     r.press(CTRL_V);
     await r.settle();
     expect(r.editor()).toBe("[Image #1] ");
@@ -144,11 +194,20 @@ describe("ctrl+v", () => {
   it("does not attach when the engine takes no pictures", async () => {
     const r = rig();
     r.clipboard.push(got("screenshot"));
-    r.controller.dispatch({ type: "agent_info", name: "old", version: "1", engine: "", sdk: "", image: false });
+    r.controller.dispatch({
+      type: "agent_info",
+      name: "old",
+      version: "1",
+      engine: "",
+      sdk: "",
+      image: false,
+    });
     r.press(CTRL_V);
     await r.settle();
     expect(r.clipboardReads()).toBe(0);
-    expect(r.notices()).toEqual([{ title: "Picture not attached", description: "This engine does not take pictures." }]);
+    expect(r.notices()).toEqual([
+      { title: "Picture not attached", description: "This engine does not take pictures." },
+    ]);
   });
 
   it("is not for a shell command", async () => {
@@ -178,7 +237,18 @@ describe("ctrl+v", () => {
     r.press(CTRL_V);
     await r.settle();
     r.press(key("enter"));
-    expect(r.queue()[0]!.images).toEqual(["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "late"]);
+    expect(r.queue()[0]!.images).toEqual([
+      "p0",
+      "p1",
+      "p2",
+      "p3",
+      "p4",
+      "p5",
+      "p6",
+      "p7",
+      "p8",
+      "late",
+    ]);
   });
 
   it("does nothing new without a picture source", async () => {
@@ -253,13 +323,22 @@ describe("pasted text", () => {
   it("takes several files, and puts the ones it cannot take on the record", async () => {
     const r = rig();
     r.files["/tmp/a.png"] = got("a");
-    r.files["/tmp/huge.png"] = { ok: false, message: "huge.png is 7.3 MB; a picture may be up to 5.0 MB. A smaller copy would work." };
+    r.files["/tmp/huge.png"] = {
+      ok: false,
+      message: "huge.png is 7.3 MB; a picture may be up to 5.0 MB. A smaller copy would work.",
+    };
     r.files["/tmp/b.jpg"] = got("b");
     r.interaction.handlePaste("/tmp/a.png /tmp/huge.png /tmp/b.jpg");
     await r.settle();
     expect(r.editor()).toBe("[Image #1] [Image #2] ");
     expect(r.hint()).toBe("2 pictures attached");
-    expect(r.notices()).toEqual([{ title: "Picture not attached", description: "huge.png is 7.3 MB; a picture may be up to 5.0 MB. A smaller copy would work." }]);
+    expect(r.notices()).toEqual([
+      {
+        title: "Picture not attached",
+        description:
+          "huge.png is 7.3 MB; a picture may be up to 5.0 MB. A smaller copy would work.",
+      },
+    ]);
   });
 
   it("stays text when it is anything else, or when the model cannot see pictures", async () => {
@@ -280,11 +359,20 @@ describe("pasted text", () => {
   it("refuses a dragged picture for a model that cannot see it", async () => {
     const r = rig();
     r.files["/tmp/shot.png"] = got("dragged");
-    r.controller.dispatch({ type: "status", status: { model: "oci:meta.llama-3.3-70b-instruct", vision: false } });
+    r.controller.dispatch({
+      type: "status",
+      status: { model: "oci:meta.llama-3.3-70b-instruct", vision: false },
+    });
     r.interaction.handlePaste("/tmp/shot.png");
     await r.settle();
     expect(r.editor()).toBe("");
-    expect(r.notices()).toEqual([{ title: "Picture not attached", description: "oci:meta.llama-3.3-70b-instruct cannot see pictures. Choose another model with /model." }]);
+    expect(r.notices()).toEqual([
+      {
+        title: "Picture not attached",
+        description:
+          "oci:meta.llama-3.3-70b-instruct cannot see pictures. Choose another model with /model.",
+      },
+    ]);
   });
 
   it("looks for a picture when the terminal pastes nothing, and says nothing when there is none", async () => {
@@ -391,15 +479,35 @@ describe("the history", () => {
   });
 
   it("sends no picture for a label whose picture is gone, and says so when it comes back", async () => {
-    const controller = new Controller({ cwd: "/work", clientVersion: "0.1.0", schedule: (flush) => flush() });
-    const pictures: PictureReader = { clipboard: async () => got("new"), dragged: () => null, file: async () => ({ ok: false, message: "" }) };
+    const controller = new Controller({
+      cwd: "/work",
+      clientVersion: "0.1.0",
+      schedule: (flush) => {
+        flush();
+      },
+    });
+    const pictures: PictureReader = {
+      clipboard: async () => got("new"),
+      dragged: () => null,
+      file: async () => ({ ok: false, message: "" }),
+    };
     // From an earlier run: the label is in the history, the picture is not.
-    const interaction = new Interaction(controller, { history: memoryHistory(["what is in [Image #1]?"]), fileDebounceMs: 0, pictures });
+    const interaction = new Interaction(controller, {
+      history: memoryHistory(["what is in [Image #1]?"]),
+      fileDebounceMs: 0,
+      pictures,
+    });
     interaction.handleKey(key("up"));
     expect(interaction.getState().editor.text).toBe("what is in [Image #1]?");
-    expect(interaction.getState().hint?.text).toBe("The pictures of this message are no longer attached");
+    expect(interaction.getState().hint?.text).toBe(
+      "The pictures of this message are no longer attached",
+    );
     interaction.handleKey(key("enter"));
-    expect(controller.getState().queue.map((entry) => ({ text: entry.text, images: entry.images.length }))).toEqual([{ text: "what is in [Image #1]?", images: 0 }]);
+    expect(
+      controller
+        .getState()
+        .queue.map((entry) => ({ text: entry.text, images: entry.images.length })),
+    ).toEqual([{ text: "what is in [Image #1]?", images: 0 }]);
 
     // With a picture pasted next to it, the old label does not come to mean the new picture.
     interaction.handleKey(key("up"));
@@ -415,7 +523,15 @@ describe("the history", () => {
   it("does not carry the draft's pictures into an earlier message", async () => {
     const r = rig();
     const earlier = memoryHistory(["see [Image #1]"]);
-    const interaction = new Interaction(r.controller, { history: earlier, fileDebounceMs: 0, pictures: { clipboard: async () => got("draft"), dragged: () => null, file: async () => ({ ok: false, message: "" }) } });
+    const interaction = new Interaction(r.controller, {
+      history: earlier,
+      fileDebounceMs: 0,
+      pictures: {
+        clipboard: async () => got("draft"),
+        dragged: () => null,
+        file: async () => ({ ok: false, message: "" }),
+      },
+    });
     interaction.handleKey(CTRL_V);
     await r.settle();
     expect(interaction.getState().editor.text).toBe("[Image #1] ");
@@ -428,7 +544,11 @@ describe("the history", () => {
 
 describe("on the wire", () => {
   /** A controller on an engine that records the prompts it is sent. */
-  async function wired(): Promise<{ controller: Controller; prompts: ContentBlock[][]; statusAsked: () => number }> {
+  async function wired(): Promise<{
+    controller: Controller;
+    prompts: ContentBlock[][];
+    statusAsked: () => number;
+  }> {
     const prompts: ContentBlock[][] = [];
     let statusAsked = 0;
     const connection = {
@@ -436,8 +556,35 @@ describe("on the wire", () => {
       isClosed: false,
       close: () => {},
       initialize: async () => ({ name: "fake", version: "1", engine: "", sdk: "", image: true }),
-      newSession: async () => ({ sessionId: "s1", modes: null, configOptions: [{ id: "model", name: "Model", category: "model", currentValue: "m1", options: [{ value: "m1", name: "M1" }, { value: "m2", name: "M2" }] }], meta: { vision: true } }),
-      setConfigOption: async (_session: string, _id: string, value: string) => [{ id: "model", name: "Model", category: "model", currentValue: value, options: [{ value: "m1", name: "M1" }, { value: "m2", name: "M2" }] }],
+      newSession: async () => ({
+        sessionId: "s1",
+        modes: null,
+        configOptions: [
+          {
+            id: "model",
+            name: "Model",
+            category: "model",
+            currentValue: "m1",
+            options: [
+              { value: "m1", name: "M1" },
+              { value: "m2", name: "M2" },
+            ],
+          },
+        ],
+        meta: { vision: true },
+      }),
+      setConfigOption: async (_session: string, _id: string, value: string) => [
+        {
+          id: "model",
+          name: "Model",
+          category: "model",
+          currentValue: value,
+          options: [
+            { value: "m1", name: "M1" },
+            { value: "m2", name: "M2" },
+          ],
+        },
+      ],
       status: async () => {
         statusAsked += 1;
         return { vision: false };
@@ -448,7 +595,13 @@ describe("on the wire", () => {
       },
       cancel: async () => {},
     };
-    const controller = new Controller({ cwd: "/work", clientVersion: "0.1.0", schedule: (flush) => flush() });
+    const controller = new Controller({
+      cwd: "/work",
+      clientVersion: "0.1.0",
+      schedule: (flush) => {
+        flush();
+      },
+    });
     controller.attach(connection as unknown as EngineConnection);
     await controller.start({});
     return { controller, prompts, statusAsked: () => statusAsked };
@@ -457,22 +610,36 @@ describe("on the wire", () => {
   it("sends the text, then one image block per picture in label order", async () => {
     const w = await wired();
     expect(w.controller.getState().agent.image).toBe(true);
-    w.controller.submit("compare [Image #1] with [Image #2]", { images: [picture("before"), { mimeType: "image/jpeg", data: "AAAA", bytes: 3 }] });
-    await vi.waitFor(() => expect(w.prompts).toHaveLength(1));
+    w.controller.submit("compare [Image #1] with [Image #2]", {
+      images: [picture("before"), { mimeType: "image/jpeg", data: "AAAA", bytes: 3 }],
+    });
+    await vi.waitFor(() => {
+      expect(w.prompts).toHaveLength(1);
+    });
     expect(w.prompts[0]).toEqual([
       { type: "text", text: "compare [Image #1] with [Image #2]" },
       { type: "image", mimeType: "image/png", data: Buffer.from("before").toString("base64") },
       { type: "image", mimeType: "image/jpeg", data: "AAAA" },
     ]);
     // The transcript shows the message with its labels.
-    expect(w.controller.getState().items.some((item) => item.type === "user" && item.text === "compare [Image #1] with [Image #2]")).toBe(true);
+    expect(
+      w.controller
+        .getState()
+        .items.some(
+          (item) => item.type === "user" && item.text === "compare [Image #1] with [Image #2]",
+        ),
+    ).toBe(true);
   });
 
   it("sends a plain message as a single text block, as before", async () => {
     const w = await wired();
     w.controller.submit("no pictures here, only the label [Image #1]");
-    await vi.waitFor(() => expect(w.prompts).toHaveLength(1));
-    expect(w.prompts[0]).toEqual([{ type: "text", text: "no pictures here, only the label [Image #1]" }]);
+    await vi.waitFor(() => {
+      expect(w.prompts).toHaveLength(1);
+    });
+    expect(w.prompts[0]).toEqual([
+      { type: "text", text: "no pictures here, only the label [Image #1]" },
+    ]);
   });
 
   it("asks again whether the model can see pictures when the model changes", async () => {

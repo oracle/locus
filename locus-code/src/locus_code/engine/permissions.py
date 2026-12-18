@@ -39,13 +39,19 @@ A line runs without a question only when every command on it is accounted
 for. :mod:`locus_code.engine.shellguard` reads the line a second time,
 independently of the SDK's parser, and the gate holds to this:
 
-- **Read-only.** A line counts as a read only if the SDK calls it one, the
-  second reading finds it *plain* (words, quotes, variables as arguments,
-  ``;`` ``&&`` ``||`` ``|``, harmless redirections: nothing else), both
-  readings found the same words, and every program is on the read-only list
-  by its exact name and is not given an option that writes or runs something
-  (``sort -o``, ``sed -i``, ``file -C``, ``git -c …``). Anything else is a
-  command: default mode asks, plan mode refuses.
+- **Read-only.** A line counts as a read only if the second reading finds
+  it *plain* (words, quotes, variables as arguments, ``;`` ``&&`` ``||``
+  ``|``, harmless redirections: nothing else), both readings found the same
+  words, the SDK tagged nothing on it (no network, nothing deleted, not in
+  the background), and every command on it is one of two kinds. Either a
+  program on the read-only list by its exact name, which the engine and the
+  SDK both find used to read (not ``sort -o``, ``sed -i``, ``file -C``,
+  ``git -c …``). Or a command :func:`shellguard.harmless` knows changes
+  nothing and starts nothing: ``echo`` and ``printf`` (unless they print a
+  variable that may hold a secret), ``cd``, ``test``, a filter such as
+  ``tr``, a checksum, ``git tag --list``, a tool asked for its
+  ``--version``. Anything else is a command: default mode asks, plan mode
+  refuses.
 - **Allow rules.** A pattern rule (``Bash(npm test:*)``, ``Bash(npm run *)``)
   approves plain lines only, on which every command matches. A line that is
   not plain (a here-document, a substitution, ANSI-C quoting, a keyword or a
@@ -114,10 +120,13 @@ from locus.control import (
     verdict_action,
 )
 from locus.harness import KIND_EXEC, KIND_NETWORK, KIND_READ, KIND_WRITE, classify_command
+from locus.harness import labels as sdk_labels
 from locus.tools.context import current_tool_context
 
-from locus_code.engine import connections, filelock, render, shellguard
+from locus_code.engine import connections, filelock, render, sandbox, shellguard
+from locus_code.engine import settings as settings_mod
 from locus_code.engine.views import (
+    BYPASS,
     Diff,
     Host,
     PermissionOption,
@@ -171,11 +180,25 @@ _NO_PREFIX_PROGRAMS = frozenset(
 
 #: The tag of a call that acts where the person is signed in (their browser).
 ACTS_AS_THE_PERSON = "browser:as-the-person"
+#: A call that throws away work kept nowhere else. No mode answers for the
+#: person: they are asked, unless a rule of theirs already answers.
+DISCARDS_WORK = "discards-work"
+#: A program the model wrote, run outside any sandbox: it can do whatever a
+#: command can, and no rule for commands has read it. The person is asked.
+UNCONFINED_PROGRAM = "unconfined-program"
+#: Tags whose question is put every time: no "don't ask again" is offered.
+#: A command that asks to run outside the sandbox the session has on. The
+#: sandbox is the person's own protection: only they let a command out of it.
+RUNS_OUTSIDE = "exec:unsandboxed"
+_EVERY_TIME = frozenset({DISCARDS_WORK, UNCONFINED_PROGRAM, RUNS_OUTSIDE})
 
 #: The kind of a call that starts a language server in the project: a program
 #: that may run the project's own build scripts. It asks in every mode but auto,
 #: plan mode included, since what it gives back is reading.
 KIND_SERVER = "server.start"
+#: A picture, a clip of speech or a video made by a media model: it is billed
+#: to the person's account, and what it is made from is sent to the provider.
+KIND_MEDIA = "media.generate"
 
 PLAN_REFUSAL = (
     "Refused: plan mode is on, so nothing is changed or run yet. Keep researching with the "
@@ -456,10 +479,47 @@ def _read(command: str) -> _Reading:
     return _read_cached(command)
 
 
+def _sdk_reads(simple: Any) -> bool:
+    """Whether the SDK calls one command of a line a read, used as it is here.
+
+    The SDK judges whole lines; these are the pieces it judges them with. If
+    a release moves them, nothing is called a read on their account: the
+    line is asked for.
+    """
+    patterns = getattr(sdk_labels, "AUTO_OK", None)
+    writes = getattr(sdk_labels, "_writes_after_all", None)
+    if not patterns or writes is None:
+        return False
+    if getattr(simple, "nested", None) or getattr(simple, "wrappers", None) or not simple.argv:
+        return False
+    if not any(pattern.search(simple.text) for pattern in patterns):
+        return False
+    return not writes(simple)
+
+
+def _only_reads(line: shellguard.Line, parsed: Any) -> bool:
+    """Whether every command on a vouched line only reads.
+
+    A command the engine knows to be harmless (``echo``, ``cd``, a version
+    question) counts on the engine's word. A program on the read-only list
+    counts when the engine and the SDK both find it used to read.
+    """
+    theirs = [c for c in parsed.commands if not getattr(c, "origin", "")]
+    if not line.programs or len(theirs) != len(line.programs):
+        return False
+    for simple, (name, arguments) in zip(theirs, line.programs, strict=True):
+        if shellguard.harmless(name, arguments):
+            continue
+        if not (shellguard.reads(name, arguments) and _sdk_reads(simple)):
+            return False
+    return True
+
+
 @lru_cache(maxsize=128)
 def _read_cached(command: str) -> _Reading:
     line = shellguard.inspect(command)
-    vouched = line.plain and shellguard.agrees(line, parse_command(command))
+    parsed = parse_command(command)
+    vouched = line.plain and shellguard.agrees(line, parsed)
     never: list[str] = []
     if not vouched:
         # The SDK judges the floor by the programs its parser found. Where the
@@ -471,7 +531,7 @@ def _read_cached(command: str) -> _Reading:
     return _Reading(
         line=line,
         vouched=vouched,
-        reads=vouched and shellguard.reads_only(line),
+        reads=vouched and _only_reads(line, parsed),
         never=tuple(dict.fromkeys(never)),
     )
 
@@ -626,6 +686,8 @@ class PermissionGate:
         self.trail = trail
         self.environment = environment
         self.harness: Harness | None = None
+        #: The sandbox shell commands run in, when the session has one.
+        self.box: sandbox.Sandbox | None = None
         self._on_mode = on_mode
         self._on_stop = on_stop
         self._session_allow: list[str] = []
@@ -638,6 +700,11 @@ class PermissionGate:
         #: Set when the person declines without a reason: the turn is over, and
         #: calls still queued in the same step are not offered.
         self.halted = False
+        #: Whether an answer may allow a kind of call from then on, and whether
+        #: one may allow every file change. Off where the administrator's
+        #: settings say that each call is asked for.
+        self.lasting = True
+        self.lasting_edits = True
 
     # ----------------------------------------------------------- records --
 
@@ -664,6 +731,12 @@ class PermissionGate:
             f"deleted, remove it with bash (`rm`) or with apply_patch when that tool is offered."
         )
 
+    def refused(self, call_id: str) -> bool:
+        """Whether the gate refused the call ``call_id``. Leaves its record where it is."""
+        with self._lock:
+            record = self._records.get(call_id)
+            return bool(record and record.refused)
+
     def take(self, call_id: str) -> CallRecord:
         """The record of a finished call; it is forgotten once taken."""
         with self._lock:
@@ -684,6 +757,31 @@ class PermissionGate:
     def start_turn(self) -> None:
         self.halted = False
         self._hooked.clear()
+
+    def follower(self, cwd: Path, rules: PermissionRules) -> PermissionGate:
+        """The gate of another folder of the same session: a subagent's worktree.
+
+        The same person is asked, one question at a time, in the mode this
+        gate is in when each call arrives, and every decision goes to the same
+        record. What is weighed from ``cwd`` is which paths are inside the
+        folder, and how the rules read from there.
+        """
+        return _Follower(self, cwd, rules)
+
+    def move(self, cwd: Path, rules: PermissionRules) -> None:
+        """The session works in ``cwd`` from now on: every path is weighed from there.
+
+        ``rules`` are the settings' rules as they read from the new folder.
+        What the person allowed for the session is kept, and reads from there too.
+        """
+        self.cwd = cwd
+        self.rules = rules
+        self._session = _Views.of(
+            PermissionRules.from_settings(
+                {"allow": self._session_allow}, source="session", root=cwd
+            ),
+            cwd,
+        )
 
     @staticmethod
     def _hook_key(tool: str, arguments: Mapping[str, Any]) -> tuple[str, str]:
@@ -829,6 +927,17 @@ class PermissionGate:
                 continue
             target = Path(path).expanduser()
             full = str(target if target.is_absolute() else self.cwd / target)
+            if changes and _is_administrators(Path(full)):
+                return Decision(
+                    "deny",
+                    "it is the administrator's settings for this machine",
+                    by="guard",
+                    say=(
+                        f"Refused: {path} holds the settings the administrator of this machine "
+                        "enforces, and is not for the agent to change. Nothing was changed. Do "
+                        "not try another way: tell the person what you wanted to change and why."
+                    ),
+                )
             if connections.is_store(Path(full)):
                 return Decision(
                     "deny",
@@ -890,12 +999,33 @@ class PermissionGate:
         kind, tags, reasons = call.kind, call.tags, call.reasons
         if kind == KIND_READ and not reading.reads:
             kind = KIND_EXEC
+        elif (
+            kind == KIND_EXEC and reading.reads and not any(tag.startswith("exec:") for tag in tags)
+        ):
+            # The SDK calls a line a command as soon as one program on it is
+            # not on its read-only list, `echo` and `cd` included. Every
+            # command on this one is accounted for and only reads, and the
+            # SDK found nothing to tag (no network, nothing deleted, not in
+            # the background).
+            kind = KIND_READ
         if reading.never and "exec:never" not in tags:
             tags = tags | {"exec:never"}
             reasons = tuple(dict.fromkeys((*reasons, *reading.never)))
+        if self._leaves_sandbox(call) and RUNS_OUTSIDE not in tags:
+            tags = tags | {RUNS_OUTSIDE}
         if kind == call.kind and tags == call.tags:
             return call
         return replace(call, kind=kind, tags=tags, reasons=reasons)
+
+    def _leaves_sandbox(self, call: Pending) -> bool:
+        """Whether ``call`` is a command asking out of a sandbox that is on."""
+        box = self.box
+        return (
+            box is not None
+            and box.on
+            and call.tool == "bash"
+            and sandbox.asks_outside(call.arguments)
+        )
 
     def _bash_limit(self, reading: _Reading) -> Any:
         """The deny or ask rule that covers any command found on the line."""
@@ -932,7 +1062,7 @@ class PermissionGate:
     def _bash_rest(self, call: Pending, reading: _Reading) -> Decision:
         """A command line no deny rule, ask rule, plan mode or hook has settled."""
         line = reading.line
-        if line.too_long:
+        if line.too_long and self.mode != BYPASS:
             return Decision(
                 "ask",
                 f"the command is longer than {shellguard.MAX_LINE:,} characters, too long to check",
@@ -958,6 +1088,18 @@ class PermissionGate:
             match = self._bash_allow(views, reading)
             if match is not None:
                 return Decision("allow", reason, _rule_text(match), by=by)
+        box = self.box
+        if (
+            call.kind != KIND_READ
+            and box is not None
+            and box.policy.auto_allow
+            and box.confines(line.source)
+        ):
+            # It cannot write outside the project or read the credentials,
+            # and reaches only the network the settings open: the sandbox is
+            # the check. The never-run list, the deny and ask rules, plan mode
+            # and the hooks have been heard above.
+            return Decision("allow", "it runs inside the sandbox", by="sandbox")
         return self._mode_default(call)
 
     # ------------------------------------------------------------ decide --
@@ -977,8 +1119,24 @@ class PermissionGate:
         unsafe = self._unsafe_target(call)
         if unsafe is not None:
             return unsafe
-        if self.mode == "plan" and call.kind in (KIND_WRITE, KIND_EXEC):
+        if self.mode == "plan" and call.kind in (KIND_WRITE, KIND_EXEC, KIND_MEDIA):
             return Decision("deny", "plan mode is on", by="plan")
+        if RUNS_OUTSIDE in call.tags:
+            # No mode, rule or hook answers for the person here, the bypass
+            # mode included: the sandbox is what makes not asking safe.
+            box = self.box
+            if box is None or not box.policy.allow_unsandboxed:
+                return Decision(
+                    "deny",
+                    "running outside the sandbox is turned off in the settings",
+                    by="sandbox",
+                    say=(
+                        "Refused: the settings do not let a command run outside the sandbox. "
+                        "Run it without unsandboxed, do it another way, or tell the user "
+                        "what the sandbox stopped."
+                    ),
+                )
+            return Decision("ask", "it would run outside the sandbox", by="guard")
         if match is not None and match.outcome == "ask":
             return Decision("ask", "a permission rule asks for it", _rule_text(match), by="rule")
         hooked = self._hooked.get(self._hook_key(call.tool, call.arguments))
@@ -1003,6 +1161,17 @@ class PermissionGate:
         if ACTS_AS_THE_PERSON in call.tags:
             # No mode answers for the person here: only they do, or a rule of theirs.
             return Decision("ask", "it acts in your own browser, signed in as you", by="guard")
+        if self.mode == BYPASS:
+            # The person took the questions away themselves. What refuses
+            # (the never-run list, their deny rules, their hooks) has been
+            # heard above; so have their own ask rules.
+            return self._mode_default(call)
+        if DISCARDS_WORK in call.tags:
+            return Decision("ask", "it throws away work that is kept nowhere else", by="guard")
+        if UNCONFINED_PROGRAM in call.tags:
+            return Decision(
+                "ask", "it is a program that runs outside a sandbox, like a command", by="guard"
+            )
         return self._mode_default(call)
 
     def _mode_default(self, call: Pending) -> Decision:
@@ -1010,6 +1179,8 @@ class PermissionGate:
             return Decision("allow", "reads run")
         if self.mode == "auto":
             return Decision("allow", "auto mode")
+        if self.mode == BYPASS:
+            return Decision("allow", "the bypass-permissions mode")
         if call.kind == KIND_WRITE:
             if self.mode == "accept-edits":
                 return Decision("allow", "the mode accepts edits")
@@ -1020,6 +1191,8 @@ class PermissionGate:
             return Decision("ask", "fetches from the network")
         if call.kind == KIND_SERVER:
             return Decision("ask", "starts a language server in this project")
+        if call.kind == KIND_MEDIA:
+            return Decision("ask", "a media model makes it, billed to your account")
         return Decision("ask", "runs a tool that was not reviewed")
 
     # ---------------------------------------------------------- wrapping --
@@ -1071,12 +1244,12 @@ class PermissionGate:
         *,
         kind: str | Callable[[dict[str, Any]], str],
         asset: Callable[[dict[str, Any]], str],
-        tags: frozenset[str] = frozenset(),
+        tags: frozenset[str] | Callable[[dict[str, Any]], frozenset[str]] = frozenset(),
     ) -> Tool:
         """Gate a tool that is not the harness's: a fetch, an MCP tool.
 
-        ``kind`` may depend on the call: a tool that starts something the
-        first time and only reads afterwards is two kinds of call.
+        ``kind`` and ``tags`` may depend on the call: a tool that starts
+        something the first time and only reads afterwards is two kinds of call.
         """
 
         def describe(arguments: dict[str, Any]) -> Pending:
@@ -1084,7 +1257,7 @@ class PermissionGate:
                 tool=tool.name,
                 arguments=arguments,
                 kind=kind(arguments) if callable(kind) else kind,
-                tags=tags,
+                tags=tags(arguments) if callable(tags) else tags,
                 asset=asset(arguments),
             )
 
@@ -1153,7 +1326,11 @@ class PermissionGate:
             return await self._refuse(call, decision)
 
         # It needs a person. One question at a time, and the answer to the
-        # previous one may have settled this one.
+        # previous one may have settled this one. The question is what waits
+        # its turn, not the work: a call that was approved runs after the
+        # lock is released, so that a call it makes itself (a program's tool
+        # call) or one beside it can be put to the person while it runs.
+        approved_by: str | None = None
         async with self._prompt:
             if self.halted and not background:
                 record.refused, record.label = True, "Not run"
@@ -1161,25 +1338,32 @@ class PermissionGate:
             decision = self.decide(call)
             if decision.outcome == "allow":
                 record.decision = decision.reason
-                return await self._admit(call, "allow", perform, decision)
-            if decision.outcome == "deny":
+                outcome = "allow"
+            elif decision.outcome == "deny":
                 record.refused, record.label = True, _REFUSED_AS.get(decision.by, "Denied")
                 return await self._refuse(call, decision)
-            if not self.host.can_approve:
+            elif not self.host.can_approve:
                 record.refused, record.label = True, "Needs approval"
                 await self._hold(call, decision, "nobody is attending this run")
                 return (
                     f"Refused: this call needs the user's approval ({decision.reason}) and nobody "
                     "is attending this run. Do not retry it. Say what you could not do and why."
                 )
-            request, refusal = self._request(call, call_id, decision)
-            if request is None:
-                # The tool itself would refuse (an edit to a file not read yet):
-                # say so without bothering the person.
-                record.refused, record.label = True, "Refused"
-                return refusal
-            reply = await self.host.permission(request)
-            return await self._answered(call, record, decision, request, reply, perform)
+            else:
+                request, refusal = self._request(call, call_id, decision)
+                if request is None:
+                    # The tool itself would refuse (an edit to a file not read yet):
+                    # say so without bothering the person.
+                    record.refused, record.label = True, "Refused"
+                    return refusal
+                reply = await self.host.permission(request)
+                declined = await self._answered(call, record, decision, request, reply)
+                if declined is not None:
+                    return declined
+                outcome, approved_by = "ask", "user"
+        if approved_by is None:
+            return await self._admit(call, outcome, perform, decision)
+        return await self._admit(call, outcome, perform, decision, approved_by=approved_by)
 
     async def _answered(
         self,
@@ -1188,14 +1372,14 @@ class PermissionGate:
         decision: Decision,
         request: PermissionRequest,
         reply: PermissionReply,
-        perform: Callable[[], Awaitable[Any]],
-    ) -> Any:
+    ) -> str | None:
+        """Take the person's answer. ``None`` when they approved, else what the model is told."""
         chosen = next((o for o in request.options if o.id == reply.option), None)
         if chosen is not None and chosen.kind in ("allow_once", "allow_always"):
             if chosen.kind == "allow_always":
                 await self._remember(call, request)
             record.decision = "approved by the user"
-            return await self._admit(call, "ask", perform, decision, approved_by="user")
+            return None
         record.refused, record.label = True, "Declined"
         feedback = (reply.feedback or "").strip()
         await self._hold(
@@ -1264,12 +1448,19 @@ class PermissionGate:
             if host:
                 rule = f"WebFetch(domain:{host})"
                 always = f"Yes, and don't ask again for {host} in this session"
+        elif call.tool == "run_code":
+            # The program is what the person decides on: shown as it will run.
+            view.text = str(call.arguments.get("code", ""))
         else:
             view.text = json.dumps(call.arguments, indent=2, default=str)
             rule = call.tool
             always = (
                 f"Yes, and don't ask again for {render.display_name(call.tool)} in this session"
             )
+        if _EVERY_TIME & call.tags:
+            rule = always = None
+        if not self.lasting or (call.tool in FILE_TOOLS and not self.lasting_edits):
+            always = None  # the administrator's settings: every call is asked for
 
         options = [PermissionOption("allow_once", "allow_once", "Yes")]
         # A rule that says "ask" means ask every time: no shortcut around it.
@@ -1423,3 +1614,54 @@ def plan_view(call_id: str, plan: str) -> ToolView:
         raw_input={"plan": plan},
         text=plan,
     )
+
+
+def _is_administrators(path: Path) -> bool:
+    """Whether ``path`` is the administrator's settings file, or in the folder it is kept in."""
+    folder = settings_mod.managed_file().parent
+    with contextlib.suppress(OSError, ValueError):
+        return path.resolve().is_relative_to(folder.resolve())
+    return False
+
+
+class _Follower(PermissionGate):
+    """A gate for another folder that follows the session's own gate."""
+
+    def __init__(self, leader: PermissionGate, cwd: Path, rules: PermissionRules) -> None:
+        self._leader = leader
+        super().__init__(
+            cwd=cwd,
+            mode=leader.mode,
+            rules=rules,
+            host=leader.host,
+            trail=leader.trail,
+            environment=leader.environment,
+            on_mode=leader._on_mode,
+            on_stop=leader._on_stop,
+        )
+        # One question at a time for the person, and one record of the calls:
+        # the session reads a call's diffs from its own gate.
+        self._prompt = leader._prompt
+        self._lock = leader._lock
+        self._records = leader._records
+        self._hooked = leader._hooked
+        self.box = leader.box
+        self.lasting = leader.lasting
+        self.lasting_edits = leader.lasting_edits
+
+    @property
+    def mode(self) -> str:
+        return self._leader.mode
+
+    @mode.setter
+    def mode(self, value: str) -> None:
+        """The mode is the session's: it is changed there."""
+
+    @property
+    def halted(self) -> bool:
+        return self._leader.halted
+
+    @halted.setter
+    def halted(self, value: bool) -> None:
+        if value:
+            self._leader.halted = True

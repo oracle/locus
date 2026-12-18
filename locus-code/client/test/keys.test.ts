@@ -72,13 +72,37 @@ describe("parseKeys", () => {
   });
 
   it("never throws on unknown sequences", () => {
-    for (const token of ["\u001b[999;999~", "\u001b[", "\u001bO", "\u001b[?1;2c", "\u0000", "\u001b[200~", ""]) {
+    for (const token of [
+      "\u001b[999;999~",
+      "\u001b[",
+      "\u001bO",
+      "\u001b[?1;2c",
+      "\u0000",
+      "\u001b[200~",
+      "",
+    ]) {
       expect(() => parseKeys(token)).not.toThrow();
     }
   });
 
+  it("reads shift+tab in every form a terminal sends it", () => {
+    // The usual form; the kitty protocol; xterm and tmux with extended keys.
+    for (const sent of ["\x1b[Z", "\x1b[9;2u", "\x1b[27;2;9~"]) {
+      const [got] = parseKeys(sent);
+      expect(got, JSON.stringify(sent)).toMatchObject({ name: "tab", shift: true, ctrl: false });
+    }
+    expect(parseKeys("\t")[0]).toMatchObject({ name: "tab", shift: false });
+    // The same form carries other keys with a modifier.
+    expect(parseKeys("\x1b[27;2;13~")[0]).toMatchObject({ name: "enter", shift: true });
+    expect(parseKeys("\x1b[27;5;99~")[0]).toMatchObject({ name: "c", ctrl: true });
+  });
+
   it("describes a key for hints", () => {
-    expect(describeKey({ name: "c", text: "", ctrl: true, alt: false, shift: false })).toBe("ctrl+c");
-    expect(describeKey({ name: "tab", text: "", ctrl: false, alt: false, shift: true })).toBe("shift+tab");
+    expect(describeKey({ name: "c", text: "", ctrl: true, alt: false, shift: false })).toBe(
+      "ctrl+c",
+    );
+    expect(describeKey({ name: "tab", text: "", ctrl: false, alt: false, shift: true })).toBe(
+      "shift+tab",
+    );
   });
 });

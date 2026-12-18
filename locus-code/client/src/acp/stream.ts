@@ -7,8 +7,8 @@
  * engine's stdio, an in-memory pair for tests, and a tap that traces traffic
  * and hands `session/update` notifications to the client unvalidated.
  */
-import type { AnyMessage, Stream } from "@agentclientprotocol/sdk";
 import { StringDecoder } from "node:string_decoder";
+import type { AnyMessage, Stream } from "@agentclientprotocol/sdk";
 
 export type TraceDirection = "send" | "recv" | "drop";
 export type Trace = (direction: TraceDirection, payload: unknown) => void;
@@ -30,9 +30,16 @@ export function withoutSecrets(trace: Trace): Trace {
       const key = typeof id === "string" || typeof id === "number" ? String(id) : null;
       if (direction === "recv" && key !== null && payload["method"] === "_locus/ask_user") {
         const params = payload["params"];
-        const questions = isObject(params) && Array.isArray(params["questions"]) ? params["questions"] : [];
-        if (questions.some((question) => isObject(question) && question["secret"] === true)) asked.add(key);
-      } else if (direction === "send" && key !== null && !("method" in payload) && asked.delete(key)) {
+        const questions =
+          isObject(params) && Array.isArray(params["questions"]) ? params["questions"] : [];
+        if (questions.some((question) => isObject(question) && question["secret"] === true))
+          asked.add(key);
+      } else if (
+        direction === "send" &&
+        key !== null &&
+        !("method" in payload) &&
+        asked.delete(key)
+      ) {
         const { result: _answer, ...rest } = payload;
         trace(direction, { ...rest, result: "[withheld: the answer to a secret question]" });
         return;
@@ -47,7 +54,11 @@ export function withoutSecrets(trace: Trace): Trace {
  * A line that is not a JSON object (a stray print from the engine) is dropped
  * and traced; it never reaches the protocol layer and is never answered.
  */
-export function nodeMessageStream(input: NodeJS.ReadableStream, output: NodeJS.WritableStream, trace?: Trace): Stream {
+export function nodeMessageStream(
+  input: NodeJS.ReadableStream,
+  output: NodeJS.WritableStream,
+  trace?: Trace,
+): Stream {
   const readable = new ReadableStream<AnyMessage>({
     start(controller) {
       const decoder = new StringDecoder("utf8");
@@ -90,15 +101,24 @@ export function nodeMessageStream(input: NodeJS.ReadableStream, output: NodeJS.W
           newline = buffer.indexOf("\n");
         }
       });
-      input.on("end", () => finish());
-      input.on("close", () => finish());
-      input.on("error", (error) => finish(error));
+      input.on("end", () => {
+        finish();
+      });
+      input.on("close", () => {
+        finish();
+      });
+      input.on("error", (error) => {
+        finish(error);
+      });
     },
   });
   const writable = new WritableStream<AnyMessage>({
     write(message) {
       return new Promise<void>((resolve, reject) => {
-        output.write(JSON.stringify(message) + "\n", (error) => (error ? reject(error) : resolve()));
+        output.write(JSON.stringify(message) + "\n", (error) => {
+          if (error) reject(error);
+          else resolve();
+        });
       });
     },
   });
@@ -118,7 +138,7 @@ export function memoryStreamPair(): [Stream, Stream] {
 export interface TapHooks {
   /** Receives the params of every `session/update` notification, in order. */
   onSessionUpdate: (params: unknown) => void;
-  trace?: Trace;
+  trace?: Trace | undefined;
 }
 
 const YIELD_EVERY = 64;
@@ -152,7 +172,8 @@ export function tapStream(stream: Stream, hooks: TapHooks): Stream {
             }
             burst += 1;
             // Let the interface draw and read keys during a long burst.
-            if (burst % YIELD_EVERY === 0) await new Promise<void>((resolve) => setImmediate(resolve));
+            if (burst % YIELD_EVERY === 0)
+              await new Promise<void>((resolve) => setImmediate(resolve));
             continue;
           }
           burst = 0;

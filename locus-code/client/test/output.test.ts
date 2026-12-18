@@ -4,17 +4,35 @@
 
 import chalk from "chalk";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyColorEnvironment, colorLevel, lineToAnsi, noColorRequested } from "../src/render/ansi";
+import {
+  applyColorEnvironment,
+  colorLevel,
+  lineToAnsi,
+  noColorRequested,
+} from "../src/render/ansi";
 import { renderDiff } from "../src/render/diff";
 import { capOutput, OUTPUT_LIMIT } from "../src/render/format";
-import { renderBlock, type RenderContext } from "../src/render/items";
 import { lineText, type Line } from "../src/render/text";
-import { initialState, reduce, type Action } from "../src/state/reducer";
+import type { Action } from "../src/state/actions";
+import { initialState, reduce } from "../src/state/reducer";
 import { partition } from "../src/state/selectors";
 import type { AppState } from "../src/state/types";
+import type { RenderContext } from "../src/ui/itemParts";
+import { renderBlock } from "../src/ui/items";
 
 function ctx(width: number, extra: Partial<RenderContext> = {}): RenderContext {
-  return { width, detail: false, color: false, tint: false, background: "dark", home: "/home/dev", frame: -1, now: 60_000, awaiting: new Set(), ...extra };
+  return {
+    width,
+    detail: false,
+    color: false,
+    tint: false,
+    background: "dark",
+    home: "/home/dev",
+    frame: -1,
+    now: 60_000,
+    awaiting: new Set(),
+    ...extra,
+  };
 }
 
 function opened(): AppState {
@@ -45,10 +63,25 @@ function shell(output: string): AppState {
 }
 
 function tool(kind: string, text: string): AppState {
-  const update = (payload: Record<string, unknown>): Action => ({ type: "session_update", update: payload, now: 2000 });
+  const update = (payload: Record<string, unknown>): Action => ({
+    type: "session_update",
+    update: payload,
+    now: 2000,
+  });
   const actions: Action[] = [
-    update({ sessionUpdate: "tool_call", toolCallId: "c1", title: "Tool(x)", kind, status: "pending" }),
-    update({ sessionUpdate: "tool_call_update", toolCallId: "c1", status: "completed", content: [{ type: "content", content: { type: "text", text } }] }),
+    update({
+      sessionUpdate: "tool_call",
+      toolCallId: "c1",
+      title: "Tool(x)",
+      kind,
+      status: "pending",
+    }),
+    update({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "c1",
+      status: "completed",
+      content: [{ type: "content", content: { type: "text", text } }],
+    }),
   ];
   return actions.reduce(reduce, opened());
 }
@@ -68,12 +101,15 @@ describe("the output of a ! command", () => {
     expect(rows.length).toBeLessThanOrEqual(1 + 1 + 1 + 30);
     expect(rows.join("\n")).toContain("lines (ctrl+o to expand)");
     expect(rows.join("\n")).toContain("line 40");
-    expect(rows.some((row) => /line 1$/.test(row))).toBe(false);
+    expect(rows.some((row) => row.endsWith("line 1"))).toBe(false);
     expect(rows.filter((row) => row.includes("characters not shown"))).toHaveLength(2);
   });
 
   it("shows thirty short lines and counts the earlier ones, as before", () => {
-    const rows = lastRows(shell(Array.from({ length: 100 }, (_, i) => `row ${i + 1}`).join("\n")), ctx(80));
+    const rows = lastRows(
+      shell(Array.from({ length: 100 }, (_, i) => `row ${i + 1}`).join("\n")),
+      ctx(80),
+    );
     expect(rows.join("\n")).toContain("… +70 lines (ctrl+o to expand)");
     expect(rows.filter((row) => /row \d+$/.test(row))).toHaveLength(30);
     expect(rows[rows.length - 1]).toContain("row 100");
@@ -117,7 +153,11 @@ describe("carriage returns", () => {
   });
 
   it("are shown in a diff, and CRLF line ends are not", () => {
-    const rows = renderDiff({ path: "/w/a.txt", oldText: "a\r\nb\r\n", newText: "a\r\nB\rX\r\n" }, 80, { maxLines: null, tint: false, background: "dark" }).map((ln: Line) => lineText(ln));
+    const rows = renderDiff(
+      { path: "/w/a.txt", oldText: "a\r\nb\r\n", newText: "a\r\nB\rX\r\n" },
+      80,
+      { maxLines: null, tint: false, background: "dark" },
+    ).map((ln: Line) => lineText(ln));
     expect(rows.some((row) => row.includes("B␍X"))).toBe(true);
     expect(rows.filter((row) => row.includes("␍"))).toHaveLength(1);
     expect(rows.join("\n")).not.toContain("\r");
@@ -141,7 +181,11 @@ describe("NO_COLOR", () => {
   });
 
   it("leaves no escape sequence in what is written", () => {
-    const line: Line = [{ text: "warn", style: { fg: "#ff8800", bold: true } }, { text: " plain" }, { text: " dim", style: { dim: true, underline: true } }];
+    const line: Line = [
+      { text: "warn", style: { fg: "#ff8800", bold: true } },
+      { text: " plain" },
+      { text: " dim", style: { dim: true, underline: true } },
+    ];
     chalk.level = 3;
     expect(lineToAnsi(line)).toContain("\u001b[");
     applyColorEnvironment({ NO_COLOR: "1" });

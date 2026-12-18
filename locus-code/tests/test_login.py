@@ -584,7 +584,13 @@ def test_a_model_string_may_name_a_connection(monkeypatch: pytest.MonkeyPatch) -
         {"base_url": "https://gw.example.com/v1", "api_key": KEY},
     )
     assert built[1][0] == "anthropic:claude-opus-5-5"
-    assert built[1][1] == {"base_url": "https://p", "api_key": KEY, "prompt_cache": True}
+    assert built[1][1] == {
+        "base_url": "https://p",
+        "api_key": KEY,
+        "prompt_cache": True,
+        # The level the model usually runs at is named, not left to the endpoint.
+        "reasoning": {"effort": "medium"},
+    }
 
     offered = models.choices("demo:coder", Settings())
     assert offered[0] == "demo:coder"

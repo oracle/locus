@@ -85,14 +85,14 @@ def _short(text: str, limit: int) -> str:
     )
 
 
-def _entry(message: Any) -> str:
+def _entry(message: Any, result_chars: int = RESULT_CHARS) -> str:
     role = _role(message)
     content = pictures.removed(str(getattr(message, "content", "") or "")).strip()
     if role == "system":
         return ""
     if role == "tool":
         name = getattr(message, "name", None) or "tool"
-        return f"RESULT of {name}:\n{_short(content, RESULT_CHARS)}"
+        return f"RESULT of {name}:\n{_short(content, result_chars)}"
     if role == "user":
         return f"USER:\n{content}"
     lines = [f"AGENT:\n{content}"] if content else []
@@ -105,9 +105,9 @@ def _entry(message: Any) -> str:
     return "\n".join(lines)
 
 
-def digest(messages: list[Any], limit: int = DIGEST_CHARS) -> str:
+def digest(messages: list[Any], limit: int = DIGEST_CHARS, result_chars: int = RESULT_CHARS) -> str:
     """The conversation as text for the advisor: the first request, then the latest that fit."""
-    entries = [entry for entry in (_entry(message) for message in messages) if entry]
+    entries = [e for e in (_entry(message, result_chars) for message in messages) if e]
     if not entries:
         return "(the conversation has not started)"
     # The first request is shortened to a quarter of the room, and that is

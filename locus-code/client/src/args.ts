@@ -29,7 +29,7 @@ Options:
   --engine <cmd>        Engine command line (or env LOCUS_CODE_ENGINE)
   --cwd <dir>           Workspace directory (default: current directory)
   --model <id>          Model to select when the session opens
-  --mode <id>           Mode to select: default, accept-edits, plan, auto
+  --mode <id>           Mode to select: default, accept-edits, plan, auto, bypass
   --resume [id]         Resume a session: pick from a list, or load <id>
   --continue            Resume the newest session of this directory
   --at-exit <cmd>       Command line to run after the session has closed
@@ -38,9 +38,90 @@ Options:
   --help                Show this help
 `;
 
-const VALUE_OPTIONS = new Set(["--engine", "--cwd", "--model", "--mode", "--at-exit"]);
+/** The options that take a value, and the field each one sets. */
+const VALUE_OPTIONS = new Map<string, "engine" | "cwd" | "model" | "mode" | "atExit">([
+  ["--engine", "engine"],
+  ["--cwd", "cwd"],
+  ["--model", "model"],
+  ["--mode", "mode"],
+  ["--at-exit", "atExit"],
+]);
 
-export function parseArgs(argv: readonly string[], env: Record<string, string | undefined> = {}): CliOptions {
+/** The options that are on or off, and the field each one sets. */
+const FLAGS = new Map<string, "continueLast" | "debug" | "version" | "help">([
+  ["--continue", "continueLast"],
+  ["-c", "continueLast"],
+  ["--debug", "debug"],
+  ["--version", "version"],
+  ["-v", "version"],
+  ["--help", "help"],
+  ["-h", "help"],
+]);
+
+/** The value of an option that needs one: what follows `=`, or the next argument. */
+function valueOf(
+  name: string,
+  inline: string | null,
+  argv: readonly string[],
+  next: number,
+): { value: string; next: number } {
+  let value = inline;
+  let after = next;
+  if (value === null) {
+    if (next >= argv.length) throw new UsageError(`${name} needs a value`);
+    value = argv[next]!;
+    after = next + 1;
+  }
+  if (value === "") throw new UsageError(`${name} needs a value`);
+  return { value, next: after };
+}
+
+/** `--resume`, `--resume=<id>`, or `--resume <id>` when the next argument is not an option. */
+function resumeOf(
+  inline: string | null,
+  argv: readonly string[],
+  next: number,
+): { resume: boolean | string; next: number } {
+  if (inline !== null) return { resume: inline === "" ? true : inline, next };
+  const following = argv[next];
+  if (following !== undefined && !following.startsWith("-"))
+    return { resume: following, next: next + 1 };
+  return { resume: true, next };
+}
+
+/** Reads the option `arg` into `options`. Returns the index of the argument to read next. */
+function applyOption(
+  options: CliOptions,
+  arg: string,
+  argv: readonly string[],
+  next: number,
+): number {
+  const eq = arg.startsWith("--") ? arg.indexOf("=") : -1;
+  const name = eq === -1 ? arg : arg.slice(0, eq);
+  const inline = eq === -1 ? null : arg.slice(eq + 1);
+
+  const field = VALUE_OPTIONS.get(name);
+  if (field) {
+    const taken = valueOf(name, inline, argv, next);
+    options[field] = taken.value;
+    return taken.next;
+  }
+  if (name === "--resume" || name === "-r") {
+    const taken = resumeOf(inline, argv, next);
+    options.resume = taken.resume;
+    return taken.next;
+  }
+  if (inline !== null) throw new UsageError(`${name} does not take a value`);
+  const flag = FLAGS.get(name);
+  if (!flag) throw new UsageError(`unknown option: ${arg}`);
+  options[flag] = true;
+  return next;
+}
+
+export function parseArgs(
+  argv: readonly string[],
+  env: Record<string, string | undefined> = {},
+): CliOptions {
   const options: CliOptions = {
     prompt: "",
     engine: null,
@@ -69,42 +150,7 @@ export function parseArgs(argv: readonly string[], env: Record<string, string | 
       positionalOnly = true;
       continue;
     }
-    const eq = arg.startsWith("--") ? arg.indexOf("=") : -1;
-    const name = eq === -1 ? arg : arg.slice(0, eq);
-    const inline = eq === -1 ? null : arg.slice(eq + 1);
-
-    if (VALUE_OPTIONS.has(name)) {
-      let value = inline;
-      if (value === null) {
-        if (i >= argv.length) throw new UsageError(`${name} needs a value`);
-        value = argv[i]!;
-        i += 1;
-      }
-      if (value === "") throw new UsageError(`${name} needs a value`);
-      if (name === "--engine") options.engine = value;
-      else if (name === "--cwd") options.cwd = value;
-      else if (name === "--model") options.model = value;
-      else if (name === "--at-exit") options.atExit = value;
-      else options.mode = value;
-      continue;
-    }
-    if (name === "--resume" || name === "-r") {
-      if (inline !== null) {
-        options.resume = inline === "" ? true : inline;
-      } else if (i < argv.length && !argv[i]!.startsWith("-")) {
-        options.resume = argv[i]!;
-        i += 1;
-      } else {
-        options.resume = true;
-      }
-      continue;
-    }
-    if (inline !== null) throw new UsageError(`${name} does not take a value`);
-    if (name === "--continue" || name === "-c") options.continueLast = true;
-    else if (name === "--debug") options.debug = true;
-    else if (name === "--version" || name === "-v") options.version = true;
-    else if (name === "--help" || name === "-h") options.help = true;
-    else throw new UsageError(`unknown option: ${arg}`);
+    i = applyOption(options, arg, argv, i);
   }
 
   if (options.engine === null) {

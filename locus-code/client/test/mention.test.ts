@@ -7,7 +7,9 @@ import { MENTION_PATTERN, mentionAt, quoteMention, unquoteMention } from "../src
 
 /** The paths a prompt mentions, read the way the controller reads them. */
 function mentioned(text: string): string[] {
-  return [...text.matchAll(MENTION_PATTERN)].map((match) => (match[2] !== undefined ? unquoteMention(match[2]) : match[3]!));
+  return [...text.matchAll(MENTION_PATTERN)].map((match) =>
+    match[2] !== undefined ? unquoteMention(match[2]) : match[3]!,
+  );
 }
 
 describe("file mentions", () => {
@@ -20,18 +22,33 @@ describe("file mentions", () => {
 
   it("quotes a name with a space, a quote or a backslash", () => {
     expect(quoteMention("my file.txt")).toBe('"my file.txt"');
-    expect(quoteMention('quo\'te"d.txt')).toBe('"quo\'te\\"d.txt"');
+    expect(quoteMention("quo'te\"d.txt")).toBe('"quo\'te\\"d.txt"');
     expect(quoteMention("back\\slash.txt")).toBe('"back\\\\slash.txt"');
     expect(quoteMention("tab\there.txt")).toBe('"tab\there.txt"');
   });
 
   it("reads every name back to the same path", () => {
-    const names = ["README.md", "my file.txt", 'quo\'te"d.txt', "back\\slash.txt", 'a "b" c\\d.md', "dir with space/x.py", "日本語 ファイル.txt", '"', "\\", 'end\\"'];
+    const names = [
+      "README.md",
+      "my file.txt",
+      "quo'te\"d.txt",
+      "back\\slash.txt",
+      'a "b" c\\d.md',
+      "dir with space/x.py",
+      "日本語 ファイル.txt",
+      '"',
+      "\\",
+      'end\\"',
+    ];
     for (const name of names) {
       expect(mentioned(`look at @${quoteMention(name)} please`), name).toEqual([name]);
       expect(mentioned(`@${quoteMention(name)}`), name).toEqual([name]);
     }
-    expect(mentioned(`compare @"a b.txt" with @c.txt and @"d \\"e\\".txt"`)).toEqual(["a b.txt", "c.txt", 'd "e".txt']);
+    expect(mentioned(`compare @"a b.txt" with @c.txt and @"d \\"e\\".txt"`)).toEqual([
+      "a b.txt",
+      "c.txt",
+      'd "e".txt',
+    ]);
   });
 
   it("does not take an address or an unfinished quote for a mention", () => {

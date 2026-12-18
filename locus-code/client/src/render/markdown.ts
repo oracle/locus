@@ -9,7 +9,6 @@
  * it parses and any failure falls back to plain wrapped text.
  */
 import { lexer, type Token, type Tokens } from "marked";
-import { colors, glyphs, type Style } from "../theme";
 import { advanceHlState, HL_START, highlightLine, type HlState } from "./highlight";
 import {
   BLANK,
@@ -25,14 +24,28 @@ import {
   type Line,
   type Segment,
 } from "./text";
+import { colors, glyphs, type Style } from "./theme";
 
 const DIM: Style = { dim: true };
 const CODE_INDENT = 2;
 const BULLETS = ["•", "◦", "▪"];
 
 const ENTITIES: Record<string, string> = {
-  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", "#39": "'", hellip: "…", mdash: "—", ndash: "–",
-  copy: "©", reg: "®", trade: "™", larr: "←", rarr: "→",
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  "#39": "'",
+  hellip: "…",
+  mdash: "—",
+  ndash: "–",
+  copy: "©",
+  reg: "®",
+  trade: "™",
+  larr: "←",
+  rarr: "→",
 };
 
 function decodeEntities(text: string): string {
@@ -40,7 +53,10 @@ function decodeEntities(text: string): string {
   return text.replace(/&(#x[0-9a-fA-F]+|#\d+|[A-Za-z][A-Za-z0-9]*);/g, (whole, name: string) => {
     if (name in ENTITIES) return ENTITIES[name]!;
     if (name.startsWith("#")) {
-      const code = name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
+      const code =
+        name[1] === "x" || name[1] === "X"
+          ? parseInt(name.slice(2), 16)
+          : parseInt(name.slice(1), 10);
       if (Number.isFinite(code) && code > 0 && code <= 0x10ffff) {
         try {
           return String.fromCodePoint(code);
@@ -58,60 +74,74 @@ function clean(text: string): string {
   return sanitize(decodeEntities(text)).replace(/\n/g, " ");
 }
 
-/** Inline tokens to styled segments. A hard break becomes a "\n" segment. */
-function inline(tokens: readonly Token[] | undefined, style: Style | undefined, fallback: string): Segment[] {
-  if (!tokens || tokens.length === 0) return fallback ? [{ text: clean(fallback), style }] : [];
-  const out: Segment[] = [];
-  for (const token of tokens) {
-    switch (token.type) {
-      case "text":
-      case "escape": {
-        const t = token as Tokens.Text;
-        if (t.tokens && t.tokens.length > 0) out.push(...inline(t.tokens, style, t.text));
-        else out.push({ text: clean(t.text), style });
-        break;
-      }
-      case "strong":
-        out.push(...inline((token as Tokens.Strong).tokens, mergeStyle(style, { bold: true }), (token as Tokens.Strong).text));
-        break;
-      case "em":
-        out.push(...inline((token as Tokens.Em).tokens, mergeStyle(style, { italic: true }), (token as Tokens.Em).text));
-        break;
-      case "del":
-        out.push(...inline((token as Tokens.Del).tokens, mergeStyle(style, { strike: true }), (token as Tokens.Del).text));
-        break;
-      case "codespan":
-        out.push({ text: clean((token as Tokens.Codespan).text), style: mergeStyle(style, { fg: colors.code }) });
-        break;
-      case "br":
-        out.push({ text: "\n" });
-        break;
-      case "link": {
-        const link = token as Tokens.Link;
-        const label = inline(link.tokens, mergeStyle(style, { underline: true }), link.text);
-        const labelText = label.map((s) => s.text).join("");
-        const href = sanitize(link.href ?? "");
-        if (labelText === href || labelText === "" || href === "") {
-          out.push({ text: href || labelText, style: mergeStyle(style, { underline: true }) });
-        } else {
-          out.push(...label, { text: ` (${href})`, style: mergeStyle(style, DIM) });
-        }
-        break;
-      }
-      case "image": {
-        const image = token as Tokens.Image;
-        out.push({ text: `[image: ${clean(image.text || "untitled")}]`, style: mergeStyle(style, DIM) });
-        if (image.href) out.push({ text: ` (${sanitize(image.href)})`, style: mergeStyle(style, DIM) });
-        break;
-      }
-      case "html":
-        out.push({ text: sanitize((token as Tokens.HTML).text ?? token.raw), style });
-        break;
-      default:
-        out.push({ text: sanitize(token.raw ?? ""), style });
-    }
-  }
+/** A link: its label underlined, then the address when the label is not the address. */
+function linkSegments(link: Tokens.Link, style: Style | undefined): Segment[] {
+  const label = inline(link.tokens, mergeStyle(style, { underline: true }), link.text);
+  const labelText = label.map((s) => s.text).join("");
+  const href = sanitize(link.href);
+  if (labelText === href || labelText === "" || href === "")
+    return [{ text: href || labelText, style: mergeStyle(style, { underline: true }) }];
+  return [...label, { text: ` (${href})`, style: mergeStyle(style, DIM) }];
+}
+
+/** A picture cannot be shown: its description, and where it is. */
+function imageSegments(image: Tokens.Image, style: Style | undefined): Segment[] {
+  const out: Segment[] = [
+    { text: `[image: ${clean(image.text || "untitled")}]`, style: mergeStyle(style, DIM) },
+  ];
+  if (image.href) out.push({ text: ` (${sanitize(image.href)})`, style: mergeStyle(style, DIM) });
   return out;
+}
+
+/** The style a token that wraps other inline tokens adds to them. */
+const WRAPPING: Record<string, Style> = {
+  strong: { bold: true },
+  em: { italic: true },
+  del: { strike: true },
+};
+
+/** One inline token as styled segments. */
+function inlineToken(token: Token, style: Style | undefined): Segment[] {
+  const wrap = WRAPPING[token.type];
+  if (wrap) {
+    const inner = token as Tokens.Strong | Tokens.Em | Tokens.Del;
+    return inline(inner.tokens, mergeStyle(style, wrap), inner.text);
+  }
+  switch (token.type) {
+    case "text":
+    case "escape": {
+      const t = token as Tokens.Text;
+      if (t.tokens && t.tokens.length > 0) return inline(t.tokens, style, t.text);
+      return [{ text: clean(t.text), style }];
+    }
+    case "codespan":
+      return [
+        {
+          text: clean((token as Tokens.Codespan).text),
+          style: mergeStyle(style, { fg: colors.code }),
+        },
+      ];
+    case "br":
+      return [{ text: "\n" }];
+    case "link":
+      return linkSegments(token as Tokens.Link, style);
+    case "image":
+      return imageSegments(token as Tokens.Image, style);
+    case "html":
+      return [{ text: sanitize((token as Tokens.HTML).text), style }];
+    default:
+      return [{ text: sanitize(token.raw), style }];
+  }
+}
+
+/** Inline tokens to styled segments. A hard break becomes a "\n" segment. */
+function inline(
+  tokens: readonly Token[] | undefined,
+  style: Style | undefined,
+  fallback: string,
+): Segment[] {
+  if (!tokens || tokens.length === 0) return fallback ? [{ text: clean(fallback), style }] : [];
+  return tokens.flatMap((token) => inlineToken(token, style));
 }
 
 function wrapInline(segments: Segment[], width: number): Line[] {
@@ -158,7 +188,10 @@ function renderList(list: Tokens.List, width: number, depth: number): Line[] {
   list.items.forEach((item, index) => {
     let marker: Segment;
     if (item.task) {
-      marker = { text: item.checked ? glyphs.planDone : glyphs.planPending, style: item.checked ? DIM : undefined };
+      marker = {
+        text: item.checked ? glyphs.planDone : glyphs.planPending,
+        style: item.checked ? DIM : undefined,
+      };
     } else if (list.ordered) {
       marker = { text: `${start + index}.`.padStart(numberWidth), style: DIM };
     } else {
@@ -169,7 +202,10 @@ function renderList(list: Tokens.List, width: number, depth: number): Line[] {
     const body: Line[] = [];
     for (const token of item.tokens) {
       if (token.type === "checkbox" || token.type === "space") continue;
-      const lines = token.type === "list" ? renderList(token as Tokens.List, room, depth + 1) : renderBlock(token, room, depth + 1);
+      const lines =
+        token.type === "list"
+          ? renderList(token as Tokens.List, room, depth + 1)
+          : renderBlock(token, room, depth + 1);
       if (!lines) continue;
       if (body.length > 0 && list.loose && token.type !== "list") body.push(BLANK);
       body.push(...lines);
@@ -240,7 +276,12 @@ function renderTable(table: Tokens.Table, width: number): Line[] {
       const ln: Line = [{ text: "│", style: DIM }];
       for (let c = 0; c < columns; c += 1) {
         const cellRow = wrapped[c]![r] ?? [];
-        ln.push({ text: " " }, ...alignCell(cellRow, widths[c]!, table.align[c] as Align), { text: " " }, { text: "│", style: DIM });
+        ln.push(
+          { text: " " },
+          ...alignCell(cellRow, widths[c]!, table.align[c] as Align),
+          { text: " " },
+          { text: "│", style: DIM },
+        );
       }
       lines.push(compact(ln));
     }
@@ -265,11 +306,20 @@ function renderTableAsRecords(header: Segment[][], rows: Segment[][][], width: n
   rows.forEach((row, index) => {
     if (index > 0) out.push(BLANK);
     row.forEach((cell, c) => {
-      const label = (header[c] ?? []).map((s) => ({ text: s.text.replace(/\n/g, " "), style: s.style }));
+      const label = (header[c] ?? []).map((s) => ({
+        text: s.text.replace(/\n/g, " "),
+        style: s.style,
+      }));
       out.push(...wrapLine([...label, { text: ": ", style: DIM }, ...cell], width));
     });
   });
-  if (rows.length === 0) out.push(...wrapLine(header.flatMap((cell, c) => (c > 0 ? [{ text: " · " }, ...cell] : cell)), width));
+  if (rows.length === 0)
+    out.push(
+      ...wrapLine(
+        header.flatMap((cell, c) => (c > 0 ? [{ text: " · " }, ...cell] : cell)),
+        width,
+      ),
+    );
   return out;
 }
 
@@ -308,11 +358,12 @@ function renderBlock(token: Token, width: number, depth: number): Line[] | null 
     case "table":
       return renderTable(token as Tokens.Table, width);
     case "html":
-      return wrapLine([{ text: sanitize((token as Tokens.HTML).text ?? token.raw).replace(/\n+$/, "") }], width);
+      return wrapLine([{ text: sanitize((token as Tokens.HTML).text).replace(/\n+$/, "") }], width);
     default: {
       const generic = token as Tokens.Generic;
-      if (generic.tokens && generic.tokens.length > 0) return wrapInline(inline(generic.tokens, undefined, ""), width);
-      const raw = sanitize(token.raw ?? "").replace(/\n+$/, "");
+      if (generic.tokens && generic.tokens.length > 0)
+        return wrapInline(inline(generic.tokens, undefined, ""), width);
+      const raw = sanitize(token.raw).replace(/\n+$/, "");
       return raw ? wrapLine([{ text: raw }], width) : null;
     }
   }
@@ -334,7 +385,14 @@ export function tokenize(source: string): Token[] {
   try {
     return lexer(source);
   } catch {
-    return [{ type: "paragraph", raw: source, text: source, tokens: [{ type: "text", raw: source, text: source }] } as Token];
+    return [
+      {
+        type: "paragraph",
+        raw: source,
+        text: source,
+        tokens: [{ type: "text", raw: source, text: source }],
+      },
+    ];
   }
 }
 

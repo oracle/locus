@@ -13,8 +13,8 @@ import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ShellWordsError, splitCommandLine } from "../shellwords";
 import type { EditorImage } from "./buffer";
+import { ShellWordsError, splitCommandLine } from "./shellwords";
 
 /** The largest picture the engine takes, in bytes before encoding. */
 export const PICTURE_MAX_BYTES = 5 * 1024 * 1024;
@@ -49,16 +49,25 @@ export interface CommandResult {
   overflow: boolean;
 }
 
-export type CommandRunner = (command: string, args: readonly string[], limits: { timeoutMs: number; maxBytes: number }) => Promise<CommandResult>;
+export type CommandRunner = (
+  command: string,
+  args: readonly string[],
+  limits: { timeoutMs: number; maxBytes: number },
+) => Promise<CommandResult>;
 
 export const runCommand: CommandRunner = (command, args, limits) =>
   new Promise((resolve) => {
     const child = execFile(
       command,
       [...args],
-      { encoding: "buffer", timeout: limits.timeoutMs, maxBuffer: limits.maxBytes, windowsHide: true },
+      {
+        encoding: "buffer",
+        timeout: limits.timeoutMs,
+        maxBuffer: limits.maxBytes,
+        windowsHide: true,
+      },
       (error, stdout, stderr) => {
-        const failure = error as (Error & { code?: string | number | null; killed?: boolean }) | null;
+        const failure = error;
         const overflow = failure?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
         resolve({
           code: failure === null ? 0 : typeof failure.code === "number" ? failure.code : null,
@@ -94,11 +103,24 @@ const realFiles: PictureFiles = {
 
 /** The picture type the bytes are, by their first bytes; null when they are no picture the engine takes. */
 export function pictureType(bytes: Uint8Array): string | null {
-  const starts = (...head: number[]): boolean => head.every((value, index) => bytes[index] === value);
+  const starts = (...head: number[]): boolean =>
+    head.every((value, index) => bytes[index] === value);
   if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
   if (starts(0xff, 0xd8, 0xff)) return "image/jpeg";
-  if (starts(0x47, 0x49, 0x46, 0x38) && (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61) return "image/gif";
-  if (starts(0x52, 0x49, 0x46, 0x46) && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return "image/webp";
+  if (
+    starts(0x47, 0x49, 0x46, 0x38) &&
+    (bytes[4] === 0x37 || bytes[4] === 0x39) &&
+    bytes[5] === 0x61
+  )
+    return "image/gif";
+  if (
+    starts(0x52, 0x49, 0x46, 0x46) &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  )
+    return "image/webp";
   return null;
 }
 
@@ -110,13 +132,17 @@ export function formatBytes(bytes: number): string {
 
 function tooLarge(what: string, bytes: number | null): PictureRead {
   const size = bytes === null ? `over ${formatBytes(CLIPBOARD_MAX_BYTES)}` : formatBytes(bytes);
-  return { ok: false, message: `${what} is ${size}; a picture may be up to ${formatBytes(PICTURE_MAX_BYTES)}. A smaller copy would work.` };
+  return {
+    ok: false,
+    message: `${what} is ${size}; a picture may be up to ${formatBytes(PICTURE_MAX_BYTES)}. A smaller copy would work.`,
+  };
 }
 
 /** Picture bytes as something to attach, or why not. `what` names them in a refusal. */
 export function toPicture(bytes: Buffer, what: string): PictureRead {
   const mimeType = pictureType(bytes);
-  if (mimeType === null) return { ok: false, message: `${what} is not a PNG, JPEG, GIF or WebP picture` };
+  if (mimeType === null)
+    return { ok: false, message: `${what} is not a PNG, JPEG, GIF or WebP picture` };
   if (bytes.length > PICTURE_MAX_BYTES) return tooLarge(what, bytes.length);
   return { ok: true, picture: { mimeType, data: bytes.toString("base64"), bytes: bytes.length } };
 }
@@ -133,7 +159,11 @@ function windowsWords(text: string): string[] | null {
  * suffix, quoted or backslash-escaped the way terminals write a dragged file.
  * Null when the text is anything else. Whether the files exist is not checked.
  */
-export function picturePaths(text: string, platform: NodeJS.Platform = process.platform, home: string = homedir()): string[] | null {
+export function picturePaths(
+  text: string,
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir(),
+): string[] | null {
   const trimmed = text.trim();
   if (trimmed === "" || trimmed.length > 16_384) return null;
   let words: string[] | null;
@@ -205,7 +235,12 @@ interface LinuxTool {
   read(type: string): string[];
 }
 
-const WL_PASTE: LinuxTool = { command: "wl-paste", package: "wl-clipboard", types: ["--list-types"], read: (type) => ["--type", type] };
+const WL_PASTE: LinuxTool = {
+  command: "wl-paste",
+  package: "wl-clipboard",
+  types: ["--list-types"],
+  read: (type) => ["--type", type],
+};
 const XCLIP: LinuxTool = {
   command: "xclip",
   package: "xclip",
@@ -222,126 +257,169 @@ export interface PictureSourceOptions {
 }
 
 /** Reads pictures from the clipboard and from files on this machine. */
-export function createPictureSource(options: PictureSourceOptions = {}): PictureReader {
-  const platform = options.platform ?? process.platform;
-  const env = options.env ?? process.env;
-  const run = options.run ?? runCommand;
-  const files = options.files ?? realFiles;
-  const home = options.home ?? homedir();
-  const limits = { timeoutMs: CLIPBOARD_TIMEOUT_MS, maxBytes: 2 * CLIPBOARD_MAX_BYTES + 65_536 };
+class PictureSource implements PictureReader {
+  private readonly platform: NodeJS.Platform;
+  private readonly env: Record<string, string | undefined>;
+  private readonly run: CommandRunner;
+  private readonly files: PictureFiles;
+  private readonly home: string;
+  private readonly limits = {
+    timeoutMs: CLIPBOARD_TIMEOUT_MS,
+    maxBytes: 2 * CLIPBOARD_MAX_BYTES + 65_536,
+  };
 
-  const file = (path: string): PictureRead => {
-    const name = (platform === "win32" ? win32 : posix).basename(path) || path;
-    const size = files.size(path);
+  constructor(options: PictureSourceOptions) {
+    this.platform = options.platform ?? process.platform;
+    this.env = options.env ?? process.env;
+    this.run = options.run ?? runCommand;
+    this.files = options.files ?? realFiles;
+    this.home = options.home ?? homedir();
+  }
+
+  async clipboard(): Promise<PictureRead> {
+    try {
+      if (this.platform === "darwin") return await this.mac();
+      if (this.platform === "win32") return await this.windows("powershell.exe", true);
+      return await this.linux();
+    } catch {
+      return { ok: false, message: "Cannot read the clipboard" };
+    }
+  }
+
+  dragged(text: string): string[] | null {
+    const paths = picturePaths(text, this.platform, this.home);
+    if (paths === null || paths.some((path) => this.files.size(path) === null)) return null;
+    return paths;
+  }
+
+  file(path: string): Promise<PictureRead> {
+    return Promise.resolve(this.readFile(path));
+  }
+
+  private readFile(path: string): PictureRead {
+    const name = (this.platform === "win32" ? win32 : posix).basename(path) || path;
+    const size = this.files.size(path);
     if (size === null) return { ok: false, message: `Cannot read ${name}` };
     if (size > PICTURE_MAX_BYTES) return tooLarge(name, size);
     let bytes: Buffer;
     try {
-      bytes = files.read(path);
+      bytes = this.files.read(path);
     } catch {
       return { ok: false, message: `Cannot read ${name}` };
     }
     return toPicture(bytes, name);
-  };
+  }
 
   /** A copied file, when it is a picture; null to look for picture data instead. */
-  const copiedFile = (path: string): PictureRead | null => {
+  private copiedFile(path: string): PictureRead | null {
     const clean = path.trim();
-    if (clean === "" || files.size(clean) === null) return null;
-    const read = file(clean);
+    if (clean === "" || this.files.size(clean) === null) return null;
+    const read = this.readFile(clean);
     // Too large is an answer; a file that is no picture is not.
     return read.ok || PICTURE_SUFFIX.test(clean) ? read : null;
-  };
+  }
 
-  const failed = (result: CommandResult, program: string): PictureRead | null => {
-    if (result.missing) return { ok: false, message: `Cannot read the clipboard: ${program} was not found` };
+  private failed(result: CommandResult, program: string): PictureRead | null {
+    if (result.missing)
+      return { ok: false, message: `Cannot read the clipboard: ${program} was not found` };
     if (result.timedOut) return { ok: false, message: "Reading the clipboard took too long" };
     if (result.overflow) return tooLarge("The picture on the clipboard", null);
     return null;
-  };
+  }
 
-  const mac = async (): Promise<PictureRead> => {
-    const result = await run("osascript", MAC_SCRIPT.flatMap((line) => ["-e", line]), limits);
-    const problem = failed(result, "osascript");
+  private async mac(): Promise<PictureRead> {
+    const result = await this.run(
+      "osascript",
+      MAC_SCRIPT.flatMap((line) => ["-e", line]),
+      this.limits,
+    );
+    const problem = this.failed(result, "osascript");
     if (problem) return problem;
     const located = /^path:(.+)$/m.exec(result.stderr);
-    const copied = located ? copiedFile(located[1]!) : null;
+    const copied = located ? this.copiedFile(located[1]!) : null;
     if (copied) return copied;
     const data = /«data PNGf([0-9A-Fa-f]+)»/.exec(result.stdout.toString("utf8"));
     if (!data) return { ok: false, message: NO_PICTURE };
     return toPicture(Buffer.from(data[1]!, "hex"), "The picture on the clipboard");
-  };
+  }
 
-  const windows = async (program: string, takeFiles: boolean): Promise<PictureRead> => {
-    const result = await run(program, ["-NoProfile", "-NonInteractive", "-STA", "-Command", WINDOWS_SCRIPT], limits);
-    const problem = failed(result, program);
+  private async windows(program: string, takeFiles: boolean): Promise<PictureRead> {
+    const result = await this.run(
+      program,
+      ["-NoProfile", "-NonInteractive", "-STA", "-Command", WINDOWS_SCRIPT],
+      this.limits,
+    );
+    const problem = this.failed(result, program);
     if (problem) return problem;
     const text = result.stdout.toString("utf8");
     const located = /^path:(.+)$/m.exec(text);
-    const copied = takeFiles && located ? copiedFile(located[1]!) : null;
+    const copied = takeFiles && located ? this.copiedFile(located[1]!) : null;
     if (copied) return copied;
     const data = /^png:([A-Za-z0-9+/=]+)\s*$/m.exec(text);
     if (!data) return { ok: false, message: NO_PICTURE };
     return toPicture(Buffer.from(data[1]!, "base64"), "The picture on the clipboard");
-  };
+  }
 
   /** One Linux clipboard program: its picture, "none", or null when the program cannot be used. */
-  const linuxTool = async (tool: LinuxTool): Promise<PictureRead | null> => {
-    const listed = await run(tool.command, tool.types, { timeoutMs: CLIPBOARD_TIMEOUT_MS, maxBytes: 65_536 });
+  private async linuxTool(tool: LinuxTool): Promise<PictureRead | null> {
+    const listed = await this.run(tool.command, tool.types, {
+      timeoutMs: CLIPBOARD_TIMEOUT_MS,
+      maxBytes: 65_536,
+    });
     if (listed.missing) return null;
     if (listed.timedOut) return { ok: false, message: "Reading the clipboard took too long" };
     // No display to talk to, or an empty clipboard: nothing here.
     if (listed.code !== 0) return { ok: false, message: NO_PICTURE };
-    const offered = listed.stdout.toString("utf8").split(/\r?\n/).map((line) => line.trim());
+    const offered = listed.stdout
+      .toString("utf8")
+      .split(/\r?\n/)
+      .map((line) => line.trim());
     if (offered.includes("text/uri-list")) {
-      const uris = await run(tool.command, tool.read("text/uri-list"), { timeoutMs: CLIPBOARD_TIMEOUT_MS, maxBytes: 65_536 });
-      const first = uris.stdout.toString("utf8").split(/\r?\n/).find((line) => line.trim() !== "" && !line.startsWith("#"));
-      const paths = first ? picturePaths(first.trim(), "linux", home) : null;
-      const copied = paths && paths.length === 1 ? copiedFile(paths[0]!) : null;
+      const uris = await this.run(tool.command, tool.read("text/uri-list"), {
+        timeoutMs: CLIPBOARD_TIMEOUT_MS,
+        maxBytes: 65_536,
+      });
+      const first = uris.stdout
+        .toString("utf8")
+        .split(/\r?\n/)
+        .find((line) => line.trim() !== "" && !line.startsWith("#"));
+      const paths = first ? picturePaths(first.trim(), "linux", this.home) : null;
+      const copied = paths?.length === 1 ? this.copiedFile(paths[0]!) : null;
       if (copied) return copied;
     }
     const type = CLIPBOARD_TYPES.find((candidate) => offered.includes(candidate));
     if (!type) return { ok: false, message: NO_PICTURE };
-    const result = await run(tool.command, tool.read(type), limits);
-    const problem = failed(result, tool.command);
+    const result = await this.run(tool.command, tool.read(type), this.limits);
+    const problem = this.failed(result, tool.command);
     if (problem) return problem;
     if (result.code !== 0 || result.stdout.length === 0) return { ok: false, message: NO_PICTURE };
     return toPicture(result.stdout, "The picture on the clipboard");
-  };
+  }
 
-  const linux = async (): Promise<PictureRead> => {
+  private async linux(): Promise<PictureRead> {
     // Under WSL the clipboard is the Windows one.
-    if (env["WSL_DISTRO_NAME"]) {
-      const viaWindows = await windows("powershell.exe", false);
-      if (viaWindows.ok || !/was not found$/.test(viaWindows.message)) return viaWindows;
+    if (this.env["WSL_DISTRO_NAME"]) {
+      const viaWindows = await this.windows("powershell.exe", false);
+      if (viaWindows.ok || !viaWindows.message.endsWith("was not found")) return viaWindows;
     }
-    const order = env["WAYLAND_DISPLAY"] ? [WL_PASTE, XCLIP] : [XCLIP, WL_PASTE];
+    const order = this.env["WAYLAND_DISPLAY"] ? [WL_PASTE, XCLIP] : [XCLIP, WL_PASTE];
     let answer: PictureRead | null = null;
     for (const tool of order) {
-      const read = await linuxTool(tool);
+      const read = await this.linuxTool(tool);
       if (read === null) continue;
       if (read.ok) return read;
       // The first program that ran has the say, unless a later one finds a picture.
       answer ??= read;
     }
-    return answer ?? { ok: false, message: `To paste a picture, install ${order[0]!.package} (or ${order[1]!.package})` };
-  };
-
-  return {
-    async clipboard() {
-      try {
-        if (platform === "darwin") return await mac();
-        if (platform === "win32") return await windows("powershell.exe", true);
-        return await linux();
-      } catch {
-        return { ok: false, message: "Cannot read the clipboard" };
+    return (
+      answer ?? {
+        ok: false,
+        message: `To paste a picture, install ${order[0]!.package} (or ${order[1]!.package})`,
       }
-    },
-    dragged(text) {
-      const paths = picturePaths(text, platform, home);
-      if (paths === null || paths.some((path) => files.size(path) === null)) return null;
-      return paths;
-    },
-    file: (path) => Promise.resolve(file(path)),
-  };
+    );
+  }
+}
+
+export function createPictureSource(options: PictureSourceOptions = {}): PictureReader {
+  return new PictureSource(options);
 }

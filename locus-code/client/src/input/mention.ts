@@ -37,10 +37,15 @@ export const MENTION_PATTERN = /(^|\s)@(?:"((?:[^"\\]|\\.)*)"|([^\s"][^\s]*))/gs
 export function mentionAt(text: string, cursor: number): { from: number; query: string } | null {
   // An open quoted mention: the last `@"` before the cursor with no closing quote yet.
   const head = text.slice(0, cursor);
-  for (let at = head.lastIndexOf('@"'); at !== -1; at = at === 0 ? -1 : head.lastIndexOf('@"', at - 1)) {
+  for (
+    let at = head.lastIndexOf('@"');
+    at !== -1;
+    at = at === 0 ? -1 : head.lastIndexOf('@"', at - 1)
+  ) {
     if (at > 0 && !/\s/.test(head[at - 1]!)) continue;
     const body = head.slice(at + 2);
-    if (/^(?:[^"\\]|\\.)*$/s.test(body) && !body.includes("\n")) return { from: at, query: unquoteMention(body) };
+    if (/^(?:[^"\\]|\\.)*$/s.test(body) && !body.includes("\n"))
+      return { from: at, query: unquoteMention(body) };
     break;
   }
   let index = cursor;

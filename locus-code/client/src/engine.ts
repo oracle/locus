@@ -37,7 +37,11 @@ export interface EngineProcess {
   killNow(): void;
 }
 
-export function spawnEngine(argv: readonly string[], cwd: string, onStderrLine?: (line: string) => void): EngineProcess {
+export function spawnEngine(
+  argv: readonly string[],
+  cwd: string,
+  onStderrLine?: (line: string) => void,
+): EngineProcess {
   const [command, ...args] = argv;
   if (!command) throw new Error("the engine command is empty");
   const child = spawn(command, args, { cwd, stdio: ["pipe", "pipe", "pipe"], env: process.env });
@@ -50,16 +54,16 @@ export function spawnEngine(argv: readonly string[], cwd: string, onStderrLine?:
     if (tail.length > STDERR_TAIL_LINES) tail.splice(0, tail.length - STDERR_TAIL_LINES);
     onStderrLine?.(line);
   };
-  child.stderr?.on("data", (chunk: Buffer) => {
+  child.stderr.on("data", (chunk: Buffer) => {
     partial += decoder.write(chunk);
     const lines = partial.split("\n");
     partial = lines.pop() ?? "";
     for (const line of lines) pushLine(line.replace(/\r$/, ""));
   });
   // A closed pipe must not take the client down with an unhandled error event.
-  child.stdin?.on("error", () => {});
-  child.stdout?.on("error", () => {});
-  child.stderr?.on("error", () => {});
+  child.stdin.on("error", () => {});
+  child.stdout.on("error", () => {});
+  child.stderr.on("error", () => {});
 
   let exit: EngineExit | null = null;
   const exited = new Promise<EngineExit>((resolve) => {
@@ -72,21 +76,25 @@ export function spawnEngine(argv: readonly string[], cwd: string, onStderrLine?:
       exit = value;
       resolve(value);
     };
-    child.once("error", (error) => settle({ code: null, signal: null, spawnError: error }));
-    child.once("exit", (code, signal) => settle({ code, signal, spawnError: null }));
+    child.once("error", (error) => {
+      settle({ code: null, signal: null, spawnError: error });
+    });
+    child.once("exit", (code, signal) => {
+      settle({ code, signal, spawnError: null });
+    });
   });
 
   return {
     child,
-    stdin: child.stdin!,
-    stdout: child.stdout!,
+    stdin: child.stdin,
+    stdout: child.stdout,
     exited,
     stderrTail: () => tail.join("\n"),
     hasExited: () => exit !== null,
     async stop(): Promise<void> {
       if (exit) return;
       try {
-        child.stdin?.end();
+        child.stdin.end();
       } catch {
         // Already closed.
       }
@@ -122,7 +130,10 @@ export function productHome(env: Record<string, string | undefined> = process.en
 }
 
 /** The `--debug` log of this client process: `<home>/logs/client-<pid>.log`. */
-export function debugLogPath(pid: number, env: Record<string, string | undefined> = process.env): string {
+export function debugLogPath(
+  pid: number,
+  env: Record<string, string | undefined> = process.env,
+): string {
   return join(productHome(env), "logs", `client-${pid}.log`);
 }
 

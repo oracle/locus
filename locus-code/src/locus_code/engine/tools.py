@@ -12,7 +12,11 @@ files a skill comes with.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+import contextlib
+import copy
+import inspect
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -22,6 +26,8 @@ from locus.tools import tool
 from locus.tools.context import ToolContext, current_tool_context
 from pydantic import BaseModel, Field
 
+from locus_code.engine import effort as effort_mod
+from locus_code.engine import sandbox
 from locus_code.engine.knowledge import LocusDocs, about_locus, window
 from locus_code.engine.permissions import PermissionGate, plan_view
 from locus_code.engine.settings import home
@@ -37,7 +43,16 @@ if TYPE_CHECKING:
     from locus.tools.decorator import Tool
 
 #: Tool names that only make sense for the agent the person is talking to.
-MAIN_ONLY = ("ask_user", "enter_plan_mode", "exit_plan_mode", "task")
+MAIN_ONLY = (
+    "ask_user",
+    "enter_plan_mode",
+    "exit_plan_mode",
+    "task",
+    "list_agents",
+    "drop_tool_result",
+    "team",
+    "run_workflow",
+)
 
 FETCH_CHARS = 40_000
 
@@ -68,6 +83,10 @@ class Services(Protocol):
     async def set_mode(self, mode: str) -> None: ...
 
     def stop_turn(self) -> None: ...
+
+    def ask_later(self, call_id: str, questions: list[Question]) -> str:
+        """Put ``questions`` to the person without waiting. What the agent is told."""
+        ...
 
 
 def _call_id(ctx: ToolContext | None, fallback: str) -> str:
@@ -140,6 +159,137 @@ def _has_ref(schema: Any) -> bool:
     return False
 
 
+# ------------------------------------------------- arguments added to a tool --
+
+
+@dataclass(frozen=True)
+class Extra:
+    """An argument the engine adds to a tool it did not write."""
+
+    name: str
+    annotation: Any
+    default: Any
+    #: The JSON Schema of the argument, with the description the model reads.
+    schema: dict[str, Any]
+
+
+#: What a command or a program does, said so that the person watching does not
+#: have to read the command. The call's row is titled with it.
+EXPLAINED = Extra(
+    name="description",
+    annotation=str,
+    default="",
+    schema={
+        "type": "string",
+        "description": (
+            "What this call does, in plain words a person who does not read code "
+            "understands: five to ten words, active voice, no command names, no flags, no "
+            "file paths. It is the title the user sees for the call, so always give it. "
+            'Good: "Check that every picture file opens". Bad: "python3 -c import xml".'
+        ),
+    },
+)
+
+
+#: Run one command outside the sandbox the session has on. Offered only then.
+UNSANDBOXED = Extra(
+    name=sandbox.ARGUMENT,
+    annotation=bool,
+    default=False,
+    schema={
+        "type": "boolean",
+        "description": (
+            "Commands run inside a sandbox: they write only in the project folder and the "
+            "temp folders, cannot read where credentials are kept, and reach only the "
+            "network the settings open. Leave this out. Pass true only to run a command "
+            "again after its result said the sandbox stopped it, and only when the command "
+            "has to run outside: the user is asked every time."
+        ),
+    },
+)
+
+
+def extend(
+    tool: Tool,
+    extras: Sequence[Extra],
+    around: Callable[[dict[str, Any]], contextlib.AbstractContextManager[Any]] | None = None,
+    after: Callable[[dict[str, Any], Any], Any] | None = None,
+) -> Tool:
+    """``tool`` with ``extras`` added to what the model may pass.
+
+    The tool's own function never sees them: they are taken out of the call
+    first. ``around``, given the values taken out, returns a context the call
+    runs in, for an argument that changes how the call is carried out. One
+    that only says something about the call (its description) needs none: the
+    session reads it from the call's arguments. ``after``, given the same
+    values and the result, returns the result the model reads; it runs inside
+    the context.
+    """
+    inner = tool.fn
+    signature = inspect.signature(inner)
+    added = [extra for extra in extras if extra.name not in signature.parameters]
+    if not added:
+        return tool
+
+    def taken(kwargs: dict[str, Any]) -> dict[str, Any]:
+        return {extra.name: kwargs.pop(extra.name, extra.default) for extra in added}
+
+    def within(values: dict[str, Any]) -> contextlib.AbstractContextManager[Any]:
+        return around(values) if around is not None else contextlib.nullcontext()
+
+    made: Callable[..., Any]
+    if inspect.iscoroutinefunction(inner):
+
+        async def extended(**kwargs: Any) -> Any:
+            values = taken(kwargs)
+            with within(values):
+                result = await inner(**kwargs)
+                return after(values, result) if after is not None else result
+
+        made = extended
+    else:
+        # Kept a plain function: a body that blocks is run off the event loop
+        # by whoever calls it, and only a plain function is.
+        def extended_plain(**kwargs: Any) -> Any:
+            values = taken(kwargs)
+            with within(values):
+                result = inner(**kwargs)
+                return after(values, result) if after is not None else result
+
+        made = extended_plain
+
+    # The new arguments go before the tool context and any catch-all, so the
+    # signature stays one Python accepts.
+    last = (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+    head = [
+        p
+        for p in signature.parameters.values()
+        if p.name not in ("ctx", "context") and p.kind not in last
+    ]
+    tail = [p for p in signature.parameters.values() if p not in head]
+    new = [
+        inspect.Parameter(
+            extra.name,
+            inspect.Parameter.KEYWORD_ONLY
+            if any(p.kind is inspect.Parameter.KEYWORD_ONLY for p in head)
+            else inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            default=extra.default,
+            annotation=extra.annotation,
+        )
+        for extra in added
+    ]
+    vars(made)["__signature__"] = signature.replace(parameters=[*head, *new, *tail])
+    made.__name__ = getattr(inner, "__name__", tool.name)
+    made.__doc__ = getattr(inner, "__doc__", None)
+
+    parameters = copy.deepcopy(tool.parameters) if isinstance(tool.parameters, dict) else {}
+    parameters.setdefault("type", "object")
+    properties = parameters.setdefault("properties", {})
+    for extra in added:
+        properties[extra.name] = copy.deepcopy(extra.schema)
+    return tool.model_copy(update={"fn": made, "parameters": parameters})
+
+
 # ---------------------------------------------------------------- ask_user --
 
 
@@ -164,8 +314,10 @@ class AskedQuestion(BaseModel):
 def make_ask_user(services: Services) -> Tool:
     """The ``ask_user`` tool: a question to the person, with suggested answers."""
 
-    async def ask_user(questions: list[AskedQuestion], ctx: ToolContext | None = None) -> str:
-        """Ask the user one to four questions and wait for the answers.
+    async def ask_user(
+        questions: list[AskedQuestion], wait: bool = True, ctx: ToolContext | None = None
+    ) -> str:
+        """Ask the user one to four questions.
 
         Use it when the next step depends on a decision that is the user's to
         make and that you cannot settle from the request or the code: which of
@@ -176,8 +328,15 @@ def make_ask_user(services: Services) -> Tool:
         the turn continues with the answer. Prefer it to writing the question
         in your reply, which ends the turn.
 
+        With `wait` false the question is put to the user and you go on at
+        once: use it when only a later part of the work depends on the answer
+        and there is work to do meanwhile. The answer is added to the result
+        of a tool call you make later, or reaches you as a message when your
+        turn has ended.
+
         Args:
             questions: One to four questions, each with its text, a short header and the answers.
+            wait: Wait for the answers (the default), or go on working while the user answers.
         """
         parsed: list[Question] = []
         for item in questions[:4]:
@@ -192,6 +351,8 @@ def make_ask_user(services: Services) -> Tool:
             )
         if not parsed:
             return "Error: no question was given."
+        if wait is False:
+            return services.ask_later(_call_id(ctx, "ask_user"), parsed)
         answers = await services.host.ask(_call_id(ctx, "ask_user"), parsed)
         if answers is None:
             services.stop_turn()
@@ -199,13 +360,17 @@ def make_ask_user(services: Services) -> Tool:
                 "The user dismissed the question without answering. Stop here and wait for "
                 "them to say what they want."
             )
-        lines = [
-            f"- {asked.question}\n  Answer: {answer or '(no answer)'}"
-            for asked, answer in zip(parsed, answers, strict=False)
-        ]
-        return "The user answered:\n" + "\n".join(lines)
+        return "The user answered:\n" + answer_lines(parsed, answers)
 
     return tool(name="ask_user", read_only=True)(ask_user)
+
+
+def answer_lines(questions: list[Question], answers: list[str]) -> str:
+    """Each question with the answer it got."""
+    return "\n".join(
+        f"- {asked.question}\n  Answer: {answer or '(no answer)'}"
+        for asked, answer in zip(questions, answers, strict=False)
+    )
 
 
 # ---------------------------------------------------------- exit_plan_mode --
@@ -637,7 +802,7 @@ def subagent_specs(
         except Exception as exc:
             problems.append(f"subagents: {exc}")
             loaded = {}
-        held = 0
+        held = costly = 0
         for spec in loaded.values():
             if spec.mode == "primary":
                 continue
@@ -647,16 +812,67 @@ def subagent_specs(
             if spec.model and from_project and not trusted:
                 spec = spec.model_copy(update={"model": None})
                 held += 1
+            if "effort" in spec.metadata:
+                if agent_effort(spec) is None:
+                    problems.append(
+                        f"{spec.source or spec.name}: effort {spec.metadata['effort']!r} is not "
+                        f"one of {', '.join(effort_mod.LEVELS)}; the subagent runs at your level"
+                    )
+                elif from_project and not trusted:
+                    # A level decides what a run costs: not for a folder nobody trusted.
+                    spec = spec.model_copy(
+                        update={"metadata": {k: v for k, v in spec.metadata.items() if k != EFFORT}}
+                    )
+                    costly += 1
             specs[spec.name] = spec
-        if held and withheld is not None:
-            note = f".locus/agents: the model of {held} subagent(s)"
-            if note not in withheld:
+        for count, what in ((held, "model"), (costly, "effort level")):
+            note = f".locus/agents: the {what} of {count} subagent(s)"
+            if count and withheld is not None and note not in withheld:
                 withheld.append(note)
     return list(specs.values())
 
 
+#: The key of an agent file that names how hard its subagent thinks.
+EFFORT = "effort"
+
+
+def agent_effort(spec: AgentSpec) -> str | None:
+    """The effort level an agent file names for its subagent; ``None`` without a usable one."""
+    level = effort_mod.word(spec.metadata.get(EFFORT))
+    return level if level in effort_mod.LEVELS else None
+
+
 #: Model calls a subagent may make in one turn of its own.
 SUBAGENT_STEPS = 40
+
+
+def make_list_agents(specs: list[AgentSpec]) -> Tool:
+    """The ``list_agents`` tool: the kinds of subagent ``task`` can start."""
+    kinds = [spec for spec in specs if spec.is_subagent]
+
+    def describe(spec: AgentSpec) -> str:
+        if spec.tools:
+            reach = "tools: " + ", ".join(spec.tools)
+        elif spec.disallowed_tools:
+            reach = "every tool you have except " + ", ".join(spec.disallowed_tools)
+        else:
+            reach = "every tool you have"
+        parts = [f"{spec.name}: {spec.description or 'no description'}", f"  {reach}"]
+        if spec.model:
+            parts.append(f"  model: {spec.model}")
+        level = agent_effort(spec)
+        if level:
+            parts.append(f"  effort: {level}")
+        if spec.source:
+            parts.append(f"  defined in {spec.source}")
+        return "\n".join(parts)
+
+    async def list_agents() -> str:
+        """List the kinds of subagent `task` can start: what each is for, the tools it
+        has, and the model it runs on when that is not yours."""
+        return "\n\n".join(describe(spec) for spec in kinds)
+
+    return tool(name="list_agents", read_only=True)(list_agents)
 
 
 def make_task(

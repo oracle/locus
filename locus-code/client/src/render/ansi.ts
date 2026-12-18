@@ -8,8 +8,8 @@
  * is written.
  */
 import chalk, { type ChalkInstance } from "chalk";
-import type { Style } from "../theme";
 import type { Line } from "./text";
+import type { Style } from "./theme";
 
 /**
  * True when the environment asks for no colour: `NO_COLOR` set to anything
@@ -35,7 +35,10 @@ export function colorLevel(): number {
 
 function painter(style: Style): ChalkInstance {
   let paint: ChalkInstance = chalk;
-  if (style.fg) paint = style.fg.startsWith("#") ? paint.hex(style.fg) : ((paint as unknown as Record<string, ChalkInstance>)[style.fg] ?? paint);
+  if (style.fg)
+    paint = style.fg.startsWith("#")
+      ? paint.hex(style.fg)
+      : ((paint as unknown as Record<string, ChalkInstance>)[style.fg] ?? paint);
   if (style.bg) paint = style.bg.startsWith("#") ? paint.bgHex(style.bg) : paint;
   if (style.bold) paint = paint.bold;
   if (style.dim) paint = paint.dim;

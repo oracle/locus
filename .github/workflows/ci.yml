@@ -22,6 +22,13 @@ jobs:
     name: Test
     uses: ./.github/workflows/_test.yml
 
+  # The locus-code terminal client (TypeScript, under locus-code/client).
+  # Not in the ci-success needs yet: promote it into the aggregate gate once
+  # it has proven green on main, as with the docker job below.
+  client:
+    name: Client
+    uses: ./.github/workflows/_client.yml
+
   integration:
     name: Integration
     uses: ./.github/workflows/_integration.yml

@@ -7,8 +7,8 @@
  * `+` / `-` markers. Colour is an addition, never the only signal.
  */
 import { structuredPatch } from "diff";
-import { colors, diffTints, type Background, type Style } from "../theme";
 import { BLANK, expandTabs, hardWrapLine, padLine, sanitize, type Line } from "./text";
+import { colors, diffTints, type Background, type Style } from "./theme";
 
 export interface DiffInput {
   path: string;
@@ -53,7 +53,7 @@ function splitLines(text: string): string[] {
 }
 
 function computeRows(input: DiffInput): { rows: Row[]; stats: DiffStats } {
-  const newText = input.newText ?? "";
+  const newText = input.newText;
   if (input.oldText === null || input.oldText === undefined) {
     const lines = splitLines(newText);
     return {
@@ -68,12 +68,19 @@ function computeRows(input: DiffInput): { rows: Row[]; stats: DiffStats } {
   const patch =
     oldText.length + newText.length > MAX_DIFF_CHARS
       ? undefined
-      : structuredPatch("a", "b", oldText, newText, undefined, undefined, { context: 3, timeout: 2000 });
+      : structuredPatch("a", "b", oldText, newText, undefined, undefined, {
+          context: 3,
+          timeout: 2000,
+        });
   if (!patch) {
     // Too large or too slow to diff: report sizes only.
     return {
       rows: [],
-      stats: { created: false, additions: splitLines(newText).length, removals: splitLines(oldText).length },
+      stats: {
+        created: false,
+        additions: splitLines(newText).length,
+        removals: splitLines(oldText).length,
+      },
     };
   }
   patch.hunks.forEach((hunk, index) => {
@@ -118,10 +125,13 @@ export function diffHeadline(stats: DiffStats, displayPath: string, proposed = f
   const path = { text: displayPath, style: { bold: true } as Style };
   if (stats.created) {
     const lines = plural(stats.additions, "line");
-    return proposed ? [{ text: "Create " }, path, { text: ` (${lines})` }] : [{ text: "Created " }, path, { text: ` with ${lines}` }];
+    return proposed
+      ? [{ text: "Create " }, path, { text: ` (${lines})` }]
+      : [{ text: "Created " }, path, { text: ` with ${lines}` }];
   }
   const changes: string[] = [];
-  if (stats.additions > 0 || stats.removals === 0) changes.push(plural(stats.additions, "addition"));
+  if (stats.additions > 0 || stats.removals === 0)
+    changes.push(plural(stats.additions, "addition"));
   if (stats.removals > 0) changes.push(plural(stats.removals, "removal"));
   return proposed
     ? [{ text: "Update " }, path, { text: ` (${changes.join(", ")})` }]
@@ -134,13 +144,19 @@ export function renderDiff(input: DiffInput, width: number, options: DiffOptions
   const out: Line[] = [];
   const room = Math.max(20, width);
   if (options.header !== false) {
-    const headline = diffHeadline(stats, sanitize(options.displayPath ?? input.path), options.proposed === true);
+    const headline = diffHeadline(
+      stats,
+      sanitize(options.displayPath ?? input.path),
+      options.proposed === true,
+    );
     out.push(...hardWrapLine(headline, room));
   }
   if (rows.length === 0) return out;
 
   const tint = diffTints[options.background ?? "dark"];
-  const addStyle: Style = options.tint ? { bg: tint.addBg, fg: tint.addFg } : { fg: colors.success };
+  const addStyle: Style = options.tint
+    ? { bg: tint.addBg, fg: tint.addFg }
+    : { fg: colors.success };
   const delStyle: Style = options.tint ? { bg: tint.delBg, fg: tint.delFg } : { fg: colors.error };
   const numberWidth = String(rows.reduce((max, row) => Math.max(max, row.number ?? 0), 1)).length;
   // number, space, marker, space
@@ -159,7 +175,8 @@ export function renderDiff(input: DiffInput, width: number, options: DiffOptions
     const text = expandTabs(sanitize(row.text, "mark"));
     const pieces = text === "" ? [BLANK] : hardWrapLine([{ text, style }], textRoom);
     pieces.forEach((piece, index) => {
-      const number = index === 0 ? String(row.number ?? "").padStart(numberWidth) : " ".repeat(numberWidth);
+      const number =
+        index === 0 ? String(row.number ?? "").padStart(numberWidth) : " ".repeat(numberWidth);
       const numberStyle: Style = style?.bg ? style : { dim: true };
       const head: Line = [
         { text: `${number} `, style: numberStyle },

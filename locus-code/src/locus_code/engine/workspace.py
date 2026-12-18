@@ -14,11 +14,14 @@ is waiting on, so :meth:`interrupt` can stop exactly those.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import os
 import subprocess
 import threading
 import time
 from collections.abc import Mapping
+from contextvars import ContextVar
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +29,7 @@ from locus.harness import SKIP_DIRS, JobError, JobStatus, LocalBackend
 from locus.harness.backend import ExecResult, ExecUnsupportedError
 
 from locus_code.engine.instructions import GIT
+from locus_code.engine.sandbox import Sandbox, SandboxError, Wrapped
 
 #: The credentials the engine itself reads from the environment to reach a
 #: model. A command the agent runs does not get them: its output is read by
@@ -39,8 +43,33 @@ def command_environment() -> dict[str, str]:
     return {name: value for name, value in os.environ.items() if name not in MODEL_CREDENTIALS}
 
 
+@dataclass
+class Call:
+    """How one command is started, said by whoever starts it."""
+
+    #: Run outside the sandbox: the person said yes to that for this call, or
+    #: the command is their own.
+    outside: bool = False
+    #: What the sandbox made of the command, when it ran inside.
+    wrapped: Wrapped | None = None
+
+
+#: The call a command is started for. Unset means nobody said anything about
+#: it, and such a command runs inside the sandbox when there is one.
+CALL: ContextVar[Call | None] = ContextVar("locus_code_shell_call", default=None)
+
+
 class Workspace(LocalBackend):
-    """A :class:`LocalBackend` whose foreground commands can be interrupted."""
+    """A :class:`LocalBackend` whose foreground commands can be interrupted.
+
+    With a :class:`~locus_code.engine.sandbox.Sandbox` in :attr:`box`, every
+    command it starts runs inside it, unless :data:`CALL` says this one runs
+    outside. The harness's own file search goes through ``exec`` and is not
+    confined: it reads, and the gate has weighed where.
+    """
+
+    #: The sandbox commands run in, when the session has one.
+    box: Sandbox | None = None
 
     def __init__(self, root: Path, *, env: Mapping[str, str] | None = None) -> None:
         super().__init__(
@@ -50,11 +79,26 @@ class Workspace(LocalBackend):
             label="your machine, in the project directory",
         )
         self._foreground: set[str] = set()
+        #: The same commands with what the agent wrote, in the order they started.
+        self._waited: dict[str, str] = {}
         self._foreground_lock = threading.Lock()
         #: Set by :meth:`interrupt` until :meth:`resume`: nothing the agent
         #: waits on may start in between. An approval and an Esc can cross,
         #: and the command approved a moment ago must not start after it.
         self._halted = threading.Event()
+
+    def move(self, root: Path) -> None:
+        """Work in ``root`` from now on: the session went into a worktree, or left one.
+
+        Paths and new commands resolve there. A command left running in the
+        background goes on where it was started.
+        """
+        self._root = Path(root).resolve()
+        self._capabilities = dataclasses.replace(self._capabilities, root=str(self._root))
+
+    @property
+    def root(self) -> Path:
+        return self._root
 
     def start_background(
         self,
@@ -67,22 +111,74 @@ class Workspace(LocalBackend):
         if foreground and self._halted.is_set():
             # The one error the bash tool reports as its result instead of raising.
             raise ExecUnsupportedError("Interrupted: the turn was stopped before this command ran.")
-        job = super().start_background(command, cwd=cwd, env=env, foreground=foreground)
+        line, env = self._confined(command, cwd, env)
+        job = super().start_background(line, cwd=cwd, env=env, foreground=foreground)
+        if line is not command:
+            job = self._named(job, command)
         if foreground:
             with self._foreground_lock:
                 self._foreground.add(job.handle)
+                self._waited[job.handle] = command
             if self._halted.is_set():  # stopped while it was starting
                 self.interrupt()
         return job
 
+    def _confined(
+        self, command: str, cwd: str | None, env: Mapping[str, str] | None
+    ) -> tuple[str, Mapping[str, str] | None]:
+        """The line to start for ``command`` and what it is started with.
+
+        Raises:
+            ExecUnsupportedError: The sandbox is on and cannot be used. Nothing
+                runs outside it by accident.
+        """
+        box = self.box
+        call = CALL.get()
+        if box is None or (call is not None and call.outside):
+            return command, env
+        try:
+            wrapped = box.wrap(command, self._root, cwd=Path(self._path(cwd)) if cwd else None)
+        except SandboxError as exc:
+            raise ExecUnsupportedError(str(exc)) from exc
+        if wrapped is None:
+            return command, env
+        if call is not None:
+            call.wrapped = wrapped
+        return wrapped.line, {**(env or {}), **wrapped.env}
+
+    def _named(self, job: JobStatus, command: str) -> JobStatus:
+        """``job`` under the command the agent wrote, not the line the sandbox made of it."""
+        shell = getattr(self, "_shells", {}).get(job.handle)
+        if shell is not None:
+            shell.command = command
+        return dataclasses.replace(job, command=command)
+
     def release_background(self, handle: str) -> None:
         with self._foreground_lock:
             self._foreground.discard(handle)
+            self._waited.pop(handle, None)
         super().release_background(handle)
 
-    def run(self, command: str, *, timeout: float) -> ExecResult:
-        """Run ``command`` and wait for it, in a way :meth:`interrupt` can stop."""
-        job = self.start_background(command, foreground=True)
+    def waited(self) -> list[tuple[str, str]]:
+        """The commands the agent started and waited on, oldest first: handle and command.
+
+        One that outlived its time limit stays in the list until it is
+        collected: it runs on in the background under the same handle.
+        """
+        with self._foreground_lock:
+            return list(self._waited.items())
+
+    def run(self, command: str, *, timeout: float, outside: bool = False) -> ExecResult:
+        """Run ``command`` and wait for it, in a way :meth:`interrupt` can stop.
+
+        ``outside`` runs it outside the sandbox: the person's own command.
+        """
+        token = CALL.set(Call(outside=True)) if outside else None
+        try:
+            job = self.start_background(command, foreground=True)
+        finally:
+            if token is not None:
+                CALL.reset(token)
         try:
             status = self.wait_background(job.handle, timeout)
             if status.running:

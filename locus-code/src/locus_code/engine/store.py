@@ -86,6 +86,12 @@ class SessionMeta:
     context_used: int = 0
     #: The goal the session works toward (``/goal``), empty when there is none.
     goal: str = ""
+    #: The folder the session left when it moved into a worktree, to go back
+    #: to; empty when it has not moved.
+    origin: str = ""
+    #: How hard the model thinks, where it was chosen for this session
+    #: (``/effort``, ``--effort``); empty when it was not.
+    effort: str = ""
 
 
 _META_TYPES: dict[str, tuple[type, ...]] = {
@@ -101,6 +107,8 @@ _META_TYPES: dict[str, tuple[type, ...]] = {
     "cost_usd": (int, float, type(None)),
     "context_used": (int,),
     "goal": (str,),
+    "origin": (str,),
+    "effort": (str,),
 }
 
 
@@ -162,29 +170,35 @@ class SessionStore:
     def results_dir(self) -> Path:
         return self.dir / "results"
 
+    def _result_path(self, key: str) -> Path:
+        return self.results_dir / (hashlib.sha256(key.encode()).hexdigest()[:32] + ".txt")
+
+    def keep_result(self, key: str, content: str) -> None:
+        """Keep ``content`` whole under ``key``, where ``fetch_tool_result`` reads it back."""
+        try:
+            self.results_dir.mkdir(parents=True, exist_ok=True)
+            self._result_path(key).write_text(content, encoding="utf-8")
+        except OSError as exc:
+            self._failed(exc)
+
+    def kept_result(self, key: str) -> str | None:
+        try:
+            return self._result_path(key).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return None
+
     def results(self) -> Any:
         """Where a command's output too long to show is kept whole, by key."""
         from locus.tools.result_storage import ToolResultStore
 
-        def path_of(key: str) -> Path:
-            return self.results_dir / (hashlib.sha256(key.encode()).hexdigest()[:32] + ".txt")
-
-        def save(key: str, content: str) -> None:
-            try:
-                self.results_dir.mkdir(parents=True, exist_ok=True)
-                path_of(key).write_text(content, encoding="utf-8")
-            except OSError as exc:
-                self._failed(exc)
-
-        def load(key: str) -> str | None:
-            try:
-                return path_of(key).read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                return None
-
         # The harness cuts a command's output at 30,000 characters: whatever it
         # cuts is kept.
-        return ToolResultStore(save=save, load=load, threshold_chars=30_000, preview_chars=8_000)
+        return ToolResultStore(
+            save=self.keep_result,
+            load=self.kept_result,
+            threshold_chars=30_000,
+            preview_chars=8_000,
+        )
 
     def exists(self) -> bool:
         return self.meta_path.is_file()

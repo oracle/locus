@@ -20,6 +20,7 @@ The exit status is 0 when every check passed.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shlex
@@ -34,7 +35,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from vt import CTRL_C, ENTER, ESC, SHIFT_TAB, Terminal, alive  # noqa: E402
+from vt import CTRL_C, DOWN, ENTER, ESC, SHIFT_TAB, TAB, UP, Terminal, alive  # noqa: E402
 
 CLIENT = HERE.parents[1]
 REPO = CLIENT.parent
@@ -339,6 +340,32 @@ def mock_flow(run: Run) -> None:
     run.banner()
     run.frame("banner")
 
+    run.step("tab takes the example shown in an empty prompt")
+    run.wait('│ > Try "')
+    shown = re.search(r'│ > Try "(.+?)"', run.text())
+    example = shown.group(1) if shown else ""
+    run.check(bool(example), "the empty prompt shows an example to try")
+    run.see("tab to use it")
+    term.send(TAB)
+    run.wait(f"│ > {example}")
+    run.absent('Try "')
+    run.frame("the example in the prompt")
+    term.send(CTRL_C)
+    run.wait('│ > Try "')
+
+    run.step("/effort: a level chosen from the list")
+    run.absent("effort")
+    run.submit("/effort")
+    run.wait("Effort for gpt-4.1")
+    run.see("more thought on each step")
+    run.see("default  (current)")
+    run.frame("effort list")
+    term.send(UP)
+    term.send(ENTER)
+    run.wait("Effort is now high", where="transcript")
+    run.wait("gpt-4.1 · high effort")
+    run.absent("Effort for gpt-4.1")
+
     run.step("streamed answer")
     run.submit("why does the login test fail on CI?")
     run.wait("esc to interrupt", 10)
@@ -611,12 +638,90 @@ def real_engine() -> tuple[str, dict[str, str]]:
     return command, {"PYTHONPATH": str(REPO / "src"), "LOCUS_CODE_DEMO_DELAY": "0"}
 
 
+# A key for a provider nobody calls in these runs, made up and built from parts.
+NO_KEY = "-".join(["made", "up", "key"])
+OPUS = "anthropic:claude-opus-5-5"
+
+
+def kept_effort(run: Run) -> dict[str, str]:
+    """The effort levels the engine keeps for later sessions, by model."""
+    path = run.home / "preferences.json"
+    if not path.exists():
+        return {}
+    return dict(json.loads(path.read_text(encoding="utf-8")).get("effort", {}))
+
+
+def real_effort_flow(run: Run) -> None:
+    """The effort level of a model that has one: shown, chosen from the list, typed, forgotten.
+
+    No message is sent to the model: the key is made up.
+    """
+    term = run.term
+
+    run.step("banner")
+    run.wait("/help for commands", 30)
+    run.see(f"model {OPUS} · medium effort")
+    run.wait("claude-opus-5-5 · medium effort")
+
+    run.step("/effort lists the levels of the model")
+    run.submit("/effort")
+    run.wait("Effort for claude-opus-5-5")
+    run.see("medium  (current)")
+    for level in ("low", "high", "xhigh", "max", "default"):
+        run.see(f"  {level} ")
+    run.frame("effort list")
+    term.send(DOWN)
+    term.send(ENTER)
+    run.wait("Effort is now high", where="transcript")
+    run.see_wrapped(f"It is kept for later sessions on {OPUS}.", "transcript")
+    run.wait("claude-opus-5-5 · high effort")
+    run.check(kept_effort(run) == {OPUS: "high"}, "the level is kept for the model")
+
+    run.step("a level typed after the command")
+    run.submit("/effort max")
+    run.wait("Effort is now max", where="transcript")
+    run.see_wrapped("max holds for this session only", "transcript")
+    run.wait("claude-opus-5-5 · max effort")
+    run.check(kept_effort(run) == {OPUS: "high"}, "the costliest level is not kept")
+
+    run.step("a word that is not a level")
+    run.submit("/effort loud")
+    run.wait("Effort was not changed", where="transcript")
+    run.see("claude-opus-5-5 · max effort")
+
+    run.step("/effort default forgets the choice")
+    run.submit("/effort default")
+    run.wait("Effort is medium", where="transcript")
+    run.wait("claude-opus-5-5 · medium effort")
+    run.check(kept_effort(run) == {}, "nothing is kept after default")
+
+    run.step("/status names the level")
+    run.submit("/status")
+    # The report is taller than a small terminal: its top is in the scrollback.
+    run.wait("● Status", where="transcript")
+    run.check(
+        re.search(r"Effort +medium", run.text("transcript")) is not None,
+        "/status has an Effort row",
+    )
+
+    run.leave()
+
+
 def option_number(run: Run, label: str) -> str:
-    """The number key of the dialog option whose label starts with `label`."""
-    for line in run.text().split("\n"):
-        match = re.search(r"(\d)\. " + re.escape(label), line)
-        if match:
-            return match.group(1)
+    """The number key of the dialog option whose label starts with `label`.
+
+    The screen may be read while the dialog is being drawn again, with its
+    options not yet back: the option is waited for, briefly.
+    """
+    deadline = time.monotonic() + 5.0
+    while True:
+        for line in run.text().split("\n"):
+            match = re.search(r"(\d)\. " + re.escape(label), line)
+            if match:
+                return match.group(1)
+        if time.monotonic() >= deadline:
+            break
+        run.term.pump(0.05)
     run.check(False, f"the dialog has an option starting with {label!r}")
     raise Stop(label)
 
@@ -674,21 +779,47 @@ def real_flow(run: Run) -> None:
     run.frame("after declining")
 
     run.step("permission: run a command")
-    run.submit("run echo locus-e2e")
+    # A command that writes a file, so that it is asked about.
+    run.submit("run echo locus-e2e | tee e2e-out.txt")
     run.wait("Do you want to proceed?")
     run.see("Bash command")
-    run.see("echo locus-e2e")
+    run.see("echo locus-e2e | tee e2e-out.txt")
     term.send(ENTER)
     run.wait("exit 0", where="transcript")
     run.idle()
     run.see("     locus-e2e", "transcript")
     run.frame("command output")
 
+    run.step("a harmless command runs without a question")
+    run.submit("run echo locus-harmless")
+    run.wait("exit 0", where="transcript")
+    run.idle()
+    run.see("     locus-harmless", "transcript")
+    run.absent("Do you want to proceed?")
+
+    run.step("a command's output while it runs, and a message sent meanwhile")
+    # The raw tool call makes the demo model repeat the whole result afterwards.
+    run.submit(
+        'json {"tool": "bash", "args": {"command": "echo live-one; sleep 5; echo live-two"}}'
+    )
+    run.wait("     live-one", 10)
+    run.see("esc to interrupt")
+    run.absent("     live-two")
+    run.frame("output while the command runs")
+    run.submit("keep the notes short")
+    run.wait("[The user typed this", 20, where="transcript")
+    run.idle()
+    run.see("     live-two", "transcript")
+    term.pump(1.0)
+    asked = run.text("transcript").count("> keep the notes short")
+    run.check(asked == 1, f"the message is in the conversation once, not {asked} times")
+    run.absent("esc to interrupt")
+    run.frame("after the message was read")
+
     run.step("interrupt")
+    # A sleep changes nothing, so it starts without a question.
     run.submit("slow")
-    run.wait("Do you want to proceed?")
-    run.see("sleep 30; echo finished")
-    term.send(ENTER)
+    run.wait("Bash(sleep 30; echo finished)")
     run.wait("esc to interrupt")
     term.pump(1.0)
     run.check(
@@ -778,7 +909,8 @@ def real_plan_flow(run: Run) -> None:
     term = run.term
     run.step("banner")
     run.wait("/help for commands", 30)
-    run.see("plan mode on")
+    # The banner is drawn when the session opens; the mode it opened in follows.
+    run.wait("plan mode on")
 
     run.step("plan approval: keep planning")
     run.submit("hello")
@@ -892,8 +1024,7 @@ def real_fixes_flow(run: Run) -> None:
 
     run.step("/clear during a turn drops what was queued")
     run.submit("slow")
-    run.wait("Do you want to proceed?")
-    term.send(ENTER)
+    run.wait("Bash(sleep 30; echo finished)")
     run.wait("esc to interrupt")
     run.submit("echo queued-message")
     run.wait("queued: echo queued-message")
@@ -925,8 +1056,7 @@ def real_fixes_flow(run: Run) -> None:
 
     run.step("quitting during a turn keeps the running tool row")
     run.submit("slow")
-    run.wait("Do you want to proceed?")
-    term.send(ENTER)
+    run.wait("Bash(sleep 30; echo finished)")
     run.wait("esc to interrupt")
     term.pump(0.5)
     run.see("Bash(sleep 30; echo finished)")
@@ -1002,21 +1132,22 @@ def main() -> int:
             raise SystemExit(f"{MOCK} is missing: run `npm run build:test` first")
         engine, engine_env = f"node {shlex.quote(str(MOCK))} --delay 5", {}
         flows = [
-            ("", mock_flow, []),
-            (" crash", mock_crash_flow, []),
-            (" signal", mock_signal_flow, []),
-            (" fixes", mock_fixes_flow, []),
-            (" suspend", mock_suspend_flow, []),
+            ("", mock_flow, [], {}),
+            (" crash", mock_crash_flow, [], {}),
+            (" signal", mock_signal_flow, [], {}),
+            (" fixes", mock_fixes_flow, [], {}),
+            (" suspend", mock_suspend_flow, [], {}),
         ]
     else:
         engine, engine_env = real_engine()
         flows = [
-            ("", real_flow, []),
-            (" more", real_more_flow, []),
-            (" plan", real_plan_flow, ["--mode", "plan"]),
-            (" failure", real_crash_flow, []),
-            (" resume", real_resume_flow, []),
-            (" fixes", real_fixes_flow, []),
+            ("", real_flow, [], {}),
+            (" more", real_more_flow, [], {}),
+            (" plan", real_plan_flow, ["--mode", "plan"], {}),
+            (" failure", real_crash_flow, [], {}),
+            (" resume", real_resume_flow, [], {}),
+            (" fixes", real_fixes_flow, [], {}),
+            (" effort", real_effort_flow, ["--model", OPUS], {"ANTHROPIC_API_KEY": NO_KEY}),
         ]
 
     sizes = args.size or [(80, 24), (120, 40)]
@@ -1028,7 +1159,7 @@ def main() -> int:
     failures: list[str] = []
     passed = 0
     # The first size runs without colour, the next with: both paths are driven.
-    for columns, rows, colour, suffix, flow, argv in plan:
+    for columns, rows, colour, suffix, flow, argv, extra in plan:
         label = f"{args.engine}{suffix} {columns}x{rows}{' colour' if colour else ''}"
         started = time.monotonic()
         run = Run(
@@ -1036,7 +1167,7 @@ def main() -> int:
             columns,
             rows,
             engine,
-            engine_env,
+            {**engine_env, **extra},
             colour,
             args.frames,
             args.debug,

@@ -62,7 +62,8 @@ export function modelShortName(model: string): string {
   const colon = name.indexOf(":");
   if (colon !== -1 && colon < name.length - 1) name = name.slice(colon + 1);
   const dot = name.indexOf(".");
-  if (dot > 0 && dot < name.length - 1 && /^[A-Za-z][A-Za-z-]*$/.test(name.slice(0, dot))) name = name.slice(dot + 1);
+  if (dot > 0 && dot < name.length - 1 && /^[A-Za-z][A-Za-z-]*$/.test(name.slice(0, dot)))
+    name = name.slice(dot + 1);
   return name;
 }
 

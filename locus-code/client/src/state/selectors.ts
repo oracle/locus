@@ -4,8 +4,15 @@
 
 /** Derived views of the state. Pure. */
 import { continuesPrevious } from "../render/stream";
-import type { AppState, AssistantItem, Item, PlanEntry, ToolItem } from "./types";
-import { MODE_ORDER } from "./types";
+import {
+  type AppState,
+  type AssistantItem,
+  type ConfigOption,
+  type Item,
+  type PlanEntry,
+  type ToolItem,
+  MODE_ORDER,
+} from "./types";
 
 /**
  * A printable unit of the transcript. A streaming assistant message is cut
@@ -33,7 +40,7 @@ function blocksOf(item: Item, previous: Item | undefined): Block[] {
     gap: !continuesPrevious(part),
   }));
   if (!item.settled && (item.stream.tail !== "" || item.stream.fence !== null)) {
-    const insideCode = item.stream.fence !== null && item.stream.fence.started;
+    const insideCode = item.stream.fence?.started ?? false;
     blocks.push({ key: `${item.id}:tail`, kind: "tail", item, gap: !insideCode });
   }
   return blocks;
@@ -72,8 +79,21 @@ export function partition(state: AppState): { fixed: Block[]; live: Block[] } {
 }
 
 export function currentModel(state: AppState): string {
-  const option = state.session.configOptions.find((o) => o.id === "model") ?? state.session.configOptions.find((o) => o.category === "model");
+  const option =
+    state.session.configOptions.find((o) => o.id === "model") ??
+    state.session.configOptions.find((o) => o.category === "model");
   return option?.currentValue || state.session.status.model || "";
+}
+
+/** The engine's choice of how hard the model thinks; absent on a model without one. */
+export function effortOption(state: AppState): ConfigOption | undefined {
+  return state.session.configOptions.find((o) => o.id === "effort");
+}
+
+/** The level the model runs at; `""` where there is none to name. */
+export function currentEffort(state: AppState): string {
+  const value = effortOption(state)?.currentValue ?? state.session.status.effort ?? "";
+  return value === "default" ? "" : value;
 }
 
 export function modeName(state: AppState, modeId: string = state.session.modeId): string {
@@ -83,7 +103,11 @@ export function modeName(state: AppState, modeId: string = state.session.modeId)
 /** The next mode of the shift+tab cycle, limited to the modes the engine offers. */
 export function nextMode(state: AppState): string | null {
   const offered = state.session.modes.map((mode) => mode.id);
-  const cycle: string[] = offered.length === 0 ? [...MODE_ORDER] : MODE_ORDER.filter((id) => offered.includes(id));
+  // An engine that names no modes is offered the ordinary ones: the bypass mode is only ever the engine's to offer.
+  const cycle: string[] =
+    offered.length === 0
+      ? MODE_ORDER.filter((id) => id !== "bypass")
+      : MODE_ORDER.filter((id) => offered.includes(id));
   for (const id of offered) if (!cycle.includes(id)) cycle.push(id);
   if (cycle.length < 2) return null;
   const index = cycle.indexOf(state.session.modeId);

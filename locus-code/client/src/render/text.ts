@@ -8,11 +8,12 @@
  * a newline. Widths are terminal cells, measured per grapheme cluster.
  */
 import stringWidth from "string-width";
-import type { Style } from "../theme";
+import type { Style } from "./theme";
 
 export interface Segment {
   text: string;
-  style?: Style;
+  /** Absent and undefined mean the same: plain text. */
+  style?: Style | undefined;
 }
 export type Line = Segment[];
 
@@ -53,10 +54,6 @@ export function lineWidth(line: Line): number {
 
 export function lineText(line: Line): string {
   return line.map((segment) => segment.text).join("");
-}
-
-export function linesText(lines: Line[]): string {
-  return lines.map(lineText).join("\n");
 }
 
 // CSI, OSC (terminated by BEL or ST) and two-character escape sequences.
@@ -200,19 +197,6 @@ export function compact(line: Line): Line {
   return out;
 }
 
-export function seg(text: string, style?: Style): Segment {
-  return style ? { text, style } : { text };
-}
-
-export function line(...segments: Array<Segment | string>): Line {
-  return segments.map((s) => (typeof s === "string" ? { text: s } : s));
-}
-
-/** Applies a style under every segment of the lines (segment styles win). */
-export function styleLines(lines: Line[], style: Style): Line[] {
-  return lines.map((ln) => ln.map((s) => ({ text: s.text, style: mergeStyle(style, s.style) })));
-}
-
 /** Cuts a styled line to `width` cells, ending with an ellipsis when cut. */
 export function truncateLine(ln: Line, width: number, ellipsis = "…"): Line {
   if (lineWidth(ln) <= width) return ln;
@@ -235,7 +219,13 @@ export function truncateLine(ln: Line, width: number, ellipsis = "…"): Line {
     if (text) out.push({ text, style: segment.style });
     lastStyle = segment.style;
   }
-  if (width > 0) out.push({ text: ellipsis, style: lastStyle?.bg ? { bg: lastStyle.bg, fg: lastStyle.fg } : { dim: true } });
+  if (width > 0) {
+    // On a tinted row the ellipsis keeps the row's colours; elsewhere it is dim.
+    let style: Style = { dim: true };
+    if (lastStyle?.bg)
+      style = lastStyle.fg ? { bg: lastStyle.bg, fg: lastStyle.fg } : { bg: lastStyle.bg };
+    out.push({ text: ellipsis, style });
+  }
   return out;
 }
 
@@ -253,8 +243,8 @@ interface Atom {
   space: boolean;
 }
 
-function atomsOf(ln: Line): Array<Atom | "\n"> {
-  const atoms: Array<Atom | "\n"> = [];
+function atomsOf(ln: Line): (Atom | "\n")[] {
+  const atoms: (Atom | "\n")[] = [];
   for (const segment of ln) {
     for (const cluster of graphemes(segment.text)) {
       if (cluster === "\n" || cluster === "\r\n") {
@@ -292,7 +282,10 @@ export function wrapLine(ln: Line, width: number): Line[] {
 
   const pushRow = (byWrap: boolean): void => {
     if (byWrap) {
-      while (row.length > 0 && row[row.length - 1]!.space) rowWidth -= row.pop()!.width;
+      for (let last = row.at(-1); last?.space; last = row.at(-1)) {
+        row.pop();
+        rowWidth -= last.width;
+      }
     }
     rows.push(atomsToLine(row));
     row = [];
@@ -329,6 +322,7 @@ export function wrapLine(ln: Line, width: number): Line[] {
     if (atom.space) {
       flushWord();
       // Whitespace at a wrap point is dropped; indentation is kept.
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- set by pushRow, which the flow analysis does not follow
       if (continuation && rowWidth === 0) continue;
       if (rowWidth + atom.width > limit) {
         pushRow(true);

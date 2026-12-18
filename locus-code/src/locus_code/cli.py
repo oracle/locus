@@ -40,7 +40,8 @@ from typing import Any
 from locus_code import __version__
 
 MIN_NODE = 22
-MODES = ("default", "accept-edits", "plan", "auto")
+MODES = ("default", "accept-edits", "plan", "auto", "bypass")
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 COMMANDS = ("acp", "sessions", "doctor", "login", "logout", "worktree")
 
 
@@ -89,13 +90,15 @@ def node_flags(version: tuple[int, int] | None) -> list[str]:
     return []
 
 
-def engine_command(model: str | None, mode: str | None) -> list[str]:
+def engine_command(model: str | None, mode: str | None, effort: str | None = None) -> list[str]:
     """How the client starts the engine: this interpreter, this package."""
     command = [sys.executable, "-m", "locus_code.engine"]
     if model:
         command += ["--model", model]
     if mode:
         command += ["--mode", mode]
+    if effort:
+        command += ["--effort", effort]
     return command
 
 
@@ -120,6 +123,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("-m", "--model", help="the model, as provider:model (oci:openai.gpt-4.1)")
     parser.add_argument("--mode", choices=MODES, help="the permission mode to start in")
+    parser.add_argument(
+        "--effort",
+        choices=EFFORT_LEVELS,
+        help="how hard the model thinks in this run, on a model that has the setting",
+    )
+    parser.add_argument(
+        "--dangerously-skip-permissions",
+        action="store_true",
+        help=(
+            "start in the bypass-permissions mode: nothing asks first. The never-run list, "
+            "your deny and ask rules and your hooks still apply. The same as --mode bypass"
+        ),
+    )
     parser.add_argument(
         "-c",
         "--continue",
@@ -223,6 +239,8 @@ def main(argv: list[str] | None = None) -> int:
         return _command(argv[0], argv[1:])
 
     args = build_parser().parse_args(argv)
+    if args.dangerously_skip_permissions:
+        args.mode = "bypass"
     try:
         cwd = Path(args.cwd).expanduser().resolve() if args.cwd else Path.cwd()
     except OSError:
@@ -277,12 +295,7 @@ def main(argv: list[str] | None = None) -> int:
             if made.note:
                 print(f"  Note: {made.note}.", file=sys.stderr)
         # The same place in the project as where the person stands.
-        here = worktrees.describe(cwd)
-        try:
-            inside = cwd.resolve().relative_to(here.path if here else made.repo)
-        except ValueError:
-            inside = Path()
-        cwd = made.path / inside if (made.path / inside).is_dir() else made.path
+        cwd = worktrees.place(cwd, made)
 
     if not args.headless and not args.model and _nothing_connected(cwd):
         # A first run: there is nothing to start a session on yet.
@@ -325,6 +338,7 @@ def main(argv: list[str] | None = None) -> int:
                 cwd=cwd,
                 model=args.model,
                 mode=args.mode,
+                effort=args.effort,
                 fmt=args.output_format,
                 resume=args.resume if isinstance(args.resume, str) else None,
                 continue_last=args.continue_last,
@@ -376,7 +390,7 @@ def _interactive(
         return 2
 
     command = [node, *node_flags(node_version(node)), str(client)]
-    command += ["--engine", shlex.join(engine_command(args.model, args.mode))]
+    command += ["--engine", shlex.join(engine_command(args.model, args.mode, args.effort))]
     command += ["--cwd", str(cwd)]
     if args.model:
         command += ["--model", args.model]
@@ -782,12 +796,16 @@ def _doctor(argv: list[str]) -> int:
         line(False, "home", f"{problem} (set LOCUS_CODE_HOME)")
 
     from locus_code.engine import models
-    from locus_code.engine.settings import load_settings, settings_files
+    from locus_code.engine.settings import load_settings, managed_summary, settings_files
 
     cwd = Path.cwd()
     settings = load_settings(cwd)
     for path in settings_files(cwd):
         line(True if str(path) in settings.sources else None, "settings", str(path))
+    managed = managed_summary(settings)
+    if managed is not None:
+        ok = ok and settings.managed_error is None
+        line(settings.managed_error is None, "administrator", managed)
     for problem in settings.problems:
         ok = False
         line(False, "settings", problem)

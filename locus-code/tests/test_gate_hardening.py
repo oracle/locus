@@ -378,6 +378,157 @@ NOT_READS = [
 ]
 
 
+# The line a person was asked about and called a silly question, word for word.
+ASKED_FOR_NOTHING = (
+    "ls; echo ---; cat LICENSE* 2>/dev/null | head -5; echo ---; "
+    'grep -rIl -i "locus-code\\|locus_code" --include=*.toml --include=*.md --include=*.py '
+    "--include=*.yml --include=*.yaml . 2>/dev/null | grep -v node_modules | head -30"
+)
+HARMLESS = [
+    ASKED_FOR_NOTHING,
+    "echo hi",
+    "echo ---",
+    "echo $HOME",
+    'echo "exit: $?"',
+    "printf '%s\\n' done",
+    "cd src && git status && echo ---",
+    "cd src; ls",
+    "true",
+    "test -f README.md && echo yes || echo no",
+    "[ -d src ] && ls src",
+    "sleep 1; ls",
+    "type git",
+    "command -v git",
+    "whoami",
+    "hostname",
+    "ps aux | grep python",
+    "seq 1 3",
+    "sort data.txt | uniq -c",
+    "find . -name '*.py' | wc -l",
+    "cat README.md | tr a-z A-Z",
+    "base64 README.md",
+    "shasum -a 256 README.md",
+    "python3 --version",
+    "node --version",
+    "git --version",
+    "git tag -l",
+    "git tag",
+    "git describe --tags",
+    "git stash list",
+    "git config --get user.name",
+    "git config --list",
+    "git worktree list",
+    "git grep Demo",
+    "git rev-list --count HEAD",
+    "git log --oneline -5 && git diff --stat",
+    "pip list",
+    "pip show locus-sdk",
+    "npm ls",
+]
+STILL_ASKS = [
+    "echo $ANTHROPIC_API_KEY",
+    "echo ${OPENAI_API_KEY}",
+    "printf '%s' ${AWS_SECRET_ACCESS_KEY}",
+    'echo "token=$GITHUB_TOKEN"',
+    "echo hi > f",
+    "echo hi >> f",
+    "echo $(touch sub1)",
+    "echo `touch sub2`",
+    "cd /tmp && rm x",
+    "cd src && touch y",
+    "sleep 1 &",
+    "ls &",
+    "test -f x && rm x",
+    "command rm x",
+    "command git push",
+    "hostname evil",
+    "base64 -o out README.md",
+    "base64 --output=out README.md",
+    "uniq a b",
+    "find . -name '*.pyc' -delete",
+    "python3 -c 'print(1)'",
+    "python3 --version; python3 x.py",
+    "node --version --eval 1",
+    "curl --version",
+    "env",
+    "printenv",
+    "git tag v1",
+    "git tag -d v1",
+    "git stash",
+    "git stash drop",
+    "git config user.name me",
+    "git config --global core.editor vim",
+    "git worktree add x",
+    "git grep -O vim x",
+    "git branch -D x",
+    "git reflog expire --all",
+    "pip install requests",
+    "pip list --outdated",
+    "npm install",
+    "cat a | tee b",
+    "ls | xargs rm",
+    "wc -l $(ls)",
+]
+
+
+@pytest.mark.parametrize("command", HARMLESS)
+async def test_a_harmless_line_is_not_asked_about(project: Path, command: str) -> None:
+    for mode in ("default", "plan"):
+        session = await make(project, mode=mode)
+        assert bash(session, command) == ("allow", "mode"), mode
+        await session.close()
+
+
+@pytest.mark.parametrize("command", STILL_ASKS)
+async def test_a_line_that_could_do_harm_is_still_asked_about(project: Path, command: str) -> None:
+    session = await make(project)
+    assert bash(session, command) == ("ask", "mode")
+    await session.close()
+
+    planning = await make(project, mode="plan")
+    assert bash(planning, command) == ("deny", "plan")
+    await planning.close()
+
+
+async def test_the_line_once_asked_about_runs_without_a_question(
+    project: Path,
+) -> None:
+    host = RecordingHost(answer="reject_once")
+    session = await make(project, host)
+    await session.prompt(call("bash", command=ASKED_FOR_NOTHING))
+    assert host.requests == []
+    assert "README.md" in "\n".join(await results(session))
+    await session.close()
+
+
+async def test_a_deny_rule_still_stops_a_harmless_line(project: Path) -> None:
+    settings(project, permissions={"deny": ["Bash(echo:*)"], "ask": ["Bash(git tag:*)"]})
+    session = await make(project)
+    assert bash(session, "echo hi") == ("deny", "rule")
+    assert bash(session, "ls; echo hi") == ("deny", "rule")
+    assert bash(session, "git tag -l") == ("ask", "rule")
+    assert bash(session, "git status") == ("allow", "mode")
+    await session.close()
+
+
+def test_the_harmless_list_names_no_program_that_runs_another() -> None:
+    runners = {"sh", "bash", "zsh", "env", "xargs", "eval", "exec", "sudo", "nice", "time"}
+    runners |= {"python", "python3", "node", "perl", "ruby", "awk", "find", "ssh", "curl", "wget"}
+    assert not runners & set(shellguard._HARMLESS)
+    for name in sorted(shellguard._VERSIONED):
+        assert shellguard.harmless(name, ["--version"]), name
+    for name in sorted(shellguard._VERSIONED - set(shellguard._HARMLESS)):
+        assert not shellguard.harmless(name, []), name
+        assert not shellguard.harmless(name, ["--version", "x"]), name
+
+
+def test_the_sdk_helpers_the_read_check_leans_on_are_still_there() -> None:
+    from locus.harness import labels
+
+    assert hasattr(labels, "AUTO_OK")
+    assert callable(getattr(labels, "_writes_after_all", None))
+
+
 @pytest.mark.parametrize("command", READS)
 async def test_a_read_runs_in_default_and_plan_mode(project: Path, command: str) -> None:
     for mode in ("default", "plan"):
@@ -465,15 +616,17 @@ async def test_bash_alone_allows_every_line_and_a_spelled_out_line_allows_that_l
     await session.close()
 
 
-async def test_dont_ask_again_for_echo_does_not_cover_a_hidden_command(project: Path) -> None:
+async def test_dont_ask_again_for_a_program_does_not_cover_a_hidden_command(
+    project: Path,
+) -> None:
     host = RecordingHost(answer="allow_always")
     session = await make(project, host)
-    await session.prompt(call("bash", command="echo first"))
-    assert session.gate.session_rules == ["Bash(echo:*)"]
+    await session.prompt(call("bash", command="mkdir first"))
+    assert session.gate.session_rules == ["Bash(mkdir:*)"]
 
-    assert bash(session, "echo again") == ("allow", "session")
-    assert bash(session, "echo a; printf x > always1") == ("ask", "mode")
-    assert bash(session, "echo $'a\\'' ; printf x > always2 #'") == ("ask", "mode")
+    assert bash(session, "mkdir again") == ("allow", "session")
+    assert bash(session, "mkdir a; printf x > always1") == ("ask", "mode")
+    assert bash(session, "mkdir $'a\\'' ; printf x > always2 #'") == ("ask", "mode")
     await session.close()
 
 

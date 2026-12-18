@@ -55,7 +55,7 @@ The engine answers with `protocolVersion: 1`, `agentInfo`
 | `session/load` | `sessionId`, `cwd`, `mcpServers: []` | `modes`, `configOptions`, `_meta.locus`; the engine first replays the conversation as `session/update` notifications |
 | `session/resume` | `sessionId`, `cwd` | as `session/load`, with no replay |
 | `session/list` | `cwd` (optional) | `sessions: [{sessionId, cwd, title, updatedAt, _meta.locus: {model, turns}}]`, newest first, only sessions with at least one turn |
-| `session/close` | `sessionId` | `{}` |
+| `session/close` | `sessionId` | `{}`, or `_meta.locus.farewell`: lines for the terminal once the interface is gone (a worktree that is kept, and how to go back to it) |
 | `session/set_mode` | `sessionId`, `modeId` | `{}`; a `current_mode_update` follows |
 | `session/set_config_option` | `sessionId`, `configId`, `value` | `configOptions`; a `config_option_update` follows |
 | `session/cancel` (notification) | `sessionId` | stops the running turn; the pending `session/prompt` answers `stopReason: "cancelled"` |
@@ -67,6 +67,20 @@ model and mode unless the request names others.
 
 A request that names a model the engine cannot use is answered with
 `-32602` and a message that says what is missing.
+
+`configOptions` holds up to two choices, each a select:
+
+| `id` | `category` | Values |
+|---|---|---|
+| `model` | `model` | the models the machine can use |
+| `effort` | `thought_level` | the levels the current model takes, and `default` |
+
+`effort` is absent on a model without the setting, and is sent again with
+every change of model. Its current value is the level in force, or `default`
+where no level is sent. Setting it to `default` forgets the choice. After a
+change the engine says what now holds in a `notice`. A value that is not a
+level, and a change where the administrator set the level, are answered with
+`-32602`.
 
 After the response to `session/new`, `session/load` or `session/resume` the
 engine sends `available_commands_update` and one notice for each settings
@@ -80,6 +94,12 @@ problem.
 | `accept-edits` | Accept edits | reads and file edits run; commands ask |
 | `plan` | Plan | reads and read-only commands run; nothing is changed |
 | `auto` | Auto | everything runs except what a deny rule, an ask rule or the never-allow floor stops |
+| `bypass` | Bypass permissions | nothing asks first; the never-allow floor, deny and ask rules and hooks still apply |
+
+`bypass` is in `availableModes` only when the person turned it on: with the
+launch flag, or in their own settings file. `session/set_mode` to it puts an
+acceptance question to the person the first time, and is refused when the
+mode is not offered.
 
 A rule from the settings is honoured in every mode: `deny` refuses, `ask`
 asks, `allow` runs.
@@ -165,10 +185,17 @@ Tool call `content` entries:
 |---|---|---|
 | `tool` | string | the tool's name (`bash`, `edit`, `read`, `task`, `mcp__<server>__<tool>`, ...) |
 | `summary` | string | one line for the result row, e.g. `120 lines`, `exit 1 · 2.3s`, `+4 −1` |
-| `parentToolCallId` | string | set on calls made by a subagent: the `task` call they belong to |
-| `agent` | string | the subagent's name, with `parentToolCallId` |
+| `parentToolCallId` | string | set on calls made inside another call: the `task` call of the subagent that made them, or the `run_code` call of the program that made them |
+| `agent` | string | the subagent's name, with `parentToolCallId`; absent on a program's calls |
 | `durationMs` | number | on the final update |
 | `isError` | boolean | the tool reported a failure the model can read |
+| `live` | boolean | `true` on an update of a command that is still running: `content` is the end of what it has printed so far |
+
+A command that runs longer than half a second sends `tool_call_update`
+notifications while it runs, with `status: "in_progress"` and
+`_meta.locus.live`. Each `content` replaces the one before it, and the final
+update replaces it with the result. The engine sends them only on a
+connection with a person watching, and keeps none of them in the transcript.
 
 `_meta.locus` on `usage_update`: `{"tokens": {"input", "output", "cached", "total"}}`
 (session totals).
@@ -238,11 +265,13 @@ The status object:
 ```json
 {"model": "oci:openai.gpt-4.1", "mode": "default", "cwd": "/abs", "branch": "main",
  "worktree": null, "goal": null,
- "workspace": "host shell", "contextUsed": 1234, "contextSize": 1047576,
+ "workspace": "host shell", "sandbox": null,
+ "contextUsed": 1234, "contextSize": 1047576,
  "vision": true,
  "costUsd": 0.0123, "tokens": {"input": 0, "output": 0, "cached": 0, "total": 0},
  "tools": ["read", "..."], "instructions": ["AGENTS.md"], "skills": ["..."],
  "title": "...", "sessionId": "...", "engine": "0.1.0", "problems": [],
+ "administrator": null, "effort": "medium",
  "signedIn": [{"name": "anthropic", "label": "Anthropic", "source": "stored",
                "detail": "key ending 1a2b"}]}
 ```
@@ -252,9 +281,19 @@ is a line for a person, `"<name>, a worktree of <repository>"`. `goal` is
 `null` without a goal; with one it is the goal and where it stands, also a
 line for a person.
 
+`sandbox` is `null` when the agent's shell commands run as they are; with
+the sandbox on it is a line for a person, such as
+`"on (the macOS sandbox), no network"`.
+
 `costUsd` is `null` when no price is known for the model, and `0` when it
 has one and nothing was spent yet. `problems` lists what the engine could
 not load from the settings.
+
+`administrator` is `null` on a machine without an administrator's settings
+file; with one it is a line for a person: the file, and what it sets.
+
+`effort` is how hard the model thinks: a level, `default` where none is
+sent, and `null` on a model without the setting.
 
 `signedIn` lists the model providers the machine can reach. `source` says
 how: `stored` (a sign-in made with `/login`), `environment` (a key in the
@@ -265,10 +304,19 @@ Requests the **engine** sends:
 | Method | Params | Result |
 |---|---|---|
 | `_locus/ask_user` | `sessionId`, `toolCallId`, `questions: [{question, header, multiSelect, options: [{label, description}]}]` | `{"answers": ["<label or text>", ...]}`, one answer for each question in order, or `{"cancelled": true}` |
+| `_locus/typed` | `sessionId` | `{"messages": ["<text>", ...]}`: what the person sent while the turn ran, oldest first; empty when nothing waits |
 
 The engine sends `_locus/ask_user` only to a client that declared
 `clientCapabilities._meta.locus.askUser`. Without it the agent is not given
 the `ask_user` tool.
+
+A question does not always hold the turn. The agent may ask without waiting:
+the request stays open while tool calls and text keep arriving, and it may
+still be open when `session/prompt` returns. The client keeps the dialog up
+and answers when the person does. An answer given while a turn runs reaches
+the agent in that turn. One given afterwards is followed by a `_locus/wake`,
+when the client declared `wake`. `{"cancelled": true}` sets the question
+aside at any time.
 
 A question may carry `"secret": true`: what is typed in answer is a secret,
 an API key asked for by `/login`. A client that takes such a question:
@@ -285,11 +333,47 @@ A question with an empty `options` list is its text field: there is nothing
 to choose, and the client opens the field at once. `toolCallId` is empty when
 the question does not belong to a tool call.
 
+Notifications the **client** sends:
+
+| Method | Params |
+|---|---|
+| `_locus/waiting` | `sessionId`, `count` |
+
 Notifications the **engine** sends:
 
 | Method | Params |
 |---|---|
 | `_locus/wake` | `sessionId`, `wakeId`, `title`, `withdrawn?` |
+| `_locus/moved` | `sessionId`, `cwd` |
+
+`_locus/moved` says the session now works in another folder: it moved into
+a git worktree, or back. From then on `cwd` is the folder paths are shown
+against and `@` completion reads. An `available_commands_update` follows
+when the commands of the new folder differ, and the status object carries
+the new `cwd`, `branch` and `worktree`.
+
+### Messages sent while a turn runs
+
+The client keeps what the person sends while a turn runs, and the agent
+reads it at its next step:
+
+1. The client sends `_locus/waiting` with the number of messages the agent
+   can read this way: plain text at the head of its queue. It sends the
+   number again when it changes, `0` included.
+2. After the next tool call the engine sends `_locus/typed`. The client
+   answers with those messages, takes them out of its queue and shows them
+   in the conversation where they were read.
+3. The engine adds them to that tool call's result, marked as the person's
+   words, and records each as a user message: a `session/load` replays it
+   as a `user_message_chunk` at that place.
+
+- A turn that ends without a tool call asks for nothing. The messages stay
+  with the client, which sends them as the next `session/prompt`.
+- The count is kept for the running turn only. One sent between turns is
+  not used.
+- A client that never sends `_locus/waiting` is never asked.
+- A request the client does not answer within ten seconds counts as no
+  message, and the turn goes on.
 
 ### Turns the engine asks for
 

@@ -8,7 +8,14 @@
  * for the `_locus/*` extensions. The client advertises no file-system and no
  * terminal capability; any request it does not know is answered `-32601`.
  */
-import { client, methods, RequestError, type ClientConnection, type ContentBlock, type Stream } from "@agentclientprotocol/sdk";
+import {
+  client,
+  methods,
+  RequestError,
+  type ClientConnection,
+  type ContentBlock,
+  type Stream,
+} from "@agentclientprotocol/sdk";
 import { tapStream, type Trace } from "./stream";
 import {
   arr,
@@ -38,6 +45,13 @@ export interface ConnectionHandlers {
   onAskUser(params: Json): Promise<AskUserResult>;
   /** Called with the raw params of `_locus/wake`: the engine asks for a turn. */
   onWake?(params: Json): void;
+  /** Called with the raw params of `_locus/moved`: the session works in another folder. */
+  onMoved?(params: Json): void;
+  /**
+   * Called with the raw params of `_locus/typed`: the agent takes what the
+   * person typed while it worked. Returns the messages, oldest first.
+   */
+  onTyped?(params: Json): string[];
 }
 
 export interface SessionOpened {
@@ -83,10 +97,20 @@ function toEngineError(error: unknown): EngineError {
   if (error instanceof EngineError) return error;
   if (error instanceof RequestError) {
     const data = error.data;
-    const detail = typeof data === "string" ? data : isRecord(data) ? (str(data["details"]) ?? str(data["message"])) : undefined;
+    const detail =
+      typeof data === "string"
+        ? data
+        : isRecord(data)
+          ? (str(data["details"]) ?? str(data["message"]))
+          : undefined;
     // "Internal error" is the protocol's label, not information: the detail says it alone.
     const generic = /^internal error$/i.test(error.message.trim());
-    const text = detail && generic ? detail : detail && !error.message.includes(detail) ? `${error.message}: ${detail}` : error.message;
+    const text =
+      detail && generic
+        ? detail
+        : detail && !error.message.includes(detail)
+          ? `${error.message}: ${detail}`
+          : error.message;
     return new EngineError(text, error.code);
   }
   if (error instanceof Error) return new EngineError(error.message, null);
@@ -107,13 +131,16 @@ export class EngineConnection {
     const app = client({ name: "locus-code-cli" })
       .onRequest("*", async ({ method, params }) => {
         const payload = isRecord(params) ? params : {};
-        if (method === methods.client.session.requestPermission) return handlers.onPermissionRequest(payload);
+        if (method === methods.client.session.requestPermission)
+          return handlers.onPermissionRequest(payload);
         if (method === "_locus/ask_user") return handlers.onAskUser(payload);
+        if (method === "_locus/typed") return { messages: handlers.onTyped?.(payload) ?? [] };
         throw RequestError.methodNotFound(method);
       })
       // Unknown notifications are skipped without an error.
       .onNotification("*", ({ method, params }) => {
         if (method === "_locus/wake" && isRecord(params)) handlers.onWake?.(params);
+        if (method === "_locus/moved" && isRecord(params)) handlers.onMoved?.(params);
       });
     const tapped = tapStream(stream, {
       trace,
@@ -168,9 +195,15 @@ export class EngineConnection {
       clientInfo: { name: "locus-code-cli", title: "Locus Code", version: clientVersion },
     });
     const info = isRecord(response["agentInfo"]) ? response["agentInfo"] : {};
-    const capabilities = isRecord(response["agentCapabilities"]) ? response["agentCapabilities"] : {};
-    const prompt = isRecord(capabilities["promptCapabilities"]) ? capabilities["promptCapabilities"] : {};
-    const sessions = isRecord(capabilities["sessionCapabilities"]) ? capabilities["sessionCapabilities"] : {};
+    const capabilities = isRecord(response["agentCapabilities"])
+      ? response["agentCapabilities"]
+      : {};
+    const prompt = isRecord(capabilities["promptCapabilities"])
+      ? capabilities["promptCapabilities"]
+      : {};
+    const sessions = isRecord(capabilities["sessionCapabilities"])
+      ? capabilities["sessionCapabilities"]
+      : {};
     const meta = locusMeta(capabilities);
     return {
       name: str(info["name"]) ?? "",
@@ -195,14 +228,22 @@ export class EngineConnection {
 
   async newSession(cwd: string, overrides?: SessionOverrides): Promise<SessionOpened> {
     const meta = overridesMeta(overrides);
-    const response = await this.request<Json>(methods.agent.session.new, { cwd, mcpServers: [], ...(meta ? { _meta: meta } : {}) });
+    const response = await this.request<Json>(methods.agent.session.new, {
+      cwd,
+      mcpServers: [],
+      ...(meta ? { _meta: meta } : {}),
+    });
     const sessionId = str(response["sessionId"]);
     if (!sessionId) throw new EngineError("The engine opened a session without an id", null);
     return this.opened(sessionId, response);
   }
 
   /** Loads a session; the engine replays its conversation before answering. */
-  async loadSession(sessionId: string, cwd: string, overrides?: SessionOverrides): Promise<SessionOpened> {
+  async loadSession(
+    sessionId: string,
+    cwd: string,
+    overrides?: SessionOverrides,
+  ): Promise<SessionOpened> {
     const meta = overridesMeta(overrides);
     const response = await this.request<Json>(methods.agent.session.load, {
       sessionId,
@@ -213,9 +254,17 @@ export class EngineConnection {
     return this.opened(sessionId, response);
   }
 
-  async resumeSession(sessionId: string, cwd: string, overrides?: SessionOverrides): Promise<SessionOpened> {
+  async resumeSession(
+    sessionId: string,
+    cwd: string,
+    overrides?: SessionOverrides,
+  ): Promise<SessionOpened> {
     const meta = overridesMeta(overrides);
-    const response = await this.request<Json>(methods.agent.session.resume, { sessionId, cwd, ...(meta ? { _meta: meta } : {}) });
+    const response = await this.request<Json>(methods.agent.session.resume, {
+      sessionId,
+      cwd,
+      ...(meta ? { _meta: meta } : {}),
+    });
     return this.opened(sessionId, response);
   }
 
@@ -239,8 +288,19 @@ export class EngineConnection {
     return sessions;
   }
 
-  async closeSession(sessionId: string): Promise<void> {
-    await this.request<Json>(methods.agent.session.close, { sessionId });
+  /**
+   * Closes the session. Returns what the engine has to say as it ends
+   * (`_meta.locus.farewell`): lines for the terminal, such as a worktree
+   * that is kept.
+   */
+  async closeSession(sessionId: string): Promise<string[]> {
+    const response = await this.request<Json>(methods.agent.session.close, { sessionId });
+    const meta =
+      isRecord(response) && isRecord(response["_meta"]) ? response["_meta"]["locus"] : undefined;
+    const lines = isRecord(meta) ? meta["farewell"] : undefined;
+    return Array.isArray(lines)
+      ? lines.filter((line): line is string => typeof line === "string")
+      : [];
   }
 
   async setMode(sessionId: string, modeId: string): Promise<void> {
@@ -249,7 +309,11 @@ export class EngineConnection {
 
   /** Returns the engine's new `configOptions`. */
   async setConfigOption(sessionId: string, configId: string, value: string): Promise<unknown> {
-    const response = await this.request<Json>(methods.agent.session.setConfigOption, { sessionId, configId, value });
+    const response = await this.request<Json>(methods.agent.session.setConfigOption, {
+      sessionId,
+      configId,
+      value,
+    });
     return isRecord(response) ? response["configOptions"] : undefined;
   }
 
@@ -264,7 +328,10 @@ export class EngineConnection {
       ...(wake ? { _meta: { locus: { wake } } } : {}),
     });
     const result = isRecord(response) ? response : {};
-    return { stopReason: str(result["stopReason"]) ?? "end_turn", error: str(locusMeta(result)["error"]) ?? null };
+    return {
+      stopReason: str(result["stopReason"]) ?? "end_turn",
+      error: str(locusMeta(result)["error"]) ?? null,
+    };
   }
 
   /** Asks the engine to stop the running turn. A notification: no answer. */
@@ -273,6 +340,18 @@ export class EngineConnection {
       await this.connection.agent.notify(methods.agent.session.cancel, { sessionId });
     } catch {
       // The connection is gone; there is nothing left to cancel.
+    }
+  }
+
+  /**
+   * Says how many messages the person typed while the agent works. The engine
+   * asks for them (`_locus/typed`) at its next step. A notification: no answer.
+   */
+  async waiting(sessionId: string, count: number): Promise<void> {
+    try {
+      await this.connection.agent.notify("_locus/waiting", { sessionId, count });
+    } catch {
+      // The connection is gone: the messages stay queued.
     }
   }
 
@@ -297,7 +376,10 @@ export class EngineConnection {
   }
 
   async compact(sessionId: string, instructions?: string): Promise<CompactResult | undefined> {
-    const response = await this.extension<Json>("_locus/compact", { sessionId, ...(instructions ? { instructions } : {}) });
+    const response = await this.extension<Json>("_locus/compact", {
+      sessionId,
+      ...(instructions ? { instructions } : {}),
+    });
     if (response === undefined) return undefined;
     const reason = response["reason"];
     return {

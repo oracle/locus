@@ -20,6 +20,7 @@ endpoint of their own (:mod:`locus_code.engine.connections`).
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 from dataclasses import dataclass
@@ -31,7 +32,8 @@ from locus.models.metadata import metadata_for
 from locus.models.profiles import profile_for
 from locus.models.registry import list_providers, register_provider
 
-from locus_code.engine import connections, pictures
+from locus_code.engine import claude, connections, pictures
+from locus_code.engine import effort as effort_mod
 from locus_code.engine.demo_model import demo_factory
 from locus_code.engine.settings import Settings
 
@@ -136,6 +138,11 @@ def ensure_demo_provider() -> None:
     register_provider("demo", demo_factory)  # type: ignore[arg-type]
 
 
+# Claude is built by the engine's own adapter, which is the SDK's with the
+# model's reasoning shown and kept between the steps of a task.
+register_provider("anthropic", claude.make)  # type: ignore[arg-type]
+
+
 def provider_of(model: str) -> str:
     """The prefix of a model string: a provider, or the name of a connection."""
     return model.split(":", 1)[0] if ":" in model else ""
@@ -184,7 +191,10 @@ def choose_model(settings: Settings, requested: str | None = None) -> str:
             '"model" in ~/.locus/settings.json: for example oci:openai.gpt-4.1. '
             f"To try the interface without a model, use --model {DEMO_MODEL}."
         )
-    return validate(chosen)
+    name = validate(chosen)
+    if not allowed(name, settings):
+        raise ModelError(not_allowed(name, settings) + " Name one of them with --model.")
+    return name
 
 
 #: Of the models an endpoint listed when it was connected, how many the picker
@@ -370,11 +380,28 @@ def needs_responses(model: str) -> bool:
     return prefix == "oci" and bool(_RESPONSES_ONLY.match(name))
 
 
-def provider_kwargs(model: str, settings: Settings) -> dict[str, Any]:
+def effort_levels(model: str) -> tuple[str, ...]:
+    """The effort levels ``model`` (``provider:model``) takes; empty when it has no such setting."""
+    return effort_mod.levels(kind_of(model), model.partition(":")[2])
+
+
+def effort_held(model: str, wanted: Any, taken: tuple[str, ...] | None = None) -> str | None:
+    """The effort level sent to ``model`` for what a person ``wanted``; ``None`` when none is."""
+    return effort_mod.held(kind_of(model), model.partition(":")[2], wanted, taken)
+
+
+def provider_kwargs(
+    model: str,
+    settings: Settings,
+    effort: str | None = None,
+    taken: tuple[str, ...] | None = None,
+) -> dict[str, Any]:
     """Keyword arguments for the model's provider: the sign-in, then the settings.
 
     What a settings file says wins over the stored sign-in, so that a project
-    can pin a region or a compartment of its own.
+    can pin a region or a compartment of its own. ``effort`` is how hard the
+    model is to think, for a caller that knows better than the settings; and
+    ``taken`` the levels the model takes, where its provider said so.
     """
     prefix = provider_of(model)
     connection = connections.get(prefix)
@@ -394,7 +421,40 @@ def provider_kwargs(model: str, settings: Settings) -> dict[str, Any]:
         # far with every step. Cached, each step pays in full only for what
         # it added; the rest is read back at a fraction of the price.
         kwargs.setdefault("prompt_cache", True)
+        kwargs.setdefault("reasoning", dict(settings.reasoning))
+        if isinstance(kwargs["reasoning"], dict):
+            level = effort_held(model, _wanted(settings, effort), taken)
+            kwargs["reasoning"] = {**kwargs["reasoning"], "effort": level or effort_mod.DEFAULT}
+    elif kind_of(model) == "oci":
+        # Every OCI transport takes the level when it is built.
+        level = effort_held(model, _wanted(settings, effort), taken)
+        if level is not None:
+            kwargs["reasoning_effort"] = level
     return kwargs
+
+
+def _wanted(settings: Settings, effort: str | None) -> Any:
+    return effort if effort is not None else settings.reasoning.get("effort")
+
+
+def _send_effort(built: Any, level: str) -> None:
+    """Make every request of an OpenAI-style model carry ``level``.
+
+    The SDK's adapter sends what its ``extra_body`` holds with each request.
+    The two OpenAI APIs name the setting differently, and the adapter knows
+    which one it speaks to.
+    """
+    config = getattr(built, "config", None)
+    if config is None or not hasattr(config, "extra_body"):
+        return
+    body = dict(config.extra_body or {})
+    speaks_responses = getattr(built, "_use_responses_api", None)
+    if callable(speaks_responses) and speaks_responses():
+        given = body.get("reasoning")
+        body["reasoning"] = {**(given if isinstance(given, dict) else {}), "effort": level}
+    else:
+        body["reasoning_effort"] = level
+    config.extra_body = body
 
 
 _REJECTED = re.compile(r"\b401\b|NotAuthenticated|INVALID_AUTHENTICATION|invalid x-api-key", re.I)
@@ -465,11 +525,53 @@ def carries_pictures(model: Any) -> bool:
     return _teach_responses_pictures()
 
 
-def build_model(model: str, settings: Settings) -> Any:
-    """Construct the SDK model for ``model``."""
+def allowed(model: str, settings: Settings) -> bool:
+    """Whether the administrator's settings let ``model`` be used.
+
+    Each pattern is ``provider:model`` with ``*`` for any run of characters;
+    a provider's name alone stands for all of its models.
+    """
+    patterns = settings.allowed_models
+    if patterns is None:
+        return True
+    name = model.strip()
+    return any(
+        fnmatch.fnmatchcase(name, pattern if ":" in pattern else f"{pattern}:*")
+        for pattern in patterns
+    )
+
+
+def not_allowed(model: str, settings: Settings) -> str:
+    """What a person is told about a model the administrator does not allow."""
+    listed = ", ".join(settings.allowed_models or []) or "none"
+    return (
+        f"{model} is not among the models your administrator allows on this machine "
+        f"({settings.managed}). Allowed: {listed}."
+    )
+
+
+def build_model(
+    model: str,
+    settings: Settings,
+    effort: str | None = None,
+    taken: tuple[str, ...] | None = None,
+) -> Any:
+    """Construct the SDK model for ``model``.
+
+    ``effort`` is how hard it is to think (a level, or ``default``); without
+    it the settings say. ``taken`` is the levels the model takes, where its
+    provider said so.
+    """
     name = validate(model)
+    if not allowed(name, settings):
+        raise ModelError(not_allowed(name, settings))
     try:
-        return get_model(sdk_name(name), **provider_kwargs(name, settings))
+        built = get_model(sdk_name(name), **provider_kwargs(name, settings, effort, taken))
+        if kind_of(name) in effort_mod.OPENAI_KINDS - {"oci"}:
+            level = effort_held(name, _wanted(settings, effort), taken)
+            if level is not None:
+                _send_effort(built, level)
+        return built
     except ModelError:
         raise
     except Exception as exc:
@@ -513,7 +615,13 @@ def choices(current: str, settings: Settings) -> list[str]:
             offered.extend(f"{connection.name}:{m}" for m in connection.models[:PICKER_MODELS])
     offered.append(DEMO_MODEL)
     seen: set[str] = set()
-    return [m for m in offered if not (m in seen or seen.add(m))]  # type: ignore[func-returns-value]
+    return [
+        m
+        for m in offered
+        # The one in use stays in the list; the rest are what may be chosen.
+        if not (m in seen or seen.add(m))  # type: ignore[func-returns-value]
+        and (m == current or allowed(m, settings))
+    ]
 
 
 def describe(model: str) -> str:

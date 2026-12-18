@@ -15,18 +15,30 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import inspect
 import json
 import logging
 import os
 import shutil
+import uuid
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
+from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 from locus.agent import Agent
 from locus.agent.tasks import TaskRegistry
 from locus.control import AuditTrail
-from locus.harness import DEFAULT_TOOLS, KIND_READ, PATCH_TOOLS, HarnessConfig, build_harness
+from locus.harness import (
+    DEFAULT_TOOLS,
+    KIND_EXEC,
+    KIND_READ,
+    PATCH_TOOLS,
+    HarnessConfig,
+    build_harness,
+)
 from locus.memory.backends import FileCheckpointer
 from locus.tools.decorator import Tool
 from locus.tools.structured_output import StructuredOutputTool
@@ -35,36 +47,55 @@ from locus_code import __version__
 from locus_code.engine import advisor as advisor_mod
 from locus_code.engine import (
     background,
+    codemode,
+    confine,
     connections,
+    dropped,
     extras,
     knowledge,
+    live,
+    mcpres,
+    media,
+    mediasign,
     models,
     pictures,
     render,
+    typed,
     websearch,
+    zoom,
 )
 from locus_code.engine import browser as browser_mod
 from locus_code.engine import commands as commands_mod
+from locus_code.engine import effort as effort_mod
 from locus_code.engine import goal as goal_mod
+from locus_code.engine import keeper as keeper_mod
+from locus_code.engine import ledger as ledger_mod
 from locus_code.engine import login as login_mod
 from locus_code.engine import lsp as lsp_mod
 from locus_code.engine import memory as memory_mod
 from locus_code.engine import prompt as prompt_mod
 from locus_code.engine import rewind as rewind_mod
+from locus_code.engine import sandbox as sandbox_mod
 from locus_code.engine import settings as settings_mod
+from locus_code.engine import teams as teams_mod
 from locus_code.engine import tools as tools_mod
 from locus_code.engine import wake as wake_mod
+from locus_code.engine import workflows as workflows_mod
 from locus_code.engine import worktree as worktree_mod
 from locus_code.engine.instructions import Instruction, git_branch, git_root, load_instructions
 from locus_code.engine.permissions import (
+    DISCARDS_WORK,
     IN_BACKGROUND,
+    KIND_MEDIA,
     KIND_SERVER,
+    UNCONFINED_PROGRAM,
     PermissionGate,
     rules_from_settings,
 )
-from locus_code.engine.settings import Settings, load_settings
+from locus_code.engine.settings import Settings, accept_bypass, bypass_accepted, load_settings
 from locus_code.engine.store import SessionMeta, SessionStore, new_session_id, now_iso
 from locus_code.engine.views import (
+    BYPASS,
     MODE_IDS,
     CommandInfo,
     Diff,
@@ -78,7 +109,14 @@ from locus_code.engine.views import (
     TurnResult,
     UsageView,
 )
-from locus_code.engine.workspace import FileIndex, Workspace, command_environment, describe
+from locus_code.engine.workspace import (
+    CALL,
+    Call,
+    FileIndex,
+    Workspace,
+    command_environment,
+    describe,
+)
 
 log = logging.getLogger("locus_code.session")
 
@@ -96,6 +134,8 @@ TITLE_MAX_CHARS = 120
 #: to back and a cycle of up to three; a model going round a longer cycle of
 #: reads learns nothing either, and would spend the whole step budget on it.
 REPEATS_BEFORE_STOP = 16
+#: How many questions may wait for the person at once without the agent waiting.
+QUESTIONS_WAITING = 3
 #: Tools whose repeats are waiting, not looping.
 WAITING_TOOLS = frozenset({"bash_output", "write_stdin", "todo_read", "todo_write", "task"})
 #: How many times a Stop hook may send the model back to work in one turn.
@@ -104,6 +144,9 @@ _TOO_MANY_PICTURES = f"a message carries at most {pictures.MAX_PER_MESSAGE} pict
 SHELL_TIMEOUT_SECONDS = 120.0
 #: How often an idle session looks whether a background command has exited.
 WATCH_SECONDS = 1.0
+#: Tools that answer for the session's own folder: a subagent in a worktree of
+#: its own is not given them.
+FOLDER_BOUND = ("lsp", zoom.NAME)
 #: The most of one background subagent's report the next turn is told.
 REPORT_NOTE_CHARS = 20_000
 SHELL_NOTE_CHARS = 8_000
@@ -115,6 +158,8 @@ MAX_PROMPT_SHARE = 0.75
 #: Commands only a person runs: a scheduled prompt that names one is not sent.
 _PERSON_ONLY = frozenset(
     {
+        "artifacts",
+        "effort",
         "export",
         "fork",
         "goal",
@@ -124,6 +169,7 @@ _PERSON_ONLY = frozenset(
         "memory",
         "rename",
         "rewind",
+        "sandbox",
         "tasks",
         "trust",
     }
@@ -152,6 +198,119 @@ _STOP_NOTICES = {
     "time_budget": ("Stopped at the time limit", ""),
     "cost_budget": ("Stopped at the cost limit", ""),
 }
+
+
+BYPASS_WARNING = (
+    "Every command, edit and tool call now runs without asking you first. Only the never-run "
+    "list, your deny and ask rules and your hooks still stop a call. Shift+Tab leaves the mode."
+)
+
+BYPASS_QUESTION = (
+    "Turn on the bypass-permissions mode? Every command, edit and tool call then runs without "
+    "asking you first. Only the never-run list, your deny and ask rules and your hooks still "
+    "stop a call. A mistake, or a file written to mislead the agent, can delete or send away "
+    "things before you see it. Use it where that is cheap: a throwaway folder, a container, a "
+    "machine without secrets."
+)
+
+
+def _is_administrator() -> bool:
+    geteuid = getattr(os, "geteuid", None)
+    return bool(geteuid is not None and geteuid() == 0)
+
+
+def _harness_wrap(
+    gate: PermissionGate, box: sandbox_mod.Sandbox | None = None
+) -> Callable[[Any, Any], Any]:
+    """The ``wrap`` of a harness: each tool behind ``gate``.
+
+    A command also takes a description in plain words, which titles its row:
+    the person watching should not have to read the command to follow along.
+    With the sandbox ``box`` on, it can also ask to run outside it, and a
+    command the sandbox stopped is told so in its result.
+    """
+
+    def wrap(tool: Any, spec: Any) -> Any:
+        if tool.name == "bash":
+            added: tuple[tools_mod.Extra, ...] = (tools_mod.EXPLAINED,)
+            if box is None:
+                tool = tools_mod.extend(tool, added)
+            else:
+                if box.on and box.policy.allow_unsandboxed:
+                    added = (*added, tools_mod.UNSANDBOXED)
+                tool = tools_mod.extend(
+                    tool, added, around=_shell_call(box), after=_stopped_by(box)
+                )
+        return gate.wrap(tool, spec)
+
+    return wrap
+
+
+#: Between a subagent's model name and the effort level its agent file names.
+#: No model name holds it, and it never leaves the engine.
+_EFFORT_MARK = "\x00effort="
+
+
+def _effort_named(given: str | None) -> str:
+    """The effort level a run was started with: the flag, then the environment; ``""`` for none."""
+    for named in (given, os.environ.get("LOCUS_CODE_EFFORT")):
+        level = effort_mod.word(named)
+        if level in effort_mod.LEVELS:
+            return str(level)
+    return ""
+
+
+def _managed_or_nothing(settings: Settings) -> None:
+    """Refuse to start under an administrator's file that cannot be read."""
+    why = settings_mod.unmanaged(settings)
+    if why is not None:
+        raise ValueError(why)
+
+
+def _shell_call(
+    box: sandbox_mod.Sandbox,
+) -> Callable[[dict[str, Any]], contextlib.AbstractContextManager[Any]]:
+    """The context one ``bash`` call runs in: whether it leaves the sandbox.
+
+    The gate has put a call that asks to run outside to the person before it
+    gets here.
+    """
+
+    @contextlib.contextmanager
+    def around(values: dict[str, Any]) -> Any:
+        outside = box.policy.allow_unsandboxed and sandbox_mod.asks_outside(values)
+        token = CALL.set(Call(outside=outside))
+        try:
+            yield
+        finally:
+            CALL.reset(token)
+
+    return around
+
+
+def _stopped_by(box: sandbox_mod.Sandbox) -> Callable[[dict[str, Any], Any], Any]:
+    """Adds, to the result of a command that failed, what the sandbox stopped."""
+
+    def after(values: dict[str, Any], result: Any) -> Any:
+        call = CALL.get()
+        wrapped = call.wrapped if call is not None else None
+        if wrapped is None or not isinstance(result, str):
+            return result
+        status, _, output = result.partition("\n")
+        code: int | None
+        if status.startswith("exit "):
+            try:
+                code = int(status[5:].strip())
+            except ValueError:
+                return result
+        elif status.startswith("timed out"):
+            code = None
+        else:
+            return result
+        note = box.explain(output, wrapped, exit_code=code)
+        return f"{result}\n{note}" if note else result
+
+    return after
 
 
 def _edit_tools(edit_format: str) -> tuple[str, ...]:
@@ -358,6 +517,8 @@ class Session:
         self._model_info: models.ModelInfo | None = None
         self._mcp_tools: list[Any] = []
         self._mcp_clients: list[Any] = []
+        #: The connected MCP servers that publish something to read.
+        self._mcp_resources: list[str] = []
         #: The browser the agent drives, made with the first agent and kept.
         self.browser: browser_mod.Browser | None = None
         self._browser_made = False
@@ -365,6 +526,12 @@ class Session:
         #: started with it (``None`` while memory is off).
         self.memory: memory_mod.Memory | None = None
         self._memory_index: str | None = None
+        #: The pass that keeps notes without being asked: the model that looks,
+        #: and how far into the conversation and its turns it has looked.
+        self._keeper: keeper_mod.Keeper | None = None
+        self._kept_at = 0
+        self._kept_turn = meta.turns
+        self._keeping: asyncio.Task[Any] | None = None
         self._background: set[asyncio.Task[Any]] = set()
         #: The subagents working in the background, and the conversation of
         #: every subagent this session started, kept when the agent is rebuilt.
@@ -391,6 +558,8 @@ class Session:
         self.goal: goal_mod.Goal | None = goal_mod.Goal(meta.goal) if meta.goal else None
         self._judge: goal_mod.Judge | None = None
         self.skills: list[Any] = []
+        #: The skill files as they were when the skills were last read.
+        self._skills_seen: tuple[tuple[str, int], ...] = ()
         #: The settings-file hooks, for the events only a session can fire.
         self._hooks: Any = None
         self._stop_check: Any = None
@@ -399,7 +568,41 @@ class Session:
         self._model_named = False
         #: What the person has to hear about the state the session opened in.
         self._opening: list[tuple[str, str]] = []
+        #: The run was started asking for the bypass-permissions mode.
+        self._bypass_asked = False
         self._unsaved_told = False
+        #: Set when the session moved to another folder in the middle of a turn:
+        #: the agent is built again for that folder when the turn ends.
+        self._moved = False
+        #: The worktree the session works in, when it is not the main checkout.
+        self.worktree: worktree_mod.Worktree | None = None
+        #: The worktrees made for subagents, with the tools that work in each.
+        self._isolated: list[background.Isolated] = []
+        self._harness_names: tuple[str, ...] = ()
+        self._subagent_pool: list[Any] = []
+        #: What the session produced for the person to take away: files, the
+        #: findings of a review, the sources of a piece of research.
+        self.ledger = ledger_mod.Ledger(store.dir / "produced.json")
+        #: The questions put to the person without waiting (``ask_user`` with
+        #: ``wait`` false), and the answers the agent has not read yet.
+        self._asked: dict[str, asyncio.Task[None]] = {}
+        self._questions = 0
+        #: The commands of the running turn whose output is shown as it comes.
+        self._live = live.Following(self._workspaces, self._show_live)
+        #: What the person types while the agent works, read with its next tool result.
+        self._typed = typed.Typed(self._take_typed)
+        #: The effort levels a model takes, where its provider said so by
+        #: refusing one: ``provider:model`` to the levels.
+        self._effort_learned: dict[str, tuple[str, ...]] = {}
+        self._answers = background.Inbox(prompt_mod.ANSWER_NOTE)
+        #: What stands in for the network of the media tools, in a test.
+        self._media_transport: Any = None
+        #: The tool results the agent took out of the conversation.
+        self._dropped = dropped.Dropped(store.dir / "dropped.json", store.keep_result)
+        #: The sandbox programs run in (``run_code``), when the machine has one,
+        #: and the session's hooks as a program's calls meet them.
+        self.sandbox: confine.Confined | None = None
+        self._program_hooks: list[Any] = []
         # Built by _build().
         self.checkpointer: FileCheckpointer
         self.backend: Workspace
@@ -419,19 +622,33 @@ class Session:
         mode: str | None = None,
         settings: Settings | None = None,
         output_schema: dict[str, Any] | None = None,
+        effort: str | None = None,
     ) -> Session:
         """Start a new session in ``cwd``.
 
         With ``output_schema`` the answer of a turn is a value that matches
-        that JSON Schema: see :attr:`TurnResult.output`.
+        that JSON Schema: see :attr:`TurnResult.output`. ``effort`` is how
+        hard the model thinks in this session, where the caller says so.
         """
         cwd = cwd.resolve()
         settings = settings or load_settings(cwd)
+        _managed_or_nothing(settings)
         chosen = models.choose_model(settings, model)
         store = SessionStore(cwd, new_session_id())
-        start_mode = mode if mode in MODE_IDS else settings.default_mode
-        meta = SessionMeta(session_id=store.session_id, cwd=str(cwd), model=chosen, mode=start_mode)
+        start_mode = mode if mode in MODE_IDS or mode == BYPASS else settings.default_mode
+        if start_mode in settings.disabled_modes:
+            start_mode = "default"
+        meta = SessionMeta(
+            session_id=store.session_id,
+            cwd=str(cwd),
+            model=chosen,
+            mode="default" if start_mode == BYPASS else start_mode,
+            effort=_effort_named(effort),
+        )
         session = cls(cwd=cwd, host=host, store=store, meta=meta, settings=settings)
+        session._bypass_asked = mode == BYPASS
+        if start_mode == BYPASS:
+            session._start_in_bypass()
         session._model_named = bool(model or os.environ.get("LOCUS_CODE_MODEL"))
         session._output_schema = output_schema
         session._build()
@@ -451,21 +668,47 @@ class Session:
         mode: str | None = None,
         settings: Settings | None = None,
         output_schema: dict[str, Any] | None = None,
+        effort: str | None = None,
     ) -> Session:
         """Reopen a saved session, to continue it."""
         meta = store.load_meta()
         if meta is None:
             raise LookupError(f"no saved session {store.session_id}")
+        # The level it was left at, unless this run names another.
+        meta.effort = _effort_named(effort) or meta.effort
         cwd = Path(meta.cwd)
+        gone = ""
+        if meta.origin and not cwd.is_dir() and Path(meta.origin).is_dir():
+            # It had moved into a worktree that has been removed since.
+            gone, cwd = meta.cwd, Path(meta.origin)
+            meta.cwd, meta.origin = meta.origin, ""
         settings = settings or load_settings(cwd)
+        _managed_or_nothing(settings)
         if model:
             meta.model = models.validate(model)
         elif not meta.model:
             meta.model = models.choose_model(settings)
         if mode in MODE_IDS:
             meta.mode = str(mode)
+        if meta.mode in settings.disabled_modes:
+            meta.mode = "default"  # saved in a mode that has been turned off since
+        # A session saved in the bypass mode goes back into it only where the
+        # mode is still offered, the same as one started in it.
+        bypassing = mode == BYPASS or meta.mode == BYPASS
+        if meta.mode == BYPASS:
+            meta.mode = "default"
         session = cls(cwd=cwd, host=host, store=store, meta=meta, settings=settings)
+        session._bypass_asked = mode == BYPASS
+        if bypassing:
+            session._start_in_bypass()
         session._model_named = True  # the conversation has its model
+        if gone:
+            session._opening.append(
+                (
+                    "The worktree this session worked in is gone",
+                    f"{gone} no longer exists, so the session is back in {cwd}.",
+                )
+            )
         if session.cost_usd is None and session.tokens.total:
             # Saved before cost was kept: an estimate from its token totals.
             price = models.prices(meta.model, settings)
@@ -550,7 +793,8 @@ class Session:
         self._mcp_tools, self._mcp_clients = await extras.connect_mcp(
             self.settings, self.gate, self.problems
         )
-        if self._mcp_tools:
+        self._mcp_resources = await mcpres.offering(self._mcp_clients)
+        if self._mcp_tools or self._mcp_resources:
             self._build()
 
     def _on_hook_run(self, run: Any) -> None:
@@ -568,11 +812,32 @@ class Session:
             self._background.add(task)
             task.add_done_callback(self._background.discard)
 
+    def _box(self) -> None:
+        """The sandbox for shell commands, as the settings have it now."""
+        policy = sandbox_mod.Policy.from_settings(self.settings.sandbox or None)
+        if not hasattr(self, "shellbox"):
+            self.shellbox = sandbox_mod.Sandbox(policy)
+        elif policy != self.shellbox.policy:
+            # Also puts it back on or off as the settings say: a choice made
+            # with /sandbox holds until the settings change.
+            self.shellbox.replace(policy)
+        said = [f"sandbox settings: {problem}" for problem in policy.problems]
+        if self.shellbox.wanted and not self.shellbox.on:
+            said.append(self.shellbox.describe(self.cwd))
+        self.problems.extend(p for p in said if p not in self.problems)
+        self.backend.box = self.shellbox
+        self.gate.box = self.shellbox
+
     def _build(self) -> None:
         """Build the workspace, the gate, the tools and the agent."""
         settings = self.settings
         details = models.info(self.meta.model)
-        model = models.build_model(self.meta.model, settings)
+        model = models.build_model(
+            self.meta.model,
+            settings,
+            effort=self.effort_wanted()[0],
+            taken=self._effort_learned.get(self.meta.model),
+        )
         if details.vision and not models.carries_pictures(model):
             details = replace(details, vision=False)
         self._model_info = details
@@ -596,12 +861,18 @@ class Session:
                 on_stop=self.stop_turn,
             )
         self.gate.rules = rules
+        # With only the administrator's allow rules in force, an answer allows
+        # one call: "don't ask again" would be a rule of the person's own.
+        self.gate.lasting = not settings.managed_rules_only
+        self.gate.lasting_edits = "accept-edits" not in settings.disabled_modes
+        self._box()
 
         names = (*_edit_tools(details.edit_format), "fetch_tool_result")
+        self._harness_names = names
         harness = build_harness(
             self.backend,
             tools=names,
-            wrap=self.gate.wrap,
+            wrap=_harness_wrap(self.gate, self.shellbox),
             config=HarnessConfig(
                 on_change=self._on_change,
                 environment="local",
@@ -626,15 +897,17 @@ class Session:
             self.cwd, problems, trusted=settings.trusted, withheld=settings.withheld
         )
         self.problems.extend(problems)
+        # What the task tools are given: an agent file's own effort level rides on the model name.
+        wired = [self._wired(spec) for spec in specs]
         # Filled once every tool is made: a subagent chooses from the same
         # tools as the agent the person talks to, knowledge and servers included.
         subagent_pool: list[Any] = []
         child_options = {"context_window": models.working_window(details)}
         waiting_task = tools_mod.make_task(
-            specs=specs,
+            specs=wired,
             pool=lambda: subagent_pool,
             model=model,
-            resolve_model=lambda name: models.build_model(name, settings),
+            resolve_model=self._child_model,
             agent_kwargs=child_options,
             registry=self._task_registry,
         )
@@ -645,16 +918,48 @@ class Session:
             background.make_task(
                 waiting_task,
                 self.jobs if stays else None,
-                specs=specs,
+                specs=wired,
                 pool=lambda: subagent_pool,
                 model=model,
-                resolve_model=lambda name: models.build_model(name, settings),
+                resolve_model=self._child_model,
                 registry=self._task_registry,
                 max_iterations=tools_mod.SUBAGENT_STEPS,
                 default_type="general",
                 agent_kwargs=child_options,
+                worktrees=(
+                    background.Isolation(
+                        make=self._isolated_make, end=self._isolated_end, again=self._isolated_again
+                    )
+                    if git_root(self.cwd) is not None
+                    else None
+                ),
             )
         )
+        toolset.append(tools_mod.make_list_agents(specs))
+        if git_root(self.cwd) is not None:
+            enter, leave = worktree_mod.make_tools(self)
+            toolset.append(
+                self.gate.guard(
+                    enter,
+                    kind=KIND_EXEC,
+                    asset=lambda arguments: f"git worktree add {arguments.get('name') or ''}",
+                )
+            )
+            toolset.append(
+                self.gate.guard(
+                    leave,
+                    # Going back changes nothing; removing a worktree does.
+                    kind=lambda arguments: (
+                        KIND_EXEC if arguments.get("action") == "remove" else KIND_READ
+                    ),
+                    asset=lambda arguments: f"git worktree {arguments.get('action') or 'keep'}",
+                    tags=lambda arguments: (
+                        frozenset({DISCARDS_WORK})
+                        if arguments.get("action") == "remove" and arguments.get("discard_changes")
+                        else frozenset()
+                    ),
+                )
+            )
         if stays:
             toolset.extend(background.make_tools(self.jobs))
         if self.can_wake:
@@ -663,8 +968,30 @@ class Session:
         if self._shell_watch is None or self._shell_watch.backend is not self.backend:
             self._shell_watch = background.ShellWatch(self.backend)
         toolset.extend(extras.on_demand(settings, self._mcp_tools))
+        if self._mcp_resources:
+            # What the servers publish to read, next to what they offer to call.
+            lister, reader = mcpres.make_tools(
+                lambda: self._mcp_clients,
+                lambda: self.store.dir / "resources",
+                lambda: self.sees_pictures,
+            )
+            toolset.append(
+                self.gate.guard(
+                    lister,
+                    kind=KIND_READ,
+                    asset=lambda a: str(a.get("server") or "every MCP server"),
+                )
+            )
+            toolset.append(
+                self.gate.guard(
+                    reader,
+                    kind=extras.KIND_MCP,
+                    asset=lambda a: f"{a.get('server', '')}: {a.get('uri', '')}",
+                )
+            )
         problems = []
         self.skills = extras.load_skills(self.cwd, problems)
+        self._skills_seen = extras.skills_mark(self.cwd)
         self._uses_locus = knowledge.project_uses_locus(self.cwd)
         guide = next((s.path for s in self.skills if s.name == "locus" and s.path), None)
         if any(getattr(skill, "path", None) is not None for skill in self.skills):
@@ -725,10 +1052,30 @@ class Session:
         if settings.memory.get("enabled") is False:
             self.memory = self._memory_index = None
         elif self.memory is None:
-            self.memory = memory_mod.Memory(git_root(self.cwd) or self.cwd)
+            # A worktree is the same project: its notes are the repository's.
+            project = worktree_mod.main_checkout(self.cwd) or git_root(self.cwd) or self.cwd
+            self.memory = memory_mod.Memory(project)
             self._memory_index = self.memory.index()
         if self.memory is not None:
             toolset.extend(memory_mod.make_tools(self.memory))
+        toolset.extend(ledger_mod.make_tools(self.ledger, lambda: self.cwd))
+        toolset.extend(self._media_tools())
+        toolset.append(
+            self.gate.guard(
+                dropped.make_tool(self._dropped),
+                kind=KIND_READ,
+                asset=lambda arguments: str(arguments.get("call_id") or "the conversation"),
+            )
+        )
+        cuts = zoom.cutter() if details.vision else None
+        if cuts is not None:
+            toolset.append(
+                self.gate.guard(
+                    zoom.make_tool(lambda: self.cwd, lambda: self.sees_pictures, cuts),
+                    kind=KIND_READ,
+                    asset=lambda arguments: str(arguments.get("path") or "a picture"),
+                )
+            )
         self.output = (
             StructuredOutputTool(_as_arguments(self._output_schema), max_reminders=STOP_HOOK_ROUNDS)
             if self._output_schema is not None
@@ -743,16 +1090,35 @@ class Session:
             *tools_mod.MAIN_ONLY,
             *browser_mod.NAMES,
             *memory_mod.NAMES,
+            *ledger_mod.NAMES,
             *background.NAMES,
             *wake_mod.NAMES,
+            *worktree_mod.NAMES,
         )
         subagent_pool.extend(t for t in toolset if t.name not in held_back)
+        self._subagent_pool = subagent_pool
+        # Made last: a program can call what a subagent could, and not itself.
+        program = self._program_tool(subagent_pool)
+        if program is not None:
+            # A saved workflow is such a program, and may also start subagents.
+            reach = [*subagent_pool, *(t for t in toolset if t.name in workflows_mod.REACHES)]
+            toolset.append(program)
+            toolset.append(self._workflow_tool(reach))
+        self._agent_names = [spec.name for spec in specs if spec.is_subagent]
+        toolset.append(
+            self.gate.guard(
+                teams_mod.make_tool(
+                    find=lambda: teams_mod.load(self.cwd), agents=lambda: self._agent_names
+                ),
+                kind=KIND_READ,
+                asset=lambda arguments: f"the saved team {arguments.get('name') or ''}".strip(),
+            )
+        )
         self._tool_names = [t.name for t in toolset]
 
         self.instructions = load_instructions(self.cwd)
         self.commands = commands_mod.load_commands(self.cwd)
         top = git_root(self.cwd)
-        #: The git worktree the session works in, when it is not the main checkout.
         self.worktree = worktree_mod.describe(self.cwd) if top is not None else None
         system = prompt_mod.system_prompt(
             cwd=self.cwd,
@@ -813,12 +1179,18 @@ class Session:
             on_run=self._on_hook_run,
         )
         self._hooks = hooks[0] if hooks else None
+        self._program_hooks[:] = hooks
         self._stop_check = None
-        if hooks:
-            config["hooks"] = hooks
-            if hooks[0].config.has("Stop"):
-                # A Stop hook that blocks sends the model back to work.
-                self._stop_check = hooks[0].verifier("Stop")
+        # A result the agent dropped is left out of what the model is sent. What
+        # the person types meanwhile comes in with the result of the next call.
+        config["hooks"] = [*hooks, self._dropped, self._typed]
+        if self._raw_host.can_ask:
+            # An answer to a question the agent did not wait for comes in with
+            # the result of its next tool call.
+            config["hooks"].append(self._answers)
+        if hooks and hooks[0].config.has("Stop"):
+            # A Stop hook that blocks sends the model back to work.
+            self._stop_check = hooks[0].verifier("Stop")
         config["final_answer_verifier"] = self._check_answer
         config["final_answer_verifier_max_replans"] = STOP_HOOK_ROUNDS
         for problem in problems:
@@ -885,6 +1257,9 @@ class Session:
             ),
             "goal": f"{self.goal.text} ({self.goal.status()})" if self.goal is not None else None,
             "workspace": describe(self.backend),
+            "sandbox": self._sandbox_line(),
+            "administrator": settings_mod.managed_summary(self.settings),
+            "effort": self.effort_shown(),
             "contextUsed": self.context_used,
             "contextSize": self.context_size,
             "vision": self.sees_pictures,
@@ -903,11 +1278,23 @@ class Session:
             ],
         }
 
+    def _sandbox_line(self) -> str | None:
+        """The sandbox for shell commands, as one line for a person. ``None`` when off."""
+        box = self.shellbox
+        if not box.wanted:
+            return None
+        found = box.status()
+        if not found["on"]:
+            return f"cannot be used: {found['reason']}"
+        return f"on ({found['how']}), {box.policy.network.describe()}"
+
     def command_infos(self) -> list[CommandInfo]:
         infos = [c.info() for c in self.commands.values()]
         infos.extend(
             (
+                commands_mod.ARTIFACTS,
                 commands_mod.COMPACT,
+                commands_mod.EFFORT,
                 commands_mod.EXPORT,
                 commands_mod.FORK,
                 commands_mod.LOGIN,
@@ -915,9 +1302,14 @@ class Session:
                 commands_mod.MEMORY,
                 commands_mod.RENAME,
                 commands_mod.REWIND,
+                commands_mod.SANDBOX,
                 commands_mod.TASKS,
+                commands_mod.TEAM,
+                commands_mod.WORKFLOW,
             )
         )
+        if git_root(self.cwd) is not None:
+            infos.append(commands_mod.WORKTREE)
         if self.can_wake:
             infos.append(commands_mod.LOOP)
         if goal_mod.enabled(self.settings):
@@ -961,14 +1353,152 @@ class Session:
     # ------------------------------------------------------------- knobs --
 
     async def set_mode(self, mode: str) -> None:
-        if mode not in MODE_IDS:
+        if mode not in MODE_IDS and mode != BYPASS:
             raise ValueError(f"unknown mode {mode!r}")
         if mode == self.meta.mode:
             return
+        if mode in self.settings.disabled_modes:
+            raise ValueError(
+                f"the {mode} mode is turned off by your administrator ({self.settings.managed})"
+            )
+        if mode == BYPASS:
+            await self._confirm_bypass()
         self.meta.mode = mode
         self.gate.mode = mode
         self.store.save_meta(self.meta)
         await self.host.mode(mode)
+        if mode == BYPASS:
+            await self.host.notice("warning", "Bypass permissions is on", BYPASS_WARNING)
+
+    # ---------------------------------------------------------------- media --
+
+    def _media_tools(self) -> list[Tool]:
+        """``generate_image`` and its kin, for the kinds somebody signed in can make."""
+        if self.settings.media.get("enabled") is False:
+            return []
+        try:
+            made = media.make_tools(
+                lambda: self.cwd,
+                mediasign.key_for(lambda: self.settings),
+                lambda: self.settings.media,
+                progress=self._media_progress,
+                transport=self._media_transport,
+            )
+        except Exception as exc:
+            self.problems.append(f"media: the tools could not be made: {_error_text(exc)}")
+            return []
+        return [
+            self.gate.guard(
+                self._recorded(tool),
+                kind=KIND_MEDIA,
+                asset=lambda arguments: str(arguments.get("path") or "generated/"),
+            )
+            for tool in made
+        ]
+
+    def _recorded(self, tool: Tool) -> Tool:
+        """``tool``, with the file it saves recorded as something the session produced."""
+        inner = tool.fn
+
+        async def generate(**arguments: Any) -> Any:
+            result = await inner(**arguments)
+            saved = media.saved_path(str(result))
+            if saved is not None:
+                about = str(arguments.get("prompt") or arguments.get("text") or "")
+                self.ledger.artifact(
+                    ledger_mod.Artifact(
+                        path=saved,
+                        title=render.display_name(tool.name) + ": " + " ".join(about.split())[:80],
+                    )
+                )
+            return result
+
+        vars(generate)["__signature__"] = inspect.signature(inner)
+        generate.__name__ = getattr(inner, "__name__", tool.name)
+        generate.__doc__ = getattr(inner, "__doc__", None)
+        return tool.model_copy(update={"fn": generate})
+
+    async def _media_progress(self, call_id: str, text: str) -> None:
+        """Show what a long media job is doing on the row of its call."""
+        turn = self._turn
+        view = turn.views.get(call_id) if turn is not None else None
+        if view is None or view.status not in ("pending", "in_progress"):
+            return
+        view.summary = " ".join(str(text).split())[:80]
+        await self.host.tool(view, started=False)
+
+    # ------------------------------------------------- bypass permissions --
+
+    @property
+    def bypass_offered(self) -> bool:
+        """Whether this session may be put in the bypass-permissions mode."""
+        return self._bypass_refusal() is None
+
+    def _bypass_refusal(self) -> str | None:
+        """Why the bypass-permissions mode is not available here; ``None`` when it is."""
+        if self.settings.disable_bypass:
+            return 'a settings file turns it off ("permissions": {"disableBypass": true})'
+        if _is_administrator() and os.environ.get("LOCUS_CODE_IN_SANDBOX") != "1":
+            return (
+                "this is the administrator account (root), where a wrong command can damage "
+                "the whole machine. Inside a container made for it, set LOCUS_CODE_IN_SANDBOX=1"
+            )
+        if not (self.settings.allow_bypass or self._bypass_asked):
+            return (
+                "it is off. Turn it on for one run by starting with "
+                "--dangerously-skip-permissions, or for good with "
+                '"permissions": {"allowBypass": true} in ~/.locus/settings.json'
+            )
+        return None
+
+    def _start_in_bypass(self) -> None:
+        """Begin in the bypass-permissions mode, where that is allowed; say so either way."""
+        why = self._bypass_refusal()
+        if why is not None:
+            self._opening.append(
+                (
+                    "Bypass permissions is not available",
+                    f"The session is in the {self.meta.mode} mode instead: {why}.",
+                )
+            )
+            return
+        if getattr(self._raw_host, "can_ask", False) and not bypass_accepted():
+            # Somebody is there to ask, and has not been asked yet.
+            self._opening.append(
+                (
+                    "Bypass permissions is offered, and not on yet",
+                    "It has to be accepted once. Press Shift+Tab until the mode reads bypass "
+                    "permissions, and confirm. Until then the session asks as usual.",
+                )
+            )
+            return
+        self.meta.mode = BYPASS
+        if hasattr(self, "gate"):
+            self.gate.mode = BYPASS
+        self._opening.append(("Bypass permissions is on", BYPASS_WARNING))
+
+    async def _confirm_bypass(self) -> None:
+        """Let the person accept the bypass-permissions mode, once. Raises when it is not theirs."""
+        why = self._bypass_refusal()
+        if why is not None:
+            raise ValueError(f"the bypass-permissions mode is not available: {why}")
+        host = self._raw_host
+        if bypass_accepted() or not getattr(host, "can_ask", False):
+            # Accepted before; or nobody is there to ask, and starting the run
+            # with the flag was the answer.
+            return
+        yes = "Yes, I accept"
+        picked = await _HostPrompter(host).choose(
+            BYPASS_QUESTION,
+            [
+                login_mod.Option("No, keep asking me", "Stay in the mode the session is in."),
+                login_mod.Option(yes, "Asked once on this machine, not again."),
+            ],
+            header="Bypass permissions",
+        )
+        if picked != yes:
+            raise ValueError("the bypass-permissions mode was not accepted")
+        accept_bypass()
 
     async def set_model(self, model: str) -> None:
         """Continue this conversation on another model."""
@@ -1042,6 +1572,11 @@ class Session:
         self._stopped.set()
         self.gate.halted = True
         self.agent.cancel(thread_id=self.id)
+        for place in self._isolated:
+            # A subagent the agent waits for stops with the turn; one that
+            # works behind it goes on.
+            if not place.background:
+                place.backend.interrupt()
         if self.backend.interrupt():
             # A command was killed under these calls: they did not fail, they
             # were stopped, and the row should say so.
@@ -1055,6 +1590,72 @@ class Session:
         loop = asyncio.get_running_loop()
         loop.call_later(grace, lambda: None if task.done() else task.cancel())
 
+    def typed_waiting(self, count: int) -> None:
+        """The host holds ``count`` messages the person typed while the agent works."""
+        self._typed.waiting = max(0, count) if self._turn is not None else 0
+
+    async def _take_typed(self) -> list[str]:
+        """Take what the person typed from the host: the agent reads it now."""
+        if self._turn is None or self._stopped.is_set():
+            return []  # the turn is ending: the host sends them as the next one
+        try:
+            messages = await self._raw_host.typed()
+        except Exception:
+            log.debug("typed messages not taken", exc_info=True)
+            return []
+        kept = [m.strip()[: typed.MAX_CHARS] for m in messages if isinstance(m, str) and m.strip()]
+        for message in kept:
+            # In the transcript where the agent read it, not at the end of the turn.
+            self.store.append("user", text=message, typed=True)
+        return kept
+
+    def ask_later(self, call_id: str, questions: list[Question]) -> str:
+        """Put ``questions`` to the person and let the agent go on. What it is told."""
+        if len(self._asked) >= QUESTIONS_WAITING:
+            return prompt_mod.TOO_MANY_ASKED.format(
+                open=len(self._asked), names=", ".join(self._asked)
+            )
+        self._questions += 1
+        name = f"q{self._questions}"
+        self._asked[name] = asyncio.get_running_loop().create_task(
+            self._await_answer(name, call_id, questions)
+        )
+        return prompt_mod.ASKED_LATER.format(name=name)
+
+    async def _await_answer(self, name: str, call_id: str, questions: list[Question]) -> None:
+        """Wait for the person to deal with question ``name``, and pass on what they said."""
+        try:
+            # Asked of the host itself: the question outlives the step, and the
+            # turn, it was asked in.
+            answers = await self._raw_host.ask(call_id, questions)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.debug("a question was not answered", exc_info=True)
+            answers = None
+        finally:
+            self._asked.pop(name, None)
+        lines = tools_mod.answer_lines(questions, answers) if answers is not None else None
+        note = prompt_mod.answered_note(name, lines)
+        self.store.append(
+            "notice",
+            severity="info",
+            title=f"Question {name} {'answered' if lines is not None else 'dismissed'}",
+            text=lines or "",
+        )
+        if self._turn is not None:
+            # The agent is working: its next tool result carries the answer.
+            self._answers.put(note)
+            return
+        self._next_notes.append(note)
+        if lines is None or self._busy or not self.can_wake:
+            return  # the next message carries it
+        if self.settings.wake.get("background") is False:
+            return
+        await self.waker.background(
+            "Going on: you answered a question", prompt_mod.ANSWER_WAKE, name
+        )
+
     async def prompt(self, blocks: list[dict[str, Any]]) -> TurnResult:
         """Run one turn: the person's message in, the agent's work out."""
         # Decided before anything is awaited: reading an attached file gives a
@@ -1063,9 +1664,18 @@ class Session:
             raise RuntimeError("a turn is already running in this session")
         self._busy = True
         try:
-            return await self._prompt(blocks)
+            held = await self._unmanaged()
+            return held or await self._prompt(blocks)
         finally:
             self._busy = False
+
+    async def _unmanaged(self) -> TurnResult | None:
+        """The turn that is not run: the administrator's file broke since the session began."""
+        why = settings_mod.unmanaged(self.settings)
+        if why is None:
+            return None
+        await self.host.notice("error", "The administrator's settings cannot be used", why)
+        return TurnResult(stop_reason="end_turn", error=why)
 
     async def wake(self, wake_id: str) -> TurnResult:
         """Run the turn the client was asked to start: a schedule's round, or background news."""
@@ -1078,6 +1688,9 @@ class Session:
             return TurnResult(stop_reason="end_turn")  # ended or taken back meanwhile
         self._busy = True
         try:
+            held = await self._unmanaged()
+            if held is not None:
+                return held
             return await self._prompt([{"type": "text", "text": woke.prompt}], woke=woke)
         finally:
             self._busy = False
@@ -1119,27 +1732,52 @@ class Session:
                 return await self._rename_turn(arguments)
             if name == "fork":
                 return await self._fork_turn(arguments)
-            if name == "memory":
-                return await self._memory_turn()
+            # /memory tidy is work for the agent; the rest of /memory is not.
+            tidy = (
+                name == "memory" and self.memory is not None and arguments.split()[:1] == ["tidy"]
+            )
+            if name == "memory" and not tidy:
+                return await self._memory_turn(arguments.partition(" ")[0])
+            if name == "artifacts":
+                return await self._artifacts_turn()
+            if name == "effort":
+                return await self._effort_turn(arguments)
+            if name == "sandbox":
+                return await self._sandbox_turn(arguments)
             if name == "export":
                 return await self._export_turn(arguments)
             if name == "tasks":
                 return await self._tasks_turn(arguments)
+            if name == "worktree":
+                return await self._worktree_turn(arguments)
             if name == "rewind":
                 return await self._rewind_turn(arguments)
             if name == "login":
                 return await self._login_turn(arguments)
             if name == "logout":
                 return await self._logout_turn(arguments)
-            command = self.commands.get(name)
-            if command is None:
+            staged: str | None = None
+            if name in ("team", "workflow"):
+                # Answered here (a list, a mistake) or made into work for the agent.
+                staged = await (
+                    self._team_prompt(arguments)
+                    if name == "team"
+                    else self._workflow_prompt(arguments)
+                )
+                if staged is None:
+                    return TurnResult(stop_reason="end_turn")
+            command = keeper_mod.TIDY_COMMAND if tidy else self.commands.get(name)
+            if staged is not None:
+                sent = staged
+            elif command is None:
                 await self.host.notice(
                     "warning",
                     f"Unknown command /{name}",
                     "Type / to see the commands.",
                 )
                 return TurnResult(stop_reason="end_turn")
-            sent = command.expand(arguments)
+            else:
+                sent = command.expand(arguments.partition("tidy")[2] if tidy else arguments)
 
         notes = list(self._next_notes)
         self._next_notes.clear()
@@ -1163,6 +1801,8 @@ class Session:
             return TurnResult(stop_reason="max_tokens", error=too_long)
 
         self.backend.resume()
+        for place in self._isolated:
+            place.backend.resume()
         turn = _Turn(number=self.meta.turns + 1)
         self._turn = turn
         self._turn_task = asyncio.current_task()
@@ -1176,6 +1816,16 @@ class Session:
             while sending is not None:
                 async for event in self.agent.run(sending, thread_id=self.id, stream_tokens=True):
                     await self._on_event(event, turn)
+                if self._moved:
+                    await self._resettle()
+                late = self._answers.take()
+                if late and turn.stop == "end_turn" and not self._stopped.is_set():
+                    # An answer came after the agent's last tool call: it goes
+                    # on with it in the same turn.
+                    await self._flush_text(turn)
+                    sending = prompt_mod.LATE_ANSWER.format(messages=background.listed(late))
+                    continue
+                self._next_notes.extend(late)
                 # With a goal set, the end of the agent's work is checked against it.
                 sending = await self._goal_next(turn)
         except asyncio.CancelledError:
@@ -1193,14 +1843,19 @@ class Session:
             log.info("turn failed: %s", exc)
             log.debug("turn failure", exc_info=True)
             turn.error = _error_text(exc)
-            hint = self._unsaved_hint(exc) or models.sign_in_hint(
-                self.meta.model, turn.error, self.settings
+            hint = (
+                self._unsaved_hint(exc)
+                or await self._effort_refused(turn.error)
+                or models.sign_in_hint(self.meta.model, turn.error, self.settings)
             )
             if hint:
                 turn.error = f"{hint} ({turn.error})"
         finally:
             self._turn = None
             self._turn_task = None
+            self._live.stop_all()
+            # What nobody read stays with the host, which sends it as the next turn.
+            self._typed.waiting = 0
 
         cut_short = turn.streamed
         await self._flush_text(turn)
@@ -1211,6 +1866,10 @@ class Session:
             # the reply it never finished, or the next turn starts from a gap.
             self._next_notes.append(prompt_mod.interrupted_note(cut_short))
         await self._settle(turn)
+        if self._moved:
+            # The turn ended in another folder than it began in, and not at the
+            # end of the agent's work (it was stopped, or it failed).
+            await self._resettle()
         if turn.looped:
             detail = (
                 f"Its last {REPEATS_BEFORE_STOP} tool calls repeated earlier ones and returned "
@@ -1229,8 +1888,12 @@ class Session:
             await self.waker.finished(woke, stopped=stopped, failed=turn.error is not None)
         self._watch_background()
         await self.waker.release()
+        with contextlib.suppress(Exception):
+            await self._skills_again()
         if not stopped:
             await self._wake_for_background()
+            if turn.error is None:
+                self._keep_later()
         return TurnResult(
             stop_reason=turn.stop,  # type: ignore[arg-type]
             tokens=turn.tokens,
@@ -1312,6 +1975,7 @@ class Session:
         for view in turn.views.values():
             if view.status in ("pending", "in_progress"):
                 view.status = "failed"
+                view.live = False
                 view.summary = "Interrupted" if turn.stop == "cancelled" else "Did not finish"
                 await self.host.tool(view, started=False)
                 self.store.append("tool", view=_view_dict(view))
@@ -1547,6 +2211,11 @@ class Session:
 
     async def _flush_text(self, turn: _Turn) -> None:
         """Close the message the model was writing."""
+        if turn.thought.strip():
+            # Kept with the conversation, so a resumed session shows it again.
+            self.store.append(
+                "thought", text=turn.thought.strip(), message_id=turn.message_id + "-thought"
+            )
         if turn.streamed.strip():
             turn.last_text = turn.streamed
             self.store.append("assistant", text=turn.streamed, message_id=turn.message_id)
@@ -1588,6 +2257,18 @@ class Session:
         view.status = "in_progress"
         turn.running.add(call_id)
         await self.host.tool(view, started=fresh)
+        if view.tool == "bash" and getattr(self._raw_host, "follows", False):
+            self._live.start(view)
+
+    def _workspaces(self) -> list[Any]:
+        """Where a command of this session may run: its folder, and each subagent's worktree."""
+        return [self.backend, *(place.backend for place in self._isolated if place.backend)]
+
+    async def _show_live(self, view: ToolView) -> None:
+        """Report what the command of ``view`` has printed so far."""
+        turn = self._turn
+        if turn is not None and view.id in turn.running:
+            await self.host.tool(view, started=False)
 
     async def _check_answer(self, draft: str, ctx: Any) -> str | None:
         """Look at an answer before the turn ends on it; text sends the model back.
@@ -1638,6 +2319,191 @@ class Session:
         if self._stop_check is not None:
             return cast("str | None", await self._stop_check(draft, ctx))
         return None
+
+    def _program_tool(self, reach: list[Any]) -> Tool | None:
+        """``run_code``, when programs are on and this machine can run one safely."""
+        programs = self.settings.programs
+        if programs.get("enabled") is False:
+            self.sandbox = None
+            return None
+        self.sandbox = confine.confined()
+        if self.sandbox is None and programs.get("unconfined") is not True:
+            return None
+        confined = self.sandbox is not None
+        made = codemode.make_tool(
+            tools=lambda: reach,
+            hooks=self._program_hooks,
+            shows=self,
+            python=str(self.sandbox.python) if self.sandbox is not None else None,
+            timeout=codemode.timeout_of(programs),
+        )
+        made = tools_mod.extend(made, (tools_mod.EXPLAINED,))
+        return self.gate.guard(
+            made,
+            # Confined, a program can only compute and ask for tools, and each
+            # of those calls is weighed by itself. Not confined, it is a command.
+            kind=KIND_READ if confined else KIND_EXEC,
+            asset=lambda arguments: "a program that calls tools",
+            tags=frozenset() if confined else frozenset({UNCONFINED_PROGRAM}),
+        )
+
+    def _workflows(self) -> tuple[dict[str, workflows_mod.Workflow], int]:
+        """The saved workflows, and how many of this folder's are held back."""
+        return workflows_mod.saved(self.cwd, trusted=self.settings.trusted)
+
+    def _workflow_tool(self, reach: list[Any]) -> Tool:
+        """``run_workflow``: a saved program, run the way ``run_code`` runs one."""
+        confined = self.sandbox is not None
+        runner = codemode.make_tool(
+            tools=lambda: reach,
+            hooks=self._program_hooks,
+            shows=self,
+            python=str(self.sandbox.python) if self.sandbox is not None else None,
+            timeout=workflows_mod.timeout_of(self.settings.programs),
+        )
+        made = tools_mod.extend(
+            workflows_mod.make_tool(find=self._workflows, runner=runner),
+            (tools_mod.EXPLAINED,),
+        )
+        return self.gate.guard(
+            made,
+            kind=KIND_READ if confined else KIND_EXEC,
+            asset=lambda arguments: f"the saved workflow {arguments.get('name') or ''}".strip(),
+            tags=frozenset() if confined else frozenset({UNCONFINED_PROGRAM}),
+        )
+
+    async def _team_prompt(self, arguments: str) -> str | None:
+        """``/team``: what to send the agent, or ``None`` when it was answered here."""
+        problems: list[str] = []
+        found = teams_mod.load(self.cwd, problems)
+        first, _, rest = arguments.strip().partition(" ")
+        rest = rest.strip()
+        wrong = ("\n" + "\n".join(problems)) if problems else ""
+        if not first:
+            count = f"{len(found)} saved team{'' if len(found) == 1 else 's'}"
+            await self.host.notice(
+                "info",
+                count,
+                teams_mod.listing(found)
+                + wrong
+                + "\n/team <name> <goal> puts one to work; /swarm <goal> makes one up for a goal.",
+            )
+            return None
+        if first == "save":
+            name, _, what = rest.partition(" ")
+            if not teams_mod.valid(name):
+                await self.host.notice(
+                    "warning",
+                    "Give the team a name",
+                    "/team save <name> <what it is for>: the name is lower-case words joined "
+                    "by hyphens, like review-squad.",
+                )
+                return None
+            return teams_mod.SAVE.format(
+                name=name,
+                what=what.strip() or "what the subagents of this conversation were used for",
+                format=teams_mod.FORMAT,
+                agents=", ".join(self._agent_names),
+            )
+        team = found.get(first)
+        if team is None:
+            await self.host.notice(
+                "warning", f"No saved team {first}", teams_mod.listing(found) + wrong
+            )
+            return None
+        if not rest:
+            await self.host.notice(
+                "warning",
+                "Say what the team is to work on",
+                f"/team {first} <goal>. Its members: "
+                + ", ".join(member.name for member in team.members)
+                + ".",
+            )
+            return None
+        return teams_mod.lead_prompt(team, rest, self._agent_names)
+
+    async def _workflow_prompt(self, arguments: str) -> str | None:
+        """``/workflow``: what to send the agent, or ``None`` when it was answered here."""
+        problems: list[str] = []
+        found, held = workflows_mod.saved(
+            self.cwd, trusted=self.settings.trusted, problems=problems
+        )
+        first, _, rest = arguments.strip().partition(" ")
+        rest = rest.strip()
+        wrong = ("\n" + "\n".join(problems)) if problems else ""
+        if not first:
+            count = f"{len(found)} saved workflow{'' if len(found) == 1 else 's'}"
+            await self.host.notice(
+                "info",
+                count,
+                workflows_mod.listing(found, held) + wrong + "\n/workflow <name> runs one.",
+            )
+            return None
+        if first == "save":
+            name, _, what = rest.partition(" ")
+            if not workflows_mod.valid(name):
+                await self.host.notice(
+                    "warning",
+                    "Give the workflow a name",
+                    "/workflow save <name> <what it does>: the name is lower-case words "
+                    "joined by hyphens, like review-changes.",
+                )
+                return None
+            return workflows_mod.SAVE.format(
+                name=name,
+                what=what.strip() or "the work done in this conversation",
+                format=workflows_mod.FORMAT,
+            )
+        if first not in found:
+            await self.host.notice(
+                "warning",
+                f"No saved workflow {first}",
+                workflows_mod.listing(found, held) + wrong,
+            )
+            return None
+        if workflows_mod.NAME not in self._tool_names:
+            await self.host.notice(
+                "warning",
+                "Workflows cannot be run here",
+                "A workflow runs as a program that calls tools, and those are off: "
+                + (
+                    'the settings say "programs": false.'
+                    if self.settings.programs.get("enabled") is False
+                    else "this machine has no sandbox to run one in. "
+                    '"programs": {"unconfined": true} runs them without, asking you each time.'
+                ),
+            )
+            return None
+        return workflows_mod.RUN.format(name=first, args=json.dumps(rest))
+
+    async def inner_started(
+        self, call_id: str, name: str, arguments: dict[str, Any], parent: str
+    ) -> None:
+        """A program is making a tool call: show it under the program."""
+        turn = self._turn
+        if turn is None:
+            return
+        event = SimpleNamespace(tool_call_id=call_id, tool_name=name, arguments=arguments)
+        await self._on_tool_start(event, turn, parent=parent, agent=None)
+
+    async def inner_ended(
+        self, call_id: str, name: str, result: Any, error: str | None, duration_ms: float
+    ) -> bool:
+        """A program's tool call ended: show how it went. Returns whether it was refused."""
+        refused = self.gate.refused(call_id)
+        turn = self._turn
+        if turn is None:
+            self.gate.take(call_id)
+            return refused
+        event = SimpleNamespace(
+            tool_call_id=call_id,
+            tool_name=name,
+            result=result,
+            error=error,
+            duration_ms=duration_ms,
+        )
+        await self._on_tool_complete(event, turn)
+        return refused
 
     def _output_tool(self, out: StructuredOutputTool) -> Tool:
         """The tool the answer is delivered through. A valid answer is noted on the turn."""
@@ -1691,10 +2557,13 @@ class Session:
     async def _on_tool_complete(self, event: Any, turn: _Turn) -> None:
         call_id = str(event.tool_call_id)
         turn.running.discard(call_id)
+        # Nothing of the output so far may arrive after the result.
+        await self._live.stop(call_id)
         view = turn.views.get(call_id)
         if view is None:
             view = render.view_for(call_id, str(event.tool_name), {}, str(self.cwd))
             turn.views[call_id] = view
+        view.live = False
         record = self.gate.take(call_id)
         error = getattr(event, "error", None)
         produced = str(getattr(event, "result", None) or error or "")
@@ -1787,6 +2656,8 @@ class Session:
                     await self.host.user_text(str(entry.get("text", "")), f"r{index}")
             elif kind == "assistant":
                 await self.host.agent_text(str(entry.get("text", "")), f"r{index}")
+            elif kind == "thought":
+                await self.host.agent_thought(str(entry.get("text", "")), f"r{index}")
             elif kind == "tool":
                 saved = entry.get("view")
                 view = _view_from(saved) if isinstance(saved, dict) else None
@@ -1819,8 +2690,9 @@ class Session:
             self.backend.resume()
         self._shells_running += 1
         try:
+            # Their own command, on their own machine: not put in the sandbox.
             result = await asyncio.to_thread(
-                self.backend.run, command, timeout=SHELL_TIMEOUT_SECONDS
+                self.backend.run, command, timeout=SHELL_TIMEOUT_SECONDS, outside=True
             )
         finally:
             self._shells_running -= 1
@@ -1899,6 +2771,9 @@ class Session:
         return {"before": before, "after": after, "compacted": True}
 
     async def _compact_turn(self, instructions: str) -> TurnResult:
+        if self._keep_wanted() and self.meta.turns > self._kept_turn:
+            # What the summary leaves out cannot be looked through afterwards.
+            await self._keep_pass(asked=False)
         try:
             counts = await self.compact(instructions)
         except Exception as exc:
@@ -1910,6 +2785,8 @@ class Session:
         await self.host.notice(
             "info", "Conversation compacted", f"{counts['before']:,} tokens → {counts['after']:,}"
         )
+        state = await self.agent.get_state(self.id)
+        self._kept_at = len(getattr(state, "messages", None) or [])
         return TurnResult(stop_reason="end_turn")
 
     async def _rename_turn(self, title: str) -> TurnResult:
@@ -1926,11 +2803,132 @@ class Session:
         await self.host.notice("info", "Session renamed", title)
         return TurnResult(stop_reason="end_turn")
 
-    async def _memory_turn(self) -> TurnResult:
+    async def _skills_again(self) -> None:
+        """A turn wrote or changed a skill (``/learn``): it is offered from the next one."""
+        mark = extras.skills_mark(self.cwd)
+        if mark == self._skills_seen:
+            return
+        seen = set(self._skills_seen)
+        changed = [Path(path) for path, stamp in mark if (path, stamp) not in seen]
+        before = {str(skill.name) for skill in self.skills}
+        self._build()
+        added: list[str] = []
+        updated: list[str] = []
+        for path in changed:
+            name, problem = extras.read_skill(path)
+            if name is None:
+                await self._tell(
+                    "warning",
+                    "A skill did not load",
+                    f"{_short(path)}: {problem}. It needs name and description in the block "
+                    "at its top.",
+                )
+            else:
+                (updated if name in before else added).append(name)
+        if added or updated:
+            parts = [
+                f"added {', '.join(sorted(added))}" if added else "",
+                f"updated {', '.join(sorted(updated))}" if updated else "",
+            ]
+            await self._tell(
+                "info",
+                "Skills " + " and ".join(part for part in parts if part),
+                "Offered from the next message on.",
+            )
+
+    def _keep_wanted(self) -> bool:
+        return self.memory is not None and keeper_mod.enabled(self.settings)
+
+    def _keep_later(self) -> None:
+        """A turn ended: when enough of them have, look for notes behind the person."""
+        if not self._keep_wanted():
+            return
+        if self.meta.turns - self._kept_turn < keeper_mod.every(self.settings):
+            return
+        if self._keeping is not None and not self._keeping.done():
+            return
+        task = asyncio.get_running_loop().create_task(self._keep_pass(asked=False))
+        self._keeping = task
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    async def _keep_pass(self, *, asked: bool) -> list[memory_mod.Note] | None:
+        """Look through what was said since the last look, and save what is worth keeping.
+
+        Returns the notes saved, or ``None`` when the look did not happen.
+        ``asked`` is whether the person asked for it: a look nobody asked for
+        that fails is not their problem.
+        """
+        memory = self.memory
+        if memory is None:
+            return None
+        self._kept_turn = self.meta.turns
+        try:
+            state = await self.agent.get_state(self.id)
+            messages = list(getattr(state, "messages", None) or [])
+            # A conversation that was summarized is shorter than where the last look ended.
+            fresh = messages[self._kept_at if self._kept_at <= len(messages) else 0 :]
+            if not fresh:
+                return []
+            wanted = keeper_mod.model_name(self.settings, self.meta.model)
+            if self._keeper is None or self._keeper.name != wanted:
+                self._keeper = keeper_mod.Keeper(wanted, self.settings)
+            proposed, usage = await self._keeper.look(
+                fresh, memory.index(), date.today().isoformat()
+            )
+        except keeper_mod.KeeperError as exc:
+            log.info("the notes pass failed: %s", exc)
+            if asked:
+                reason = str(exc)
+                await self.host.notice("warning", "The conversation was not looked through", reason)
+            return None
+        except Exception:
+            log.debug("the notes pass failed", exc_info=True)
+            return None
+        self.count_usage(usage, self._keeper.name)
+        self._kept_at = len(messages)
+        saved: list[memory_mod.Note] = []
+        for note in proposed:
+            kept = memory_mod.keep(memory, note.title, note.about, note.note, note.scope)
+            if isinstance(kept, str):
+                log.info("a note was not kept: %s", kept)
+                continue
+            saved.append(kept)
+        if saved:
+            titles = "; ".join(f"{note.title} ({note.scope})" for note in saved)
+            await self._tell(
+                "info",
+                f"Kept {_many(len(saved), 'note')} for later sessions",
+                f"{titles}. /memory lists the notes.",
+            )
+            self._next_notes.append(prompt_mod.kept_note(titles))
+        with contextlib.suppress(Exception):
+            await self.host.usage(self.usage())
+        return saved
+
+    async def _memory_turn(self, wanted: str = "") -> TurnResult:
         """``/memory``: the notes kept between sessions, and where they are."""
         if self.memory is None:
             await self.host.notice(
                 "info", "Memory is off", 'The settings turn it off ("memory": false).'
+            )
+            return TurnResult(stop_reason="end_turn")
+        if wanted == "save":
+            saved = await self._keep_pass(asked=True)
+            if saved is not None and not saved:
+                await self.host.notice(
+                    "info",
+                    "Nothing new worth keeping",
+                    "The conversation since the last look holds nothing a later session needs. "
+                    "/remember <what to keep> saves a note you name.",
+                )
+            return TurnResult(stop_reason="end_turn")
+        if wanted:
+            await self.host.notice(
+                "warning",
+                f"/memory {wanted} is not a thing",
+                "/memory lists the notes, /memory save looks through this conversation, "
+                "/memory tidy puts the notes in order.",
             )
             return TurnResult(stop_reason="end_turn")
         notes = self.memory.notes()
@@ -1942,6 +2940,293 @@ class Session:
             "info",
             f"Memory: {count}",
             f"{listed or 'No notes yet: /remember <what to keep> saves one'}. Kept in {folders}.",
+        )
+        return TurnResult(stop_reason="end_turn")
+
+    # ------------------------------------------------------------ effort --
+
+    def effort_levels(self) -> tuple[str, ...]:
+        """The effort levels this session's model takes; empty when it has no such setting."""
+        learned = self._effort_learned.get(self.meta.model)
+        return models.effort_levels(self.meta.model) if learned is None else learned
+
+    def effort_wanted(self, model: str | None = None) -> tuple[str, str]:
+        """The level asked for (a level, or ``default``), and who asked.
+
+        The administrator's setting first, then what was chosen in this
+        session, what was last chosen for the model, and the settings.
+        ``model`` is this session's own unless a subagent's is named.
+        """
+        settings = self.settings
+        named = effort_mod.word(settings.reasoning.get("effort"))
+        if named and "reasoning" in settings.locked:
+            return named, "administrator"
+        own = effort_mod.word(self.meta.effort)
+        if own:
+            return own, "session"
+        kept = effort_mod.saved(model or self.meta.model)
+        if kept:
+            return kept, "saved"
+        if named:
+            return named, "settings"
+        return effort_mod.DEFAULT, "default"
+
+    def _wired(self, spec: Any) -> Any:
+        """``spec`` as the task tools take it.
+
+        They hand a subagent's model name to :meth:`_child_model` and nothing
+        else, so the level an agent file names travels on that name.
+        """
+        level = tools_mod.agent_effort(spec)
+        if level is None:
+            return spec
+        return spec.model_copy(
+            update={"model": f"{spec.model or self.meta.model}{_EFFORT_MARK}{level}"}
+        )
+
+    def _child_model(self, named: str) -> Any:
+        """The model of a subagent that names its own model or its own effort level.
+
+        Its agent file's level first, then what holds for the session; where
+        the administrator set the level, that one.
+        """
+        name, _, own = named.partition(_EFFORT_MARK)
+        wanted, who = self.effort_wanted(name)
+        if own and who != "administrator":
+            wanted = own
+        return models.build_model(
+            name, self.settings, effort=wanted, taken=self._effort_learned.get(name)
+        )
+
+    def effort_held(self) -> str | None:
+        """The level this session's model is sent; ``None`` when none is."""
+        return models.effort_held(
+            self.meta.model, self.effort_wanted()[0], self._effort_learned.get(self.meta.model)
+        )
+
+    def effort_shown(self) -> str | None:
+        """The level as a person is shown it; ``None`` for a model without the setting."""
+        if not self.effort_levels():
+            return None
+        return self.effort_held() or effort_mod.DEFAULT
+
+    def _effort_line(self) -> str:
+        """What holds now, and why, as one sentence."""
+        model = self.meta.model
+        takes = self.effort_levels()
+        if not takes:
+            return f"{model} has no effort setting."
+        wanted, who = self.effort_wanted()
+        held = self.effort_held()
+        said = f"Effort is {held}" if held else "No effort level is sent"
+        why = {
+            "administrator": f"set by your administrator ({self.settings.managed})",
+            "session": "chosen for this session",
+            "saved": f"your last choice for {model}",
+            "settings": "from the settings",
+            "default": (
+                f"what {model} usually runs at"
+                if held
+                else f"{model} runs at its provider's default"
+            ),
+        }[who]
+        if held and wanted in effort_mod.LEVELS and wanted != held:
+            why += f"; {wanted} was asked for, and {held} is the nearest {model} takes"
+        return f"{said}: {why}."
+
+    async def set_effort(self, wanted: str) -> tuple[str, str]:
+        """Change how hard the model thinks. Returns what a person is told: a title and a line.
+
+        The choice holds for this session and is kept for later ones on the
+        same model, except the costliest level. ``default`` forgets it.
+        Raises :class:`ValueError` for a word that is not a level, and where
+        the administrator set the level.
+        """
+        level = effort_mod.word(wanted)
+        if level is None:
+            raise ValueError(
+                f"{wanted.strip() or 'That'} is not an effort level. Choose one of "
+                f"{', '.join(effort_mod.LEVELS)}, or default."
+            )
+        if self.effort_wanted()[1] == "administrator":
+            raise ValueError(
+                f"The effort level is set by your administrator ({self.settings.managed}) "
+                "and cannot be changed here."
+            )
+        model = self.meta.model
+        takes = self.effort_levels()
+        forgets = level == effort_mod.DEFAULT
+        before, saved_before = self.meta.effort, effort_mod.saved(model)
+        self.meta.effort = "" if forgets else level
+        kept = False
+        if takes:
+            if forgets:
+                effort_mod.save(model, None)
+            elif level not in effort_mod.SESSION_ONLY:
+                effort_mod.save(model, level)
+                kept = True
+        try:
+            self._build()
+        except Exception:
+            self.meta.effort = before
+            if takes:
+                effort_mod.save(model, saved_before)
+            self._build()
+            raise
+        self.store.save_meta(self.meta)
+        await self.host.model(model)
+        if not takes:
+            return (
+                f"{model} has no effort setting",
+                "Nothing changes on this model. "
+                + (
+                    "The choice is forgotten."
+                    if forgets
+                    else f"{level} holds for this session, on a model that has the setting."
+                ),
+            )
+        held = self.effort_held()
+        if forgets:
+            return (f"Effort is {held or 'the provider default'}", self._effort_line())
+        notes = []
+        if held != level:
+            notes.append(f"{level} is more than {model} takes, so it runs at {held}.")
+        notes.append(
+            f"It is kept for later sessions on {model}."
+            if kept
+            else f"{level} holds for this session only: it is not kept for later ones."
+        )
+        return (f"Effort is now {held}", " ".join(notes))
+
+    async def _effort_refused(self, error: str) -> str:
+        """After a failed turn: was it the provider refusing the effort level?
+
+        The refusal names the levels the model takes. They are remembered,
+        the level is brought down to one of them, and the person is told what
+        happened; ``""`` for any other error.
+        """
+        named = effort_mod.refused(error)
+        sent = self.effort_held()
+        if named is None or sent is None or sent in named:
+            return ""
+        model = self.meta.model
+        self._effort_learned[model] = named
+        try:
+            self._build()
+        except Exception:  # the turn already failed; this must not hide why
+            log.debug("could not rebuild after an effort refusal", exc_info=True)
+            return ""
+        with contextlib.suppress(Exception):
+            await self.host.model(model)
+        now = self.effort_held()
+        takes = ", ".join(named) if named else "none of the five levels"
+        return (
+            f"{model} does not take effort {sent}: it takes {takes}. "
+            + (f"Effort is now {now}" if now else "No effort level is sent from now on")
+            + ". Send your message again."
+        )
+
+    async def _effort_turn(self, wanted: str) -> TurnResult:
+        """``/effort [level]``: how hard the model thinks, shown or changed."""
+        done = TurnResult(stop_reason="end_turn")
+        word = wanted.strip().lower()
+        if word in ("", "status"):
+            takes = self.effort_levels()
+            said = self._effort_line()
+            if takes:
+                said += f" {self.meta.model} takes {', '.join(takes)}."
+                if self.effort_wanted()[1] != "administrator":
+                    said += " Change it with /effort <level>, or /effort default."
+            await self.host.notice("info", "Effort", said)
+            return done
+        try:
+            await self.choose_effort(word)
+        except ValueError as exc:
+            await self.host.notice("warning", "Effort was not changed", str(exc))
+        return done
+
+    async def choose_effort(self, wanted: str) -> None:
+        """Change the effort level and say what now holds. Raises as :meth:`set_effort` does."""
+        title, line = await self.set_effort(wanted)
+        await self._tell("info", title, line)
+
+    async def _sandbox_turn(self, wanted: str) -> TurnResult:
+        """``/sandbox [on | off]``: what the sandbox allows, shown or switched."""
+        done = TurnResult(stop_reason="end_turn")
+        box = self.shellbox
+        word = wanted.strip().lower()
+        if word and word not in ("on", "off"):
+            await self.host.notice(
+                "warning",
+                f"{word} is not on or off",
+                "/sandbox shows what the sandbox allows; /sandbox on and /sandbox off "
+                "switch it for this session.",
+            )
+            return done
+        if not word:
+            keep = (
+                ""
+                if box.wanted
+                else '\n/sandbox on turns it on for this session; "sandbox": true in '
+                "~/.locus/settings.json keeps it on."
+            )
+            await self.host.notice("info", "Sandbox", box.describe(self.cwd) + keep)
+            return done
+        if (
+            word == "off"
+            and "sandbox" in self.settings.locked
+            and self.settings.sandbox.get("enabled") is True
+        ):
+            await self.host.notice(
+                "warning",
+                "The sandbox stays on",
+                f"Your administrator turned it on for this machine ({self.settings.managed}): "
+                "it cannot be switched off in a session.",
+            )
+            return done
+        why = box.switch(word == "on")
+        if why is not None:
+            await self.host.notice("warning", "The sandbox cannot be turned on here", f"{why}.")
+            return done
+        # The command tool says whether a call can ask to run outside.
+        self._build()
+        if word == "on":
+            await self._tell(
+                "info",
+                "The sandbox is on for this session",
+                box.policy.describe(self.cwd, box.how)
+                + '\nTo keep it on, set "sandbox": true in ~/.locus/settings.json.',
+            )
+        else:
+            await self._tell(
+                "info",
+                "The sandbox is off for this session",
+                "Commands run on your machine as they are, and are put to you as your mode says.",
+            )
+        return done
+
+    async def _artifacts_turn(self) -> TurnResult:
+        """``/artifacts``: what the session produced for the person to take away."""
+        produced = self.ledger.produced
+        if not produced:
+            await self.host.notice(
+                "info",
+                "Nothing recorded yet",
+                "The agent records a file it made for you, the findings of a review "
+                "(/review) and the sources of its research here.",
+            )
+            return TurnResult(stop_reason="end_turn")
+        counts = [
+            _many(len(produced.artifacts), "artifact") if produced.artifacts else "",
+            ledger_mod.counted(produced.findings).lower()
+            if produced.findings or produced.reviewed
+            else "",
+            _many(len(produced.sources), "source") if produced.sources else "",
+        ]
+        await self.host.notice(
+            "info",
+            "Produced: " + ", ".join(count for count in counts if count),
+            ledger_mod.shown(produced, lambda path: _relative(path, self.cwd)),
         )
         return TurnResult(stop_reason="end_turn")
 
@@ -2121,6 +3406,254 @@ class Session:
                 await self.host.notice(severity, title, detail)  # type: ignore[arg-type]
                 self.store.append("notice", severity=severity, title=title, text=detail)
                 await self._wake_for_background(command=True)
+
+    # --------------------------------------------------------- worktrees --
+
+    async def enter_worktree(self, name: str = "") -> str:
+        """Move the session into a worktree of its own. Returns what happened, in words.
+
+        In the middle of a turn the tools follow at once; the agent itself (its
+        instructions, the project's settings) is built for the new folder when
+        the turn ends.
+        """
+        if self.worktree is not None:
+            raise worktree_mod.WorktreeError(
+                f"this session already works in the worktree {self.worktree.name}. Leave it first."
+            )
+        made = worktree_mod.create(self.cwd, name.strip() or None)
+        origin = self.cwd
+        self.meta.origin = str(origin)
+        await self._relocate(worktree_mod.place(origin, made))
+        how = "a new worktree" if made.created else "the worktree"
+        said = (
+            f"Now working in {how} {made.name}: {self.cwd}, on branch {made.branch}. Every "
+            f"path and every command is there from here on. The checkout you left is {origin}."
+        )
+        if made.note:
+            said += f" Note: {made.note}."
+        await self._tell("info", f"Moved into the worktree {made.name}", f"{self.cwd}")
+        return said
+
+    async def exit_worktree(self, action: str = "keep", discard: bool = False) -> str:
+        """Go back to the folder the session left. Returns what happened, in words."""
+        worktree = self.worktree
+        if worktree is None:
+            raise worktree_mod.WorktreeError("this session is not in a worktree")
+        if not self.meta.origin:
+            raise worktree_mod.WorktreeError(
+                f"this session was started in the worktree {worktree.name}: it is kept or "
+                "removed when the session ends"
+            )
+        action = action.strip().lower() or "keep"
+        if action not in ("keep", "remove"):
+            raise worktree_mod.WorktreeError('action is "keep" or "remove"')
+        held = worktree_mod.state(worktree)
+        if action == "remove":
+            if not held.clean and not discard:
+                raise worktree_mod.HoldsWorkError(f"{worktree.name} has {held.describe()}")
+            try:
+                running = [job for job in self.backend.list_background() if job.running]
+            except Exception:
+                running = []
+            if running:
+                raise worktree_mod.WorktreeError(
+                    f"{_many(len(running), 'command')} still running in the background "
+                    "would lose the folder under them: stop them first"
+                )
+        origin = Path(self.meta.origin)
+        if not origin.is_dir():
+            origin = worktree.repo
+        self.meta.origin = ""
+        await self._relocate(origin)
+        if action == "keep":
+            said = (
+                f"The worktree {worktree.name} is kept at {worktree.path}, on branch "
+                f"{worktree.branch or '(none)'}: {held.describe()}."
+            )
+        elif worktree_mod.open_sessions(worktree.path):
+            said = f"The worktree {worktree.name} is kept: another session is open in it."
+        else:
+            said = worktree_mod.remove(origin, worktree.name, force=discard)
+        await self._tell("info", f"Back in {origin}", said)
+        return f"Back in {origin}: every path and every command is there from here on. {said}"
+
+    def _isolated_make(self) -> background.Isolated:
+        """A git worktree for one subagent, and the tools that work in it.
+
+        The file and command tools are made again for that folder, behind a
+        gate that follows the session's: the same person is asked, in the
+        same mode, and paths are weighed from the worktree. Tools that do not
+        depend on the folder (the web, the docs, MCP servers) are the session's.
+        """
+        made = worktree_mod.create(self.cwd, f"agent-{uuid.uuid4().hex[:6]}")
+        backend = Workspace(made.path, env=self.settings.env)
+        backend.box = self.shellbox
+        gate = self.gate.follower(
+            made.path, rules_from_settings(self.settings.permissions, made.path, [])
+        )
+        harness = build_harness(
+            backend,
+            tools=self._harness_names,
+            wrap=_harness_wrap(gate, self.shellbox),
+            config=HarnessConfig(
+                on_change=gate.on_change,
+                environment="local",
+                vision=bool(self._model_info and self._model_info.vision),
+                result_store=self.store.results(),
+            ),
+        )
+        gate.harness = harness
+        tools = [*harness.tools, background.make_wait_shell(backend)]
+        tools_mod.make_portable(tools)
+        own = {tool.name for tool in tools}
+        tools.extend(
+            tool
+            for tool in self._subagent_pool
+            if tool.name not in own and tool.name not in FOLDER_BOUND
+        )
+        place = background.Isolated(
+            name=made.name,
+            path=made.path,
+            branch=made.branch,
+            repo=made.repo,
+            tools=tools,
+            backend=backend,
+        )
+        self._isolated.append(place)
+        return place
+
+    def _isolated_end(self, place: background.Isolated) -> str:
+        """A subagent that had a worktree ended: what the agent is told about it."""
+        worktree = worktree_mod.Worktree(place.name, place.path, place.branch, place.repo)
+        try:
+            held = worktree_mod.state(worktree)
+            if held.clean:
+                worktree_mod.remove(place.repo, place.name)
+                return prompt_mod.ISOLATED_CLEAN
+        except worktree_mod.WorktreeError as exc:
+            return prompt_mod.ISOLATED_UNREAD.format(path=place.path, why=exc)
+        return prompt_mod.ISOLATED_LEFT.format(
+            path=place.path, branch=place.branch, held=held.describe()
+        )
+
+    def _isolated_again(self, place: background.Isolated) -> None:
+        """The subagent is continued: its worktree is made again when it is gone."""
+        if not place.path.is_dir():
+            worktree_mod.create(place.repo, place.name)
+
+    async def _relocate(self, target: Path) -> None:
+        """Work in ``target`` from here on, in the middle of a turn or between two."""
+        target = target.resolve()
+        self.cwd = target
+        self.meta.cwd = str(target)
+        self.backend.move(target)
+        self.gate.move(target, rules_from_settings(self.settings.permissions, target, []))
+        self._files = FileIndex(target)
+        self.worktree = worktree_mod.describe(target) if git_root(target) is not None else None
+        self.store.save_meta(self.meta)
+        self._moved = True
+        await self.host.moved(str(target))
+
+    async def _resettle(self) -> None:
+        """The session moved: read the new folder's settings and build the agent for it."""
+        self._moved = False
+        self.settings = load_settings(self.cwd)
+        self.problems = list(self.settings.problems)
+        if self.servers is not None:
+            # A language server answers for the folder it was started in.
+            with contextlib.suppress(Exception):
+                await self.servers.close()
+            self.servers = None
+        self._servers_found = False
+        self._build()
+        await self.host.commands(self.command_infos())
+
+    async def _worktree_turn(self, arguments: str) -> TurnResult:
+        """``/worktree``: where the session is; ``enter`` and ``exit`` move it."""
+        words = arguments.split()
+        verb = words[0].lower() if words else ""
+        try:
+            if verb == "enter":
+                await self.enter_worktree(words[1] if len(words) > 1 else "")
+            elif verb in ("exit", "leave"):
+                how = words[1].lower() if len(words) > 1 else "keep"
+                if how not in ("keep", "remove", "discard"):
+                    raise worktree_mod.WorktreeError("/worktree exit takes keep, remove or discard")
+                await self.exit_worktree(
+                    "keep" if how == "keep" else "remove", discard=how == "discard"
+                )
+            elif verb:
+                raise worktree_mod.WorktreeError(
+                    "/worktree takes enter [name] or exit [keep | remove | discard]"
+                )
+            else:
+                await self._worktree_shown()
+        except worktree_mod.WorktreeError as exc:
+            text = str(exc)
+            if isinstance(exc, worktree_mod.HoldsWorkError):
+                text += (
+                    ". /worktree exit keeps it; /worktree exit discard removes it with that work"
+                )
+            await self.host.notice("warning", "Worktree", text[:1].upper() + text[1:] + ".")
+        if self._moved:
+            await self._resettle()
+        return TurnResult(stop_reason="end_turn")
+
+    async def _worktree_shown(self) -> None:
+        worktree = self.worktree
+        if worktree is None:
+            try:
+                others = [found.name for found, _ in worktree_mod.listing(self.cwd)]
+            except worktree_mod.WorktreeError:
+                others = []
+            known = f" Worktrees of this repository: {', '.join(others)}." if others else ""
+            await self.host.notice(
+                "info",
+                "This session is in the main checkout",
+                f"/worktree enter [name] moves it into a worktree of its own.{known}",
+            )
+            return
+        try:
+            held = worktree_mod.state(worktree).describe()
+        except worktree_mod.WorktreeError:
+            held = "its state cannot be read"
+        back = (
+            f"/worktree exit goes back to {self.meta.origin}; add remove to delete the worktree."
+            if self.meta.origin
+            else "The session was started in it: it is kept or removed when the session ends."
+        )
+        await self.host.notice(
+            "info",
+            f"In the worktree {worktree.name}",
+            f"{worktree.path}, branch {worktree.branch or '(none)'}: {held}. {back}",
+        )
+
+    def _leave_worktree(self) -> list[str]:
+        """The session is ending in a worktree it moved into: what becomes of it.
+
+        One nothing was changed in is removed and the session is back where it
+        was. One that holds work is kept, and the session opens in it again.
+        """
+        worktree = self.worktree
+        if worktree is None or not self.meta.origin or not worktree.ours:
+            return []
+        try:
+            if worktree_mod.open_sessions(worktree.path) or not worktree_mod.state(worktree).clean:
+                held = worktree_mod.state(worktree).describe()
+                branch = f"branch {worktree.branch}" if worktree.branch else "no branch"
+                return [
+                    f"Worktree {worktree.name} is kept: {worktree.path}",
+                    f"  {branch}: {held}",
+                    f"  Go back to it:  locus-code --resume {self.id}",
+                    f"  Remove it:      locus-code worktree remove {worktree.name}",
+                ]
+            origin = self.meta.origin
+            self.meta.cwd, self.meta.origin = origin, ""
+            self.store.save_meta(self.meta)
+            worktree_mod.remove(Path(origin), worktree.name)
+        except (worktree_mod.WorktreeError, OSError) as exc:
+            return [f"Worktree {worktree.name} is kept at {worktree.path} ({exc})."]
+        return [f"Worktree {worktree.name} removed: nothing was changed in it."]
 
     # ------------------------------------------------------------ loops --
 
@@ -2322,6 +3855,9 @@ class Session:
         words = arguments.split()
         if words and words[0] == "stop":
             return await self._tasks_stop(words[1] if len(words) > 1 else "")
+        if words and words[0] == "tell":
+            name = words[1] if len(words) > 1 else ""
+            return await self._tasks_tell(name, arguments.partition(name)[2] if name else "")
         jobs = [job.line() for job in self.jobs.all()]
         try:
             shells = [status.describe() for status in self.backend.list_background()]
@@ -2334,6 +3870,20 @@ class Session:
             f"Background: {count} running",
             listed or "Nothing has been started in the background.",
         )
+        return TurnResult(stop_reason="end_turn")
+
+    async def _tasks_tell(self, name: str, message: str) -> TurnResult:
+        """``/tasks tell <id> <message>``: the person's word to a background agent."""
+        job = self.jobs.find(name) if name else None
+        if job is None or not message.strip():
+            known = ", ".join(j.id for j in self.jobs.all()) or "none has been started"
+            await self.host.notice(
+                "info", "Usage: /tasks tell <id> <message>", f"Background agents: {known}."
+            )
+            return TurnResult(stop_reason="end_turn")
+        said = self.jobs.send(job, message)
+        severity = "warning" if said.startswith(("Nothing", "refused")) else "info"
+        await self.host.notice(severity, said, "")  # type: ignore[arg-type]
         return TurnResult(stop_reason="end_turn")
 
     async def _tasks_stop(self, name: str) -> TurnResult:
@@ -2379,6 +3929,7 @@ class Session:
                 "Started": self.meta.created_at,
                 "Exported": now_iso(),
             },
+            produced=ledger_mod.shown(self.ledger.produced, lambda path: _relative(path, self.cwd)),
         )
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -2578,8 +4129,9 @@ class Session:
         self.backend = Workspace(self.cwd, env=self.settings.env)
         self._build()
         await self._connect()
-        if self.settings.default_mode != self.meta.mode and self.meta.turns == 0:
-            await self.set_mode(self.settings.default_mode)
+        wanted_mode = self.settings.default_mode
+        if wanted_mode in MODE_IDS and wanted_mode != self.meta.mode and self.meta.turns == 0:
+            await self.set_mode(wanted_mode)
         detail = ("Now in force: " + "; ".join(withheld) + ".") if withheld else ""
         wanted = self.settings.model
         if wanted and wanted != self.meta.model:
@@ -2598,11 +4150,17 @@ class Session:
         await self.host.commands(self.command_infos())
         return TurnResult(stop_reason="end_turn")
 
-    async def close(self) -> None:
-        """Stop what is running and release the workspace."""
+    async def close(self) -> list[str]:
+        """Stop what is running and release the workspace.
+
+        Returns what the person has to be told as the session ends: lines for
+        the terminal, after the interface is gone.
+        """
         self.cancel()
         if self._watcher is not None:
             self._watcher.cancel()
+        for asking in list(self._asked.values()):
+            asking.cancel()
         await self.waker.close()
         await self.jobs.close()
         if self.servers is not None:
@@ -2614,8 +4172,17 @@ class Session:
         self._mcp_clients = []
         if self.browser is not None:
             await self.browser.close()
+        self.shellbox.close()
         with contextlib.suppress(Exception):
             self.backend._stop()
+        for place in self._isolated:
+            with contextlib.suppress(Exception):
+                place.backend._stop()
+        try:
+            return self._leave_worktree()
+        except Exception:
+            log.debug("the worktree was not looked at", exc_info=True)
+            return []
 
 
 # ------------------------------------------------------------------ helpers --

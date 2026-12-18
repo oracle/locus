@@ -112,6 +112,12 @@ class HeadlessHost(NullHost):
 NO_OUTPUT = "the agent ended without an answer that matches the schema"
 
 
+def _effort_of(session: Session) -> dict[str, str]:
+    """How hard the model thinks, as a key for an event; empty on a model without the setting."""
+    shown = session.effort_shown()
+    return {"effort": shown} if shown else {}
+
+
 def result_object(session: Session, result: TurnResult) -> dict[str, Any]:
     return {
         "type": "result",
@@ -121,6 +127,8 @@ def result_object(session: Session, result: TurnResult) -> dict[str, Any]:
         "error": result.error,
         "sessionId": session.id,
         "model": session.model,
+        # Present only on a model that has the setting: the level it ran at.
+        **_effort_of(session),
         "usage": {
             "inputTokens": result.tokens.input,
             "outputTokens": result.tokens.output,
@@ -129,6 +137,9 @@ def result_object(session: Session, result: TurnResult) -> dict[str, Any]:
         "costUsd": session.spent,
         # Present only when the run was given a schema: the answer as a value.
         **({"structuredOutput": result.output} if session.output is not None else {}),
+        # Present only when the run recorded some: files to take away, the
+        # findings of a review, the sources of a piece of research.
+        **({"produced": produced} if (produced := session.ledger.as_dict()) else {}),
         # Present only when a goal was checked: whether it was met, and why.
         **(
             {"goal": {"met": result.goal_met, "reason": result.goal_reason}}
@@ -151,6 +162,7 @@ async def run_headless(
     schema: dict[str, Any] | None = None,
     out: TextIO | None = None,
     err: TextIO | None = None,
+    effort: str | None = None,
 ) -> int:
     """Run one prompt to the end. Returns the process exit code.
 
@@ -176,11 +188,11 @@ async def run_headless(
                 store = SessionStore(cwd.resolve(), saved[0].session_id)
         if store is not None:
             session = await Session.open(
-                store=store, host=host, model=model, mode=mode, output_schema=schema
+                store=store, host=host, model=model, mode=mode, output_schema=schema, effort=effort
             )
         else:
             session = await Session.create(
-                cwd=cwd, host=host, model=model, mode=mode, output_schema=schema
+                cwd=cwd, host=host, model=model, mode=mode, output_schema=schema, effort=effort
             )
     except models.ModelError as exc:
         err.write(f"locus-code: {exc}\n")
@@ -200,13 +212,23 @@ async def run_headless(
             loop.add_signal_handler(signum, on_interrupt)
 
     host._emit(
-        type="init", sessionId=session.id, model=session.model, mode=session.mode, cwd=str(cwd)
+        type="init",
+        sessionId=session.id,
+        model=session.model,
+        mode=session.mode,
+        cwd=str(cwd),
+        **_effort_of(session),
     )
     await session.tell_opening()
+    said: list[str] = []
     try:
         result = await session.prompt([{"type": "text", "text": prompt}])
     finally:
-        await session.close()
+        said = await session.close()
+    # A worktree the run moved into: a quiet run says only that one is left.
+    for line in said:
+        if not quiet or "is kept" in line or line.startswith("  "):
+            print(line, file=sys.stderr)
 
     if (
         schema is not None

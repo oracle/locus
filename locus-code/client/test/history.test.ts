@@ -7,7 +7,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { debugLogPath, historyPath, productHome } from "../src/engine";
-import { fileHistory, HISTORY_LIMIT, historyNext, historyPrevious, memoryHistory, NO_HISTORY } from "../src/input/history";
+import {
+  fileHistory,
+  HISTORY_LIMIT,
+  historyNext,
+  historyPrevious,
+  memoryHistory,
+  NO_HISTORY,
+} from "../src/input/history";
 
 describe("history cursor", () => {
   const entries = ["first", "second", "third"];
@@ -60,7 +67,10 @@ describe("fileHistory", () => {
     one.add("fix the test");
     two.add("other project");
     one.add("multi\nline prompt");
-    expect(fileHistory(path, "/work/one").entries()).toEqual(["fix the test", "multi\nline prompt"]);
+    expect(fileHistory(path, "/work/one").entries()).toEqual([
+      "fix the test",
+      "multi\nline prompt",
+    ]);
     expect(fileHistory(path, "/work/two").entries()).toEqual(["other project"]);
     const lines = readFileSync(path, "utf8").trim().split("\n");
     expect(lines).toHaveLength(3);
@@ -69,7 +79,9 @@ describe("fileHistory", () => {
 
   it("returns the newest 500 of a project", () => {
     const path = join(dir, "history.jsonl");
-    const lines = Array.from({ length: HISTORY_LIMIT + 50 }, (_, i) => JSON.stringify({ project: "/p", text: `prompt ${i}`, ts: i }));
+    const lines = Array.from({ length: HISTORY_LIMIT + 50 }, (_, i) =>
+      JSON.stringify({ project: "/p", text: `prompt ${i}`, ts: i }),
+    );
     writeFileSync(path, `${lines.join("\n")}\n`);
     const entries = fileHistory(path, "/p").entries();
     expect(entries).toHaveLength(HISTORY_LIMIT);
@@ -83,7 +95,9 @@ describe("fileHistory", () => {
     writeFileSync(path, `not json\n{"project":"/p","text":"ok","ts":1}\n{"project":"/p"}\n[1,2]\n`);
     expect(fileHistory(path, "/p").entries()).toEqual(["ok"]);
     // A directory that cannot be created never throws.
-    expect(() => fileHistory("/dev/null/nope/history.jsonl", "/p").add("x")).not.toThrow();
+    expect(() => {
+      fileHistory("/dev/null/nope/history.jsonl", "/p").add("x");
+    }).not.toThrow();
   });
 });
 
@@ -92,7 +106,9 @@ describe("where the product keeps its files", () => {
     expect(productHome({})).toMatch(/\.locus$/);
     expect(productHome({ LOCUS_CODE_HOME: "" })).toMatch(/\.locus$/);
     expect(productHome({ LOCUS_CODE_HOME: "/tmp/elsewhere" })).toBe("/tmp/elsewhere");
-    expect(debugLogPath(42, { LOCUS_CODE_HOME: "/tmp/elsewhere" })).toBe("/tmp/elsewhere/logs/client-42.log");
+    expect(debugLogPath(42, { LOCUS_CODE_HOME: "/tmp/elsewhere" })).toBe(
+      "/tmp/elsewhere/logs/client-42.log",
+    );
     expect(debugLogPath(42, {})).toMatch(/\.locus\/logs\/client-42\.log$/);
     expect(historyPath({ LOCUS_CODE_HOME: "/tmp/elsewhere" })).toBe("/tmp/elsewhere/history.jsonl");
   });

@@ -108,6 +108,8 @@ class WebSearch:
     def _build(self) -> Any:
         if self._model is None:
             name = models.validate(self.name)
+            if not models.allowed(name, self._settings):
+                raise models.ModelError(models.not_allowed(name, self._settings))
             kwargs = models.provider_kwargs(name, self._settings)
             if models.kind_of(name) == "oci":
                 # The search tool exists on the responses endpoint only, and a

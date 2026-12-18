@@ -9,7 +9,8 @@ import { lineText, lineWidth, type Line } from "../src/render/text";
 
 const text = (lines: Line[]): string => lines.map(lineText).join("\n");
 const styleOf = (lines: Line[], needle: string) => {
-  for (const ln of lines) for (const segment of ln) if (segment.text.includes(needle)) return segment.style ?? {};
+  for (const ln of lines)
+    for (const segment of ln) if (segment.text.includes(needle)) return segment.style ?? {};
   throw new Error(`no segment contains ${needle}`);
 };
 
@@ -60,9 +61,13 @@ describe("renderMarkdown", () => {
   });
 
   it("writes links as text (url)", () => {
-    expect(text(renderMarkdown("See [the docs](https://example.com/docs).", 80))).toBe("See the docs (https://example.com/docs).");
+    expect(text(renderMarkdown("See [the docs](https://example.com/docs).", 80))).toBe(
+      "See the docs (https://example.com/docs).",
+    );
     // A bare URL is not repeated.
-    expect(text(renderMarkdown("Go to https://example.com now", 80))).toBe("Go to https://example.com now");
+    expect(text(renderMarkdown("Go to https://example.com now", 80))).toBe(
+      "Go to https://example.com now",
+    );
   });
 
   it("joins soft line breaks and keeps hard ones", () => {
@@ -81,7 +86,9 @@ describe("renderMarkdown", () => {
   });
 
   it("indents the continuation of a wrapped list item", () => {
-    const lines = renderMarkdown("- alpha beta gamma delta epsilon zeta eta theta", 20).map(lineText);
+    const lines = renderMarkdown("- alpha beta gamma delta epsilon zeta eta theta", 20).map(
+      lineText,
+    );
     expect(lines.length).toBeGreaterThan(1);
     expect(lines[0]!.startsWith("• ")).toBe(true);
     for (const ln of lines.slice(1)) expect(ln.startsWith("  ")).toBe(true);
@@ -96,12 +103,22 @@ describe("renderMarkdown", () => {
   });
 
   it("draws tables with aligned columns", () => {
-    const lines = renderMarkdown("| a | bb |\n|---|---:|\n| 1 | 2 |\n| 333 | 4 |", 60).map(lineText);
-    expect(lines).toEqual(["┌─────┬────┐", "│ a   │ bb │", "├─────┼────┤", "│ 1   │  2 │", "│ 333 │  4 │", "└─────┴────┘"]);
+    const lines = renderMarkdown("| a | bb |\n|---|---:|\n| 1 | 2 |\n| 333 | 4 |", 60).map(
+      lineText,
+    );
+    expect(lines).toEqual([
+      "┌─────┬────┐",
+      "│ a   │ bb │",
+      "├─────┼────┤",
+      "│ 1   │  2 │",
+      "│ 333 │  4 │",
+      "└─────┴────┘",
+    ]);
   });
 
   it("fits a wide table into a narrow terminal", () => {
-    const table = "| Name | Description |\n|---|---|\n| alpha | a description that is far too long for the terminal |\n| b | short |";
+    const table =
+      "| Name | Description |\n|---|---|\n| alpha | a description that is far too long for the terminal |\n| b | short |";
     for (const width of [20, 30, 44, 60]) {
       const lines = renderMarkdown(table, width);
       for (const ln of lines) expect(lineWidth(ln)).toBeLessThanOrEqual(width);
@@ -135,11 +152,28 @@ describe("renderMarkdown", () => {
   });
 
   it("does not throw on malformed Markdown", () => {
-    const broken = ["**unclosed", "`unclosed", "[link](", "| a | b\n|--", "```", "```js\nopen", "> ", "- ", "1.", "#", "* * *", "\\", "<", "![img](x)", "|||\n|-|-|\n|"];
+    const broken = [
+      "**unclosed",
+      "`unclosed",
+      "[link](",
+      "| a | b\n|--",
+      "```",
+      "```js\nopen",
+      "> ",
+      "- ",
+      "1.",
+      "#",
+      "* * *",
+      "\\",
+      "<",
+      "![img](x)",
+      "|||\n|-|-|\n|",
+    ];
     for (const source of broken) {
       for (const width of [10, 40]) {
         expect(() => renderMarkdown(source, width)).not.toThrow();
-        for (const ln of renderMarkdown(source, width)) expect(lineWidth(ln)).toBeLessThanOrEqual(width);
+        for (const ln of renderMarkdown(source, width))
+          expect(lineWidth(ln)).toBeLessThanOrEqual(width);
       }
     }
   });
@@ -171,7 +205,8 @@ describe("streaming Markdown", () => {
     const { state, partsSeen } = stream(SAMPLE, 5);
     expect(state.parts.length).toBeGreaterThan(5);
     // Parts only ever grow.
-    for (let i = 1; i < partsSeen.length; i += 1) expect(partsSeen[i]!).toBeGreaterThanOrEqual(partsSeen[i - 1]!);
+    for (let i = 1; i < partsSeen.length; i += 1)
+      expect(partsSeen[i]!).toBeGreaterThanOrEqual(partsSeen[i - 1]!);
   });
 
   it("renders every intermediate state within the width", () => {
@@ -179,7 +214,8 @@ describe("streaming Markdown", () => {
       let state = EMPTY_STREAM;
       for (let i = 0; i < SAMPLE.length; i += 3) {
         state = feedStream(state, SAMPLE.slice(i, i + 3));
-        for (const ln of renderStream(state, width)) expect(lineWidth(ln)).toBeLessThanOrEqual(width);
+        for (const ln of renderStream(state, width))
+          expect(lineWidth(ln)).toBeLessThanOrEqual(width);
       }
     }
   });
@@ -191,7 +227,9 @@ describe("streaming Markdown", () => {
     expect(state.tail).toBe("const b");
     state = feedStream(state, " = 2;\n```\n\nAfter");
     expect(state.fence).toBeNull();
-    expect(text(renderStream(finishStream(state), 40))).toBe("Intro\n\n  js\n  const a = 1;\n  const b = 2;\n\nAfter");
+    expect(text(renderStream(finishStream(state), 40))).toBe(
+      "Intro\n\n  js\n  const a = 1;\n  const b = 2;\n\nAfter",
+    );
   });
 
   it("holds back a code fence whose first line is still arriving", () => {

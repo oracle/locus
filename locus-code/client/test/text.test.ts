@@ -82,7 +82,11 @@ describe("truncate", () => {
 
 describe("wrap", () => {
   it("wraps at word boundaries", () => {
-    expect(texts(wrapText("the quick brown fox jumps", 10))).toEqual(["the quick", "brown fox", "jumps"]);
+    expect(texts(wrapText("the quick brown fox jumps", 10))).toEqual([
+      "the quick",
+      "brown fox",
+      "jumps",
+    ]);
   });
 
   it("breaks a word longer than the width", () => {
@@ -95,7 +99,10 @@ describe("wrap", () => {
   });
 
   it("keeps styles across a wrap", () => {
-    const rows = wrapLine([{ text: "plain " }, { text: "bold words here", style: { bold: true } }], 12);
+    const rows = wrapLine(
+      [{ text: "plain " }, { text: "bold words here", style: { bold: true } }],
+      12,
+    );
     expect(texts(rows)).toEqual(["plain bold", "words here"]);
     expect(rows[1]![0]!.style).toEqual({ bold: true });
   });
@@ -110,8 +117,10 @@ describe("wrap", () => {
     ];
     for (const sample of samples) {
       for (let width = 2; width <= 60; width += 1) {
-        for (const row of wrapText(sample, width)) expect(lineWidth(row)).toBeLessThanOrEqual(width);
-        for (const row of hardWrapLine([{ text: sample }], width)) expect(lineWidth(row)).toBeLessThanOrEqual(width);
+        for (const row of wrapText(sample, width))
+          expect(lineWidth(row)).toBeLessThanOrEqual(width);
+        for (const row of hardWrapLine([{ text: sample }], width))
+          expect(lineWidth(row)).toBeLessThanOrEqual(width);
       }
     }
   });

@@ -157,6 +157,29 @@ class Memory:
         return "\n".join(shown)
 
 
+def keep(memory: Memory, title: str, about: str, note: str, scope: str) -> Note | str:
+    """Save a note under the rules every note is saved under. The note, or why not."""
+    name, line, body = _one_line(title, TITLE_CHARS), _one_line(about, ABOUT_CHARS), note
+    if not name or not isinstance(body, str) or not body.strip():
+        return "a note needs a title and something to say."
+    if scope not in SCOPES:
+        return f'scope is "project" or "user", not {scope!r}.'
+    if len(body) > NOTE_CHARS:
+        return (
+            f"the note is {len(body):,} characters and the most is {NOTE_CHARS:,}. "
+            "Keep what a later session needs, or split it by subject."
+        )
+    if _CREDENTIAL.search(body) or _CREDENTIAL.search(line) or _CREDENTIAL.search(name):
+        return (
+            "this reads like a credential, and a note is a plain file. Nothing was "
+            "saved. Note where the credential is kept instead, not the credential."
+        )
+    try:
+        return memory.save(name, line or _one_line(body, ABOUT_CHARS), body.strip(), scope)
+    except OSError as exc:
+        return f"the note could not be saved: {exc}"
+
+
 def make_tools(memory: Memory) -> list[Tool]:
     """``remember``, ``recall`` and ``forget``, bound to ``memory``."""
 
@@ -172,25 +195,9 @@ def make_tools(memory: Memory) -> list[Tool]:
             scope: "project" for this project. "user" for the person and how
                 they like to work: it comes along to every project.
         """
-        name, line, body = _one_line(title, TITLE_CHARS), _one_line(about, ABOUT_CHARS), note
-        if not name or not isinstance(body, str) or not body.strip():
-            return "Error: a note needs a title and something to say."
-        if scope not in SCOPES:
-            return f'Error: scope is "project" or "user", not {scope!r}.'
-        if len(body) > NOTE_CHARS:
-            return (
-                f"Error: the note is {len(body):,} characters and the most is {NOTE_CHARS:,}. "
-                "Keep what a later session needs, or split it by subject."
-            )
-        if _CREDENTIAL.search(body) or _CREDENTIAL.search(line):
-            return (
-                "Error: this reads like a credential, and a note is a plain file. Nothing was "
-                "saved. Note where the credential is kept instead, not the credential."
-            )
-        try:
-            saved = memory.save(name, line or _one_line(body, ABOUT_CHARS), body.strip(), scope)
-        except OSError as exc:
-            return f"Error: the note could not be saved: {exc}"
+        saved = keep(memory, title, about, note, scope)
+        if isinstance(saved, str):
+            return f"Error: {saved}"
         return (
             f'Saved "{saved.title}" ({scope}) in {saved.path}. '
             "It is listed at the start of later sessions."

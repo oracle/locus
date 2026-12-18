@@ -6,57 +6,180 @@ import { describe, expect, it } from "vitest";
 import { Controller } from "../src/app/controller";
 import { editorFromText, insertImage, insertText, EMPTY_EDITOR } from "../src/input/buffer";
 import { memoryHistory } from "../src/input/history";
-import { dedent, renderBlock, type RenderContext } from "../src/render/items";
 import { lineText, lineWidth, type Line } from "../src/render/text";
-import { initialState, reduce, type Action } from "../src/state/reducer";
+import type { Action } from "../src/state/actions";
+import { initialState, reduce } from "../src/state/reducer";
 import { partition } from "../src/state/selectors";
 import type { AppState, PermissionRequest, QuestionRequest } from "../src/state/types";
-import { Interaction, newPermissionUi, newQuestionUi, type UiState } from "../src/ui/interaction";
-import { composerView, permissionView, questionView, renderLive, statusRow, windowRows, workingLine, type FrameContext } from "../src/ui/views";
+import { composerView } from "../src/ui/composerView";
+import { Interaction } from "../src/ui/interaction";
+import type { RenderContext } from "../src/ui/itemParts";
+import { renderBlock } from "../src/ui/items";
+import { permissionView } from "../src/ui/permissionView";
+import { questionView } from "../src/ui/questionView";
+import { newPermissionUi, newQuestionUi, type UiState } from "../src/ui/state";
+import { statusRow, workingLine } from "../src/ui/statusView";
+import { dedent } from "../src/ui/toolItems";
+import { renderLive } from "../src/ui/views";
+import { windowRows, type FrameContext } from "../src/ui/widgets";
 
 const LONG = "a-very-long-token-without-any-space-".repeat(8);
 
 function ctx(width: number, rows = 40, extra: Partial<FrameContext> = {}): FrameContext {
-  return { width, rows, detail: false, color: false, tint: false, background: "dark", home: "/home/dev", frame: 3, now: 60_000, awaiting: new Set(), ...extra };
+  return {
+    width,
+    rows,
+    detail: false,
+    color: false,
+    tint: false,
+    background: "dark",
+    home: "/home/dev",
+    frame: 3,
+    now: 60_000,
+    awaiting: new Set(),
+    ...extra,
+  };
 }
 
 function run(state: AppState, ...actions: Action[]): AppState {
   return actions.reduce(reduce, state);
 }
 
-const update = (payload: Record<string, unknown>): Action => ({ type: "session_update", update: payload, now: 2000 });
+const update = (payload: Record<string, unknown>): Action => ({
+  type: "session_update",
+  update: payload,
+  now: 2000,
+});
 
 function baseState(): AppState {
-  return run(initialState({ cwd: "/home/dev/a/rather/deep/project/directory/name", clientVersion: "0.1.0" }), {
-    type: "session_opened",
-    sessionId: "s1",
-    modes: { currentModeId: "accept-edits", availableModes: [{ id: "default", name: "Ask before changes" }, { id: "accept-edits", name: "Accept edits" }] },
-    configOptions: [{ id: "model", category: "model", currentValue: "oci:openai.gpt-4.1", options: [{ value: "oci:openai.gpt-4.1", name: "GPT-4.1" }] }],
-    meta: { contextUsed: 52_000, contextSize: 128_000, costUsd: 1.2345 },
-    resumed: false,
-    now: 1000,
-  });
+  return run(
+    initialState({ cwd: "/home/dev/a/rather/deep/project/directory/name", clientVersion: "0.1.0" }),
+    {
+      type: "session_opened",
+      sessionId: "s1",
+      modes: {
+        currentModeId: "accept-edits",
+        availableModes: [
+          { id: "default", name: "Ask before changes" },
+          { id: "accept-edits", name: "Accept edits" },
+        ],
+      },
+      configOptions: [
+        {
+          id: "model",
+          category: "model",
+          currentValue: "oci:openai.gpt-4.1",
+          options: [{ value: "oci:openai.gpt-4.1", name: "GPT-4.1" }],
+        },
+      ],
+      meta: { contextUsed: 52_000, contextSize: 128_000, costUsd: 1.2345 },
+      resumed: false,
+      now: 1000,
+    },
+  );
 }
 
 /** A transcript with one of everything, some of it very wide. */
 function busyState(): AppState {
-  const diff = { type: "diff", path: "/home/dev/a/rather/deep/project/directory/name/src/module/file.py", oldText: `x = 1\n${LONG}\n`, newText: `x = 2\n${LONG}!\ny = 3\n` };
+  const diff = {
+    type: "diff",
+    path: "/home/dev/a/rather/deep/project/directory/name/src/module/file.py",
+    oldText: `x = 1\n${LONG}\n`,
+    newText: `x = 2\n${LONG}!\ny = 3\n`,
+  };
   return run(
     baseState(),
-    { type: "prompt_started", text: `please look at ${LONG} and 日本語のテキストも含めて`, now: 1000 },
-    update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: `thinking about ${LONG}\nsecond line\nthird\nfourth\nfifth\nsixth` }, messageId: "t" }),
-    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `# Heading ${LONG}\n\n| a | b |\n|---|---|\n| ${LONG} | 2 |\n\n\`\`\`py\nprint("${LONG}")\n\`\`\`\n\nDone.\n\n` }, messageId: "m" }),
-    update({ sessionUpdate: "tool_call", toolCallId: "c1", title: `Bash(${LONG})`, kind: "execute", status: "pending", content: [{ type: "content", content: { type: "text", text: `${LONG}\n`.repeat(12) } }] }),
-    update({ sessionUpdate: "tool_call_update", toolCallId: "c1", status: "completed", _meta: { locus: { summary: `exit 0 · ${LONG}` } } }),
-    update({ sessionUpdate: "tool_call", toolCallId: "c2", title: "Edit(src/module/file.py)", kind: "edit", status: "pending", content: [diff] }),
-    update({ sessionUpdate: "tool_call_update", toolCallId: "c2", status: "completed", content: [diff], _meta: { locus: { summary: "+2 −1" } } }),
-    update({ sessionUpdate: "tool_call", toolCallId: "task", title: `Task(${LONG})`, kind: "other", status: "pending" }),
+    {
+      type: "prompt_started",
+      text: `please look at ${LONG} and 日本語のテキストも含めて`,
+      now: 1000,
+    },
+    update({
+      sessionUpdate: "agent_thought_chunk",
+      content: {
+        type: "text",
+        text: `thinking about ${LONG}\nsecond line\nthird\nfourth\nfifth\nsixth`,
+      },
+      messageId: "t",
+    }),
+    update({
+      sessionUpdate: "agent_message_chunk",
+      content: {
+        type: "text",
+        text: `# Heading ${LONG}\n\n| a | b |\n|---|---|\n| ${LONG} | 2 |\n\n\`\`\`py\nprint("${LONG}")\n\`\`\`\n\nDone.\n\n`,
+      },
+      messageId: "m",
+    }),
+    update({
+      sessionUpdate: "tool_call",
+      toolCallId: "c1",
+      title: `Bash(${LONG})`,
+      kind: "execute",
+      status: "pending",
+      content: [{ type: "content", content: { type: "text", text: `${LONG}\n`.repeat(12) } }],
+    }),
+    update({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "c1",
+      status: "completed",
+      _meta: { locus: { summary: `exit 0 · ${LONG}` } },
+    }),
+    update({
+      sessionUpdate: "tool_call",
+      toolCallId: "c2",
+      title: "Edit(src/module/file.py)",
+      kind: "edit",
+      status: "pending",
+      content: [diff],
+    }),
+    update({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "c2",
+      status: "completed",
+      content: [diff],
+      _meta: { locus: { summary: "+2 −1" } },
+    }),
+    update({
+      sessionUpdate: "tool_call",
+      toolCallId: "task",
+      title: `Task(${LONG})`,
+      kind: "other",
+      status: "pending",
+    }),
     update({ sessionUpdate: "tool_call_update", toolCallId: "task", status: "in_progress" }),
-    ...["k1", "k2", "k3", "k4", "k5"].map((id) => update({ sessionUpdate: "tool_call", toolCallId: id, title: `Read(${LONG}/${id})`, kind: "read", status: "in_progress", _meta: { locus: { parentToolCallId: "task" } } })),
-    update({ sessionUpdate: "plan", entries: [{ content: `step one ${LONG}`, status: "completed" }, { content: "step two", status: "in_progress" }, { content: "step three", status: "pending" }] }),
-    update({ sessionUpdate: "notice", severity: "warning", title: `Retrying ${LONG}`, description: `429 ${LONG}` }),
+    ...["k1", "k2", "k3", "k4", "k5"].map((id) =>
+      update({
+        sessionUpdate: "tool_call",
+        toolCallId: id,
+        title: `Read(${LONG}/${id})`,
+        kind: "read",
+        status: "in_progress",
+        _meta: { locus: { parentToolCallId: "task" } },
+      }),
+    ),
+    update({
+      sessionUpdate: "plan",
+      entries: [
+        { content: `step one ${LONG}`, status: "completed" },
+        { content: "step two", status: "in_progress" },
+        { content: "step three", status: "pending" },
+      ],
+    }),
+    update({
+      sessionUpdate: "notice",
+      severity: "warning",
+      title: `Retrying ${LONG}`,
+      description: `429 ${LONG}`,
+    }),
     { type: "add_error", message: `failed: ${LONG}`, detail: `${LONG}\ntrace` },
-    { type: "add_info", title: "Status", rows: [["Model", LONG], ["Directory", `/home/dev/${LONG}`]] },
+    {
+      type: "add_info",
+      title: "Status",
+      rows: [
+        ["Model", LONG],
+        ["Directory", `/home/dev/${LONG}`],
+      ],
+    },
     { type: "queue_push", text: `queued ${LONG}`, shell: false },
   );
 }
@@ -74,12 +197,27 @@ const permission: PermissionRequest = {
   kind: "edit",
   tool: "edit",
   rawInput: { path: "src/module/file.py" },
-  content: [{ type: "diff", path: "/home/dev/p/src/module/file.py", oldText: "a\n".repeat(80), newText: `b ${LONG}\n`.repeat(80) }],
+  content: [
+    {
+      type: "diff",
+      path: "/home/dev/p/src/module/file.py",
+      oldText: "a\n".repeat(80),
+      newText: `b ${LONG}\n`.repeat(80),
+    },
+  ],
   reason: "a permission rule asks for it",
   options: [
     { optionId: "allow_once", name: "Yes", kind: "allow_once" },
-    { optionId: "allow_always", name: `Yes, and don't ask again for ${LONG}`, kind: "allow_always" },
-    { optionId: "reject_once", name: "No, and tell the agent what to do instead", kind: "reject_once" },
+    {
+      optionId: "allow_always",
+      name: `Yes, and don't ask again for ${LONG}`,
+      kind: "allow_always",
+    },
+    {
+      optionId: "reject_once",
+      name: "No, and tell the agent what to do instead",
+      kind: "reject_once",
+    },
   ],
 };
 
@@ -87,13 +225,27 @@ const question: QuestionRequest = {
   id: "q1",
   toolCallId: "ask",
   questions: [
-    { question: `Which one, given ${LONG}?`, header: "Pick", multiSelect: true, options: [{ label: "first", description: LONG }, { label: LONG, description: "short" }] },
-    { question: "Second?", header: "Other", multiSelect: false, options: [{ label: "yes", description: "" }] },
+    {
+      question: `Which one, given ${LONG}?`,
+      header: "Pick",
+      multiSelect: true,
+      options: [
+        { label: "first", description: LONG },
+        { label: LONG, description: "short" },
+      ],
+    },
+    {
+      question: "Second?",
+      header: "Other",
+      multiSelect: false,
+      options: [{ label: "yes", description: "" }],
+    },
   ],
 };
 
 function expectFits(lines: Line[], width: number, label: string): void {
-  for (const ln of lines) expect(lineWidth(ln), `${label} at ${width}: ${lineText(ln)}`).toBeLessThanOrEqual(width);
+  for (const ln of lines)
+    expect(lineWidth(ln), `${label} at ${width}: ${lineText(ln)}`).toBeLessThanOrEqual(width);
 }
 
 describe("every line fits the terminal, from 60 to 200 columns", () => {
@@ -107,23 +259,79 @@ describe("every line fits the terminal, from 60 to 200 columns", () => {
       for (const detail of [false, true]) {
         for (const tint of [false, true]) {
           const context: RenderContext = ctx(width, 40, { detail, tint, color: tint });
-          for (const block of [...fixed, ...live]) expectFits(renderBlock(block, app, context), width, block.key);
+          for (const block of [...fixed, ...live])
+            expectFits(renderBlock(block, app, context), width, block.key);
         }
       }
     }
+  });
+
+  it("a notice with a listing keeps its lines, and a plain one stays on one row", () => {
+    const listing = `Artifacts\n  report.md  Migration report\n\nFindings (1 finding: 1 serious)\n  1. serious  src/calc.py:2\n     ${LONG}`;
+    const app = run(
+      baseState(),
+      update({
+        sessionUpdate: "notice",
+        severity: "info",
+        title: "Produced: 1 artifact, 1 finding: 1 serious",
+        description: listing,
+      }),
+      update({
+        sessionUpdate: "notice",
+        severity: "info",
+        title: "Memory: 2 notes",
+        description: "Build (project); Short answers (user).",
+      }),
+    );
+    const { fixed, live } = partition(app);
+    const rows = [...fixed, ...live]
+      .flatMap((block) => renderBlock(block, app, ctx(80)))
+      .map(lineText);
+    const at = rows.findIndex((row) => row.includes("Produced: 1 artifact"));
+    expect(rows[at]).not.toContain("Artifacts");
+    expect(rows[at + 1]).toBe("  Artifacts");
+    expect(rows[at + 2]).toBe("    report.md  Migration report");
+    expect(rows[at + 3]?.trim()).toBe("");
+    expect(rows[at + 4]).toBe("  Findings (1 finding: 1 serious)");
+    expect(rows[at + 5]).toBe("    1. serious  src/calc.py:2");
+    expect(
+      rows.some((row) => row.includes("Memory: 2 notes  Build (project); Short answers (user).")),
+    ).toBe(true);
+    for (const width of widths)
+      for (const block of [...fixed, ...live])
+        expectFits(renderBlock(block, app, ctx(width)), width, block.key);
   });
 
   it("the live frame with the composer, a menu, a long draft", () => {
     const app = busyState();
     for (const width of widths) {
       const { ui } = uiFor(app);
-      const withDraft: UiState = { ...ui, editor: editorFromText(`draft ${LONG} 日本語 ${"word ".repeat(60)}`) };
+      const withDraft: UiState = {
+        ...ui,
+        editor: editorFromText(`draft ${LONG} 日本語 ${"word ".repeat(60)}`),
+      };
       const withMenu: UiState = {
         ...ui,
         editor: editorFromText("/"),
-        menu: { kind: "slash", selected: 1, from: 0, to: 1, items: Array.from({ length: 12 }, (_, i) => ({ value: `cmd${i}`, label: `/cmd${i} [${LONG}]`, detail: LONG })) },
+        menu: {
+          kind: "slash",
+          selected: 1,
+          from: 0,
+          to: 1,
+          items: Array.from({ length: 12 }, (_, i) => ({
+            value: `cmd${i}`,
+            label: `/cmd${i} [${LONG}]`,
+            detail: LONG,
+          })),
+        },
       };
-      for (const state of [ui, withDraft, withMenu, { ...ui, shellMode: true }, { ...ui, hint: { text: `hint ${LONG}`, until: 99_999_999 } }]) {
+      for (const state of [
+        ui,
+        withDraft,
+        withMenu,
+        { ...ui, shellMode: true },
+        { ...ui, hint: { text: `hint ${LONG}`, until: 99_999_999 } },
+      ]) {
         const frame = renderLive(app, state, partition(app).live, ctx(width, 30));
         expectFits(frame.lines, width, "live");
         // The frame stays shorter than the screen and the cursor inside it.
@@ -140,7 +348,18 @@ describe("every line fits the terminal, from 60 to 200 columns", () => {
       for (const rows of [24, 40]) {
         const asking = run(busyState(), { type: "permission_requested", request: permission });
         const { ui } = uiFor(asking);
-        for (const state of [ui, { ...ui, permission: { id: "p1", selected: 2, feedback: insertText(EMPTY_EDITOR, `do this instead ${LONG}`), scroll: 0 } }]) {
+        for (const state of [
+          ui,
+          {
+            ...ui,
+            permission: {
+              id: "p1",
+              selected: 2,
+              feedback: insertText(EMPTY_EDITOR, `do this instead ${LONG}`),
+              scroll: 0,
+            },
+          },
+        ]) {
           const frame = renderLive(asking, state, [], ctx(width, rows));
           expectFits(frame.lines, width, "permission");
           expect(frame.lines.length).toBeLessThanOrEqual(rows - 1);
@@ -159,22 +378,45 @@ describe("every line fits the terminal, from 60 to 200 columns", () => {
 
 describe("tool rows", () => {
   const rowsFor = (...actions: Action[]): string[] => {
-    const app = run(baseState(), { type: "prompt_started", text: "go", now: 1000 }, ...actions, { type: "prompt_finished", stopReason: "end_turn", error: null, now: 3000 });
+    const app = run(baseState(), { type: "prompt_started", text: "go", now: 1000 }, ...actions, {
+      type: "prompt_finished",
+      stopReason: "end_turn",
+      error: null,
+      now: 3000,
+    });
     const { fixed } = partition(app);
     return fixed.flatMap((block) => renderBlock(block, app, ctx(80))).map(lineText);
   };
 
   it("drops the indentation numbered file content arrives with", () => {
-    expect(dedent(["     1\tdef add(a, b):".replace("\t", "  "), "     2      return a + b", "", "    10  x"])).toEqual([" 1  def add(a, b):", " 2      return a + b", "", "10  x"]);
+    expect(
+      dedent([
+        "     1\tdef add(a, b):".replace("\t", "  "),
+        "     2      return a + b",
+        "",
+        "    10  x",
+      ]),
+    ).toEqual([" 1  def add(a, b):", " 2      return a + b", "", "10  x"]);
     expect(dedent(["a", "  b"])).toEqual(["a", "  b"]);
     expect(dedent(["", "  "])).toEqual(["", "  "]);
     const rows = rowsFor(
-      update({ sessionUpdate: "tool_call", toolCallId: "r", title: "Read(src/calc.py)", kind: "read", status: "in_progress" }),
+      update({
+        sessionUpdate: "tool_call",
+        toolCallId: "r",
+        title: "Read(src/calc.py)",
+        kind: "read",
+        status: "in_progress",
+      }),
       update({
         sessionUpdate: "tool_call_update",
         toolCallId: "r",
         status: "completed",
-        content: [{ type: "content", content: { type: "text", text: "     1\tdef add(a, b):\n     2\t    return a + b" } }],
+        content: [
+          {
+            type: "content",
+            content: { type: "text", text: "     1\tdef add(a, b):\n     2\t    return a + b" },
+          },
+        ],
         _meta: { locus: { tool: "read", summary: "2 lines" } },
       }),
     );
@@ -184,14 +426,84 @@ describe("tool rows", () => {
     expect(rows.some((row) => /^ {5}2 +return a \+ b$/.test(row))).toBe(true);
   });
 
+  it("shows what a running command has printed under the running row", () => {
+    const started = update({
+      sessionUpdate: "tool_call",
+      toolCallId: "b",
+      title: "Bash(make test)",
+      kind: "execute",
+      status: "in_progress",
+      _meta: { locus: { tool: "bash" } },
+    });
+    const printed = (text: string): Action =>
+      update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "b",
+        status: "in_progress",
+        content: [{ type: "content", content: { type: "text", text } }],
+        _meta: { locus: { tool: "bash", live: true } },
+      });
+    // While the turn runs: what is still changing, as it is drawn.
+    const whileRunning = (...actions: Action[]): string[] => {
+      const app = run(baseState(), { type: "prompt_started", text: "go", now: 1000 }, ...actions);
+      const { fixed, live } = partition(app);
+      return [...fixed, ...live].flatMap((block) => renderBlock(block, app, ctx(80))).map(lineText);
+    };
+    expect(whileRunning(started)).toContain("  ⎿  Running…");
+
+    const first = whileRunning(started, printed("collected 3 items\n"));
+    expect(first).toContain("  ⎿  Running…");
+    expect(first).toContain("     collected 3 items");
+
+    // The end of a long output, as a terminal would show it.
+    const long = Array.from({ length: 9 }, (_, i) => `test_${i + 1} passed`).join("\n");
+    const more = whileRunning(started, printed("collected 3 items\n"), printed(long));
+    expect(more).not.toContain("     collected 3 items");
+    expect(more).not.toContain("     test_3 passed");
+    expect(more).toContain("     test_4 passed");
+    expect(more).toContain("     test_9 passed");
+    expect(more.some((row) => row.includes("… +3 lines"))).toBe(true);
+
+    const ended = rowsFor(
+      started,
+      printed(long),
+      update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "b",
+        status: "completed",
+        content: [{ type: "content", content: { type: "text", text: "9 passed" } }],
+        _meta: { locus: { tool: "bash", summary: "exit 0 · 2.0s" } },
+      }),
+    );
+    expect(ended).toContain("  ⎿  exit 0 · 2.0s");
+    expect(ended).toContain("     9 passed");
+    expect(ended).not.toContain("  ⎿  Running…");
+    expect(ended).not.toContain("     test_9 passed");
+  });
+
   it("renders a subagent's report as Markdown", () => {
     const rows = rowsFor(
-      update({ sessionUpdate: "tool_call", toolCallId: "t", title: "Task(List the workspace)", kind: "other", status: "in_progress", _meta: { locus: { tool: "task" } } }),
+      update({
+        sessionUpdate: "tool_call",
+        toolCallId: "t",
+        title: "Task(List the workspace)",
+        kind: "other",
+        status: "in_progress",
+        _meta: { locus: { tool: "task" } },
+      }),
       update({
         sessionUpdate: "tool_call_update",
         toolCallId: "t",
         status: "completed",
-        content: [{ type: "content", content: { type: "text", text: "`README.md` has **3** lines.\n\n```\n# Project\n```\n\n- one\n- two\n- three\n- four\n- five\n" } }],
+        content: [
+          {
+            type: "content",
+            content: {
+              type: "text",
+              text: "`README.md` has **3** lines.\n\n```\n# Project\n```\n\n- one\n- two\n- three\n- four\n- five\n",
+            },
+          },
+        ],
         _meta: { locus: { tool: "task", summary: "done · 5ms" } },
       }),
     );
@@ -203,12 +515,142 @@ describe("tool rows", () => {
   });
 });
 
+describe("a call titled in plain words", () => {
+  const rowsFor = (detail: boolean, ...actions: Action[]): string[] => {
+    const app = run(baseState(), { type: "prompt_started", text: "go", now: 1000 }, ...actions, {
+      type: "prompt_finished",
+      stopReason: "end_turn",
+      error: null,
+      now: 9000,
+    });
+    const { fixed } = partition(app);
+    return fixed.flatMap((block) => renderBlock(block, app, ctx(80, 40, { detail }))).map(lineText);
+  };
+  const bash = (rawInput: Record<string, unknown>, title: string): Action[] => [
+    update({
+      sessionUpdate: "tool_call",
+      toolCallId: "b",
+      title,
+      kind: "execute",
+      status: "in_progress",
+      rawInput,
+      _meta: { locus: { tool: "bash" } },
+    }),
+    update({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "b",
+      status: "completed",
+      content: [{ type: "content", content: { type: "text", text: "ok\n" } }],
+      _meta: { locus: { tool: "bash", summary: "exit 0" } },
+    }),
+  ];
+  const described = {
+    command: "python3 -c 'import glob'\nprint(1)",
+    description: "Check that every picture file opens",
+  };
+
+  it("keeps the command that ran in sight, under the description", () => {
+    const rows = rowsFor(false, ...bash(described, "Bash(Check that every picture file opens)"));
+    expect(rows).toContain("● Bash(Check that every picture file opens)");
+    expect(rows).toContain("  ⎿  $ python3 -c 'import glob' … +1 line");
+    expect(rows).toContain("     exit 0");
+  });
+
+  it("shows every line of the command in the detailed view", () => {
+    const rows = rowsFor(true, ...bash(described, "Bash(Check that every picture file opens)"));
+    expect(rows).toContain("  ⎿  $ python3 -c 'import glob'");
+    expect(rows).toContain("       print(1)");
+  });
+
+  it("adds no command row when the command is the title already", () => {
+    const rows = rowsFor(false, ...bash({ command: "npm test" }, "Bash(npm test)"));
+    expect(rows).toContain("● Bash(npm test)");
+    expect(rows.some((row) => row.includes("$ npm test"))).toBe(false);
+    const blank = rowsFor(
+      false,
+      ...bash({ command: "npm test", description: "  " }, "Bash(npm test)"),
+    );
+    expect(blank.some((row) => row.includes("$ npm test"))).toBe(false);
+  });
+
+  it("cuts a long command to the width of the terminal", () => {
+    const rows = rowsFor(
+      false,
+      ...bash(
+        { command: `echo ${LONG}`, description: "Print a long word" },
+        "Bash(Print a long word)",
+      ),
+    );
+    for (const row of rows) expect(row.length).toBeLessThanOrEqual(80);
+    expect(rows.some((row) => row.startsWith("  ⎿  $ echo a-very-long"))).toBe(true);
+  });
+});
+
+describe("a finished thought", () => {
+  const rowsFor = (detail: boolean, text: string, ended: number): string[] => {
+    const app = run(
+      baseState(),
+      { type: "prompt_started", text: "go", now: 1000 },
+      {
+        type: "session_update",
+        update: {
+          sessionUpdate: "agent_thought_chunk",
+          content: { type: "text", text },
+          messageId: "t",
+        },
+        now: 2000,
+      },
+      {
+        type: "session_update",
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "Done.\n\n" },
+          messageId: "m",
+        },
+        now: ended,
+      },
+      { type: "prompt_finished", stopReason: "end_turn", error: null, now: 9000 },
+    );
+    const { fixed } = partition(app);
+    return fixed.flatMap((block) => renderBlock(block, app, ctx(80, 40, { detail }))).map(lineText);
+  };
+
+  it("keeps its first rows on screen and counts the rest", () => {
+    const rows = rowsFor(false, "one\ntwo\nthree\nfour\nfive", 6400);
+    const at = rows.indexOf("∴ Thought for 4s");
+    expect(at).toBeGreaterThan(-1);
+    expect(rows.slice(at + 1, at + 5)).toEqual([
+      "  one",
+      "  two",
+      "  three",
+      "  … +2 lines (ctrl+o to expand)",
+    ]);
+  });
+
+  it("shows all of it in the detailed view, and a short one always", () => {
+    const rows = rowsFor(true, "one\ntwo\nthree\nfour\nfive", 6400);
+    expect(rows).toContain("  five");
+    expect(rows.some((row) => row.includes("ctrl+o"))).toBe(false);
+    const short = rowsFor(false, "one\ntwo\nthree", 6400);
+    expect(short).toContain("  three");
+    expect(short.some((row) => row.includes("ctrl+o"))).toBe(false);
+  });
+
+  it("gives no duration when it has none to give", () => {
+    const rows = rowsFor(false, "one", 2000);
+    expect(rows).toContain("∴ Thought");
+    expect(rows.some((row) => row.includes("Thought for"))).toBe(false);
+  });
+});
+
 describe("status row", () => {
   it("shows the mode on the left and model, context and cost on the right", () => {
     const app = baseState();
     const { ui } = uiFor(app);
     const row = lineText(statusRow(app, ui, 80, 0));
-    expect(row).toMatch(/^ {2}⏵⏵ accept edits on \(shift\+tab to cycle\) +gpt-4\.1 · 41% context · \$1\.23$/);
+    expect(row).toMatch(
+      /^ {2}⏵⏵ accept edits on \(shift\+tab to cycle\) +gpt-4\.1 · 41% context · \$1\.23$/,
+    );
     // One free cell at the right edge.
     expect(lineWidth(statusRow(app, ui, 80, 0))).toBe(79);
   });
@@ -229,21 +671,104 @@ describe("status row", () => {
     expect(narrow).toContain("gpt-4.1");
     expect(narrow).not.toContain("$1.23");
   });
+
+  /** The state with the engine's choice of effort level at `value`. */
+  const withEffort = (value: string): AppState =>
+    run(baseState(), {
+      type: "config_options",
+      configOptions: [
+        {
+          id: "model",
+          category: "model",
+          currentValue: "oci:openai.gpt-4.1",
+          options: [{ value: "oci:openai.gpt-4.1", name: "GPT-4.1" }],
+        },
+        {
+          id: "effort",
+          category: "thought_level",
+          currentValue: value,
+          options: [
+            { value: "high", name: "high" },
+            { value: "default", name: "default" },
+          ],
+        },
+      ],
+    });
+
+  it("names the effort level after the model", () => {
+    const app = withEffort("high");
+    const { ui } = uiFor(app);
+    expect(lineText(statusRow(app, ui, 100, 0))).toMatch(
+      / gpt-4\.1 · high effort · 41% context · \$1\.23$/,
+    );
+  });
+
+  it("says nothing of an effort level nobody chose", () => {
+    const app = withEffort("default");
+    const { ui } = uiFor(app);
+    const row = lineText(statusRow(app, ui, 100, 0));
+    expect(row).toMatch(/ gpt-4\.1 · 41% context · \$1\.23$/);
+    expect(row).not.toContain("effort");
+  });
+
+  it("gives up the effort level first when the row is narrow, then the cost", () => {
+    const app = withEffort("high");
+    const { ui } = uiFor(app);
+    // The mode takes 41 cells on the left; all four parts on the right take 43.
+    const all = lineText(statusRow(app, ui, 87, 0));
+    expect(all).toContain("gpt-4.1 · high effort · 41% context · $1.23");
+    const lessOne = lineText(statusRow(app, ui, 86, 0));
+    expect(lessOne).toMatch(/ gpt-4\.1 · 41% context · \$1\.23$/);
+    const lessTwo = lineText(statusRow(app, ui, 72, 0));
+    expect(lessTwo).toMatch(/ gpt-4\.1 · 41% context$/);
+    const lessThree = lineText(statusRow(app, ui, 64, 0));
+    expect(lessThree).toMatch(/ gpt-4\.1$/);
+  });
 });
 
 describe("working line", () => {
   it("names the activity, the time and the tokens", () => {
-    const started = run(baseState(), update({ sessionUpdate: "usage_update", _meta: { locus: { tokens: { input: 0, output: 0, cached: 0, total: 100 } } } }), {
-      type: "prompt_started",
-      text: "go",
-      now: 48_000,
-    });
+    const started = run(
+      baseState(),
+      update({
+        sessionUpdate: "usage_update",
+        _meta: { locus: { tokens: { input: 0, output: 0, cached: 0, total: 100 } } },
+      }),
+      {
+        type: "prompt_started",
+        text: "go",
+        now: 48_000,
+      },
+    );
     expect(workingLine(baseState(), ctx(80))).toBeNull();
-    const thinking = run(started, update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "hm" } }));
-    expect(lineText(workingLine(thinking, ctx(80))!)).toMatch(/^. Thinking… \(12s · esc to interrupt\)$/);
-    const writing = run(thinking, update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok" } }), update({ sessionUpdate: "usage_update", _meta: { locus: { tokens: { input: 1000, output: 400, cached: 0, total: 1500 } } } }));
-    expect(lineText(workingLine(writing, ctx(80))!)).toMatch(/^. Writing… \(12s · 1\.4k tokens · esc to interrupt\)$/);
-    const tool = run(writing, update({ sessionUpdate: "tool_call", toolCallId: "c", title: "Bash(ls)", kind: "execute", status: "in_progress" }));
+    const thinking = run(
+      started,
+      update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "hm" } }),
+    );
+    expect(lineText(workingLine(thinking, ctx(80))!)).toMatch(
+      /^. Thinking… \(12s · esc to interrupt\)$/,
+    );
+    const writing = run(
+      thinking,
+      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok" } }),
+      update({
+        sessionUpdate: "usage_update",
+        _meta: { locus: { tokens: { input: 1000, output: 400, cached: 0, total: 1500 } } },
+      }),
+    );
+    expect(lineText(workingLine(writing, ctx(80))!)).toMatch(
+      /^. Writing… \(12s · 1\.4k tokens · esc to interrupt\)$/,
+    );
+    const tool = run(
+      writing,
+      update({
+        sessionUpdate: "tool_call",
+        toolCallId: "c",
+        title: "Bash(ls)",
+        kind: "execute",
+        status: "in_progress",
+      }),
+    );
     expect(lineText(workingLine(tool, ctx(80))!)).toContain("Running…");
     const stopping = run(tool, { type: "cancel_requested" });
     expect(lineText(workingLine(stopping, ctx(80))!)).toMatch(/Stopping… \(12s · 1\.4k tokens\)$/);
@@ -284,14 +809,25 @@ describe("composer", () => {
   it("sets a picture chip apart from the words, and leaves a bare label as words", () => {
     const app = baseState();
     const { ui } = uiFor(app);
-    const editor = insertText(insertImage(insertText(EMPTY_EDITOR, "see"), { mimeType: "image/png", data: "AAAA", bytes: 3 }), "not [Image #9]");
+    const editor = insertText(
+      insertImage(insertText(EMPTY_EDITOR, "see"), {
+        mimeType: "image/png",
+        data: "AAAA",
+        bytes: 3,
+      }),
+      "not [Image #9]",
+    );
     const view = composerView(app, { ...ui, editor }, ctx(80));
     const row = view.lines[1]!;
     expect(lineText(row)).toMatch(/^│ > see \[Image #1\] not \[Image #9\] +│$/);
     const chip = row.find((segment) => segment.text === "[Image #1]");
     expect(chip?.style?.fg).toBeDefined();
     // The words around it, the label without a picture among them, carry no colour of their own.
-    expect(row.filter((segment) => segment.text.includes("[Image #9]")).every((segment) => segment.style === undefined)).toBe(true);
+    expect(
+      row
+        .filter((segment) => segment.text.includes("[Image #9]"))
+        .every((segment) => segment.style === undefined),
+    ).toBe(true);
     expect(view.cursor).toEqual({ x: 4 + "see [Image #1] not [Image #9]".length, y: 1 });
     // In a box too narrow for it the chip moves to the next row whole.
     const narrow = composerView(app, { ...ui, editor }, ctx(20));
@@ -303,17 +839,74 @@ describe("composer", () => {
 describe("permission dialog", () => {
   const render = (request: PermissionRequest, width = 80): string => {
     const app = baseState();
-    return permissionView(request, { id: request.id, selected: 0, feedback: null, scroll: 0 }, { index: 1, total: 1 }, app, ctx(width), 39)
+    return permissionView(
+      request,
+      { id: request.id, selected: 0, feedback: null, scroll: 0 },
+      { index: 1, total: 1 },
+      app,
+      ctx(width),
+      39,
+    )
       .lines.map(lineText)
       .join("\n");
   };
 
   it("titles the dialog by the kind of call", () => {
-    expect(render({ ...permission, kind: "execute", content: [], rawInput: { command: "npm test" } })).toContain("╭─ Bash command ─");
+    expect(
+      render({ ...permission, kind: "execute", content: [], rawInput: { command: "npm test" } }),
+    ).toContain("╭─ Bash command ─");
     expect(render(permission)).toContain("╭─ Edit file ─");
-    expect(render({ ...permission, content: [{ type: "diff", path: "/home/dev/p/new.md", oldText: null, newText: "x\n" }] })).toContain("╭─ Create file ─");
-    expect(render({ ...permission, kind: "fetch", content: [], rawInput: { url: "https://example.com" } })).toContain("╭─ Fetch ─");
-    expect(render({ ...permission, kind: "other", content: [], title: "mcp__db__query", rawInput: { sql: "select 1" } })).toContain("╭─ Tool use ─");
+    expect(
+      render({
+        ...permission,
+        content: [{ type: "diff", path: "/home/dev/p/new.md", oldText: null, newText: "x\n" }],
+      }),
+    ).toContain("╭─ Create file ─");
+    expect(
+      render({
+        ...permission,
+        kind: "fetch",
+        content: [],
+        rawInput: { url: "https://example.com" },
+      }),
+    ).toContain("╭─ Fetch ─");
+    expect(
+      render({
+        ...permission,
+        kind: "other",
+        content: [],
+        title: "mcp__db__query",
+        rawInput: { sql: "select 1" },
+      }),
+    ).toContain("╭─ Tool use ─");
+  });
+
+  it("shows the command that would run, and under it what the agent says it does", () => {
+    const text = render({
+      ...permission,
+      kind: "execute",
+      tool: "bash",
+      content: [],
+      title: "Bash(Remove the build folder)",
+      rawInput: { command: "rm -rf build", description: "Remove the  build\nfolder" },
+    });
+    const rows = text.split("\n");
+    const command = rows.findIndex((row) => row.includes("rm -rf build"));
+    const said = rows.findIndex(
+      (row) => row.includes("Remove the build folder") && !row.includes("Bash("),
+    );
+    expect(command).toBeGreaterThan(-1);
+    expect(said).toBeGreaterThan(command);
+    // A description alone never stands in for the command.
+    const bare = render({
+      ...permission,
+      kind: "execute",
+      tool: "bash",
+      content: [],
+      title: "Bash(npm test)",
+      rawInput: { description: "Run the tests" },
+    });
+    expect(bare).not.toContain("Run the tests");
   });
 
   it("shows the options the engine sent, in its order and with its labels", () => {
@@ -340,7 +933,11 @@ describe("permission dialog", () => {
       options: [
         { optionId: "plan_accept_edits", name: "Yes, and accept edits", kind: "allow_always" },
         { optionId: "plan_default", name: "Yes, and ask before each change", kind: "allow_once" },
-        { optionId: "plan_keep", name: "No, keep planning and say what to change", kind: "reject_once" },
+        {
+          optionId: "plan_keep",
+          name: "No, keep planning and say what to change",
+          kind: "reject_once",
+        },
       ],
     });
     expect(text).toContain("╭─ Ready to code? ─");
@@ -355,12 +952,27 @@ describe("permission dialog", () => {
   it("keeps a reason that says something the title does not", () => {
     expect(render(permission)).toContain("a permission rule asks for it");
     expect(render({ ...permission, reason: "changes a file" })).not.toContain("changes a file");
-    expect(render({ ...permission, kind: "execute", content: [], rawInput: { command: "ls" }, reason: "runs a command" })).not.toContain("runs a command");
+    expect(
+      render({
+        ...permission,
+        kind: "execute",
+        content: [],
+        rawInput: { command: "ls" },
+        reason: "runs a command",
+      }),
+    ).not.toContain("runs a command");
   });
 
   it("numbers the request when several wait", () => {
     const app = baseState();
-    const view = permissionView(permission, { id: "p1", selected: 0, feedback: null, scroll: 0 }, { index: 1, total: 3 }, app, ctx(80), 20);
+    const view = permissionView(
+      permission,
+      { id: "p1", selected: 0, feedback: null, scroll: 0 },
+      { index: 1, total: 3 },
+      app,
+      ctx(80),
+      20,
+    );
     expect(lineText(view.lines[0]!)).toContain("Edit file  1 of 3");
     // The dialog takes the rows it was given, no more: the diff gives way.
     expect(view.lines.length).toBe(20);
@@ -372,20 +984,53 @@ describe("permission dialog", () => {
 });
 
 describe("the live area fits the window, however short", () => {
-  const menu = { kind: "slash" as const, selected: 7, from: 0, to: 1, items: Array.from({ length: 12 }, (_, i) => ({ value: `cmd${i}`, label: `/cmd${i}`, detail: "what it does" })) };
+  const menu = {
+    kind: "slash" as const,
+    selected: 7,
+    from: 0,
+    to: 1,
+    items: Array.from({ length: 12 }, (_, i) => ({
+      value: `cmd${i}`,
+      label: `/cmd${i}`,
+      detail: "what it does",
+    })),
+  };
   const picker = {
-    request: { title: "Select a model", empty: "none", current: "m3", items: Array.from({ length: 15 }, (_, i) => ({ id: `m${i}`, label: `model number ${i}`, detail: `detail ${i}` })), onSelect: () => {} },
+    request: {
+      title: "Select a model",
+      empty: "none",
+      current: "m3",
+      items: Array.from({ length: 15 }, (_, i) => ({
+        id: `m${i}`,
+        label: `model number ${i}`,
+        detail: `detail ${i}`,
+      })),
+      onSelect: () => {},
+    },
     filter: EMPTY_EDITOR,
     selected: 9,
   };
   const many: QuestionRequest = {
     id: "q9",
     toolCallId: "ask",
-    questions: [{ question: "Which deployment target should the release pipeline use for this service?", header: "Target", multiSelect: false, options: Array.from({ length: 30 }, (_, i) => ({ label: `Option ${i}`, description: "a fairly detailed description of what choosing this option means for the project ".repeat(2).trim() })) }],
+    questions: [
+      {
+        question: "Which deployment target should the release pipeline use for this service?",
+        header: "Target",
+        multiSelect: false,
+        options: Array.from({ length: 30 }, (_, i) => ({
+          label: `Option ${i}`,
+          description:
+            "a fairly detailed description of what choosing this option means for the project "
+              .repeat(2)
+              .trim(),
+        })),
+      },
+    ],
   };
 
   /** Every thing that can have the keyboard, with what must stay on screen. */
-  function cases(): Array<{ name: string; app: AppState; ui: UiState; must: RegExp }> {
+  function cases(): { name: string; app: AppState; ui: UiState; must: RegExp }[] {
     const idle = baseState();
     const busy = busyState();
     const asking = run(busy, { type: "permission_requested", request: permission });
@@ -394,15 +1039,60 @@ describe("the live area fits the window, however short", () => {
     const ui = uiFor(idle).ui;
     return [
       { name: "composer", app: idle, ui, must: /> / },
-      { name: "composer, draft", app: busy, ui: { ...ui, editor: editorFromText("a draft\nof three\nlines") }, must: /lines/ },
-      { name: "composer, slash menu", app: idle, ui: { ...ui, editor: editorFromText("/"), menu }, must: /> \// },
+      {
+        name: "composer, draft",
+        app: busy,
+        ui: { ...ui, editor: editorFromText("a draft\nof three\nlines") },
+        must: /lines/,
+      },
+      {
+        name: "composer, slash menu",
+        app: idle,
+        ui: { ...ui, editor: editorFromText("/"), menu },
+        must: /> \//,
+      },
       { name: "permission", app: asking, ui, must: /❯ 1\. Yes/ },
-      { name: "permission, last option", app: asking, ui: { ...ui, permission: { ...newPermissionUi("p1"), selected: 2 } }, must: /❯ 3\. No/ },
-      { name: "permission, text entry", app: asking, ui: { ...ui, permission: { ...newPermissionUi("p1"), selected: 2, feedback: editorFromText("use tabs") } }, must: /use tabs/ },
+      {
+        name: "permission, last option",
+        app: asking,
+        ui: { ...ui, permission: { ...newPermissionUi("p1"), selected: 2 } },
+        must: /❯ 3\. No/,
+      },
+      {
+        name: "permission, text entry",
+        app: asking,
+        ui: {
+          ...ui,
+          permission: {
+            ...newPermissionUi("p1"),
+            selected: 2,
+            feedback: editorFromText("use tabs"),
+          },
+        },
+        must: /use tabs/,
+      },
       { name: "question", app: questioning, ui, must: /❯ 1\./ },
-      { name: "question, second", app: questioning, ui: { ...ui, question: { ...newQuestionUi("q1"), index: 1 } }, must: /❯ 1\. yes/ },
-      { name: "question, other", app: questioning, ui: { ...ui, question: { ...newQuestionUi("q1"), selected: 2, other: editorFromText("mine") } }, must: /mine/ },
-      { name: "question, option 25 of 31", app: choosing, ui: { ...ui, question: { ...newQuestionUi("q9"), selected: 24 } }, must: /❯ 25\. Option 24/ },
+      {
+        name: "question, second",
+        app: questioning,
+        ui: { ...ui, question: { ...newQuestionUi("q1"), index: 1 } },
+        must: /❯ 1\. yes/,
+      },
+      {
+        name: "question, other",
+        app: questioning,
+        ui: {
+          ...ui,
+          question: { ...newQuestionUi("q1"), selected: 2, other: editorFromText("mine") },
+        },
+        must: /mine/,
+      },
+      {
+        name: "question, option 25 of 31",
+        app: choosing,
+        ui: { ...ui, question: { ...newQuestionUi("q9"), selected: 24 } },
+        must: /❯ 25\. Option 24/,
+      },
       { name: "picker", app: busy, ui: { ...ui, picker }, must: /❯ (10\. )?model number 9/ },
     ];
   }
@@ -431,7 +1121,11 @@ describe("the live area fits the window, however short", () => {
 
   it("draws a dialog whole, top border included, in ten rows", () => {
     const asking = run(baseState(), { type: "permission_requested", request: permission });
-    for (const [width, rows] of [[30, 10], [60, 10], [80, 11]] as const) {
+    for (const [width, rows] of [
+      [30, 10],
+      [60, 10],
+      [80, 11],
+    ] as const) {
       const text = renderLive(asking, uiFor(asking).ui, [], ctx(width, rows)).lines.map(lineText);
       expect(text[0]!.startsWith("╭─ Edit file")).toBe(true);
       expect(text.some((row) => row.startsWith("╰"))).toBe(true);
@@ -460,7 +1154,12 @@ describe("the live area fits the window, however short", () => {
     expect(two).toHaveLength(2);
     expect(two[0]).toContain("Edit file");
     expect(two[1]).toMatch(/^❯ 1\. Yes {2}1 of 3 · ↑↓ enter esc$/);
-    const one = renderLive(asking, { ...ui, permission: { ...newPermissionUi("p1"), selected: 1 } }, [], ctx(80, 2)).lines.map(lineText);
+    const one = renderLive(
+      asking,
+      { ...ui, permission: { ...newPermissionUi("p1"), selected: 1 } },
+      [],
+      ctx(80, 2),
+    ).lines.map(lineText);
     expect(one).toHaveLength(1);
     expect(one[0]).toMatch(/^❯ 2\. Yes, and don't ask again/);
     expect(one[0]).toContain("2 of 3 · ↑↓ enter esc");
@@ -468,7 +1167,8 @@ describe("the live area fits the window, however short", () => {
 
   it("scrolls a list around the selected row and counts what is out of sight", () => {
     const rows = Array.from({ length: 10 }, (_, i) => [{ text: `row ${i}` }]);
-    const shown = (selected: number, room: number): string[] => windowRows(rows, selected, room).map(lineText);
+    const shown = (selected: number, room: number): string[] =>
+      windowRows(rows, selected, room).map(lineText);
     expect(shown(0, 12)).toHaveLength(10);
     expect(shown(0, 5)).toEqual(["row 0", "row 1", "row 2", "row 3", "  ↓ 6 more"]);
     expect(shown(5, 5)).toEqual(["  ↑ 4 more", "row 4", "row 5", "row 6", "  ↓ 3 more"]);
@@ -486,13 +1186,33 @@ describe("the live area fits the window, however short", () => {
 });
 
 describe("question dialog", () => {
-  const view = (request: QuestionRequest, ui = newQuestionUi(request.id), rows = 22): string[] => questionView(request, ui, ctx(80), rows).lines.map(lineText);
-  const options = (count: number, description: string): QuestionRequest["questions"][number]["options"] => Array.from({ length: count }, (_, i) => ({ label: `Option ${i}`, description }));
-  const TWO_ROWS = "a fairly detailed description of what choosing this option means for the project ".repeat(2).trim();
+  const view = (request: QuestionRequest, ui = newQuestionUi(request.id), rows = 22): string[] =>
+    questionView(request, ui, ctx(80), rows).lines.map(lineText);
+  const options = (
+    count: number,
+    description: string,
+  ): QuestionRequest["questions"][number]["options"] =>
+    Array.from({ length: count }, (_, i) => ({ label: `Option ${i}`, description }));
+  const TWO_ROWS =
+    "a fairly detailed description of what choosing this option means for the project "
+      .repeat(2)
+      .trim();
 
   it("keeps the question and the pointer on screen with more options than rows", () => {
     for (const count of [8, 12, 30]) {
-      const request: QuestionRequest = { id: "q", toolCallId: "ask", questions: [{ question: "Which deployment target should the release pipeline use for this service, given the constraints above?", header: "Target", multiSelect: false, options: options(count, TWO_ROWS) }] };
+      const request: QuestionRequest = {
+        id: "q",
+        toolCallId: "ask",
+        questions: [
+          {
+            question:
+              "Which deployment target should the release pipeline use for this service, given the constraints above?",
+            header: "Target",
+            multiSelect: false,
+            options: options(count, TWO_ROWS),
+          },
+        ],
+      };
       for (const selected of [0, Math.floor(count / 2), count]) {
         const rows = view(request, { ...newQuestionUi("q"), selected });
         const text = rows.join("\n");
@@ -507,7 +1227,13 @@ describe("question dialog", () => {
   });
 
   it("says how many options are out of sight on each side", () => {
-    const request: QuestionRequest = { id: "q", toolCallId: "ask", questions: [{ question: "Which one?", header: "", multiSelect: false, options: options(30, "short") }] };
+    const request: QuestionRequest = {
+      id: "q",
+      toolCallId: "ask",
+      questions: [
+        { question: "Which one?", header: "", multiSelect: false, options: options(30, "short") },
+      ],
+    };
     const top = view(request).join("\n");
     expect(top).toMatch(/↓ \d+ more/);
     expect(top).not.toContain("↑");
@@ -520,8 +1246,28 @@ describe("question dialog", () => {
   });
 
   it("cuts long option texts before it hides any of a long question", () => {
-    const long = "The migration can run in three ways. " + "Each has a different cost and a different rollback story, and the right one depends on how much downtime is acceptable. ".repeat(3) + "Which one do you want?";
-    const request: QuestionRequest = { id: "q", toolCallId: "ask", questions: [{ question: long, header: "Migration", multiSelect: false, options: Array.from({ length: 4 }, (_, i) => ({ label: `Approach ${i}`, description: "This description is long enough to take three rows in the dialog because a model wrote several sentences about the trade-offs, the risks and the follow-up work it would need afterwards." })) }] };
+    const long =
+      "The migration can run in three ways. " +
+      "Each has a different cost and a different rollback story, and the right one depends on how much downtime is acceptable. ".repeat(
+        3,
+      ) +
+      "Which one do you want?";
+    const request: QuestionRequest = {
+      id: "q",
+      toolCallId: "ask",
+      questions: [
+        {
+          question: long,
+          header: "Migration",
+          multiSelect: false,
+          options: Array.from({ length: 4 }, (_, i) => ({
+            label: `Approach ${i}`,
+            description:
+              "This description is long enough to take three rows in the dialog because a model wrote several sentences about the trade-offs, the risks and the follow-up work it would need afterwards.",
+          })),
+        },
+      ],
+    };
     const rows = view(request);
     const text = rows.join("\n");
     expect(rows.length).toBeLessThanOrEqual(22);
@@ -536,12 +1282,19 @@ describe("question dialog", () => {
     expect(first[first.length - 1]).toContain("space to toggle · enter to confirm · esc to cancel");
     expect(first[first.length - 1]).not.toContain("previous question");
     const second = view(question, { ...newQuestionUi("q1"), index: 1, answers: ["first"] });
-    expect(second[second.length - 1]).toContain("enter to choose · esc to cancel · ← previous question");
+    expect(second[second.length - 1]).toContain(
+      "enter to choose · esc to cancel · ← previous question",
+    );
     expect(second.join("\n")).toContain("✓ Pick");
   });
 
   it("shows the ticks a question was left with", () => {
-    const rows = view(question, { ...newQuestionUi("q1"), checked: [0, 2], otherText: "mine", selected: 1 }).join("\n");
+    const rows = view(question, {
+      ...newQuestionUi("q1"),
+      checked: [0, 2],
+      otherText: "mine",
+      selected: 1,
+    }).join("\n");
     expect(rows).toContain("1. [x] first");
     expect(rows).toContain("❯ 2. [ ]");
     expect(rows).toContain("3. [x] Other: mine");
@@ -553,9 +1306,28 @@ describe("a long change in the approval dialog", () => {
     ...permission,
     id: "p7",
     reason: null,
-    content: [{ type: "diff", path: "/home/dev/p/big.txt", oldText: Array.from({ length: 500 }, (_, i) => `line number ${i}\n`).join(""), newText: Array.from({ length: 500 }, (_, i) => (i % 3 === 0 ? `LINE NUMBER ${i} changed\nplus an added line ${i}\n` : `line number ${i}\n`)).join("") }],
+    content: [
+      {
+        type: "diff",
+        path: "/home/dev/p/big.txt",
+        oldText: Array.from({ length: 500 }, (_, i) => `line number ${i}\n`).join(""),
+        newText: Array.from({ length: 500 }, (_, i) =>
+          i % 3 === 0
+            ? `LINE NUMBER ${i} changed\nplus an added line ${i}\n`
+            : `line number ${i}\n`,
+        ).join(""),
+      },
+    ],
   };
-  const at = (scroll: number, detail = false, rows = 22) => permissionView(big, { ...newPermissionUi("p7"), scroll }, { index: 1, total: 1 }, baseState(), ctx(80, 40, { detail }), rows);
+  const at = (scroll: number, detail = false, rows = 22) =>
+    permissionView(
+      big,
+      { ...newPermissionUi("p7"), scroll },
+      { index: 1, total: 1 },
+      baseState(),
+      ctx(80, 40, { detail }),
+      rows,
+    );
   const hidden = (text: string): number => Number(/… \+(\d+) lines/.exec(text)?.[1] ?? -1);
 
   it("counts every row that is out of sight, the same with and without ctrl+o", () => {
@@ -577,11 +1349,13 @@ describe("a long change in the approval dialog", () => {
     const { max, page } = first.scroll!;
     expect(page).toBeGreaterThan(0);
     const seen = new Set<string>();
-    for (let scroll = 0; scroll <= max; scroll += page) for (const row of at(scroll).lines.map(lineText)) seen.add(row);
+    for (let scroll = 0; scroll <= max; scroll += page)
+      for (const row of at(scroll).lines.map(lineText)) seen.add(row);
     const end = at(max);
     for (const row of end.lines.map(lineText)) seen.add(row);
     const all = [...seen].join("\n");
-    for (const i of [0, 3, 250, 498, 499]) expect(all).toContain(i % 3 === 0 ? `plus an added line ${i}` : `line number ${i}`);
+    for (const i of [0, 3, 250, 498, 499])
+      expect(all).toContain(i % 3 === 0 ? `plus an added line ${i}` : `line number ${i}`);
     const text = end.lines.map(lineText).join("\n");
     expect(text).toContain("line number 499");
     expect(text).toMatch(/… \d+ lines above \(pgup to scroll\)/);
@@ -595,8 +1369,19 @@ describe("a long change in the approval dialog", () => {
   });
 
   it("does not scroll a change that fits", () => {
-    const small: PermissionRequest = { ...permission, id: "p8", content: [{ type: "diff", path: "/home/dev/p/a.txt", oldText: "a\n", newText: "b\n" }] };
-    const view = permissionView(small, newPermissionUi("p8"), { index: 1, total: 1 }, baseState(), ctx(80), 30);
+    const small: PermissionRequest = {
+      ...permission,
+      id: "p8",
+      content: [{ type: "diff", path: "/home/dev/p/a.txt", oldText: "a\n", newText: "b\n" }],
+    };
+    const view = permissionView(
+      small,
+      newPermissionUi("p8"),
+      { index: 1, total: 1 },
+      baseState(),
+      ctx(80),
+      30,
+    );
     expect(view.scroll).toBeUndefined();
     expect(view.lines.map(lineText).join("\n")).not.toContain("to scroll");
   });
@@ -605,18 +1390,46 @@ describe("a long change in the approval dialog", () => {
 describe("a passing hint with a dialog open", () => {
   it("takes the place of the key hints and gives it back", () => {
     const base = baseState();
-    const picker = { request: { title: "Select a mode", empty: "none", current: null, items: [{ id: "a", label: "A", detail: "" }], onSelect: () => {} }, filter: EMPTY_EDITOR, selected: 0 };
-    const cases: Array<[AppState, Partial<UiState>, string]> = [
-      [run(base, { type: "permission_requested", request: permission }), {}, "enter to confirm · esc to cancel"],
-      [run(base, { type: "question_requested", request: question }), {}, "space to toggle · enter to confirm · esc to cancel"],
+    const picker = {
+      request: {
+        title: "Select a mode",
+        empty: "none",
+        current: null,
+        items: [{ id: "a", label: "A", detail: "" }],
+        onSelect: () => {},
+      },
+      filter: EMPTY_EDITOR,
+      selected: 0,
+    };
+    const cases: [AppState, Partial<UiState>, string][] = [
+      [
+        run(base, { type: "permission_requested", request: permission }),
+        {},
+        "enter to confirm · esc to cancel",
+      ],
+      [
+        run(base, { type: "question_requested", request: question }),
+        {},
+        "space to toggle · enter to confirm · esc to cancel",
+      ],
       [base, { picker }, "enter to select · esc to close · type to filter"],
     ];
     for (const [app, extra, keys] of cases) {
       const ui: UiState = { ...uiFor(app).ui, ...extra };
-      const hinted = renderLive(app, { ...ui, hint: { text: "Press Ctrl+C again to exit", until: 61_000 } }, [], ctx(80, 24)).lines.map(lineText);
+      const hinted = renderLive(
+        app,
+        { ...ui, hint: { text: "Press Ctrl+C again to exit", until: 61_000 } },
+        [],
+        ctx(80, 24),
+      ).lines.map(lineText);
       expect(hinted[hinted.length - 1]).toBe("  Press Ctrl+C again to exit");
       expect(hinted.join("\n")).not.toContain(keys);
-      const after = renderLive(app, { ...ui, hint: { text: "Press Ctrl+C again to exit", until: 59_000 } }, [], ctx(80, 24)).lines.map(lineText);
+      const after = renderLive(
+        app,
+        { ...ui, hint: { text: "Press Ctrl+C again to exit", until: 59_000 } },
+        [],
+        ctx(80, 24),
+      ).lines.map(lineText);
       expect(after[after.length - 1]).toBe(`  ${keys}`);
     }
   });

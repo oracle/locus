@@ -23,7 +23,15 @@ describe("parseArgs", () => {
   });
 
   it("reads options in both spellings", () => {
-    const options = parseArgs(["--engine", "python -m e", "--cwd=/tmp/w", "--model", "oci:x", "--mode=plan", "--debug"]);
+    const options = parseArgs([
+      "--engine",
+      "python -m e",
+      "--cwd=/tmp/w",
+      "--model",
+      "oci:x",
+      "--mode=plan",
+      "--debug",
+    ]);
     expect(options.engine).toBe("python -m e");
     expect(options.cwd).toBe("/tmp/w");
     expect(options.model).toBe("oci:x");
@@ -33,15 +41,17 @@ describe("parseArgs", () => {
 
   it("takes the command line to run once the session has closed", () => {
     expect(parseArgs(["--engine", "e"]).atExit).toBeNull();
-    expect(parseArgs(["--engine", "e", "--at-exit", "python -m locus_code worktree finish /w"]).atExit).toBe(
-      "python -m locus_code worktree finish /w",
-    );
+    expect(
+      parseArgs(["--engine", "e", "--at-exit", "python -m locus_code worktree finish /w"]).atExit,
+    ).toBe("python -m locus_code worktree finish /w");
     expect(() => parseArgs(["--engine", "e", "--at-exit"])).toThrow("--at-exit needs a value");
   });
 
   it("joins positional words into the first prompt", () => {
     expect(parseArgs(["fix", "the", "test", "--engine", "e"]).prompt).toBe("fix the test");
-    expect(parseArgs(["--engine", "e", "--", "--not-an-option", "x"]).prompt).toBe("--not-an-option x");
+    expect(parseArgs(["--engine", "e", "--", "--not-an-option", "x"]).prompt).toBe(
+      "--not-an-option x",
+    );
   });
 
   it("takes the engine from the environment when the flag is absent", () => {

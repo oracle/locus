@@ -32,7 +32,11 @@ function parseLines(content: string): Record_[] {
     try {
       const value = JSON.parse(raw) as Partial<Record_>;
       if (typeof value.project === "string" && typeof value.text === "string") {
-        out.push({ project: value.project, text: value.text, ts: typeof value.ts === "number" ? value.ts : 0 });
+        out.push({
+          project: value.project,
+          text: value.text,
+          ts: typeof value.ts === "number" ? value.ts : 0,
+        });
       }
     } catch {
       // A damaged line is skipped.
@@ -53,7 +57,11 @@ export function memoryHistory(initial: readonly string[] = []): HistoryStore {
   };
 }
 
-export function fileHistory(path: string, project: string, now: () => number = Date.now): HistoryStore {
+export function fileHistory(
+  path: string,
+  project: string,
+  now: () => number = Date.now,
+): HistoryStore {
   let all: Record_[] = [];
   try {
     if (existsSync(path)) all = parseLines(readFileSync(path, "utf8"));
@@ -74,14 +82,18 @@ export function fileHistory(path: string, project: string, now: () => number = D
     kept.reverse();
     all = kept;
     try {
-      writeFileSync(path, all.map((record) => JSON.stringify(record)).join("\n") + "\n", { mode: 0o600 });
+      writeFileSync(path, all.map((record) => JSON.stringify(record)).join("\n") + "\n", {
+        mode: 0o600,
+      });
     } catch {
       // Compaction is an optimisation only.
     }
   }
-  const memory = memoryHistory(all.filter((record) => record.project === project).map((record) => record.text));
+  const memory = memoryHistory(
+    all.filter((record) => record.project === project).map((record) => record.text),
+  );
   return {
-    entries: memory.entries,
+    entries: () => memory.entries(),
     add(text: string): void {
       const before = memory.entries().length;
       const last = memory.entries()[before - 1];
@@ -119,7 +131,10 @@ export function historyPrevious(
   };
 }
 
-export function historyNext(entries: readonly string[], cursor: HistoryCursor): { cursor: HistoryCursor; text: string } | null {
+export function historyNext(
+  entries: readonly string[],
+  cursor: HistoryCursor,
+): { cursor: HistoryCursor; text: string } | null {
   if (cursor.index === null) return null;
   if (cursor.index === 0) return { cursor: NO_HISTORY, text: cursor.draft };
   const index = cursor.index - 1;

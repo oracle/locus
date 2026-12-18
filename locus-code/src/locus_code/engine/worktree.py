@@ -2,13 +2,17 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""A session in a git worktree of its own: ``locus-code --worktree``.
+"""A session in a git worktree of its own: ``locus-code --worktree``, ``/worktree``.
 
 Two sessions in one checkout write the same files. A worktree gives a session
 a checkout and a branch of its own, inside the repository
 (``.locus/worktrees/<name>``, branch ``worktree-<name>``), made from the commit
 the person is on. What the session changes stays on that branch until it is
 merged.
+
+A session starts in one (``--worktree``), or moves into one while it runs:
+the person with ``/worktree enter``, the agent with ``enter_worktree``. A
+session that moved goes back with ``/worktree exit`` or ``exit_worktree``.
 
 When the session ends, a worktree nothing was changed in is removed with its
 branch. One that holds changes or commits is kept, and the person is told
@@ -26,6 +30,10 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
+
+from locus.tools import tool
+from locus.tools.decorator import Tool
 
 from locus_code.engine.instructions import GIT
 
@@ -49,6 +57,10 @@ _SECOND = ("birch", "cedar", "delta", "ember", "finch", "harbor", "maple", "otte
 
 class WorktreeError(Exception):
     """A worktree could not be made, read or removed; the message says why."""
+
+
+class HoldsWorkError(WorktreeError):
+    """A worktree was not removed because it holds work that is nowhere else."""
 
 
 @dataclass(frozen=True)
@@ -239,6 +251,16 @@ def create(cwd: Path, name: str | None = None) -> Worktree:
     return Worktree(name, path, branch, repo, created=True, note="; ".join(notes))
 
 
+def place(cwd: Path, worktree: Worktree) -> Path:
+    """The folder of ``worktree`` that is the same place in the project as ``cwd``."""
+    here = describe(cwd)
+    try:
+        inside = cwd.resolve().relative_to(here.path if here else worktree.repo.resolve())
+    except ValueError:
+        inside = Path()
+    return worktree.path / inside if (worktree.path / inside).is_dir() else worktree.path
+
+
 def describe(cwd: Path) -> Worktree | None:
     """The worktree ``cwd`` is in, or ``None`` in a main checkout or outside git."""
     if not cwd.is_dir():
@@ -374,3 +396,64 @@ def finish(path: Path) -> list[str]:
         f"  Go back to it:  locus-code --worktree {worktree.name} --continue",
         f"  Remove it:      locus-code worktree remove {worktree.name}",
     ]
+
+
+# -------------------------------------------------------------------- tools --
+
+
+class Mover(Protocol):
+    """The session, as the two tools below see it."""
+
+    async def enter_worktree(self, name: str = "") -> str: ...
+
+    async def exit_worktree(self, action: str = "keep", discard: bool = False) -> str: ...
+
+
+#: The tools that move the session. The agent the person talks to has them; a
+#: subagent works where it was put.
+NAMES = ("enter_worktree", "exit_worktree")
+
+
+def make_tools(session: Mover) -> list[Tool]:
+    """``enter_worktree`` and ``exit_worktree``: the session moves, and comes back."""
+
+    async def enter_worktree(name: str = "") -> str:
+        """Move this session into a git worktree of its own: a separate checkout of the
+        repository on a new branch, made from the commit you are on.
+
+        Use it when the user asks for a worktree, or for work that must not touch the
+        checkout they are in: an experiment, a change that runs beside theirs. From
+        then on every path and every command is in the worktree. Uncommitted changes
+        of the checkout you leave are not in it. Come back with exit_worktree.
+
+        Args:
+            name: A short name for the worktree and its branch (letters, digits, `.`,
+                `_`, `-`). Leave empty for a generated one. An existing name goes back
+                to that worktree.
+        """
+        try:
+            return await session.enter_worktree(name)
+        except WorktreeError as exc:
+            return f"Error: {exc}"
+
+    async def exit_worktree(action: str = "keep", discard_changes: bool = False) -> str:
+        """Leave the worktree this session moved into and go back to where it was.
+
+        Args:
+            action: "keep" leaves the worktree and its branch as they are, to merge
+                from or go back to. "remove" deletes them.
+            discard_changes: Only with "remove": delete the worktree even though it
+                holds files that are not committed or commits that are on no other
+                branch. That work is lost, and the user is asked first.
+        """
+        try:
+            return await session.exit_worktree(action, discard_changes)
+        except HoldsWorkError as exc:
+            return (
+                f"Error: {exc}. Keep it, commit and merge that work first, or remove it with "
+                "discard_changes set to true, which loses that work."
+            )
+        except WorktreeError as exc:
+            return f"Error: {exc}"
+
+    return [tool(name="enter_worktree")(enter_worktree), tool(name="exit_worktree")(exit_worktree)]

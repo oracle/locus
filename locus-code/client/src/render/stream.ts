@@ -42,8 +42,8 @@ export const EMPTY_STREAM: StreamState = { parts: [], tail: "", fence: null };
 const OPENING_FENCE = /^( {0,3})(`{3,}|~{3,})[ \t]*([^\n]*)$/;
 
 function isClosingFence(text: string, fence: Fence): boolean {
-  const match = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(text);
-  return match !== null && match[1]![0] === fence.marker[0] && match[1]!.length >= fence.marker.length;
+  const run = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(text)?.[1];
+  return run !== undefined && run.startsWith(fence.marker[0]!) && run.length >= fence.marker.length;
 }
 
 function stripIndent(text: string, indent: number): string {
@@ -62,11 +62,20 @@ function commit(state: StreamState): StreamState {
       const lastNewline = tail.lastIndexOf("\n");
       if (lastNewline === -1) break;
       const lines = tail.slice(0, lastNewline).split("\n");
-      const closing = lines.findIndex((text) => isClosingFence(text, fence!));
-      const codeLines = (closing === -1 ? lines : lines.slice(0, closing)).map((text) => stripIndent(text, fence!.indent));
+      const block = fence;
+      const closing = lines.findIndex((text) => isClosingFence(text, block));
+      const codeLines = (closing === -1 ? lines : lines.slice(0, closing)).map((text) =>
+        stripIndent(text, block.indent),
+      );
       if (codeLines.length > 0 || (closing !== -1 && !fence.started)) {
         const text = codeLines.length > 0 ? codeLines.join("\n") + "\n" : "";
-        parts.push({ kind: "code", lang: fence.lang, text, first: !fence.started, state: fence.hl });
+        parts.push({
+          kind: "code",
+          lang: fence.lang,
+          text,
+          first: !fence.started,
+          state: fence.hl,
+        });
         fence = { ...fence, started: true, hl: codeStateAfter(text, fence.lang, fence.hl) };
       }
       if (closing === -1) {
@@ -101,7 +110,13 @@ function commit(state: StreamState): StreamState {
     if (firstNewline === -1) break; // the language label may still be arriving
     const open = OPENING_FENCE.exec(tail.slice(0, firstNewline));
     if (!open) break;
-    fence = { lang: open[3]!.trim(), marker: open[2]!, indent: open[1]!.length, hl: HL_START, started: false };
+    fence = {
+      lang: open[3]!.trim(),
+      marker: open[2]!,
+      indent: open[1]!.length,
+      hl: HL_START,
+      started: false,
+    };
     tail = tail.slice(firstNewline + 1);
   }
   return { parts, tail, fence };
@@ -170,7 +185,7 @@ export function renderStream(state: StreamState, width: number): Line[] {
   }
   const tail = renderTail(state, width);
   if (tail.length > 0) {
-    if (out.length > 0 && !(state.fence && state.fence.started)) out.push(BLANK);
+    if (out.length > 0 && !state.fence?.started) out.push(BLANK);
     out.push(...tail);
   }
   return out;

@@ -26,6 +26,7 @@ import acp
 from acp import schema as s
 
 from locus_code import __version__
+from locus_code.engine import effort as effort_mod
 from locus_code.engine import models
 from locus_code.engine.session import Session
 from locus_code.engine.settings import load_settings
@@ -36,6 +37,7 @@ from locus_code.engine.store import (
     valid_session_id,
 )
 from locus_code.engine.views import (
+    BYPASS_MODE,
     MODES,
     CommandInfo,
     PermissionReply,
@@ -49,6 +51,8 @@ from locus_code.engine.views import (
 
 #: Sessions in one answer to ``session/list``; the rest follow by cursor.
 LIST_PAGE = 200
+#: How long the client gets to hand over what the person typed while the agent worked.
+TYPED_SECONDS = 10.0
 #: The longest line read from standard input, as the protocol library sets it.
 STDIO_LIMIT_BYTES = 50 * 1024 * 1024
 
@@ -80,6 +84,8 @@ def _tool_meta(view: ToolView, **extra: Any) -> dict[str, Any]:
         locus["durationMs"] = round(view.duration_ms)
     if view.is_error:
         locus["isError"] = True
+    if view.live:
+        locus["live"] = True
     locus.update({k: v for k, v in extra.items() if v is not None})
     return {"locus": locus}
 
@@ -105,6 +111,8 @@ class AcpHost:
     #: A person stays with the session between turns: work may go on in the
     #: background, and what it reports reaches them.
     interactive = True
+    #: They watch a command run: its output is sent as it comes.
+    follows = True
 
     def __init__(
         self,
@@ -326,17 +334,40 @@ class AcpHost:
         except Exception:
             log.debug("wake not delivered", exc_info=True)
 
+    async def moved(self, cwd: str) -> None:
+        try:
+            await self._conn.ext_notification("locus/moved", {"sessionId": self._id, "cwd": cwd})
+        except Exception:
+            log.debug("move not delivered", exc_info=True)
+
+    async def typed(self) -> list[str]:
+        try:
+            # The agent waits for this at the end of a tool call: a client that
+            # does not answer must not hold the turn.
+            result = await asyncio.wait_for(
+                self._conn.ext_method("locus/typed", {"sessionId": self._id}), TYPED_SECONDS
+            )
+        except Exception:
+            log.debug("typed messages not fetched", exc_info=True)
+            return []
+        messages = result.get("messages") if isinstance(result, dict) else None
+        return [m for m in messages if isinstance(m, str)] if isinstance(messages, list) else []
+
 
 def mode_state(session: Session) -> s.SessionModeState:
+    # The bypass mode is in the list only where the person turned it on.
+    offered = (*MODES, BYPASS_MODE) if session.bypass_offered else MODES
+    # A mode the administrator turned off is not in the list.
+    offered = tuple(m for m in offered if m[0] not in session.settings.disabled_modes)
     return s.SessionModeState(
         current_mode_id=session.mode,
-        available_modes=[s.SessionMode(id=m[0], name=m[1], description=m[2]) for m in MODES],
+        available_modes=[s.SessionMode(id=m[0], name=m[1], description=m[2]) for m in offered],
     )
 
 
 def config_options(session: Session) -> list[Any]:
     offered = models.choices(session.model, session.settings)
-    return [
+    options: list[Any] = [
         s.SessionConfigOptionSelect(
             type="select",
             id="model",
@@ -352,6 +383,27 @@ def config_options(session: Session) -> list[Any]:
             ],
         )
     ]
+    levels = session.effort_levels()
+    if levels:
+        # Only for a model that has the setting: the option is gone on one
+        # that has not, and back after the next change of model.
+        options.append(
+            s.SessionConfigOptionSelect(
+                type="select",
+                id="effort",
+                name="Effort",
+                description="How hard the model thinks",
+                category="thought_level",
+                current_value=session.effort_shown() or effort_mod.DEFAULT,
+                options=[
+                    s.SessionConfigSelectOption(
+                        value=level, name=level, description=effort_mod.ABOUT[level]
+                    )
+                    for level in (*levels, effort_mod.DEFAULT)
+                ],
+            )
+        )
+    return options
 
 
 def _block(block: Any) -> dict[str, Any] | None:
@@ -385,9 +437,14 @@ def _block(block: Any) -> dict[str, Any] | None:
 class LocusCodeAgent:
     """The ACP agent: one per connection, any number of sessions."""
 
-    def __init__(self, *, model: str | None = None, mode: str | None = None) -> None:
+    def __init__(
+        self, *, model: str | None = None, mode: str | None = None, effort: str | None = None
+    ) -> None:
         self._default_model = model
         self._default_mode = mode
+        #: How hard the model thinks in the sessions of this run, where the
+        #: command line said so.
+        self._effort = effort
         self._conn: Any = None
         self._can_ask = False
         self._can_secret = False
@@ -487,7 +544,9 @@ class LocusCodeAgent:
         if not folder.is_dir():
             raise acp.RequestError.invalid_params({"message": f"cwd is not a directory: {cwd}"})
         try:
-            session = await Session.create(cwd=folder, host=host, model=model, mode=mode)
+            session = await Session.create(
+                cwd=folder, host=host, model=model, mode=mode, effort=self._effort
+            )
         except models.ModelError as exc:
             raise acp.RequestError.invalid_params({"message": str(exc)}) from exc
         except OSError as exc:
@@ -526,6 +585,7 @@ class LocusCodeAgent:
                 host=host,
                 model=overrides.get("model"),
                 mode=overrides.get("mode"),
+                effort=self._effort,
             )
         except models.ModelError as exc:
             raise acp.RequestError.invalid_params({"message": str(exc)}) from exc
@@ -584,9 +644,11 @@ class LocusCodeAgent:
     async def close_session(self, session_id: str, **kwargs: Any) -> s.CloseSessionResponse:
         session = self.sessions.pop(session_id, None)
         self._hosts.pop(session_id, None)
+        said: list[str] = []
         if session is not None:
-            await session.close()
-        return s.CloseSessionResponse()
+            said = await session.close()
+        # What the client prints once its interface is gone: a worktree that is kept.
+        return s.CloseSessionResponse(field_meta={"locus": {"farewell": said}} if said else None)
 
     async def set_session_mode(
         self, session_id: str, mode_id: str, **kwargs: Any
@@ -602,6 +664,12 @@ class LocusCodeAgent:
         self, config_id: str, session_id: str, value: str | bool, **kwargs: Any
     ) -> s.SetSessionConfigOptionResponse:
         session = self._session(session_id)
+        if config_id == "effort":
+            try:
+                await session.choose_effort(str(value))
+            except (ValueError, models.ModelError) as exc:
+                raise acp.RequestError.invalid_params({"message": str(exc)}) from exc
+            return s.SetSessionConfigOptionResponse(config_options=config_options(session))
         if config_id != "model":
             raise acp.RequestError.invalid_params({"message": f"unknown option {config_id}"})
         try:
@@ -672,6 +740,12 @@ class LocusCodeAgent:
         raise acp.RequestError.method_not_found(f"_{method}")
 
     async def ext_notification(self, method: str, params: dict[str, Any]) -> None:
+        if method == "locus/waiting":
+            # The person typed while the agent works: how many messages wait.
+            session = self.sessions.get(str(params.get("sessionId", "")))
+            count = params.get("count")
+            if session is not None and isinstance(count, int) and not isinstance(count, bool):
+                session.typed_waiting(count)
         return None
 
     async def shutdown(self) -> None:
@@ -730,7 +804,9 @@ def _check_lines(reader: asyncio.StreamReader) -> asyncio.StreamReader:
     return reader
 
 
-async def serve(*, model: str | None = None, mode: str | None = None) -> int:
+async def serve(
+    *, model: str | None = None, mode: str | None = None, effort: str | None = None
+) -> int:
     """Run the engine on this process's standard input and output.
 
     Returns the exit code: 0 when the client closed the connection, 128 plus
@@ -739,7 +815,7 @@ async def serve(*, model: str | None = None, mode: str | None = None) -> int:
     from acp.stdio import stdio_streams
 
     models.ensure_demo_provider()
-    agent = LocusCodeAgent(model=model, mode=mode)
+    agent = LocusCodeAgent(model=model, mode=mode, effort=effort)
     loop = asyncio.get_running_loop()
     serving = asyncio.current_task()
     ended_by: list[int] = []

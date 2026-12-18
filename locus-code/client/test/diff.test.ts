@@ -25,16 +25,30 @@ describe("diffStats and headline", () => {
   });
 
   it("words a finished change in the past tense", () => {
-    expect(lineText(diffHeadline({ created: false, additions: 2, removals: 1 }, "src/a.py"))).toBe("Updated src/a.py with 2 additions and 1 removal");
-    expect(lineText(diffHeadline({ created: false, additions: 1, removals: 0 }, "src/a.py"))).toBe("Updated src/a.py with 1 addition");
-    expect(lineText(diffHeadline({ created: false, additions: 0, removals: 3 }, "src/a.py"))).toBe("Updated src/a.py with 3 removals");
-    expect(lineText(diffHeadline({ created: true, additions: 4, removals: 0 }, "notes.md"))).toBe("Created notes.md with 4 lines");
+    expect(lineText(diffHeadline({ created: false, additions: 2, removals: 1 }, "src/a.py"))).toBe(
+      "Updated src/a.py with 2 additions and 1 removal",
+    );
+    expect(lineText(diffHeadline({ created: false, additions: 1, removals: 0 }, "src/a.py"))).toBe(
+      "Updated src/a.py with 1 addition",
+    );
+    expect(lineText(diffHeadline({ created: false, additions: 0, removals: 3 }, "src/a.py"))).toBe(
+      "Updated src/a.py with 3 removals",
+    );
+    expect(lineText(diffHeadline({ created: true, additions: 4, removals: 0 }, "notes.md"))).toBe(
+      "Created notes.md with 4 lines",
+    );
   });
 
   it("words a proposed change as what would happen", () => {
-    expect(lineText(diffHeadline({ created: false, additions: 2, removals: 1 }, "src/a.py", true))).toBe("Update src/a.py (2 additions, 1 removal)");
-    expect(lineText(diffHeadline({ created: false, additions: 1, removals: 0 }, "src/a.py", true))).toBe("Update src/a.py (1 addition)");
-    expect(lineText(diffHeadline({ created: true, additions: 1, removals: 0 }, "notes.txt", true))).toBe("Create notes.txt (1 line)");
+    expect(
+      lineText(diffHeadline({ created: false, additions: 2, removals: 1 }, "src/a.py", true)),
+    ).toBe("Update src/a.py (2 additions, 1 removal)");
+    expect(
+      lineText(diffHeadline({ created: false, additions: 1, removals: 0 }, "src/a.py", true)),
+    ).toBe("Update src/a.py (1 addition)");
+    expect(
+      lineText(diffHeadline({ created: true, additions: 1, removals: 0 }, "notes.txt", true)),
+    ).toBe("Create notes.txt (1 line)");
   });
 });
 
@@ -42,7 +56,9 @@ describe("renderDiff", () => {
   it("shows line numbers, markers and three lines of context", () => {
     const oldText = numbered(12);
     const newText = numbered(12, (n) => (n === 6 ? "line six" : `line ${n}`));
-    const lines = text(renderDiff({ path: "/w/a.txt", oldText, newText }, 60, { displayPath: "a.txt" }));
+    const lines = text(
+      renderDiff({ path: "/w/a.txt", oldText, newText }, 60, { displayPath: "a.txt" }),
+    );
     expect(lines).toEqual([
       "Updated a.txt with 1 addition and 1 removal",
       "3   line 3",
@@ -60,7 +76,16 @@ describe("renderDiff", () => {
     const oldText = numbered(12);
     const newText = numbered(12, (n) => (n === 9 ? "nine" : `line ${n}`));
     const lines = text(renderDiff({ path: "a", oldText, newText }, 60, { header: false }));
-    expect(lines).toEqual([" 6   line 6", " 7   line 7", " 8   line 8", " 9 - line 9", " 9 + nine", "10   line 10", "11   line 11", "12   line 12"]);
+    expect(lines).toEqual([
+      " 6   line 6",
+      " 7   line 7",
+      " 8   line 8",
+      " 9 - line 9",
+      " 9 + nine",
+      "10   line 10",
+      "11   line 11",
+      "12   line 12",
+    ]);
   });
 
   it("separates hunks with an ellipsis row", () => {
@@ -76,13 +101,27 @@ describe("renderDiff", () => {
   });
 
   it("numbers removed lines by the old file and added lines by the new one", () => {
-    const lines = text(renderDiff({ path: "a", oldText: "a\nb\nc\n", newText: "a\nx\ny\nc\n" }, 40, { header: false }));
+    const lines = text(
+      renderDiff({ path: "a", oldText: "a\nb\nc\n", newText: "a\nx\ny\nc\n" }, 40, {
+        header: false,
+      }),
+    );
     expect(lines).toEqual(["1   a", "2 - b", "2 + x", "3 + y", "4   c"]);
   });
 
   it("renders a new file as additions only", () => {
-    const lines = text(renderDiff({ path: "/w/new.md", oldText: null, newText: "# Title\n\nbody\n" }, 40, { displayPath: "new.md", proposed: true }));
-    expect(lines.map((ln) => ln.trimEnd())).toEqual(["Create new.md (3 lines)", "1 + # Title", "2 +", "3 + body"]);
+    const lines = text(
+      renderDiff({ path: "/w/new.md", oldText: null, newText: "# Title\n\nbody\n" }, 40, {
+        displayPath: "new.md",
+        proposed: true,
+      }),
+    );
+    expect(lines.map((ln) => ln.trimEnd())).toEqual([
+      "Create new.md (3 lines)",
+      "1 + # Title",
+      "2 +",
+      "3 + body",
+    ]);
   });
 
   it("caps a long diff and says how much is hidden", () => {
@@ -95,11 +134,16 @@ describe("renderDiff", () => {
   });
 
   it("only prints the header when nothing changed", () => {
-    expect(text(renderDiff({ path: "same", oldText: "a\n", newText: "a\n" }, 40))).toEqual(["Updated same with 0 additions"]);
+    expect(text(renderDiff({ path: "same", oldText: "a\n", newText: "a\n" }, 40))).toEqual([
+      "Updated same with 0 additions",
+    ]);
   });
 
   it("tints changed rows across the full width when colour allows", () => {
-    const lines = renderDiff({ path: "a", oldText: "a\n", newText: "b\n" }, 30, { tint: true, header: false });
+    const lines = renderDiff({ path: "a", oldText: "a\n", newText: "b\n" }, 30, {
+      tint: true,
+      header: false,
+    });
     expect(lines).toHaveLength(2);
     for (const ln of lines) {
       expect(lineWidth(ln)).toBe(30);
@@ -115,14 +159,26 @@ describe("renderDiff", () => {
     const long = `${"x".repeat(150)} 日本語のテキスト ${"y".repeat(60)}\n\tindented with a tab\n`;
     for (const tint of [false, true]) {
       for (let width = 20; width <= 200; width += 9) {
-        const lines = renderDiff({ path: "/a/very/long/path/that/goes/on/and/on/file.py", oldText: "short\n", newText: long }, width, { tint });
+        const lines = renderDiff(
+          {
+            path: "/a/very/long/path/that/goes/on/and/on/file.py",
+            oldText: "short\n",
+            newText: long,
+          },
+          width,
+          { tint },
+        );
         for (const ln of lines) expect(lineWidth(ln), `width ${width}`).toBeLessThanOrEqual(width);
       }
     }
   });
 
   it("strips escape sequences from file content", () => {
-    const lines = text(renderDiff({ path: "a", oldText: null, newText: "\u001b[31mred\u001b[0m\n" }, 40, { header: false }));
+    const lines = text(
+      renderDiff({ path: "a", oldText: null, newText: "\u001b[31mred\u001b[0m\n" }, 40, {
+        header: false,
+      }),
+    );
     expect(lines).toEqual(["1 + red"]);
   });
 });

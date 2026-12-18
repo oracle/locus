@@ -12,10 +12,10 @@
  * is Oracle red, through the same colour layer as everything else (256-colour
  * terminals and NO_COLOR degrade it the usual way); a space is an empty cell.
  */
-import { colors, type Style } from "../theme";
-import type { Line } from "./text";
+import { graphemes, type Line } from "./text";
+import { colors, type Style } from "./theme";
 
-export const MARK_ROWS: ReadonlyArray<{ text: string; colour: string }> = [
+export const MARK_ROWS: readonly { text: string; colour: string }[] = [
   { text: "    ⣠⠞⠳⣄    ", colour: "    oooo    " },
   { text: "  ⣠⠞⡖⠲⠤⣀⠳⣄  ", colour: "  oorrrroo  " },
   { text: "⣠⠞⠁⡜⢰⡶⢶⡆⢉⡇⠳⣄", colour: "ooorrrrrrroo" },
@@ -36,7 +36,7 @@ const RED: Style = { fg: colors.accent };
 export function markLines(): Line[] {
   return MARK_ROWS.map(({ text, colour }) => {
     const line: Line = [];
-    const cells = [...text];
+    const cells = graphemes(text);
     let start = 0;
     for (let index = 1; index <= cells.length; index += 1) {
       if (index < cells.length && colour[index] === colour[start]) continue;
@@ -59,6 +59,10 @@ export function markSupported(env: Record<string, string | undefined> = process.
 }
 
 /** True when the banner of a terminal this size, in this environment, shows the mark. */
-export function showsMark(env: Record<string, string | undefined>, columns: number, rows: number): boolean {
+export function showsMark(
+  env: Record<string, string | undefined>,
+  columns: number,
+  rows: number,
+): boolean {
   return columns >= MARK_MIN_COLUMNS && rows >= MARK_MIN_ROWS && markSupported(env);
 }

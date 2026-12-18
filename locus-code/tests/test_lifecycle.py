@@ -307,6 +307,10 @@ async def test_trusting_mid_conversation_keeps_its_model(project: Path, home: Pa
 # ------------------------------------------------------------------ signals --
 
 
+@pytest.mark.skipif(
+    not (shutil.which("pgrep") and shutil.which("ps")),
+    reason="pgrep and ps look for the command that should be gone",
+)
 @pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
 async def test_a_signal_ends_the_engine_and_the_command_it_was_running(
     project: Path, home: Path, signum: signal.Signals

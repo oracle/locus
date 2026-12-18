@@ -168,7 +168,7 @@ async def test_a_background_subagent_is_stopped_by_name(
 
     def script(self: Any, request: Any, prompt: str, results: list[str], offered: set[str]) -> Any:
         if not is_main(self):
-            return tool_call("bash", call_id="b1", arguments={"command": "echo hi"})
+            return tool_call("bash", call_id="b1", arguments={"command": "mkdir asked"})
         return text("Started.") if results else start(subagent_type="general")
 
     monkeypatch.setattr(DemoModel, "_script", script)
@@ -191,6 +191,200 @@ async def test_a_background_subagent_is_stopped_by_name(
     assert ("warning", "Background agent was stopped: count the files") in [
         n[:2] for n in host.notices
     ]
+    await session.close()
+
+
+async def _asking(host: RecordingHost) -> None:
+    """Wait until a background subagent is asking to run its command."""
+    for _ in range(200):
+        if host.requests:
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("the subagent never asked")
+
+
+async def test_a_message_reaches_a_subagent_that_is_still_working(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read: list[str] = []
+
+    def script(self: Any, request: Any, prompt: str, results: list[str], offered: set[str]) -> Any:
+        if is_main(self):
+            if "send" in prompt and not results:
+                arguments = {"task_id": "bg1", "message": "Count the tests folder too."}
+                return tool_call("task_send", call_id="s1", arguments=arguments)
+            if "send" in prompt:
+                assert results[-1] == "Sent to bg1. It reads the message after the step it is on."
+                return text("Told it.")
+            return text("Started.") if results else start(subagent_type="general")
+        if not results:
+            # A command that changes something, so that it asks first.
+            command = "echo 1 file | tee count.txt"
+            return tool_call("bash", call_id="b1", arguments={"command": command})
+        read.append(results[-1])
+        return text("1 file under src, and no tests folder.")
+
+    monkeypatch.setattr(DemoModel, "_script", script)
+    host = StayingHost()
+    host.gate = asyncio.Event()  # the subagent's command waits for an answer
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+    assert "task_send" in session._tool_names
+    await session.prompt(say("count in the background"))
+    (job,) = session.jobs.all()
+    await _asking(host)
+
+    result = await session.prompt(say("send it one more thing"))
+    assert result.text == "Told it." and job.running and len(job.inbox) == 1
+    host.gate.set()
+    await asyncio.wait_for(job.done.wait(), 10)
+
+    assert job.status == "done" and job.result == "1 file under src, and no tests folder."
+    (result_read,) = read
+    assert result_read.startswith("exit 0\n1 file\n\n[A message from the agent that started you")
+    assert result_read.endswith("- Count the tests folder too.]")
+    assert "A message from the agent that started you" in result_read
+    assert len(job.inbox) == 0, "it was read once"
+    await session.close()
+
+
+async def test_a_message_that_comes_after_the_last_step_is_a_turn_of_its_own(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+    release = asyncio.Event()
+
+    def script(self: Any, request: Any, prompt: str, results: list[str], offered: set[str]) -> Any:
+        if is_main(self):
+            return text("Started.") if results else start()
+        asked.append(prompt)
+        return text("Two files." if "arrived as you were finishing" in prompt else "One file.")
+
+    monkeypatch.setattr(DemoModel, "_script", script)
+    session = await Session.create(cwd=project, host=StayingHost(), model="demo:coder")
+    send = background.Subagent.send
+
+    async def slow(self: Any, prompt: str, **more: Any) -> Any:
+        # The first answer is held until the message is in the inbox: it then
+        # arrived while the subagent gave its last answer, read by nobody.
+        if not asked:
+            await release.wait()
+        return await send(self, prompt, **more)
+
+    monkeypatch.setattr(background.Subagent, "send", slow)
+    await session.prompt(say("count in the background"))
+    (job,) = session.jobs.all()
+
+    await session.prompt(say("/tasks tell bg1 look again, src has two files now"))
+    release.set()
+    await asyncio.wait_for(job.done.wait(), 10)
+
+    assert job.status == "done" and job.result == "Two files."
+    assert len(asked) == 2 and "- look again, src has two files now" in asked[1]
+    await session.close()
+
+
+async def test_a_finished_subagent_starts_again_on_a_message(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+
+    def script(self: Any, request: Any, prompt: str, results: list[str], offered: set[str]) -> Any:
+        if is_main(self):
+            return text("Started.") if results else start()
+        asked.append(sent(self))
+        return text("Now with the tests: two." if len(asked) > 1 else "One file.")
+
+    monkeypatch.setattr(DemoModel, "_script", script)
+    host = StayingHost()
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+    await session.prompt(say("count in the background"))
+    (job,) = session.jobs.all()
+    await asyncio.wait_for(job.done.wait(), 10)
+    assert job.result == "One file."
+
+    await session.prompt(say("/tasks tell bg1 count the tests as well"))
+
+    assert host.notices[-1][1] == "bg1 had ended (done). It is working again, on your message."
+    await asyncio.wait_for(job.done.wait(), 10)
+    assert job.status == "done" and job.result == "Now with the tests: two."
+    assert not job.collected, "the new answer has not been read"
+    assert "One file." in asked[1] and "count the tests as well" in asked[1], "same conversation"
+    await session.close()
+
+
+async def test_a_message_needs_a_known_subagent_and_some_text(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def script(self: Any, request: Any, prompt: str, results: list[str], offered: set[str]) -> Any:
+        if not is_main(self):
+            return text("One file.")
+        return text("Started.") if results else start()
+
+    monkeypatch.setattr(DemoModel, "_script", script)
+    host = StayingHost()
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+
+    await session.prompt(say("/tasks tell bg1 hello"))
+    assert host.notices[-1][1:] == (
+        "Usage: /tasks tell <id> <message>",
+        "Background agents: none has been started.",
+    )
+    await session.prompt(say("count in the background"))
+    (job,) = session.jobs.all()
+    await asyncio.wait_for(job.done.wait(), 10)
+    await session.prompt(say("/tasks tell bg1"))
+    assert host.notices[-1][2] == "Background agents: bg1."
+
+    tell = next(t for t in session.agent.config.tools if t.name == "task_send")
+    assert await tell.fn(task_id="bg9", message="hello") == (
+        "No background subagent 'bg9'. Known: bg1."
+    )
+    assert await tell.fn(task_id="bg1", message="  ") == "Nothing was sent: the message is empty."
+    long = "x" * (background.MESSAGE_CHARS + 1)
+    assert "longer than 4000 characters" in await tell.fn(task_id="bg1", message=long)
+    await session.close()
+
+
+async def test_a_subagent_cannot_message_other_subagents(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    offered_to: dict[str, set[str]] = {}
+
+    def script(self: Any, request: Any, prompt: str, results: list[str], offered: set[str]) -> Any:
+        offered_to["main" if is_main(self) else "sub"] = set(offered)
+        if not is_main(self):
+            return text("One file.")
+        return text("Started.") if results else start(subagent_type="general")
+
+    monkeypatch.setattr(DemoModel, "_script", script)
+    session = await Session.create(cwd=project, host=StayingHost(), model="demo:coder")
+    await session.prompt(say("count in the background"))
+    (job,) = session.jobs.all()
+    await asyncio.wait_for(job.done.wait(), 10)
+
+    assert {"task_send", "task_output", "task_stop", "list_agents"} <= offered_to["main"]
+    assert not {"task_send", "task_output", "task_stop", "list_agents"} & offered_to["sub"]
+    await session.close()
+
+
+async def test_list_agents_names_the_kinds_of_subagent(project: Path) -> None:
+    agents = project / ".locus" / "agents"
+    agents.mkdir(parents=True)
+    (agents / "reviewer.md").write_text(
+        "---\nname: reviewer\ndescription: Reviews a change for defects.\n"
+        "tools: [read, grep]\n---\nYou review code.\n",
+        encoding="utf-8",
+    )
+    session = await Session.create(cwd=project, host=RecordingHost(), model="demo:coder")
+    listing = next(t for t in session.agent.config.tools if t.name == "list_agents")
+
+    said = await listing.fn()
+
+    assert "explore: Read-only research across the codebase" in said
+    assert "  tools: read, ls, glob, grep, skill_file, locus_docs" in said
+    assert "general: A self-contained sub-task" in said
+    assert "reviewer: Reviews a change for defects.\n  tools: read, grep" in said
+    assert "reviewer.md" in said
     await session.close()
 
 

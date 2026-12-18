@@ -8,13 +8,13 @@
  * them with the client's own key parser, which knows the combinations the
  * editor needs (Alt+arrows, Ctrl+J, Shift+Enter in the kitty protocol).
  */
-import { useEffect, useRef } from "react";
-import { useStdin } from "ink";
 import type { EventEmitter } from "node:events";
+import { useStdin } from "ink";
+import { useEffect, useEffectEvent } from "react";
 import { parseKeys, type KeyEvent } from "../input/keys";
 
 interface StdinInternals {
-  setRawMode(enabled: boolean): void;
+  setRawMode: (enabled: boolean) => void;
   isRawModeSupported: boolean;
   internal_eventEmitter?: EventEmitter;
 }
@@ -22,13 +22,15 @@ interface StdinInternals {
 export function useKeys(handler: (event: KeyEvent) => void): void {
   const stdin = useStdin() as unknown as StdinInternals;
   const { setRawMode, isRawModeSupported, internal_eventEmitter: emitter } = stdin;
-  const latest = useRef(handler);
-  latest.current = handler;
+  // Always the handler of the latest render, without listening again on each one.
+  const onKey = useEffectEvent(handler);
 
   useEffect(() => {
     if (!isRawModeSupported) return;
     setRawMode(true);
-    return () => setRawMode(false);
+    return () => {
+      setRawMode(false);
+    };
   }, [setRawMode, isRawModeSupported]);
 
   useEffect(() => {
@@ -36,7 +38,7 @@ export function useKeys(handler: (event: KeyEvent) => void): void {
     const onInput = (data: unknown): void => {
       for (const event of parseKeys(String(data))) {
         try {
-          latest.current(event);
+          onKey(event);
         } catch {
           // A key must never take the screen down.
         }

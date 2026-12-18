@@ -3,12 +3,21 @@
 // https://oss.oracle.com/licenses/upl/
 
 import { afterEach, describe, expect, it } from "vitest";
-import { renderBanner, type RenderContext } from "../src/render/items";
-import { MARK_MIN_COLUMNS, MARK_MIN_ROWS, MARK_ROWS, MARK_WIDTH, markLines, markSupported, showsMark } from "../src/render/mark";
-import { lineText, lineWidth, textWidth } from "../src/render/text";
+import {
+  MARK_MIN_COLUMNS,
+  MARK_MIN_ROWS,
+  MARK_ROWS,
+  MARK_WIDTH,
+  markLines,
+  markSupported,
+  showsMark,
+} from "../src/render/mark";
+import { graphemes, lineText, lineWidth, textWidth } from "../src/render/text";
+import { colors } from "../src/render/theme";
 import { initialState, reduce } from "../src/state/reducer";
 import type { AppState } from "../src/state/types";
-import { colors } from "../src/theme";
+import type { RenderContext } from "../src/ui/itemParts";
+import { renderBanner } from "../src/ui/items";
 import { closeSessions, startSession } from "./harness";
 
 afterEach(async () => {
@@ -19,15 +28,36 @@ const UTF8 = { LANG: "en_US.UTF-8", TERM: "xterm-256color" };
 const BRAILLE = /[\u2800-\u28ff]/;
 
 function ctx(width: number, mark: boolean): RenderContext {
-  return { width, detail: false, color: true, tint: true, background: "dark", home: "/home/dev", frame: -1, now: 0, awaiting: new Set(), mark };
+  return {
+    width,
+    detail: false,
+    color: true,
+    tint: true,
+    background: "dark",
+    home: "/home/dev",
+    frame: -1,
+    now: 0,
+    awaiting: new Set(),
+    mark,
+  };
 }
 
 function opened(cwd = "/home/dev/project"): AppState {
   return reduce(initialState({ cwd, clientVersion: "0.1.0" }), {
     type: "session_opened",
     sessionId: "s1",
-    modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Ask before changes" }] },
-    configOptions: [{ id: "model", category: "model", currentValue: "oci:openai.gpt-4.1", options: [{ value: "oci:openai.gpt-4.1", name: "GPT-4.1" }] }],
+    modes: {
+      currentModeId: "default",
+      availableModes: [{ id: "default", name: "Ask before changes" }],
+    },
+    configOptions: [
+      {
+        id: "model",
+        category: "model",
+        currentValue: "oci:openai.gpt-4.1",
+        options: [{ value: "oci:openai.gpt-4.1", name: "GPT-4.1" }],
+      },
+    ],
     meta: {},
     resumed: false,
     now: 1000,
@@ -38,7 +68,7 @@ describe("the Locus mark", () => {
   it("is six rows of twelve cells, each cell with a colour class", () => {
     expect(MARK_ROWS).toHaveLength(6);
     for (const { text, colour } of MARK_ROWS) {
-      const cells = [...text];
+      const cells = graphemes(text);
       expect(cells).toHaveLength(MARK_WIDTH);
       expect(textWidth(text)).toBe(MARK_WIDTH);
       expect(colour).toHaveLength(MARK_WIDTH);
@@ -100,7 +130,9 @@ describe("the banner", () => {
       expect(box[7]!.startsWith("╰")).toBe(true);
       for (const row of box) expect(textWidth(row)).toBe(68);
       for (const line of lines) expect(lineWidth(line)).toBeLessThanOrEqual(width);
-      MARK_ROWS.forEach((mark, index) => expect(box[index + 1]!.startsWith(`│ ${mark.text}  `)).toBe(true));
+      MARK_ROWS.forEach((mark, index) => {
+        expect(box[index + 1]!.startsWith(`│ ${mark.text}  `)).toBe(true);
+      });
       expect(box[1]).toContain(`${MARK_ROWS[0]!.text}  Locus Code  v0.1.0`);
       expect(box[2]!.slice(2 + MARK_WIDTH).trim()).toBe("│");
       expect(box[3]).toContain(`${MARK_ROWS[2]!.text}  model oci:openai.gpt-4.1`);
@@ -142,11 +174,19 @@ describe("the banner", () => {
     const short = await startSession({ columns: 80, rows: 15 });
     expect(short.screen()).toContain("│ ● Locus Code  v0.1.0");
 
-    const dumb = await startSession({ columns: 120, rows: 40, env: { LANG: "en_US.UTF-8", TERM: "dumb" } });
+    const dumb = await startSession({
+      columns: 120,
+      rows: 40,
+      env: { LANG: "en_US.UTF-8", TERM: "dumb" },
+    });
     expect(dumb.screen()).toContain("│ ● Locus Code  v0.1.0");
     expect(dumb.screen()).not.toMatch(BRAILLE);
 
-    const latin = await startSession({ columns: 120, rows: 40, env: { LANG: "en_US.ISO8859-1", TERM: "xterm" } });
+    const latin = await startSession({
+      columns: 120,
+      rows: 40,
+      env: { LANG: "en_US.ISO8859-1", TERM: "xterm" },
+    });
     expect(latin.screen()).not.toMatch(BRAILLE);
   });
 });

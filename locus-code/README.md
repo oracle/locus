@@ -26,9 +26,27 @@ Status: pre-release, version 0.1.0.
 - Signs in to a provider with an Oracle Cloud profile, an API key, or the URL
   and key of an endpoint of your own, and keeps several side by side.
 - Plans first when asked: plan mode changes nothing until the plan is approved.
+- Shows its reasoning where the model returns it, and titles each command in
+  plain words, with the command itself underneath.
+- Sets how hard the model thinks, from `low` to `max`, with `/effort`, on
+  Claude models and on OpenAI's reasoning models.
+- Shows what a command prints while it runs, and reads a message you send
+  while it works at its next step, without waiting for the turn to end.
+- Follows the settings the administrator of a machine enforces: rules nobody
+  loosens, modes turned off, the models that may be used.
+- Runs the agent's shell commands in a sandbox when you turn it on: they
+  write only in the project, and reach only the network you open.
 - Delegates a sub-task to a subagent with its own context, and several at
   once when the work splits. A subagent can run in the background while the
-  conversation goes on.
+  conversation goes on, take a message while it works, and be given a git
+  worktree of its own.
+- Writes a short program that calls its tools when a task is many small
+  steps. The program runs in a sandbox, and each call it makes is checked
+  and shown like any other.
+- Keeps a team of subagents and a workflow by name, so work that is the same
+  every time is done the same way: `/team` and `/workflow`.
+- Asks a question without stopping: the work that does not depend on the
+  answer goes on while you answer.
 - Works without being asked each time: `/loop` runs a prompt again and again,
   the agent schedules a prompt for later, and it goes on by itself when
   background work ends.
@@ -44,11 +62,19 @@ Status: pre-release, version 0.1.0.
   question about Locus from the Locus documentation.
 - Takes pictures: one pasted into the prompt, dragged in or mentioned as a
   file goes to a model that can see.
+- Makes pictures, speech and video where a provider you are signed in to
+  offers it, and saves them in the project.
 - Drives a browser, its own or yours, for pages a plain fetch cannot read.
-- Keeps notes between sessions, so what it learned once is there next time.
+- Keeps notes between sessions, so what it learned once is there next time,
+  and looks through a conversation for what is worth keeping.
+- Records what a session produced: files to take away, the findings of a
+  review, the sources of a piece of research.
+- Turns what it worked out into a skill with `/learn`, and works on a pull
+  request's failing checks and review comments with `/autofix-pr`.
 - Saves every session and resumes it later.
-- Gives a session a git worktree of its own, so several can work on one
-  repository without sharing a checkout.
+- Gives a session a git worktree of its own, at the start or in the middle
+  of the work, so several can work on one repository without sharing a
+  checkout.
 - Records each permission decision in a hash-chained audit log.
 - Loads project instructions, custom commands, subagents, skills, hooks and
   MCP servers from files a team can check in.
@@ -99,6 +125,7 @@ locus-code --model demo:coder
 | `locus-code "fix the failing test"` | start with this prompt |
 | `-m`, `--model provider:model` | the model for this run |
 | `--mode default\|accept-edits\|plan\|auto` | the permission mode to start in |
+| `--effort low\|medium\|high\|xhigh\|max` | how hard the model thinks in this run; see [How hard the model thinks](#how-hard-the-model-thinks) |
 | `-c`, `--continue` | continue the most recent session of this directory |
 | `-r`, `--resume [id]` | resume a saved session, from a list or by id |
 | `-p`, `--print` | run one prompt and exit, without the interface |
@@ -213,6 +240,72 @@ The same values can live in the settings, with a list of models for the
 }
 ```
 
+## Reasoning
+
+A model that reasons before it answers shows it: a "Thought" row with the
+first lines, and all of it with Ctrl+O. What is shown is the summary the
+provider returns, not the model's raw reasoning.
+
+| What | How |
+|---|---|
+| Do not ask for reasoning | `"reasoning": {"show": false}` |
+| Do not send a step's reasoning back with the next step | `"reasoning": {"carry": false}` |
+
+Reasoning is carried from one step to the next within a task, on Anthropic's
+own endpoint only. Other providers get the conversation without it.
+
+### How hard the model thinks
+
+One scale, `low`, `medium`, `high`, `xhigh` and `max`, sets how much a model
+thinks before it acts. Higher levels are slower and cost more.
+
+| What | How |
+|---|---|
+| Choose from a list | `/effort` |
+| Set a level | `/effort high` |
+| Go back to what the model runs at by itself | `/effort default` |
+| See what holds, and why | `/effort status`, or the Effort row of `/status` |
+| Start a run at a level | `locus-code --effort high`, or `LOCUS_CODE_EFFORT=high` |
+| A level for every model without a choice of its own | `"reasoning": {"effort": "medium"}` in the settings |
+
+The level in force is shown beside the model, under the prompt.
+
+Which models have the setting:
+
+- Claude models from 4.6 on. Opus 4.6 and Sonnet 4.6 have no `xhigh`.
+- OpenAI's reasoning models: the GPT-5 family, the GPT-6 family and the
+  o-series, reached directly, through OCI Generative AI, through OpenRouter or
+  through a compatible endpoint. The older ones stop at `high` or `xhigh`.
+- Other models have none, and `/effort` says so.
+
+What to expect:
+
+- A level above what the model takes runs at the highest level it does take,
+  and the answer to `/effort` says which.
+- A choice is kept for the model it was made on, in `preferences.json`, and
+  holds in later sessions on that model. `max` is the exception: it holds for
+  the session it was chosen in.
+- Without a choice, a Claude model runs at its usual level: `medium` on Opus
+  5.5, Sonnet 5.5 and Haiku 5.5, `xhigh` on Opus 4.7, `high` on the others.
+  An OpenAI model is sent no level, so its provider's default holds.
+- When a provider refuses a level, Locus Code reads the levels it names,
+  moves to the nearest one and asks you to send the message again.
+- A subagent follows the session. On another model it runs at the level
+  chosen for the session, brought down to the nearest one that model has;
+  without a choice it runs as that model does by itself.
+- A subagent type can name a level of its own: `effort: low` in the front
+  matter of its file in `.locus/agents/`. In a folder you have not trusted
+  the line is left out, as the `model` line is.
+
+Where two sources name a level, the first of these wins:
+
+1. the administrator's settings file
+2. for a subagent, the `effort` line of its file
+3. the session: `/effort`, `--effort` or `LOCUS_CODE_EFFORT`
+4. your last choice for the model
+5. `reasoning.effort` in the settings
+6. the model's usual level
+
 ## Background work
 
 The agent does not have to wait for what takes long.
@@ -220,6 +313,8 @@ The agent does not have to wait for what takes long.
 | What | How |
 |---|---|
 | A subagent in the background | the agent starts it and goes on; its report arrives when it is done |
+| A message to a subagent | `/tasks tell <id> <message>`, or the agent's own `task_send`. A subagent that is working reads it with its next step; one that has finished starts again with it |
+| A subagent in a worktree of its own | the agent asks for it when a subagent changes files while other work goes on in the same project (see [Sessions](#sessions)) |
 | A command in the background | started with `bash`, read with `bash_output`, awaited with `wait_shell` until it exits or prints a line that matters |
 | What is running | `/tasks` lists it; `/tasks stop [id]` ends one, `/tasks stop all` ends all |
 
@@ -230,6 +325,102 @@ the interface waits for every subagent before it ends.
 When a background subagent or command ends while nothing else is running,
 the agent is started with what it reported, and goes on with the task. What
 you stopped yourself starts nothing.
+
+## Programs that call tools
+
+Some work is many small steps: read forty files and count something in each,
+check every route against a table. Done one call at a time, every result
+passes through the model. With `run_code` the agent writes a short Python
+program that calls its tools and returns only what matters.
+
+- Every call the program makes is a tool call like any other. It is shown
+  under the program, checked against your permission rules and hooks, asked
+  for when it would be asked for, and written to the audit log.
+- The program itself runs in a sandbox: no network, no files, no other
+  programs. It can compute and call the tools, nothing else. The sandbox is
+  the system one on macOS and bubblewrap (`bwrap`) on Linux.
+- The sandbox is tried before it is relied on. On a machine where there is
+  none, or where it does not hold, `run_code` is not offered.
+- A program calls what a subagent can call. It cannot start a subagent, ask
+  you a question or run another program.
+
+| Setting | Effect |
+|---|---|
+| `"programs": false` | `run_code` is not offered |
+| `"programs": {"timeout": 900}` | the seconds a program may run: 600 unless set, 3600 at most |
+| `"programs": {"unconfined": true}` | offer `run_code` on a machine with no sandbox. Each program is then asked for, every time, with its code shown |
+
+## Saved teams and workflows
+
+`/swarm` has the agent make up a team for one goal. A team or a way of
+working that proved useful can be kept by name and used again.
+
+| What | File | Run it |
+|---|---|---|
+| A team: the subagents and the playbook their lead follows | `.locus/teams/<name>.md` | `/team <name> <goal>` |
+| A workflow: a program that runs tools and subagents in a fixed order | `.locus/workflows/<name>.py` | `/workflow <name> [arguments]` |
+
+The same files under `~/.locus/` are yours for every project; a project's
+file wins over yours of the same name. `/team` and `/workflow` list what is
+saved. `/team save <name> <what it is for>` and `/workflow save <name> <what
+it does>` have the agent write one from the conversation.
+
+A team file names its members in a front matter block; the playbook follows.
+
+```markdown
+---
+description: Review a change from two sides
+members:
+  - name: security
+    agent: explore
+    role: Look for ways the change can be misused. Report file:line and why.
+  - name: tests
+    agent: general
+    role: Check that the tests cover the change, and add the missing ones.
+---
+Start both at once. Drop what both found, and order the rest by how much it matters.
+```
+
+`agent` is a subagent type: `explore`, `general`, or one defined in
+`.locus/agents/`. The session's agent is the lead: it starts the members,
+reads what they report and checks the result.
+
+A workflow is a program like the ones `run_code` runs, with a docstring that
+says what it does. It also has `args` (the text given at the run),
+`agent(prompt, kind, label)` for one subagent, `parallel(job, ...)` for
+several at once, and `sh(command)`.
+
+```python
+"""Review each changed file with a subagent of its own.
+
+Arguments: the branch to compare with (default: main).
+"""
+paths = sh(f"git diff --name-only {args.strip() or 'main'}").split()
+reports = parallel(*[dict(prompt=f"Review {path} for bugs.", kind="explore") for path in paths])
+result = "\n\n".join(reports)
+```
+
+- A workflow runs in the same sandbox as a program, and every call it makes
+  is checked and shown under it. Unlike a program written on the spot, it
+  may start subagents.
+- A workflow is code. The ones a folder brings are held back until the
+  folder is trusted with `/trust`.
+- It may run for an hour unless `"programs": {"workflowTimeout": 900}` says
+  otherwise. Where `run_code` is not offered, workflows are not either.
+- A scheduled prompt can name one: `/loop 1h /workflow nightly-check`.
+
+## Questions
+
+When a decision is yours, the agent asks in a dialog with suggested answers
+and a field for your own.
+
+- Most questions hold the work until you answer.
+- When only a later part of the work depends on the answer, the agent asks
+  without waiting. The dialog stays up while the work goes on, and your
+  answer reaches the agent with its next step.
+- An answer given after the agent has stopped starts it again with the
+  answer.
+- Esc sets a question aside. The agent is told you did not answer.
 
 ## Loops and scheduled prompts
 
@@ -371,6 +562,11 @@ names and loads one when it needs it, which keeps the prompt short.
 A tool result too long to keep in the conversation is stored whole: the agent
 gets its beginning and reads the rest with `fetch_tool_result`.
 
+A result the agent no longer needs can be taken out of the conversation with
+`drop_tool_result`: a long file it has finished with, a log it has read. A
+short note stands in its place, the saved conversation keeps the result, and
+`fetch_tool_result` reads it back.
+
 ## Knowledge of Locus
 
 The agent does not answer questions about Locus from memory. It reads three
@@ -464,6 +660,21 @@ list of its notes and reads one in full when the task touches it.
 - A note that reads like a credential is refused. `"memory": false` turns
   memory off.
 
+The agent is busy with the task, so a second look runs behind it. Every few
+turns, and before `/compact`, a separate model call reads what was said since
+the last look and saves what a later session would want: a correction, a
+preference, a decision and its reason. It says what it kept.
+
+| Command or setting | Effect |
+|---|---|
+| `/memory save` | look through the conversation now |
+| `/memory tidy` | the agent goes through the notes: merges, corrects and deletes |
+| `"memory": {"extract": false}` | no look behind the conversation; the agent still saves notes itself |
+| `"memory": {"every": 6}` | the number of turns between two looks |
+| `"memory": {"model": "<model>"}` | the model that looks; the session's model unless set |
+
+The look costs one model call each time, counted in the session's cost.
+
 ## Permissions
 
 ### Modes
@@ -477,6 +688,89 @@ list of its notes and reads one in full when the task touches it.
 
 Shift+Tab cycles the modes. A command the engine classes as never safe to run
 unattended is refused in every mode.
+
+A read-only command is one that only reads or prints: `ls`, `cat`, `grep`,
+`git status`, `git log`, `cd`, an `echo` of plain text, a version check, and
+lines made of those with `;`, `&&` or a pipe. A line that writes a file,
+reaches the network or starts a program the engine cannot read through is
+asked for.
+
+### Bypass permissions
+
+A fifth mode asks nothing. It is off unless you turn it on yourself, and a
+project's files cannot turn it on.
+
+| What | How |
+|---|---|
+| Use it for one run | `locus-code --dangerously-skip-permissions` (or `--mode bypass`) |
+| Offer it in the mode list | `"permissions": {"allowBypass": true}` in `~/.locus/settings.json` |
+| Start in it | `"defaultMode": "bypass"` in `~/.locus/settings.json` |
+| Forbid it | `"permissions": {"disableBypass": true}` in any settings file |
+
+- The first time, a dialog says what the mode does and asks you to accept.
+  A run with nobody to ask takes the flag as the answer.
+- It is refused for the administrator account, unless
+  `LOCUS_CODE_IN_SANDBOX=1` says the whole run is confined.
+- Still in force: the never-run list, your `deny` and `ask` rules, your
+  hooks, the protection of stored sign-ins, the question before acting in
+  your own signed-in browser, and the question before a command leaves the
+  sandbox.
+- The agent cannot switch to this mode itself.
+
+### Sandbox for shell commands
+
+With the sandbox on, the system confines every command the agent runs. It is
+the system sandbox on macOS and bubblewrap (`bwrap`) on Linux, tried before
+it is relied on.
+
+```json
+{"sandbox": true}
+```
+
+| A command can | A command cannot |
+|---|---|
+| read the project and the system | read where credentials are kept (`~/.ssh`, `~/.aws`, the stored sign-ins and the like) |
+| write in the project folder and the temp folders | write anywhere else, or change `.locus/settings.json`, `.git/hooks` and `.git/config` |
+| reach the hosts you list | reach any other host, or a service on this machine |
+
+- A command that runs inside is started without a question: the sandbox is
+  the check. The never-run list, your `deny` and `ask` rules, plan mode and
+  your hooks are heard first.
+- A command the sandbox stopped says so in its result. The agent can ask to
+  run it outside, and you are asked every time, in every mode.
+- Your own `!` commands are not confined.
+- A commit signed with a key under `~/.ssh` or `~/.gnupg` cannot be made
+  inside, since those folders are closed. The result says so, and the agent
+  asks to run the commit outside; `"excluded": ["git commit"]` runs every
+  commit outside, under the ordinary rules.
+- `/sandbox` shows what is allowed; `/sandbox on` and `/sandbox off` switch
+  it for the session. `/status` shows whether it is on.
+- When the sandbox is on in the settings and the machine has none, no
+  command runs until that is fixed or the setting is turned off.
+
+| Setting | Effect |
+|---|---|
+| `"network": {"allow": ["pypi.org", "*.github.com"]}` | the hosts a command reaches, through a proxy the engine runs. `true` opens the network, `false` closes it |
+| `"local": [3000, 5432]` | the ports of this machine a command reaches. `true` for all |
+| `"allowWrite": ["~/.cache/uv"]` | more folders a command may write |
+| `"denyRead": ["~/notes"]`, `"allowRead": ["~/.ssh/known_hosts"]` | more that is not read, and exceptions |
+| `"excluded": ["docker", "git push"]` | commands that run outside, under the ordinary rules |
+| `"allowUnsandboxed": false` | no command may ask to run outside |
+| `"autoAllow": false` | a command that runs inside is still asked for as the mode says |
+
+The options go beside `"enabled": true` in the same `sandbox` block. A
+folder's `sandbox` settings are held back until the folder is trusted.
+
+On Linux the sandbox is made of mounts, and three things differ:
+
+- A protected file or folder that does not exist yet is held by an empty one
+  in its place while a command runs, and taken away afterwards. An empty
+  `.locus` or `.git` can therefore appear in the project for that time.
+- A git repository that a command creates itself further down in the project
+  can have hooks. They run only if git is later used in that folder outside
+  the sandbox.
+- `"network": true` is the machine's whole network, its own services
+  included, and `local` cannot open single ports.
 
 ### Rules
 
@@ -502,9 +796,60 @@ A project's own settings are only partly in force until the folder is trusted.
 
 - Always in force: the project's `deny` and `ask` rules.
 - Held back until `/trust`: its `allow` rules, default mode, model, provider
-  settings, hooks, MCP servers and environment variables.
+  settings, hooks, MCP servers, environment variables, `sandbox` settings
+  and saved workflows.
 
 The interface says what is held back when a session starts.
+
+### Settings an administrator enforces
+
+A file that only the administrator of a machine can write sets what holds for
+everybody who runs Locus Code there. It is read last, in every folder, trusted
+or not, and no flag or environment variable moves it.
+
+| System | File |
+|---|---|
+| macOS | `/Library/Application Support/LocusCode/managed-settings.json` |
+| Linux | `/etc/locus-code/managed-settings.json` |
+| Windows | `C:\ProgramData\LocusCode\managed-settings.json` |
+
+```json
+{
+  "sandbox": true,
+  "allowedModels": ["oci:*", "anthropic:claude-opus-*"],
+  "permissions": {
+    "deny": ["Bash(curl *)", "Read(.env)"],
+    "managedRulesOnly": true,
+    "disableModes": ["auto", "bypass"]
+  }
+}
+```
+
+It takes the settings of any other file, and three that only it can set:
+
+| Setting | Effect |
+|---|---|
+| `"allowedModels": [...]` | the only models a session may use: `provider:model` with `*`, or a provider's name for all of its models |
+| `"permissions": {"managedRulesOnly": true}` | the only `allow` rules are this file's, and a "don't ask again" answer is not offered |
+| `"permissions": {"disableModes": [...]}` | modes nobody can choose: `accept-edits`, `plan`, `auto`, `bypass` |
+
+- A setting it names is read from it alone: with `"sandbox": true` there, a
+  person's `"excluded"` list is not used, and `/sandbox off` is refused. This
+  holds for `model`, `defaultMode`, `sandbox`, `memory`, `browser`,
+  `webSearch`, `media`, `reasoning` and the other single settings.
+- Its rules, hooks, MCP servers and environment variables are added to
+  everybody's. A `deny` or `ask` rule holds whoever wrote it, and its value
+  of an environment variable wins.
+- The model list covers every model a session calls: the one it talks to, a
+  subagent's, the advisor, the one that searches the web, and the ones that
+  make pictures, speech and video.
+- A file with an error in it is not used in part. No session starts until
+  the file is corrected, and the message names the file and the error.
+- The agent's file tools refuse a change to the file or its folder, in every
+  mode.
+
+`/status` and `locus-code doctor` show the file and what it sets. One of the
+three settings above in any other file is reported and not used.
 
 ### Audit log
 
@@ -523,18 +868,49 @@ A model that can see is shown a picture in three ways:
 PNG, JPEG, GIF and WebP pictures are taken, up to 5 MB each and ten in a
 message. `/model` marks the models that see pictures with `vision`.
 
+A model is shown a picture scaled to fit, and small print is lost on the
+way. With `zoom_image` the agent looks closer: it names a region of a
+picture file and is sent that region at its full size. The tool is offered
+where ImageMagick is installed, and on macOS without it.
+
 A model without it is not sent a picture, and Locus Code says so. Switching
 to such a model takes the pictures sent earlier out of the conversation,
 because a request that carries one would be refused.
+
+## Pictures, speech and video made for you
+
+`generate_image`, `generate_speech` and `generate_video` send a description
+to a provider you are signed in to and save the result in the project, under
+`generated/` unless you name a path. An existing file is never overwritten.
+
+- A language model does not make these itself: a media model of the
+  provider does, and the provider bills your account for each call.
+- A kind that no signed-in provider can make has no tool.
+- With no setting for a kind, the providers are asked in a fixed order: OCI
+  Generative AI, OpenAI, Google Gemini, OpenRouter. When one cannot serve
+  the request (the sign-in, the credit, the model or the region), the next
+  one signed in is asked, and the answer says who refused and why.
+- The next provider is not asked when the first one turned the request down
+  for what it asks for, failed on its side, or had already accepted a job.
+- Each call is asked for in the `default` and `accept-edits` modes, refused
+  in plan mode, and runs in `auto`.
+- What was made is listed by `/artifacts`.
+
+| Setting | Effect |
+|---|---|
+| `"media": false` | none of the three tools is offered |
+| `"media": {"image": "openai:gpt-image-1.5"}` | who makes a kind: the name a provider is signed in under, then the model. The name alone takes the provider's usual model |
 
 ## In the interface
 
 | Key | Action |
 |---|---|
-| Enter | send; while a turn runs the message is queued |
+| Enter | send; while a turn runs the message waits, and the agent reads it at its next step |
+| Up, on an empty prompt | take the last waiting message back |
 | Shift+Enter | new line |
 | Esc | interrupt the running turn, or close a menu |
 | Shift+Tab | cycle the permission modes |
+| Tab, on an empty prompt | put the example shown in grey into the prompt, to edit or send |
 | Ctrl+O | show tool output, diffs and thinking in full |
 | Ctrl+C | clear the input; twice on an empty input quits |
 | Ctrl+Z | suspend; `fg` in the shell brings the session back |
@@ -555,18 +931,44 @@ because a request that carries one would be refused.
 | `/rename <title>` | give this session a title |
 | `/fork [title]` | save the conversation so far as a second session |
 | `/rewind [turn]` | go back to before a turn: the conversation, and the files the agent changed |
-| `/tasks`, `/tasks stop [id]` | what runs in the background, and ending it |
+| `/tasks`, `/tasks stop [id]`, `/tasks tell <id> <message>` | what runs in the background, ending it, and sending a background subagent a message |
+| `/worktree`, `/worktree enter [name]`, `/worktree exit [keep \| remove \| discard]` | move this session into a git worktree of its own, and back |
 | `/loop [interval] <prompt>`, `/loop stop [id]` | run a prompt again and again; list and end what is scheduled |
 | `/goal <condition>`, `/goal clear` | work until a check says the condition is met; show or drop the goal |
 | `/export [file]` | write the conversation to a Markdown file |
-| `/memory` | show the notes kept between sessions |
+| `/memory`, `/memory save`, `/memory tidy` | show the notes kept between sessions, look for new ones, put them in order |
 | `/remember <what to keep>` | keep a note for later sessions |
+| `/artifacts` | what this session produced: files, review findings, sources |
+| `/learn [subject]` | turn what was worked out in this conversation into a skill |
 | `/init` | write an `AGENTS.md` for this project |
-| `/review` | review the uncommitted changes |
+| `/review` | review the uncommitted changes, and report the findings as a list |
+| `/autofix-pr [number]` | fix the failing checks and the review comments of this branch's pull request |
 | `/swarm <goal>` | split a goal into parts and work on them with several subagents at once |
+| `/team [<name> <goal>]`, `/team save <name> <what it is for>` | put a saved team of subagents to work; list the teams; write one |
+| `/workflow [<name> [arguments]]`, `/workflow save <name> <what it does>` | run a saved workflow; list them; write one |
+| `/effort [level]` | choose how hard the model thinks: a list without a level; `default` forgets the choice |
+| `/sandbox [on \| off]` | show what the sandbox for shell commands allows, or switch it for the session |
 | `/audit` | verify the session's audit log |
 | `/trust` | put this folder's own settings in force |
 | `/exit` | quit |
+
+### While the agent works
+
+A command that runs longer than half a second shows what it prints as it
+prints it: the last lines under the command, more with Ctrl+O. When the
+command ends, its result takes their place.
+
+- A command you run yourself with `!` shows its output when it ends.
+- A run without the interface reports a command's result only.
+
+A message sent while a turn runs waits under the prompt. The agent reads it
+after the tool call it is making, and takes it into account in the same turn.
+
+- A turn that ends without another tool call leaves the message waiting, and
+  it runs as the next turn.
+- A `/` command, a `!` line and a message with a picture are turns of their
+  own: they wait for the turn to end, and so does what was sent after them.
+- Until the agent has read a message, Up on an empty prompt takes it back.
 
 ## Sessions
 
@@ -629,6 +1031,55 @@ locus-code worktree remove fix-parser
 - With `-w` and a prompt, name the worktree or write the option last:
   `locus-code -w fix "the parser drops the last token"` takes `fix` as the name.
 
+### Moving a session that is already running
+
+A session can move into a worktree in the middle of the work, and back.
+
+| Command | Effect |
+|---|---|
+| `/worktree` | where the session is working |
+| `/worktree enter [name]` | make a worktree and continue there, with the same conversation |
+| `/worktree exit` | go back; the worktree and its branch are kept |
+| `/worktree exit remove` | go back and remove the worktree, when nothing in it would be lost |
+| `/worktree exit discard` | go back and remove it with the work it holds |
+
+- The agent can do the same with `enter_worktree` and `exit_worktree`.
+  Making a worktree is asked for like a command. Removing one that holds
+  work is asked for every time.
+- After a move, every path and every command is in the new folder. The
+  project's notes stay the same: a worktree is the same project.
+- A session resumed after its worktree was removed opens in the folder it
+  came from, and says so.
+
+### A subagent in a worktree of its own
+
+A subagent that changes files while other work goes on in the same checkout
+can be given its own worktree. The agent asks for it when it starts the
+subagent.
+
+- The subagent's file tools and commands work only in that worktree.
+- A worktree the subagent left unchanged is removed when it ends.
+- One with changes or commits is kept, and the subagent's report says where
+  it is, on which branch, and how to bring the work over.
+
+## What a session produced
+
+A conversation scrolls away. Three kinds of things are kept where you find
+them again, and `/artifacts` lists them:
+
+| Kind | What it is | Recorded with |
+|---|---|---|
+| Artifact | a file the agent made for you to take away: a report, a diagram, a plan | `record_artifact` |
+| Finding | one problem a review found: where, how serious, what is wrong, what sets it off | `report_findings` |
+| Source | a page or a file a piece of research rests on | `record_source` |
+
+- `/review` ends with a report of findings. Reported again after the fixes,
+  each finding says whether it was fixed or left.
+- They are kept with the session in `produced.json`, and `/export` carries
+  them.
+- A run without the interface returns them as `produced` in its result
+  object.
+
 ## Without the interface
 
 ```bash
@@ -641,7 +1092,9 @@ locus-code -p "fix the failing test" --mode auto --output-format json
   refused and the agent is told so. Choose `--mode accept-edits` or
   `--mode auto`, or add `allow` rules, for work that changes things.
 - `--output-format json` prints one result object; `stream-json` prints one
-  event per line.
+  event per line. The result object carries `produced` when the run recorded
+  artifacts, findings or sources, and `effort`, the level the model ran at,
+  on a model that has the setting.
 - The exit status is `0` on success, `1` when the run failed and `130` when it
   was interrupted.
 
@@ -686,10 +1139,22 @@ the contract.
 | `.locus/settings.json` | settings the team shares |
 | `.locus/settings.local.json` | settings for one person; keep it out of version control |
 | `.locus/commands/<name>.md` | a custom `/name` command; `$ARGUMENTS` is replaced by what was typed after it |
-| `.locus/agents/<name>.md` | a subagent type: front matter for the settings, the body as its prompt |
+| `.locus/agents/<name>.md` | a subagent type: front matter for the settings (`model`, `tools`, `effort` and the like), the body as its prompt |
 | `.locus/skills/<name>/SKILL.md`, `.agents/skills/<name>/SKILL.md` | a skill the agent loads when it is relevant |
 
 The same folders under `~/.locus` apply to every project.
+
+`/learn` writes a skill from what a conversation worked out: the procedure
+that worked, its checks and its dead ends, as `.locus/skills/<name>/SKILL.md`.
+A skill written or changed during a turn is offered from the next message on,
+and one that does not load is reported with the reason.
+
+`/autofix-pr [number]` reads the failing checks and the review comments of
+the branch's pull request with the GitHub CLI (`gh`), fixes what is the
+code's fault, commits and pushes to the pull request's branch, and reports
+what it left for a person. It never force-pushes, merges or closes. Where
+the checks take long it schedules itself to look again, which works while
+the session is open.
 
 ### Hooks
 
@@ -719,6 +1184,10 @@ JSON on its standard input.
 
 A server's tools appear as `mcp__<server>__<tool>` and ask before they run.
 
+A server can also offer resources: documents, records, files. The agent lists
+them with `list_mcp_resources`, which asks nobody, and reads one with
+`read_mcp_resource`, which is asked for like a tool of that server.
+
 ## Where it keeps its files
 
 Everything is under `~/.locus`, or under `LOCUS_CODE_HOME` when that is set.
@@ -727,6 +1196,7 @@ Everything is under `~/.locus`, or under `LOCUS_CODE_HOME` when that is set.
 |---|---|
 | `settings.json` | your settings |
 | `credentials.json` | your sign-ins to model providers, readable by you only |
+| `preferences.json` | the effort level you last chose for each model |
 | `trusted.json` | the folders you trusted |
 | `sessions/<project>/<session>/` | transcript, checkpoints and audit log of one session |
 | `<repository>/.locus/worktrees/<name>/` | the checkout of a session started with `--worktree` (in the project, not under `~/.locus`) |
@@ -739,6 +1209,7 @@ Everything is under `~/.locus`, or under `LOCUS_CODE_HOME` when that is set.
 | Variable | Effect |
 |---|---|
 | `LOCUS_CODE_MODEL` | the model to use when `--model` is not given |
+| `LOCUS_CODE_EFFORT` | the effort level to start at when `--effort` is not given |
 | `LOCUS_CODE_HOME` | where settings and sessions are kept, instead of `~/.locus` |
 | `LOCUS_CODE_NODE` | the `node` binary that runs the interface |
 | `LOCUS_CODE_LOG` | log level on standard error: `DEBUG`, `INFO`, `WARNING` or `ERROR` |
@@ -769,11 +1240,16 @@ terminal ── client (TypeScript) ── ACP over stdio ── engine (Python)
   settings to keep one.
 - Web search needs a provider that searches; `web_fetch` reads a URL the
   agent is given on any provider.
-- A command's output is shown when the command ends, not while it runs.
+- A message sent while the agent works is read between tool calls, not while
+  the model is writing.
 - A loop or a scheduled prompt runs only while its session is open: nothing
   runs in the background after Locus Code is closed.
-- A session starts in a worktree with `--worktree`; a running session cannot
-  move into one.
+- `run_code` needs the macOS sandbox, or bubblewrap on Linux. Elsewhere it
+  is not offered unless the settings allow programs without a sandbox.
+- `/autofix-pr` works on GitHub pull requests through `gh`, and only while
+  the session is open.
+- A question asked without waiting is set aside when the turn is stopped
+  with Esc.
 
 ## Development
 
@@ -783,9 +1259,16 @@ terminal ── client (TypeScript) ── ACP over stdio ── engine (Python)
 MYPYPATH=src .venv/bin/mypy -p locus_code
 
 cd client
-npm run typecheck
-npm test
+npm run check            # typecheck, lint, format check and tests
+npm run lint:fix         # fix what the linter can
+npm run format           # format with Prettier
 ```
+
+The client's lint rules (`client/eslint.config.js`) also keep its folders in
+order: `acp` and `render` import nothing of the client, `state` may use both,
+`input` may use `render`, `app` may use those four, and `ui` may use all of
+them. A file stays under 500 lines; a function stays under 100 lines, a
+complexity of 25 and four levels of nesting.
 
 ## License
 

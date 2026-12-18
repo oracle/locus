@@ -9,43 +9,86 @@ import { memoryHistory } from "../src/input/history";
 import type { KeyEvent } from "../src/input/keys";
 import { lineText } from "../src/render/text";
 import type { QuestionRequest } from "../src/state/types";
-import { Interaction, newQuestionUi, withOpenField } from "../src/ui/interaction";
-import { questionView, type FrameContext } from "../src/ui/views";
+import { Interaction } from "../src/ui/interaction";
+import { questionView } from "../src/ui/questionView";
+import { newQuestionUi, withOpenField } from "../src/ui/state";
+import type { FrameContext } from "../src/ui/widgets";
 
 // A made-up value, put together from parts so that no line of this file reads like a key.
 const KEY = ["sk", "test", "0123456789abcdefghij"].join("-");
 
-const key = (name: string, mods: Partial<KeyEvent> = {}): KeyEvent => ({ name, text: "", ctrl: false, alt: false, shift: false, ...mods });
-const ctx = (width: number): FrameContext => ({ width, rows: 30, now: 0, spinner: 0 }) as unknown as FrameContext;
+const key = (name: string, mods: Partial<KeyEvent> = {}): KeyEvent => ({
+  name,
+  text: "",
+  ctrl: false,
+  alt: false,
+  shift: false,
+  ...mods,
+});
+const ctx = (width: number): FrameContext =>
+  ({ width, rows: 30, now: 0, spinner: 0 }) as unknown as FrameContext;
 
 const secret: QuestionRequest = {
   id: "s1",
   toolCallId: "",
-  questions: [{ question: "Paste the API key for Anthropic.", header: "API key", multiSelect: false, options: [], secret: true }],
+  questions: [
+    {
+      question: "Paste the API key for Anthropic.",
+      header: "API key",
+      multiSelect: false,
+      options: [],
+      secret: true,
+    },
+  ],
 };
 
 const optional: QuestionRequest = {
   id: "s2",
   toolCallId: "",
-  questions: [{ question: "Paste the API key for the endpoint.", header: "API key", multiSelect: false, options: [{ label: "No key", description: "It does not ask for one" }], secret: true }],
+  questions: [
+    {
+      question: "Paste the API key for the endpoint.",
+      header: "API key",
+      multiSelect: false,
+      options: [{ label: "No key", description: "It does not ask for one" }],
+      secret: true,
+    },
+  ],
 };
 
 const plain: QuestionRequest = {
   id: "s3",
   toolCallId: "",
-  questions: [{ question: "The endpoint's address", header: "URL", multiSelect: false, options: [] }],
+  questions: [
+    { question: "The endpoint's address", header: "URL", multiSelect: false, options: [] },
+  ],
 };
 
-function asking(request: QuestionRequest): { interaction: Interaction; answer: ReturnType<typeof vi.spyOn>; controller: Controller } {
-  const controller = new Controller({ cwd: "/work", clientVersion: "0.1.0", schedule: (flush) => flush() });
-  const interaction = new Interaction(controller, { history: memoryHistory(), fileDebounceMs: 0, onSuspend: () => undefined });
+function asking(request: QuestionRequest) {
+  const controller = new Controller({
+    cwd: "/work",
+    clientVersion: "0.1.0",
+    schedule: (flush) => {
+      flush();
+    },
+  });
+  const interaction = new Interaction(controller, {
+    history: memoryHistory(),
+    fileDebounceMs: 0,
+    onSuspend: () => undefined,
+  });
   const answer = vi.spyOn(controller, "answerQuestion");
   controller.dispatch({ type: "question_requested", request });
   return { interaction, answer, controller };
 }
 
 const shown = (request: QuestionRequest, interaction: Interaction): string =>
-  questionView(request, withOpenField(interaction.getState().question ?? newQuestionUi(request.id), request), ctx(80), 22)
+  questionView(
+    request,
+    withOpenField(interaction.getState().question ?? newQuestionUi(request.id), request),
+    ctx(80),
+    22,
+  )
     .lines.map(lineText)
     .join("\n");
 
@@ -126,11 +169,15 @@ describe("the debug log", () => {
     jsonrpc: "2.0",
     id,
     method: "_locus/ask_user",
-    params: { sessionId: "s", toolCallId: "", questions: [{ question: "Key?", options: [], ...(isSecret ? { secret: true } : {}) }] },
+    params: {
+      sessionId: "s",
+      toolCallId: "",
+      questions: [{ question: "Key?", options: [], ...(isSecret ? { secret: true } : {}) }],
+    },
   });
 
   it("leaves out the answer to a secret question and nothing else", () => {
-    const written: Array<[TraceDirection, unknown]> = [];
+    const written: [TraceDirection, unknown][] = [];
     const trace = withoutSecrets((direction, payload) => written.push([direction, payload]));
     trace("recv", ask(7, true));
     trace("send", { jsonrpc: "2.0", id: 7, result: { answers: [KEY] } });

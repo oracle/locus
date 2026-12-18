@@ -39,13 +39,18 @@ export const colors = {
 export type Background = "dark" | "light";
 
 /** Diff tints set both foreground and background, so they read on any terminal. */
-export const diffTints: Record<Background, { addBg: string; addFg: string; delBg: string; delFg: string }> = {
+export const diffTints: Record<
+  Background,
+  { addBg: string; addFg: string; delBg: string; delFg: string }
+> = {
   dark: { addBg: "#143D22", addFg: "#D6F5DE", delBg: "#4A1A1A", delFg: "#F8D7D5" },
   light: { addBg: "#D7F5DD", addFg: "#0F3D1E", delBg: "#FBDAD7", delFg: "#5A1410" },
 };
 
 /** Best guess of the terminal background; `LOCUS_CODE_THEME` overrides it. */
-export function detectBackground(env: Record<string, string | undefined> = process.env): Background {
+export function detectBackground(
+  env: Record<string, string | undefined> = process.env,
+): Background {
   const forced = env["LOCUS_CODE_THEME"]?.toLowerCase();
   if (forced === "light" || forced === "dark") return forced;
   // COLORFGBG is "fg;bg" (sometimes "fg;default;bg") with ANSI colour indexes.

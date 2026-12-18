@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { memoryHistory } from "../src/input/history";
 import type { PictureRead, PictureReader } from "../src/input/pictures";
 import { textWidth } from "../src/render/text";
-import { DIALOG_GUARD_MS } from "../src/ui/interaction";
+import { DIALOG_GUARD_MS } from "../src/ui/typeAhead";
 import { closeSessions, KEY, startSession, widestLine } from "./harness";
 
 afterEach(async () => {
@@ -23,7 +23,7 @@ describe("first screen", () => {
     expect(screen).toContain("mode  Ask before changes");
     expect(screen).toContain("cwd   ~/project");
     expect(screen).toContain("/help for commands · @ to mention a file · ! to run a command");
-    expect(s.live()).toMatch(/│ > Ask Locus Code to .* …/);
+    expect(s.live()).toMatch(/│ > Try ".+" {2}tab to use it/);
     expect(s.live()).toContain("gpt-4.1 · 1% context");
     // The default mode shows no indicator.
     expect(s.live()).not.toContain("shift+tab");
@@ -52,7 +52,8 @@ describe("a streamed answer", () => {
     await s.waitFor(() => !s.controller.getState().turn.running);
     const screen = s.screen();
     expect(screen).toContain("> hello");
-    expect(screen).toMatch(/∴ Thought for \d+(\.\d+)?m?s/);
+    // A thought that took under a second gives no duration.
+    expect(screen).toMatch(/∴ Thought( for \d+(\.\d+)?m?s)?\n/);
     expect(screen).toContain("● Session handling");
     expect(screen).toContain("  The login flow keeps its state in two places");
     expect(screen).toContain("  • The cookie is renewed on every request");
@@ -318,8 +319,9 @@ describe("slash menu", () => {
     await s.waitFor("❯ /exit");
     menu = s.live();
     expect(menu).toContain("/help");
-    expect(menu).toContain("/review [focus]");
+    expect(menu).toContain("/effort [level]");
     expect(menu.indexOf("/exit")).toBeLessThan(menu.indexOf("/help"));
+    expect(menu.indexOf("/effort")).toBeLessThan(menu.indexOf("/help"));
 
     await s.send(KEY.escape);
     await s.waitFor(() => !s.live().includes("❯ /exit"));
@@ -612,7 +614,11 @@ describe("sessions", () => {
     await s.waitFor("That is the whole fix");
     const before = s.controller.getState().session.id;
     await s.submit("/clear");
-    await s.waitFor(() => s.controller.getState().session.id !== null && s.controller.getState().session.id !== before);
+    await s.waitFor(
+      () =>
+        s.controller.getState().session.id !== null &&
+        s.controller.getState().session.id !== before,
+    );
     await s.waitFor(() => !s.screen().includes("That is the whole fix"));
     expect(s.screen()).toContain("Locus Code");
     expect(s.screen()).not.toContain("> hello");
@@ -626,6 +632,31 @@ describe("sessions", () => {
     await s.send(KEY.enter);
     await s.waitFor("ℹ Model  oci:xai.grok-code-fast-1");
     expect(s.live()).toContain("grok-code-fast-1 ·");
+  });
+
+  it("picks an effort level from the list, and shows it from then on", async () => {
+    const s = await startSession();
+    expect(s.live()).not.toContain("effort");
+    await s.submit("/effort");
+    await s.waitFor("╭─ Effort for gpt-4.1 ─");
+    // The list says what each level is for, and marks the one that holds.
+    expect(s.live()).toContain("more thought on each step");
+    expect(s.live()).toMatch(/❯ default {2}\(current\) +what the model runs at when nobody chose/);
+    await s.send(KEY.up);
+    await s.send(KEY.enter);
+    await s.waitFor("ℹ Effort is now high  It is kept for later sessions on oci:openai.gpt-4.1.");
+    await s.waitFor("gpt-4.1 · high effort ·");
+    await s.submit("/status");
+    await s.waitFor("● Status");
+    expect(s.screen()).toContain("Effort        high");
+    // Back to what the model runs at by itself: the row stops naming a level.
+    await s.submit("/effort");
+    await s.waitFor("╭─ Effort for gpt-4.1 ─");
+    expect(s.live()).toMatch(/❯ high {2}\(current\) +more thought on each step/);
+    await s.send(KEY.down);
+    await s.send(KEY.enter);
+    await s.waitFor("ℹ Effort is the provider default");
+    await s.waitFor(() => !s.live().includes("high effort"));
   });
 });
 
@@ -666,14 +697,21 @@ describe("width", () => {
       check();
       for (const prompt of prompts) {
         await s.submit(prompt);
-        await s.waitFor(() => !s.controller.getState().turn.running && s.screen().includes(`> ${prompt}`));
+        await s.waitFor(
+          () => !s.controller.getState().turn.running && s.screen().includes(`> ${prompt}`),
+        );
         check();
       }
       await s.submit("edit");
       await s.waitFor("Do you want to proceed?");
       check();
       // The dialog and the composer span the terminal exactly.
-      expect(s.live().split("\n").some((line) => line.startsWith("╭─ Edit file ─") && textWidth(line) === columns)).toBe(true);
+      expect(
+        s
+          .live()
+          .split("\n")
+          .some((line) => line.startsWith("╭─ Edit file ─") && textWidth(line) === columns),
+      ).toBe(true);
       await s.send(KEY.enter);
       await s.waitFor("Done. refresh() now renews");
       check();
@@ -689,7 +727,12 @@ describe("width", () => {
       await s.send("/");
       await s.waitFor("❯ /help");
       check();
-      expect(s.live().split("\n").some((line) => line.startsWith("╭") && textWidth(line) === columns)).toBe(true);
+      expect(
+        s
+          .live()
+          .split("\n")
+          .some((line) => line.startsWith("╭") && textWidth(line) === columns),
+      ).toBe(true);
     });
   }
 
@@ -731,7 +774,11 @@ describe("defects found by driving the terminal", () => {
     await s.waitFor("queued: a follow-up for the old session");
     const before = s.controller.getState().session.id;
     await s.submit("/clear");
-    await s.waitFor(() => s.controller.getState().session.id !== null && s.controller.getState().session.id !== before);
+    await s.waitFor(
+      () =>
+        s.controller.getState().session.id !== null &&
+        s.controller.getState().session.id !== before,
+    );
     await s.waitFor(() => !s.screen().includes("Bash(sleep 30)"));
     expect(s.controller.getState().queue).toEqual([]);
     expect(s.screen()).not.toContain("queued:");
@@ -859,22 +906,27 @@ describe("defects found by driving the terminal", () => {
     await s.settle(40);
     expect(Number(/… \+(\d+) lines/.exec(s.live())?.[1])).toBe(hidden);
     await s.send("\u001b[6~");
-    await s.waitFor(() => /lines above/.test(s.live()));
+    await s.waitFor(() => s.live().includes("lines above"));
     expect(s.live()).toContain("❯ 1. Yes");
     await s.send("\u001b[5~");
-    await s.waitFor(() => !/lines above/.test(s.live()));
+    await s.waitFor(() => !s.live().includes("lines above"));
   });
 });
 
 describe("pictures", () => {
   /** A valid 1x1 PNG. */
-  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  const PNG =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
   const png: PictureRead = { ok: true, picture: { mimeType: "image/png", data: PNG, bytes: 70 } };
   /** A clipboard that holds the picture, and one picture file on disk. */
   const pictures = (): PictureReader => ({
     clipboard: async () => png,
-    dragged: (text) => (text.trim() === "/home/dev/Desktop/shot.png" ? ["/home/dev/Desktop/shot.png"] : null),
-    file: async () => ({ ok: true, picture: { mimeType: "image/jpeg", data: "/9j/4AAQ", bytes: 6 } }),
+    dragged: (text) =>
+      text.trim() === "/home/dev/Desktop/shot.png" ? ["/home/dev/Desktop/shot.png"] : null,
+    file: async () => ({
+      ok: true,
+      picture: { mimeType: "image/jpeg", data: "/9j/4AAQ", bytes: 6 },
+    }),
   });
   const paste = (text: string): string => `\u001b[200~${text}\u001b[201~`;
 
@@ -923,7 +975,9 @@ describe("pictures", () => {
     await s.waitFor(() => s.controller.getState().session.status.vision === false);
     await s.send(KEY.ctrlV);
     // The notice wraps at this width; its words are all there.
-    await s.waitFor("⚠ Picture not attached  oci:meta.llama-3.3-70b-instruct cannot see pictures. Choose another model");
+    await s.waitFor(
+      "⚠ Picture not attached  oci:meta.llama-3.3-70b-instruct cannot see pictures. Choose another model",
+    );
     expect(s.screen()).toContain("with /model.");
     expect(s.live()).not.toContain("[Image #1]");
     await s.submit("/status");

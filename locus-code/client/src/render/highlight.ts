@@ -9,19 +9,17 @@
  * (inside a block comment or a multi-line string), so a block can be coloured
  * in pieces while it streams.
  */
-import { colors, type Style } from "../theme";
 import { compact, type Segment } from "./text";
+import { colors, type Style } from "./theme";
 
 export type HlState =
-  | { mode: "code" }
-  | { mode: "comment"; end: string }
-  | { mode: "string"; end: string };
+  { mode: "code" } | { mode: "comment"; end: string } | { mode: "string"; end: string };
 
 export const HL_START: HlState = { mode: "code" };
 
 interface Grammar {
   lineComments: string[];
-  blockComments: Array<[string, string]>;
+  blockComments: [string, string][];
   /** Quote characters that open a single-line string. */
   quotes: string[];
   /** Delimiters of strings that may span lines. */
@@ -159,19 +157,57 @@ const GRAMMARS: Record<string, Grammar> = {
 };
 
 const ALIASES: Record<string, string> = {
-  javascript: "js", jsx: "js", ts: "js", tsx: "js", typescript: "js", mjs: "js", cjs: "js",
-  kotlin: "java", kt: "java", scala: "java", cs: "java", csharp: "java", swift: "java", dart: "java",
+  javascript: "js",
+  jsx: "js",
+  ts: "js",
+  tsx: "js",
+  typescript: "js",
+  mjs: "js",
+  cjs: "js",
+  kotlin: "java",
+  kt: "java",
+  scala: "java",
+  cs: "java",
+  csharp: "java",
+  swift: "java",
+  dart: "java",
   golang: "go",
   rs: "rust",
-  cpp: "c", "c++": "c", h: "c", hpp: "c", cc: "c", objc: "c", php: "c",
-  py: "python", python3: "python",
-  sh: "shell", bash: "shell", zsh: "shell", console: "shell", shellscript: "shell", fish: "shell",
-  dockerfile: "shell", makefile: "shell",
+  cpp: "c",
+  "c++": "c",
+  h: "c",
+  hpp: "c",
+  cc: "c",
+  objc: "c",
+  php: "c",
+  py: "python",
+  python3: "python",
+  sh: "shell",
+  bash: "shell",
+  zsh: "shell",
+  console: "shell",
+  shellscript: "shell",
+  fish: "shell",
+  dockerfile: "shell",
+  makefile: "shell",
   rb: "ruby",
-  plsql: "sql", mysql: "sql", postgres: "sql", postgresql: "sql", sqlite: "sql",
-  jsonc: "json", json5: "json", jsonl: "json",
-  yml: "yaml", toml: "yaml", ini: "yaml", properties: "yaml", env: "yaml",
-  html: "markup", xml: "markup", svg: "markup", vue: "markup",
+  plsql: "sql",
+  mysql: "sql",
+  postgres: "sql",
+  postgresql: "sql",
+  sqlite: "sql",
+  jsonc: "json",
+  json5: "json",
+  jsonl: "json",
+  yml: "yaml",
+  toml: "yaml",
+  ini: "yaml",
+  properties: "yaml",
+  env: "yaml",
+  html: "markup",
+  xml: "markup",
+  svg: "markup",
+  vue: "markup",
 };
 
 const COMMENT: Style = { dim: true, italic: true };
@@ -183,140 +219,210 @@ const ADDED: Style = { fg: colors.success };
 const REMOVED: Style = { fg: colors.error };
 
 function grammarFor(lang: string): Grammar | null {
-  const name = lang.trim().toLowerCase().split(/[\s,{]/)[0] ?? "";
+  const name =
+    lang
+      .trim()
+      .toLowerCase()
+      .split(/[\s,{]/)[0] ?? "";
   return GRAMMARS[name] ?? GRAMMARS[ALIASES[name] ?? ""] ?? null;
-}
-
-/** True when the language label has a grammar here. */
-export function canHighlight(lang: string): boolean {
-  const name = lang.trim().toLowerCase();
-  return name === "diff" || name === "patch" || grammarFor(lang) !== null;
 }
 
 const IDENT_START = /[A-Za-z_$]/;
 const IDENT_PART = /[A-Za-z0-9_$?]/;
-const NUMBER_PATTERN = /^(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?)/;
+const NUMBER_PATTERN =
+  /^(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?)/;
+
+/** Collects the segments of a line: runs of plain text are merged, a styled chunk stands alone. */
+class Paint {
+  readonly out: Segment[] = [];
+  private plain = "";
+
+  text(chunk: string): void {
+    this.plain += chunk;
+  }
+
+  styled(chunk: string, style: Style): void {
+    this.flush();
+    this.out.push({ text: chunk, style });
+  }
+
+  flush(): void {
+    if (this.plain) this.out.push({ text: this.plain });
+    this.plain = "";
+  }
+}
+
+/** One line being read, a token at a time. */
+interface Scan {
+  readonly text: string;
+  readonly grammar: Grammar;
+  /** In JSON a string followed by a colon is a key. */
+  readonly json: boolean;
+  readonly paint: Paint;
+  /** Where the next token starts. */
+  at: number;
+  /** The state the next line starts in. */
+  state: HlState;
+}
+
+function diffLine(text: string): { segments: Segment[]; state: HlState } {
+  const style = text.startsWith("+")
+    ? ADDED
+    : text.startsWith("-")
+      ? REMOVED
+      : text.startsWith("@@")
+        ? KEY
+        : undefined;
+  return { segments: text === "" ? [] : [{ text, style }], state: HL_START };
+}
+
+/** Colours `key:` or `key =` at the start of the line, in the languages that have it. */
+function lineKey(scan: Scan): void {
+  const match = scan.grammar.keys?.exec(scan.text);
+  if (!match) return;
+  scan.paint.text(match[1] ?? "");
+  scan.paint.styled(match[2]!, KEY);
+  scan.paint.text(match[3] ?? "");
+  scan.at = match[0].length;
+}
+
+/** A comment that runs to the end of the line. `#` starts one only at the start of a word. */
+function lineComment(scan: Scan, rest: string): boolean {
+  const { text, at } = scan;
+  const marker = scan.grammar.lineComments.find((candidate) => rest.startsWith(candidate));
+  if (!marker) return false;
+  if (marker === "#" && at !== 0 && !/\s/.test(text[at - 1]!)) return false;
+  scan.paint.styled(rest, COMMENT);
+  scan.at = text.length;
+  return true;
+}
+
+/** A block comment or a string that may span lines: one left open carries into the next line. */
+function delimited(
+  scan: Scan,
+  rest: string,
+  open: string,
+  close: string,
+  style: Style,
+  mode: "comment" | "string",
+): void {
+  const { text, at } = scan;
+  const end = text.indexOf(close, at + open.length);
+  if (end === -1) {
+    scan.paint.styled(rest, style);
+    scan.state = { mode, end: close };
+    scan.at = text.length;
+    return;
+  }
+  scan.paint.styled(text.slice(at, end + close.length), style);
+  scan.at = end + close.length;
+}
+
+/** A string on one line, from its quote to the matching one. */
+function quoted(scan: Scan, quote: string): void {
+  const { text, at } = scan;
+  let j = at + 1;
+  while (j < text.length && text[j] !== quote) j += text[j] === "\\" ? 2 : 1;
+  const end = Math.min(j + 1, text.length);
+  const isKey = scan.json && /^\s*:/.test(text.slice(end));
+  scan.paint.styled(text.slice(at, end), isKey ? KEY : STRING);
+  scan.at = end;
+}
+
+/** A number, unless the digit is part of a name. */
+function numberLiteral(scan: Scan, rest: string, ch: string): boolean {
+  const { text, at } = scan;
+  if (!/\d/.test(ch)) return false;
+  if (at !== 0 && IDENT_PART.test(text[at - 1]!)) return false;
+  const match = NUMBER_PATTERN.exec(rest);
+  if (!match) return false;
+  scan.paint.styled(match[0], NUMBER);
+  scan.at += match[0].length;
+  return true;
+}
+
+/** A name: a keyword, a literal such as `true`, or plain text. */
+function word(scan: Scan): void {
+  const { text, at, grammar } = scan;
+  let j = at + 1;
+  while (j < text.length && IDENT_PART.test(text[j]!)) j += 1;
+  const name = text.slice(at, j);
+  const probe = grammar.caseInsensitive ? name.toLowerCase() : name;
+  if (grammar.keywords.has(probe)) scan.paint.styled(name, KEYWORD);
+  else if (grammar.literals.has(probe)) scan.paint.styled(name, NUMBER);
+  else scan.paint.text(name);
+  scan.at = j;
+}
+
+/** Reads the token at `scan.at` and moves past it. */
+function step(scan: Scan): void {
+  const { text, at, grammar } = scan;
+  const rest = text.slice(at);
+  if (lineComment(scan, rest)) return;
+  const block = grammar.blockComments.find(([open]) => rest.startsWith(open));
+  if (block) {
+    delimited(scan, rest, block[0], block[1], COMMENT, "comment");
+    return;
+  }
+  const multi = grammar.multiline.find((delim) => rest.startsWith(delim));
+  if (multi) {
+    delimited(scan, rest, multi, multi, STRING, "string");
+    return;
+  }
+  const ch = text[at]!;
+  if (grammar.quotes.includes(ch)) {
+    quoted(scan, ch);
+    return;
+  }
+  if (numberLiteral(scan, rest, ch)) return;
+  if (IDENT_START.test(ch)) {
+    word(scan);
+    return;
+  }
+  scan.paint.text(ch);
+  scan.at += 1;
+}
 
 /** Colours one line of code and returns the state the next line starts in. */
-export function highlightLine(text: string, lang: string, state: HlState = HL_START): { segments: Segment[]; state: HlState } {
+export function highlightLine(
+  text: string,
+  lang: string,
+  state: HlState = HL_START,
+): { segments: Segment[]; state: HlState } {
   const lower = lang.trim().toLowerCase();
-  if (lower === "diff" || lower === "patch") {
-    const style = text.startsWith("+") ? ADDED : text.startsWith("-") ? REMOVED : text.startsWith("@@") ? KEY : undefined;
-    return { segments: text === "" ? [] : [{ text, style }], state: HL_START };
-  }
+  if (lower === "diff" || lower === "patch") return diffLine(text);
   const grammar = grammarFor(lang);
   if (!grammar) return { segments: text === "" ? [] : [{ text }], state: HL_START };
 
-  const out: Segment[] = [];
-  let plain = "";
-  const flushPlain = (): void => {
-    if (plain) out.push({ text: plain });
-    plain = "";
+  const scan: Scan = {
+    text,
+    grammar,
+    json: lower.startsWith("json"),
+    paint: new Paint(),
+    at: 0,
+    state,
   };
-  const push = (chunk: string, style: Style): void => {
-    flushPlain();
-    out.push({ text: chunk, style });
-  };
-
-  let i = 0;
-  let current: HlState = state;
-
   // Finish a construct left open by the previous line.
-  if (current.mode !== "code") {
-    const end = text.indexOf(current.end);
-    const style = current.mode === "comment" ? COMMENT : STRING;
-    if (end === -1) {
-      return { segments: text === "" ? [] : [{ text, style }], state: current };
-    }
-    push(text.slice(0, end + current.end.length), style);
-    i = end + current.end.length;
-    current = HL_START;
+  if (state.mode !== "code") {
+    const end = text.indexOf(state.end);
+    const style = state.mode === "comment" ? COMMENT : STRING;
+    if (end === -1) return { segments: text === "" ? [] : [{ text, style }], state };
+    scan.paint.styled(text.slice(0, end + state.end.length), style);
+    scan.at = end + state.end.length;
+    scan.state = HL_START;
   }
-
-  if (grammar.keys && i === 0) {
-    const match = grammar.keys.exec(text);
-    if (match) {
-      plain += match[1];
-      push(match[2]!, KEY);
-      plain += match[3];
-      i = match[0].length;
-    }
-  }
-
-  while (i < text.length) {
-    const rest = text.slice(i);
-    const lineComment = grammar.lineComments.find((marker) => rest.startsWith(marker));
-    if (lineComment && (lineComment !== "#" || i === 0 || /\s/.test(text[i - 1]!))) {
-      push(rest, COMMENT);
-      i = text.length;
-      break;
-    }
-    const block = grammar.blockComments.find(([open]) => rest.startsWith(open));
-    if (block) {
-      const end = text.indexOf(block[1], i + block[0].length);
-      if (end === -1) {
-        push(rest, COMMENT);
-        current = { mode: "comment", end: block[1] };
-        i = text.length;
-        break;
-      }
-      push(text.slice(i, end + block[1].length), COMMENT);
-      i = end + block[1].length;
-      continue;
-    }
-    const multi = grammar.multiline.find((delim) => rest.startsWith(delim));
-    if (multi) {
-      const end = text.indexOf(multi, i + multi.length);
-      if (end === -1) {
-        push(rest, STRING);
-        current = { mode: "string", end: multi };
-        i = text.length;
-        break;
-      }
-      push(text.slice(i, end + multi.length), STRING);
-      i = end + multi.length;
-      continue;
-    }
-    const ch = text[i]!;
-    if (grammar.quotes.includes(ch)) {
-      let j = i + 1;
-      while (j < text.length && text[j] !== ch) j += text[j] === "\\" ? 2 : 1;
-      const end = Math.min(j + 1, text.length);
-      const literal = text.slice(i, end);
-      // In JSON a string followed by a colon is a key.
-      const isKey = lower.startsWith("json") && /^\s*:/.test(text.slice(end));
-      push(literal, isKey ? KEY : STRING);
-      i = end;
-      continue;
-    }
-    if (/\d/.test(ch) && (i === 0 || !IDENT_PART.test(text[i - 1]!))) {
-      const match = NUMBER_PATTERN.exec(rest);
-      if (match) {
-        push(match[0], NUMBER);
-        i += match[0].length;
-        continue;
-      }
-    }
-    if (IDENT_START.test(ch)) {
-      let j = i + 1;
-      while (j < text.length && IDENT_PART.test(text[j]!)) j += 1;
-      const word = text.slice(i, j);
-      const probe = grammar.caseInsensitive ? word.toLowerCase() : word;
-      if (grammar.keywords.has(probe)) push(word, KEYWORD);
-      else if (grammar.literals.has(probe)) push(word, NUMBER);
-      else plain += word;
-      i = j;
-      continue;
-    }
-    plain += ch;
-    i += 1;
-  }
-  flushPlain();
-  return { segments: compact(out), state: current };
+  if (scan.at === 0) lineKey(scan);
+  while (scan.at < text.length) step(scan);
+  scan.paint.flush();
+  return { segments: compact(scan.paint.out), state: scan.state };
 }
 
 /** The highlighter state after a run of lines, without building segments. */
-export function advanceHlState(lines: readonly string[], lang: string, state: HlState = HL_START): HlState {
+export function advanceHlState(
+  lines: readonly string[],
+  lang: string,
+  state: HlState = HL_START,
+): HlState {
   let current = state;
   for (const text of lines) current = highlightLine(text, lang, current).state;
   return current;

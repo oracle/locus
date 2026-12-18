@@ -889,7 +889,7 @@ async def test_background_work_the_person_stopped_starts_nothing(
 
     def script(self: Any, request: Any, prompt: str, results: list[str], offered: set[str]) -> Any:
         if not is_main(self):
-            return tool_call("bash", call_id="b1", arguments={"command": "echo hi"})
+            return tool_call("bash", call_id="b1", arguments={"command": "mkdir asked"})
         return start_in_background("general") if not results else text("Started.")
 
     monkeypatch.setattr(DemoModel, "_script", script)

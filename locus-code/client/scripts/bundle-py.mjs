@@ -14,6 +14,12 @@ if (!existsSync(source)) {
   console.error("dist/cli.js is missing: run `npm run build` first");
   process.exit(1);
 }
+const notices = resolve(root, "dist/THIRD_PARTY_LICENSES.txt");
+if (!existsSync(notices)) {
+  console.error("dist/THIRD_PARTY_LICENSES.txt is missing: run `npm run build` first");
+  process.exit(1);
+}
 mkdirSync(dirname(target), { recursive: true });
 copyFileSync(source, target);
-console.log(`copied dist/cli.js -> ${target}`);
+copyFileSync(notices, resolve(dirname(target), "THIRD_PARTY_LICENSES.txt"));
+console.log(`copied dist/cli.js and THIRD_PARTY_LICENSES.txt -> ${dirname(target)}`);

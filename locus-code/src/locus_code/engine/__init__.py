@@ -7,7 +7,9 @@
 Run it as a process and it speaks the Agent Client Protocol on its standard
 input and output::
 
-    python -m locus_code.engine [--model provider:model] [--mode default|accept-edits|plan|auto]
+    python -m locus_code.engine [--model provider:model] [--mode MODE]
+
+``MODE`` is ``default``, ``accept-edits``, ``plan``, ``auto`` or ``bypass``.
 
 Standard output carries protocol messages only. Logs go to standard error.
 """

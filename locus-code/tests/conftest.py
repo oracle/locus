@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from locus_code.engine import settings as settings_mod
 from locus_code.engine.session import Session
 from locus_code.engine.views import (
     NullHost,
@@ -40,7 +41,25 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("LOCUS_CODE_DEMO_DELAY", "0")
     monkeypatch.setenv("LOCUS_CODE_OFFLINE", "1")
     monkeypatch.delenv("LOCUS_CODE_MODEL", raising=False)
+    # The machine the tests run on may have an administrator's settings file:
+    # a test reads the one it wrote itself, and none otherwise.
+    managed = tmp_path / "administrator" / settings_mod.MANAGED_FILE
+    monkeypatch.setattr(settings_mod, "managed_file", lambda: managed)
     return directory
+
+
+@pytest.fixture
+def administrator(tmp_path: Path) -> Callable[[Any], Path]:
+    """Writes the administrator's settings file: JSON for an object, a string as it is."""
+
+    def write(settings: Any) -> Path:
+        path = tmp_path / "administrator" / settings_mod.MANAGED_FILE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = settings if isinstance(settings, str) else json.dumps(settings)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    return write
 
 
 @pytest.fixture

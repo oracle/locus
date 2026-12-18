@@ -6,19 +6,35 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
+from locus.testing import text, tool_call
 
-from conftest import RecordingHost
+from conftest import RecordingHost, say
 from locus_code.engine import worktree
+from locus_code.engine.demo_model import DemoModel
 from locus_code.engine.session import Session
+from locus_code.engine.views import PermissionReply
 
 SRC = Path(__file__).resolve().parents[1] / "src"
+
+
+class MovingHost(RecordingHost):
+    """A host that remembers where the session said it moved to."""
+
+    def __init__(self, answer: Any = "allow_once") -> None:
+        super().__init__(answer)
+        self.moves: list[str] = []
+
+    async def moved(self, cwd: str) -> None:
+        self.moves.append(cwd)
 
 
 def git(root: Path, *args: str) -> str:
@@ -451,3 +467,404 @@ def test_a_name_that_cannot_be_used_is_refused(home: Path, repo: Path) -> None:
 
     assert done.returncode == 2
     assert "cannot be a worktree name" in done.stderr
+
+
+# ------------------------------------------- moving a session that runs --
+
+
+def script_of(steps: list[Any]) -> Any:
+    """A model that makes the calls in ``steps`` in order, then says the last one."""
+
+    def script(self: Any, request: Any, prompt: str, results: list[str], offered: set[str]) -> Any:
+        step = steps[min(len(results), len(steps) - 1)]
+        return step(results) if callable(step) else step
+
+    return script
+
+
+def tool_named(session: Session, name: str) -> Any:
+    return next(t for t in session.agent.config.tools if t.name == name)
+
+
+async def test_the_agent_moves_the_session_into_a_worktree_and_works_there(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    steps = [
+        tool_call("enter_worktree", call_id="w1", arguments={"name": "try-it"}),
+        tool_call("write", call_id="w2", arguments={"path": "notes.txt", "content": "hello\n"}),
+        tool_call("bash", call_id="w3", arguments={"command": "pwd"}),
+        text("Done in the worktree."),
+    ]
+    monkeypatch.setattr(DemoModel, "_script", script_of(steps))
+    host = MovingHost()
+    session = await Session.create(cwd=repo, host=host, model="demo:coder")
+    assert {"enter_worktree", "exit_worktree"} <= set(session._tool_names)
+
+    result = await session.prompt(say("try it in a worktree"))
+
+    there = repo / ".locus" / "worktrees" / "try-it"
+    assert result.text == "Done in the worktree."
+    assert session.cwd == there and session.meta.cwd == str(there)
+    assert session.meta.origin == str(repo) and session.worktree is not None
+    assert (there / "notes.txt").read_text(encoding="utf-8") == "hello\n"
+    assert not (repo / "notes.txt").exists(), "the checkout it left is untouched"
+    (entered,) = host.by_tool("enter_worktree")
+    assert entered.title == "Enter worktree(try-it)"
+    (ran,) = host.by_tool("bash")
+    assert str(there) in (ran.text or "")
+    assert host.moves == [str(there)]
+    assert ("info", "Moved into the worktree try-it", str(there)) in host.notices
+    # The agent was built again for the folder it is in now.
+    assert f"git worktree of its own: {there}, on branch worktree-try-it" in session.system_prompt
+    assert session.status()["cwd"] == str(there)
+    assert session.status()["worktree"] == f"try-it, a worktree of {repo}"
+    await session.close()
+
+
+async def test_entering_asks_first_and_plan_mode_refuses(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    steps = [
+        tool_call("enter_worktree", call_id="w1", arguments={}),
+        lambda results: text(results[0]),
+    ]
+    monkeypatch.setattr(DemoModel, "_script", script_of(steps))
+    host = MovingHost(answer="reject_once")
+    session = await Session.create(cwd=repo, host=host, model="demo:coder")
+
+    await session.prompt(say("go"))
+    assert [r.view.tool for r in host.requests] == ["enter_worktree"]
+    assert session.cwd == repo and not (repo / ".locus" / "worktrees").exists()
+
+    await session.set_mode("plan")
+    result = await session.prompt(say("go"))
+    assert "plan mode" in result.text.lower() and session.cwd == repo
+    await session.close()
+
+
+async def test_the_session_comes_back_and_keeps_or_removes_the_worktree(repo: Path) -> None:
+    host = MovingHost()
+    session = await Session.create(cwd=repo, host=host, model="demo:coder")
+    there = repo / ".locus" / "worktrees" / "side"
+
+    await session.prompt(say("/worktree enter side"))
+    assert session.cwd == there and host.moves == [str(there)]
+    assert "worktree" in [c.name for c in session.command_infos()]
+    (there / "new.txt").write_text("work\n", encoding="utf-8")
+
+    await session.prompt(say("/worktree exit remove"))
+    assert session.cwd == there, "it holds work: nothing moved"
+    assert host.notices[-1][1] == "Worktree" and "1 file not committed" in host.notices[-1][2]
+    assert "/worktree exit discard" in host.notices[-1][2]
+
+    await session.prompt(say("/worktree exit"))
+    assert session.cwd == repo and session.meta.origin == "" and session.worktree is None
+    assert there.is_dir() and (there / "new.txt").is_file(), "kept"
+    assert host.moves[-1] == str(repo)
+    assert host.notices[-1][1] == f"Back in {repo}" and "is kept at" in host.notices[-1][2]
+    assert "# Git worktree" not in session.system_prompt, "built again for the checkout"
+
+    await session.prompt(say("/worktree enter side"))
+    assert session.cwd == there, "an existing name goes back to it"
+    await session.prompt(say("/worktree exit discard"))
+    assert session.cwd == repo and not there.exists()
+    assert "worktree-side" not in git(repo, "branch", "--list")
+    await session.close()
+
+
+async def test_the_agent_cannot_throw_work_away_without_the_person(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said: list[str] = []
+    steps = [
+        tool_call("enter_worktree", call_id="w1", arguments={"name": "side"}),
+        tool_call("write", call_id="w2", arguments={"path": "new.txt", "content": "work\n"}),
+        tool_call("exit_worktree", call_id="w3", arguments={"action": "remove"}),
+        tool_call(
+            "exit_worktree",
+            call_id="w4",
+            arguments={"action": "remove", "discard_changes": True},
+        ),
+        lambda results: said.extend(results) or text("Left it."),
+    ]
+    monkeypatch.setattr(DemoModel, "_script", script_of(steps))
+    host = MovingHost(
+        answer=lambda request: PermissionReply(option="reject_once", feedback="keep that work")
+    )
+    session = await Session.create(cwd=repo, host=host, model="demo:coder", mode="auto")
+
+    await session.prompt(say("try and clean up"))
+
+    there = repo / ".locus" / "worktrees" / "side"
+    assert said[2].startswith("Error: side has 1 file not committed. Keep it, commit and merge")
+    (asked,) = host.requests
+    assert asked.view.tool == "exit_worktree", "auto mode ran the rest without asking"
+    assert asked.view.raw_input == {"action": "remove", "discard_changes": True}
+    assert asked.reason == "it throws away work that is kept nowhere else"
+    assert session.cwd == there and (there / "new.txt").is_file()
+    await session.close()
+
+
+async def test_a_session_that_ends_in_a_worktree_it_entered(repo: Path) -> None:
+    session = await Session.create(cwd=repo, host=MovingHost(), model="demo:coder")
+    await session.prompt(say("/worktree enter clean"))
+    assert await session.close() == ["Worktree clean removed: nothing was changed in it."]
+    assert not (repo / ".locus" / "worktrees" / "clean").exists()
+    assert session.meta.cwd == str(repo)
+
+    session = await Session.create(cwd=repo, host=MovingHost(), model="demo:coder")
+    await session.prompt(say("/worktree enter busy"))
+    there = repo / ".locus" / "worktrees" / "busy"
+    (there / "new.txt").write_text("work\n", encoding="utf-8")
+    await session.prompt(say("hello"))  # a session with a turn is one that can be resumed
+    said = await session.close()
+    assert said[0] == f"Worktree busy is kept: {there}"
+    assert said[1] == "  branch worktree-busy: 1 file not committed"
+    assert said[2] == f"  Go back to it:  locus-code --resume {session.id}"
+
+    again = await Session.open(store=session.store, host=MovingHost(), model="demo:coder")
+    assert again.cwd == there and again.meta.origin == str(repo), "it opens where it was"
+    await again.prompt(say("/worktree exit discard"))
+    assert again.cwd == repo
+    await again.close()
+
+
+async def test_a_session_whose_worktree_is_gone_opens_where_it_came_from(repo: Path) -> None:
+    session = await Session.create(cwd=repo, host=MovingHost(), model="demo:coder")
+    await session.prompt(say("/worktree enter gone"))
+    (repo / ".locus" / "worktrees" / "gone" / "new.txt").write_text("work\n", encoding="utf-8")
+    await session.prompt(say("hello"))
+    await session.close()
+    worktree.remove(repo, "gone", force=True)
+
+    host = MovingHost()
+    again = await Session.open(store=session.store, host=host, model="demo:coder")
+    await again.tell_opening()
+
+    assert again.cwd == repo and again.meta.origin == ""
+    assert host.notices[-1][1] == "The worktree this session worked in is gone"
+    await again.close()
+
+
+async def test_moving_twice_and_leaving_what_was_not_entered_are_refused(repo: Path) -> None:
+    host = MovingHost()
+    session = await Session.create(cwd=repo, host=host, model="demo:coder")
+
+    await session.prompt(say("/worktree exit"))
+    assert host.notices[-1][2] == "This session is not in a worktree."
+    await session.prompt(say("/worktree"))
+    assert host.notices[-1][1] == "This session is in the main checkout"
+    await session.prompt(say("/worktree enter one"))
+    await session.prompt(say("/worktree enter two"))
+    assert "already works in the worktree one" in host.notices[-1][2]
+    await session.prompt(say("/worktree"))
+    assert host.notices[-1][1] == "In the worktree one" and "no changes" in host.notices[-1][2]
+    await session.prompt(say("/worktree sideways"))
+    assert host.notices[-1][2].startswith("/worktree takes enter [name] or exit")
+    await session.close()
+
+    made = worktree.create(repo, "started")
+    started = await Session.create(cwd=made.path, host=host, model="demo:coder")
+    await started.prompt(say("/worktree exit"))
+    assert "was started in the worktree started" in host.notices[-1][2]
+    assert await started.close() == [], "the launcher finishes a worktree a session started in"
+
+
+async def test_outside_a_repository_there_is_nothing_to_move_into(project: Path) -> None:
+    session = await Session.create(cwd=project, host=MovingHost(), model="demo:coder")
+
+    assert "enter_worktree" not in session._tool_names
+    assert "worktree" not in [c.name for c in session.command_infos()]
+    await session.close()
+
+
+async def test_a_worktree_keeps_the_notes_of_its_project(repo: Path) -> None:
+    session = await Session.create(cwd=repo, host=MovingHost(), model="demo:coder")
+    assert session.memory is not None
+    session.memory.save("Build", "how to build", "Run make.", "project")
+    await session.close()
+
+    made = worktree.create(repo, "notes")
+    inside = await Session.create(cwd=made.path, host=MovingHost(), model="demo:coder")
+
+    assert inside.memory is not None
+    assert [note.title for note in inside.memory.notes()] == ["Build"]
+    await inside.close()
+
+
+async def test_a_headless_run_that_moved_says_what_is_left(home: Path, repo: Path) -> None:
+    prompt = 'json {"tool": "enter_worktree", "args": {}}'
+    done = run(home, repo, "-p", "-m", "demo:coder", "--mode", "auto", prompt)
+
+    assert done.returncode == 0, done.stderr
+    assert "Now working in a new worktree" in done.stdout
+    assert " removed: nothing was changed in it." in done.stderr
+    assert not list((repo / ".locus" / "worktrees").iterdir())
+
+    quiet = run(home, repo, "-p", "--quiet", "-m", "demo:coder", "--mode", "auto", prompt)
+    assert quiet.returncode == 0 and quiet.stderr == ""
+
+
+# ------------------------------------------- a worktree for a subagent --
+
+
+def is_main(model: Any) -> bool:
+    system = next((m.content or "" for m in model.received_messages[-1] if m.role == "system"), "")
+    return "You are Locus Code" in system
+
+
+def isolated_task(**more: Any) -> Any:
+    arguments = {
+        "description": "try the change",
+        "prompt": "Add a file named tried.txt.",
+        "subagent_type": "general",
+        "isolation": "worktree",
+        **more,
+    }
+    return tool_call("task", call_id="t1", arguments=arguments)
+
+
+async def test_a_subagent_works_in_a_worktree_of_its_own(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, str] = {}
+
+    def script(self: Any, request: Any, prompt: str, results: list[str], offered: set[str]) -> Any:
+        if is_main(self):
+            if not results:
+                return isolated_task()
+            seen["answer"] = results[0]
+            return text("It tried.")
+        if not results:
+            seen["system"] = next(
+                m.content for m in self.received_messages[-1] if m.role == "system"
+            )
+            seen["offered"] = ",".join(sorted(offered))
+            arguments = {"path": "tried.txt", "content": "tried\n"}
+            return tool_call("write", call_id="s1", arguments=arguments)
+        if len(results) == 1:
+            return tool_call("bash", call_id="s2", arguments={"command": "pwd"})
+        seen["pwd"] = results[1]
+        return text("Wrote tried.txt.")
+
+    monkeypatch.setattr(DemoModel, "_script", script)
+    host = MovingHost()
+    session = await Session.create(cwd=repo, host=host, model="demo:coder")
+
+    result = await session.prompt(say("try it on the side"))
+
+    assert result.text == "It tried."
+    (place,) = session._isolated
+    assert place.path.parent == repo / ".locus" / "worktrees" and place.name.startswith("agent-")
+    assert (place.path / "tried.txt").read_text(encoding="utf-8") == "tried\n"
+    assert not (repo / "tried.txt").exists(), "nothing of it is in the session's checkout"
+    assert session.cwd == repo and host.moves == [], "the session itself did not move"
+    assert str(place.path) in seen["pwd"]
+    assert f"git worktree of your own: {place.path}, on branch {place.branch}" in seen["system"]
+    assert "lsp" not in seen["offered"] and "task" not in seen["offered"].split(",")
+    assert {"read", "write", "bash", "wait_shell"} <= set(seen["offered"].split(","))
+    answer = seen["answer"]
+    assert answer.startswith("Wrote tried.txt.\n\n[It worked in a git worktree of its own: ")
+    assert f"{place.path}, on branch {place.branch}, which holds 1 file not committed" in answer
+    assert f"`git merge {place.branch}`" in answer
+    assert answer.rstrip().endswith("pass task_id to continue this subagent's conversation]")
+    # What it did was asked for and shown like any other call of the session.
+    # (`pwd` only reads, so it runs without a question, as it does in the session.)
+    assert [request.view.tool for request in host.requests] == ["write"]
+    assert {view.tool for view in host.tools.values()} >= {"task", "write", "bash"}
+    (written,) = host.by_tool("write")
+    assert written.diffs and written.diffs[0].new == "tried\n", "its diff reaches the view"
+    await session.close()
+
+
+async def test_a_worktree_a_subagent_left_nothing_in_is_removed(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answers: list[str] = []
+
+    def script(self: Any, request: Any, prompt: str, results: list[str], offered: set[str]) -> Any:
+        if not is_main(self):
+            return text("Nothing to change.")
+        if "again" in prompt:
+            if not results:
+                task_id = answers[0].split("task_id=")[1].split(",")[0]
+                return isolated_task(task_id=task_id, isolation="")
+            answers.append(results[0])
+            return text("Asked again.")
+        if not results:
+            return isolated_task()
+        answers.append(results[0])
+        return text("It looked.")
+
+    monkeypatch.setattr(DemoModel, "_script", script)
+    session = await Session.create(cwd=repo, host=MovingHost(), model="demo:coder")
+
+    await session.prompt(say("look on the side"))
+
+    (place,) = session._isolated
+    assert "left nothing there" in answers[0] and "The worktree was removed." in answers[0]
+    assert not place.path.exists()
+    assert place.branch not in git(repo, "branch", "--list")
+
+    await session.prompt(say("ask it again"))
+    assert "left nothing there" in answers[1], "it got its worktree back, and it is gone again"
+    assert not place.path.exists()
+    await session.close()
+
+
+async def test_a_background_subagent_in_a_worktree_reports_where_it_worked(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def script(self: Any, request: Any, prompt: str, results: list[str], offered: set[str]) -> Any:
+        if is_main(self):
+            return text("Started.") if results else isolated_task(background=True)
+        if not results:
+            arguments = {"path": "tried.txt", "content": "tried\n"}
+            return tool_call("write", call_id="s1", arguments=arguments)
+        return text("Wrote tried.txt.")
+
+    monkeypatch.setattr(DemoModel, "_script", script)
+
+    class Staying(MovingHost):
+        interactive = True
+
+    host = Staying()
+    session = await Session.create(cwd=repo, host=host, model="demo:coder")
+
+    await session.prompt(say("try it in the background"))
+    (job,) = session.jobs.all()
+    await asyncio.wait_for(job.done.wait(), 10)
+
+    (started,) = host.by_tool("task")
+    assert "in a worktree of its own" in (started.text or started.summary or "")
+    (place,) = session._isolated
+    assert place.background and (place.path / "tried.txt").is_file()
+    assert job.result.startswith("Wrote tried.txt.\n\n[It worked in a git worktree of its own: ")
+    await session.close()
+
+
+async def test_outside_a_repository_a_subagent_cannot_be_given_a_worktree(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said: list[str] = []
+
+    def script(self: Any, request: Any, prompt: str, results: list[str], offered: set[str]) -> Any:
+        if not is_main(self):
+            return text("Done.")
+        if not results:
+            return isolated_task()
+        if len(results) == 1:
+            return isolated_task(isolation="container")
+        said.extend(results)
+        return text("No worktree here.")
+
+    monkeypatch.setattr(DemoModel, "_script", script)
+    session = await Session.create(cwd=project, host=MovingHost(), model="demo:coder")
+    task = tool_named(session, "task")
+    assert 'Set `isolation` to "worktree"' not in task.description
+
+    await session.prompt(say("try it on the side"))
+
+    assert said[0].startswith("refused: this project is not a git repository")
+    assert said[1] == "unknown isolation 'container': it is \"worktree\" or empty"
+    await session.close()

@@ -7,9 +7,18 @@ import { Controller } from "../src/app/controller";
 import { memoryHistory, type HistoryStore } from "../src/input/history";
 import type { KeyEvent } from "../src/input/keys";
 import type { PermissionRequest, QuestionRequest } from "../src/state/types";
-import { DIALOG_GUARD_MS, Interaction, TYPING_WINDOW_MS } from "../src/ui/interaction";
+import { Interaction } from "../src/ui/interaction";
+import { PLACEHOLDERS, exampleShown } from "../src/ui/state";
+import { DIALOG_GUARD_MS, TYPING_WINDOW_MS } from "../src/ui/typeAhead";
 
-const key = (name: string, mods: Partial<KeyEvent> = {}): KeyEvent => ({ name, text: "", ctrl: false, alt: false, shift: false, ...mods });
+const key = (name: string, mods: Partial<KeyEvent> = {}): KeyEvent => ({
+  name,
+  text: "",
+  ctrl: false,
+  alt: false,
+  shift: false,
+  ...mods,
+});
 const text = (value: string): KeyEvent => key("text", { text: value });
 
 interface Rig {
@@ -23,10 +32,20 @@ interface Rig {
 
 /** A controller with no engine behind it: what is submitted waits in its queue. */
 function rig(): Rig {
-  const controller = new Controller({ cwd: "/work", clientVersion: "0.1.0", schedule: (flush) => flush() });
+  const controller = new Controller({
+    cwd: "/work",
+    clientVersion: "0.1.0",
+    schedule: (flush) => {
+      flush();
+    },
+  });
   const history = memoryHistory();
   let suspended = 0;
-  const interaction = new Interaction(controller, { history, fileDebounceMs: 0, onSuspend: () => (suspended += 1) });
+  const interaction = new Interaction(controller, {
+    history,
+    fileDebounceMs: 0,
+    onSuspend: () => (suspended += 1),
+  });
   return {
     controller,
     interaction,
@@ -42,7 +61,8 @@ function rig(): Rig {
 }
 
 /** What waits to be sent, without the ids. */
-const queued = (r: Rig): Array<{ text: string; shell: boolean }> => r.controller.getState().queue.map((entry) => ({ text: entry.text, shell: entry.shell }));
+const queued = (r: Rig): { text: string; shell: boolean }[] =>
+  r.controller.getState().queue.map((entry) => ({ text: entry.text, shell: entry.shell }));
 
 const permission: PermissionRequest = {
   id: "p1",
@@ -56,7 +76,11 @@ const permission: PermissionRequest = {
   options: [
     { optionId: "allow_once", name: "Yes", kind: "allow_once" },
     { optionId: "allow_always", name: "Yes, and don't ask again", kind: "allow_always" },
-    { optionId: "reject_once", name: "No, and tell the agent what to do instead", kind: "reject_once" },
+    {
+      optionId: "reject_once",
+      name: "No, and tell the agent what to do instead",
+      kind: "reject_once",
+    },
   ],
 };
 
@@ -64,10 +88,63 @@ const questions: QuestionRequest = {
   id: "q1",
   toolCallId: "ask",
   questions: [
-    { question: "Which features do you want?", header: "Features", multiSelect: true, options: [{ label: "Alpha", description: "" }, { label: "Beta", description: "" }, { label: "Gamma", description: "" }] },
-    { question: "Which colour?", header: "Colour", multiSelect: false, options: [{ label: "Red", description: "" }, { label: "Blue", description: "" }] },
+    {
+      question: "Which features do you want?",
+      header: "Features",
+      multiSelect: true,
+      options: [
+        { label: "Alpha", description: "" },
+        { label: "Beta", description: "" },
+        { label: "Gamma", description: "" },
+      ],
+    },
+    {
+      question: "Which colour?",
+      header: "Colour",
+      multiSelect: false,
+      options: [
+        { label: "Red", description: "" },
+        { label: "Blue", description: "" },
+      ],
+    },
   ],
 };
+
+describe("the example in an empty prompt", () => {
+  it("is put into the prompt by tab, to send or to change", () => {
+    const r = rig();
+    const shown = exampleShown(r.interaction.getState());
+    expect(PLACEHOLDERS).toContain(shown);
+
+    r.press(key("tab"));
+
+    const editor = r.interaction.getState().editor;
+    expect(editor.text).toBe(shown);
+    expect(editor.cursor).toBe(shown.length);
+    r.type(" briefly");
+    r.press(key("enter"));
+    expect(queued(r)).toEqual([{ text: `${shown} briefly`, shell: false }]);
+  });
+
+  it("is left alone once something is typed, and in shell mode", () => {
+    const typed = rig();
+    typed.type("fix");
+    typed.press(key("tab"));
+    expect(typed.interaction.getState().editor.text).toBe("fix");
+
+    const shell = rig();
+    shell.press(text("!"));
+    expect(shell.interaction.getState().shellMode).toBe(true);
+    shell.press(key("tab"));
+    expect(shell.interaction.getState().editor.text).toBe("");
+  });
+
+  it("is not what shift+tab does: that changes the mode", () => {
+    const r = rig();
+    r.press(key("tab", { shift: true }));
+    expect(r.interaction.getState().editor.text).toBe("");
+  });
+});
 
 describe("shell mode is decided by what is sent", () => {
   it("takes a chunk that starts with ! as a command, however it arrived", () => {
@@ -127,7 +204,7 @@ describe("type-ahead does not answer a dialog", () => {
     vi.useRealTimers();
   });
 
-  function asking(): { r: Rig; answer: ReturnType<typeof vi.spyOn> } {
+  function asking() {
     const r = rig();
     const answer = vi.spyOn(r.controller, "answerPermission");
     return { r, answer };
@@ -151,7 +228,9 @@ describe("type-ahead does not answer a dialog", () => {
     // Read it, then answer: the same key now counts.
     vi.advanceTimersByTime(DIALOG_GUARD_MS);
     r.press(key("enter"));
-    expect(answer).toHaveBeenCalledWith("p1", { outcome: { outcome: "selected", optionId: "allow_once" } });
+    expect(answer).toHaveBeenCalledWith("p1", {
+      outcome: { outcome: "selected", optionId: "allow_once" },
+    });
   });
 
   it("holds the guard for its length after the dialog opened, and no longer", () => {
@@ -228,12 +307,15 @@ describe("type-ahead does not answer a dialog", () => {
     r.press(text("3"));
     r.type("use tabs");
     r.press(key("enter"));
-    expect(answer).toHaveBeenCalledWith("p1", { outcome: { outcome: "selected", optionId: "reject_once" }, _meta: { locus: { feedback: "use tabs" } } });
+    expect(answer).toHaveBeenCalledWith("p1", {
+      outcome: { outcome: "selected", optionId: "reject_once" },
+      _meta: { locus: { feedback: "use tabs" } },
+    });
   });
 });
 
 describe("question dialog", () => {
-  function asking(request: QuestionRequest = questions): { r: Rig; answer: ReturnType<typeof vi.spyOn> } {
+  function asking(request: QuestionRequest = questions) {
     const r = rig();
     const answer = vi.spyOn(r.controller, "answerQuestion");
     r.controller.dispatch({ type: "question_requested", request });
@@ -246,7 +328,11 @@ describe("question dialog", () => {
     r.press(key("space"), key("down"), key("down"), key("space"), key("enter"));
     expect(r.interaction.getState().question).toMatchObject({ index: 1, selected: 0 });
     r.press(key("left"));
-    expect(r.interaction.getState().question).toMatchObject({ index: 0, selected: 2, checked: [0, 2] });
+    expect(r.interaction.getState().question).toMatchObject({
+      index: 0,
+      selected: 2,
+      checked: [0, 2],
+    });
     expect(r.interaction.getState().question!.answers[0]).toBe("Alpha, Gamma");
     // Enter confirms the same ticks; the second question is then answered.
     r.press(key("enter"), key("down"), key("enter"));
@@ -268,14 +354,21 @@ describe("question dialog", () => {
   });
 
   it("keeps free text given through Other when going back", () => {
-    const request: QuestionRequest = { ...questions, questions: [questions.questions[1]!, questions.questions[0]!] };
+    const request: QuestionRequest = {
+      ...questions,
+      questions: [questions.questions[1]!, questions.questions[0]!],
+    };
     const { r } = asking(request);
     r.press(text("3"), key("enter"));
     r.type("teal");
     r.press(key("enter"));
     expect(r.interaction.getState().question).toMatchObject({ index: 1 });
     r.press(key("left"));
-    expect(r.interaction.getState().question).toMatchObject({ index: 0, selected: 2, otherText: "teal" });
+    expect(r.interaction.getState().question).toMatchObject({
+      index: 0,
+      selected: 2,
+      otherText: "teal",
+    });
   });
 
   it("answers by position: two questions with the same wording keep their own answers", () => {
@@ -283,8 +376,24 @@ describe("question dialog", () => {
       id: "q2",
       toolCallId: "ask",
       questions: [
-        { question: "Same?", header: "First", multiSelect: false, options: [{ label: "one", description: "" }, { label: "two", description: "" }] },
-        { question: "Same?", header: "Second", multiSelect: false, options: [{ label: "three", description: "" }, { label: "four", description: "" }] },
+        {
+          question: "Same?",
+          header: "First",
+          multiSelect: false,
+          options: [
+            { label: "one", description: "" },
+            { label: "two", description: "" },
+          ],
+        },
+        {
+          question: "Same?",
+          header: "Second",
+          multiSelect: false,
+          options: [
+            { label: "three", description: "" },
+            { label: "four", description: "" },
+          ],
+        },
       ],
     };
     const { r, answer } = asking(same);
@@ -335,7 +444,9 @@ describe("other keys", () => {
     const files = vi.spyOn(r.controller, "requestFiles");
     files.mockResolvedValue(['docs/the "big" plan.md', "docs/release notes.md"]);
     r.type("see @doc");
-    await vi.waitFor(() => expect(r.interaction.getState().menu?.items).toHaveLength(2));
+    await vi.waitFor(() => {
+      expect(r.interaction.getState().menu?.items).toHaveLength(2);
+    });
     r.press(key("tab"));
     expect(r.interaction.getState().editor.text).toBe('see @"docs/the \\"big\\" plan.md" ');
     expect(r.interaction.getState().menu).toBeNull();
@@ -343,9 +454,13 @@ describe("other keys", () => {
     // An open quote keeps completing, spaces included.
     files.mockResolvedValue(["docs/release notes.md"]);
     r.type('and @"docs/release n');
-    await vi.waitFor(() => expect(r.interaction.getState().menu?.items).toHaveLength(1));
+    await vi.waitFor(() => {
+      expect(r.interaction.getState().menu?.items).toHaveLength(1);
+    });
     expect(files).toHaveBeenLastCalledWith("docs/release n");
     r.press(key("tab"));
-    expect(r.interaction.getState().editor.text).toBe('see @"docs/the \\"big\\" plan.md" and @"docs/release notes.md" ');
+    expect(r.interaction.getState().editor.text).toBe(
+      'see @"docs/the \\"big\\" plan.md" and @"docs/release notes.md" ',
+    );
   });
 });

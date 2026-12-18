@@ -64,6 +64,8 @@ export interface ToolItem extends ItemBase {
   endedAt: number | null;
   /** The turn ended while the call was still pending or running. */
   interrupted: boolean;
+  /** `content` is what a command that is still running has printed so far. */
+  live: boolean;
 }
 
 export interface PlanEntry {
@@ -106,7 +108,7 @@ export interface ShellItem extends ItemBase {
 export interface InfoItem extends ItemBase {
   type: "info";
   title: string;
-  rows: Array<[string, string]>;
+  rows: [string, string][];
   text: string;
 }
 
@@ -241,4 +243,4 @@ export interface AppState {
   epoch: number;
 }
 
-export const MODE_ORDER = ["default", "accept-edits", "plan", "auto"] as const;
+export const MODE_ORDER = ["default", "accept-edits", "plan", "auto", "bypass"] as const;

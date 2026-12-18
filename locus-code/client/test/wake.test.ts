@@ -21,7 +21,12 @@ interface Sent {
 }
 
 /** A controller on a connection whose turns the test ends by hand. */
-async function scripted(): Promise<{ controller: Controller; sent: Sent[]; wake(params: Json): void; items(): Item[] }> {
+async function scripted(): Promise<{
+  controller: Controller;
+  sent: Sent[];
+  wake(params: Json): void;
+  items(): Item[];
+}> {
   const sent: Sent[] = [];
   let opened = 0;
   const connection = {
@@ -29,19 +34,33 @@ async function scripted(): Promise<{ controller: Controller; sent: Sent[]; wake(
     isClosed: false,
     close: () => {},
     initialize: async () => ({ name: "fake", version: "1", engine: "", sdk: "" }),
-    newSession: async () => ({ sessionId: `s${(opened += 1)}`, modes: null, configOptions: null, meta: {} }),
+    newSession: async () => ({
+      sessionId: `s${(opened += 1)}`,
+      modes: null,
+      configOptions: null,
+      meta: {},
+    }),
     listSessions: async () => [],
     closeSession: async () => {},
     cancel: async () => {},
-    prompt: (_sessionId: string, blocks: Array<{ type: string; text?: string }>, wake?: string) =>
+    waiting: async () => {},
+    prompt: (_sessionId: string, blocks: { type: string; text?: string }[], wake?: string) =>
       new Promise<PromptOutcome>((resolve) => {
         sent.push({
           what: wake ? `wake:${wake}` : blocks.map((block) => block.text ?? "").join(""),
-          finish: (outcome = {}) => resolve({ stopReason: "end_turn", error: null, ...outcome }),
+          finish: (outcome = {}) => {
+            resolve({ stopReason: "end_turn", error: null, ...outcome });
+          },
         });
       }),
   };
-  const controller = new Controller({ cwd: "/work", clientVersion: "0.1.0", schedule: (flush) => flush() });
+  const controller = new Controller({
+    cwd: "/work",
+    clientVersion: "0.1.0",
+    schedule: (flush) => {
+      flush();
+    },
+  });
   controller.attach(connection as unknown as EngineConnection);
   await controller.start({});
   return {
@@ -135,14 +154,22 @@ describe("a turn the engine asks for", () => {
     f.wake({ wakeId: "w1.1", title: "Loop" });
     f.sent[0]!.finish({ error: "the model is not reachable" });
     await settle();
-    expect(f.items().filter((item) => item.type === "error").map((item) => (item.type === "error" ? item.message : ""))).toEqual([
-      "the model is not reachable",
-    ]);
+    expect(
+      f
+        .items()
+        .filter((item) => item.type === "error")
+        .map((item) => item.message),
+    ).toEqual(["the model is not reachable"]);
   });
 });
 
 describe("the connection", () => {
-  async function wired(): Promise<{ connection: EngineConnection; read(): Promise<Json>; woken: Json[]; engine: WritableStreamDefaultWriter<AnyMessage> }> {
+  async function wired(): Promise<{
+    connection: EngineConnection;
+    read(): Promise<Json>;
+    woken: Json[];
+    engine: WritableStreamDefaultWriter<AnyMessage>;
+  }> {
     const [clientSide, engineSide] = memoryStreamPair();
     const woken: Json[] = [];
     const connection = new EngineConnection(clientSide, {
@@ -164,12 +191,18 @@ describe("the connection", () => {
     const w = await wired();
     void w.connection.initialize("0.1.0").catch(() => {});
     const hello = await w.read();
-    expect(((hello["params"] as Json)["clientCapabilities"] as Json)["_meta"]).toEqual({ locus: { askUser: true, secretInput: true, wake: true } });
+    expect(((hello["params"] as Json)["clientCapabilities"] as Json)["_meta"]).toEqual({
+      locus: { askUser: true, secretInput: true, wake: true },
+    });
 
     void w.connection.prompt("s1", [], "w1.1").catch(() => {});
     const asked = await w.read();
     expect(asked["method"]).toBe("session/prompt");
-    expect(asked["params"]).toEqual({ sessionId: "s1", prompt: [], _meta: { locus: { wake: "w1.1" } } });
+    expect(asked["params"]).toEqual({
+      sessionId: "s1",
+      prompt: [],
+      _meta: { locus: { wake: "w1.1" } },
+    });
 
     void w.connection.prompt("s1", [{ type: "text", text: "hello" }]).catch(() => {});
     const typed = await w.read();
@@ -179,10 +212,24 @@ describe("the connection", () => {
 
   it("hands a wake to the client and skips notifications it does not know", async () => {
     const w = await wired();
-    await w.engine.write({ jsonrpc: "2.0", method: "_locus/wake", params: { sessionId: "s1", wakeId: "w1.1", title: "Loop w1 (every 5m)" } } as AnyMessage);
-    await w.engine.write({ jsonrpc: "2.0", method: "_locus/something_new", params: { sessionId: "s1" } } as AnyMessage);
-    await w.engine.write({ jsonrpc: "2.0", method: "_locus/wake", params: "not an object" } as unknown as AnyMessage);
-    await vi.waitFor(() => expect(w.woken).toHaveLength(1));
+    await w.engine.write({
+      jsonrpc: "2.0",
+      method: "_locus/wake",
+      params: { sessionId: "s1", wakeId: "w1.1", title: "Loop w1 (every 5m)" },
+    });
+    await w.engine.write({
+      jsonrpc: "2.0",
+      method: "_locus/something_new",
+      params: { sessionId: "s1" },
+    });
+    await w.engine.write({
+      jsonrpc: "2.0",
+      method: "_locus/wake",
+      params: "not an object",
+    } as unknown as AnyMessage);
+    await vi.waitFor(() => {
+      expect(w.woken).toHaveLength(1);
+    });
     await settle();
     expect(w.woken).toEqual([{ sessionId: "s1", wakeId: "w1.1", title: "Loop w1 (every 5m)" }]);
     w.connection.close();
@@ -205,7 +252,7 @@ describe("a loop on the screen", () => {
     expect(screen.indexOf("Another round of")).toBeGreaterThan(prompt);
     await session.waitFor(() => !session.controller.getState().turn.running);
     const users = session.controller.getState().items.filter((item) => item.type === "user");
-    expect(users.map((item) => (item.type === "user" ? item.text : ""))).toEqual(["loop check the build", "check the build"]);
+    expect(users.map((item) => item.text)).toEqual(["loop check the build", "check the build"]);
   });
 
   it("lets a message typed during a round go before the next one", async () => {

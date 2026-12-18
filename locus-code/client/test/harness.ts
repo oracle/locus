@@ -8,12 +8,13 @@
  * in-memory streams, so the whole protocol path is exercised.
  */
 import { EventEmitter } from "node:events";
-import { createElement } from "react";
 import { render as inkRender } from "ink";
 import { render as libraryRender } from "ink-testing-library";
+import { createElement } from "react";
 import { EngineConnection } from "../src/acp/connection";
 import { memoryStreamPair } from "../src/acp/stream";
-import { Controller, type StartOptions } from "../src/app/controller";
+import { Controller } from "../src/app/controller";
+import type { StartOptions } from "../src/app/types";
 import { memoryHistory, type HistoryStore } from "../src/input/history";
 import type { PictureReader } from "../src/input/pictures";
 import { App } from "../src/ui/App";
@@ -99,7 +100,7 @@ export interface Session {
   waitFor(needle: string | RegExp | (() => boolean), timeoutMs?: number): Promise<void>;
   settle(ms?: number): Promise<void>;
   exited(): boolean;
-  resize?: (columns: number, rows: number) => void;
+  resize?: ((columns: number, rows: number) => void) | undefined;
   close(): Promise<void>;
 }
 
@@ -125,10 +126,19 @@ const open: Session[] = [];
 
 export async function startSession(options: SessionOptions = {}): Promise<Session> {
   const [clientSide, engineSide] = memoryStreamPair();
-  const controller = new Controller({ cwd: options.cwd ?? "/home/dev/project", clientVersion: "0.1.0" });
+  const controller = new Controller({
+    cwd: options.cwd ?? "/home/dev/project",
+    clientVersion: "0.1.0",
+  });
   void serveMock(engineSide, {
     delay: options.delay ?? 1,
-    onCrash: () => controller.engineExited(3, null, "Traceback (most recent call last):\nRuntimeError: mock engine crashed on purpose"),
+    onCrash: () => {
+      controller.engineExited(
+        3,
+        null,
+        "Traceback (most recent call last):\nRuntimeError: mock engine crashed on purpose",
+      );
+    },
   });
   const connection = new EngineConnection(clientSide, controller.handlers);
   controller.attach(connection);
@@ -141,7 +151,13 @@ export async function startSession(options: SessionOptions = {}): Promise<Sessio
     fileDebounceMs: 5,
     pictures: options.pictures,
   });
-  const tree = createElement(App, { controller, interaction, home: "/home/dev", rows: options.rows ?? 50, env: options.env ?? TERMINAL_ENV });
+  const tree = createElement(App, {
+    controller,
+    interaction,
+    home: "/home/dev",
+    rows: options.rows ?? 50,
+    env: options.env ?? TERMINAL_ENV,
+  });
 
   let lastFrame: () => string | undefined;
   let stdin: { write(data: string): void };
@@ -164,12 +180,17 @@ export async function startSession(options: SessionOptions = {}): Promise<Sessio
       instance.unmount();
       instance.cleanup();
     };
-    resize = (columns, rows) => stdout.resize(columns, rows);
+    resize = (columns, rows) => {
+      stdout.resize(columns, rows);
+    };
   } else {
     const instance = libraryRender(tree);
     // The library's terminal has columns but no rows; without them Ink asks
     // the operating system for the size on every frame, which is slow.
-    Object.defineProperty(instance.stdout, "rows", { value: options.rows ?? 50, configurable: true });
+    Object.defineProperty(instance.stdout, "rows", {
+      value: options.rows ?? 50,
+      configurable: true,
+    });
     lastFrame = instance.lastFrame;
     stdin = instance.stdin;
     unmount = () => {
@@ -207,11 +228,17 @@ export async function startSession(options: SessionOptions = {}): Promise<Sessio
     },
     async waitFor(needle, timeoutMs = 4000) {
       const matches = (): boolean =>
-        typeof needle === "function" ? needle() : typeof needle === "string" ? screen().includes(needle) : needle.test(screen());
+        typeof needle === "function"
+          ? needle()
+          : typeof needle === "string"
+            ? screen().includes(needle)
+            : needle.test(screen());
       const deadline = Date.now() + timeoutMs;
       while (!matches()) {
         if (Date.now() > deadline) {
-          throw new Error(`timed out waiting for ${String(needle)}\n--- screen ---\n${screen()}\n--------------`);
+          throw new Error(
+            `timed out waiting for ${String(needle)}\n--- screen ---\n${screen()}\n--------------`,
+          );
         }
         await sleep(5);
       }
@@ -228,7 +255,9 @@ export async function startSession(options: SessionOptions = {}): Promise<Sessio
   };
   open.push(session);
   await controller.start(options.start ?? {});
-  await session.waitFor(() => controller.getState().phase !== "starting" && screen().includes("Locus Code"));
+  await session.waitFor(
+    () => controller.getState().phase !== "starting" && screen().includes("Locus Code"),
+  );
   return session;
 }
 
@@ -237,7 +266,10 @@ export async function closeSessions(): Promise<void> {
 }
 
 /** Width in terminal cells of every line of a frame. */
-export function widestLine(text: string, width: (line: string) => number): { width: number; line: string } {
+export function widestLine(
+  text: string,
+  width: (line: string) => number,
+): { width: number; line: string } {
   let best = { width: 0, line: "" };
   for (const line of text.split("\n")) {
     const cells = width(line);

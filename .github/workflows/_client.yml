@@ -1,0 +1,48 @@
+name: client
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: "locus-code client #${{ matrix.node-version }}"
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: locus-code/client
+    strategy:
+      matrix:
+        # The oldest Node the client runs on (``engines`` in its
+        # package.json) and a newer one.
+        node-version:
+          - "22"
+          - "24"
+    steps:
+      # actions/checkout@v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+
+      # actions/setup-node@v6.5.0
+      - name: Set up Node ${{ matrix.node-version }}
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+          cache-dependency-path: locus-code/client/package-lock.json
+
+      # ``npm ci`` installs exactly what the lockfile names and fails when
+      # package.json and the lockfile disagree.
+      - name: Install the client's dependencies
+        run: npm ci
+
+      # tsc, ESLint (type-checked rules, the import layers, file and
+      # function size), Prettier and the unit tests, in that order.
+      - name: Typecheck, lint, format check and unit tests
+        run: npm run check
+
+      # Builds the bundle that ships in the wheel, with the licenses of the
+      # packages it contains, and drives it in a pseudo-terminal.
+      - name: Build the bundle and run it end to end
+        run: npm run test:e2e

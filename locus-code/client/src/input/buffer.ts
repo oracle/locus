@@ -34,7 +34,16 @@ export interface EditorState {
   goalColumn: number | null;
 }
 
-export const EMPTY_EDITOR: EditorState = { text: "", cursor: 0, kill: "", pastes: {}, nextPaste: 1, images: {}, nextImage: 1, goalColumn: null };
+export const EMPTY_EDITOR: EditorState = {
+  text: "",
+  cursor: 0,
+  kill: "",
+  pastes: {},
+  nextPaste: 1,
+  images: {},
+  nextImage: 1,
+  goalColumn: null,
+};
 
 export const PASTE_CHIP_CHARS = 2000;
 export const PASTE_CHIP_LINES = 30;
@@ -76,7 +85,12 @@ export function chipSpans(state: Pick<EditorState, "text" | "pastes" | "images">
     const paste = match[1] !== undefined;
     const id = Number(paste ? match[1] : match[3]);
     if (!(id in (paste ? state.pastes : state.images))) continue;
-    spans.push({ start: match.index, end: match.index + match[0].length, kind: paste ? "paste" : "image", id });
+    spans.push({
+      start: match.index,
+      end: match.index + match[0].length,
+      kind: paste ? "paste" : "image",
+      id,
+    });
   }
   return spans;
 }
@@ -96,7 +110,12 @@ function unitsOf(state: Pick<EditorState, "text" | "pastes" | "images">): Unit[]
   let last = 0;
   for (const span of chipSpans(state)) {
     pushPlain(last, span.start);
-    units.push({ start: span.start, end: span.end, text: text.slice(span.start, span.end), width: span.end - span.start });
+    units.push({
+      start: span.start,
+      end: span.end,
+      text: text.slice(span.start, span.end),
+      width: span.end - span.start,
+    });
     last = span.end;
   }
   pushPlain(last, text.length);
@@ -116,10 +135,18 @@ function unitIndexAt(units: Unit[], cursor: number): number {
 }
 
 function withCursor(state: EditorState, cursor: number): EditorState {
-  return cursor === state.cursor && state.goalColumn === null ? state : { ...state, cursor, goalColumn: null };
+  return cursor === state.cursor && state.goalColumn === null
+    ? state
+    : { ...state, cursor, goalColumn: null };
 }
 
-function replaceRange(state: EditorState, from: number, to: number, insert: string, kill?: string): EditorState {
+function replaceRange(
+  state: EditorState,
+  from: number,
+  to: number,
+  insert: string,
+  kill?: string,
+): EditorState {
   return {
     ...state,
     text: state.text.slice(0, from) + insert + state.text.slice(to),
@@ -131,11 +158,13 @@ function replaceRange(state: EditorState, from: number, to: number, insert: stri
 
 /** Typed text: control characters are dropped and tabs become spaces. */
 function cleanTyped(text: string): string {
-  return text
-    .replace(/\r\n?/g, "\n")
-    .replace(/\t/g, "    ")
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, "");
+  return (
+    text
+      .replace(/\r\n?/g, "\n")
+      .replace(/\t/g, "    ")
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, "")
+  );
 }
 
 export function insertText(state: EditorState, text: string): EditorState {
@@ -152,7 +181,8 @@ export function insertText(state: EditorState, text: string): EditorState {
 export function pasteText(state: EditorState, text: string): EditorState {
   const normalised = text.replace(/\r\n?/g, "\n");
   const lines = normalised.split("\n").length;
-  if (normalised.length <= PASTE_CHIP_CHARS && lines <= PASTE_CHIP_LINES) return insertText(state, normalised);
+  if (normalised.length <= PASTE_CHIP_CHARS && lines <= PASTE_CHIP_LINES)
+    return insertText(state, normalised);
   const id = state.nextPaste;
   const chip = `[Pasted text #${id} +${lines} lines]`;
   const next = replaceRange(state, state.cursor, state.cursor, chip);
@@ -171,7 +201,11 @@ export function imageLabels(text: string): number[] {
 
 /** How many pictures the text refers to and this editor holds. */
 export function attachedImages(state: Pick<EditorState, "text" | "pastes" | "images">): number {
-  return new Set(chipSpans(state).filter((span) => span.kind === "image").map((span) => span.id)).size;
+  return new Set(
+    chipSpans(state)
+      .filter((span) => span.kind === "image")
+      .map((span) => span.id),
+  ).size;
 }
 
 /**
@@ -188,7 +222,11 @@ export function insertImage(state: EditorState, image: EditorImage): EditorState
 }
 
 /** An editor holding `text` and the pictures its labels 1..n stand for. */
-export function editorWithImages(text: string, images: readonly EditorImage[], base: EditorState = EMPTY_EDITOR): EditorState {
+export function editorWithImages(
+  text: string,
+  images: readonly EditorImage[],
+  base: EditorState = EMPTY_EDITOR,
+): EditorState {
   const held: Record<number, EditorImage> = {};
   images.forEach((image, index) => {
     held[index + 1] = image;
@@ -204,12 +242,15 @@ export function editorWithImages(text: string, images: readonly EditorImage[], b
  * left as written, unless it would read as one of the pictures sent: then it
  * says that nothing is attached to it.
  */
-export function composeMessage(state: Pick<EditorState, "text" | "pastes" | "images">): { text: string; images: EditorImage[] } {
+export function composeMessage(state: Pick<EditorState, "text" | "pastes" | "images">): {
+  text: string;
+  images: EditorImage[];
+} {
   const images: EditorImage[] = [];
   const numbers = new Map<number, number>();
   // Text as written or pasted, and the pictures between: a label inside a
   // paste is words, never a picture.
-  const parts: Array<string | number> = [];
+  const parts: (string | number)[] = [];
   let last = 0;
   for (const span of chipSpans(state)) {
     parts.push(state.text.slice(last, span.start));
@@ -228,7 +269,9 @@ export function composeMessage(state: Pick<EditorState, "text" | "pastes" | "ima
   }
   parts.push(state.text.slice(last));
   const unattached = (text: string): string =>
-    text.replace(IMAGE_LABEL, (whole, id: string) => (Number(id) <= images.length ? `[Image #${id}: not attached]` : whole));
+    text.replace(IMAGE_LABEL, (whole, id: string) =>
+      Number(id) <= images.length ? `[Image #${id}: not attached]` : whole,
+    );
   // Neighbouring text is read as one piece: a label is never missed for
   // lying across two of them.
   let text = "";
@@ -253,7 +296,9 @@ export function moveLeft(state: EditorState): EditorState {
 export function moveRight(state: EditorState): EditorState {
   const units = unitsOf(state);
   const index = unitIndexAt(units, state.cursor);
-  return index >= units.length ? withCursor(state, state.text.length) : withCursor(state, units[index]!.end);
+  return index >= units.length
+    ? withCursor(state, state.text.length)
+    : withCursor(state, units[index]!.end);
 }
 
 const WORD = /[\p{L}\p{N}_]/u;
@@ -312,13 +357,17 @@ export function deleteForward(state: EditorState): EditorState {
 /** Ctrl+W: delete back to the previous whitespace. */
 export function deleteWordBackward(state: EditorState): EditorState {
   const from = wordStartBefore(state, isNonSpace);
-  return from === state.cursor ? state : replaceRange(state, from, state.cursor, "", state.text.slice(from, state.cursor));
+  return from === state.cursor
+    ? state
+    : replaceRange(state, from, state.cursor, "", state.text.slice(from, state.cursor));
 }
 
 /** Alt+Backspace: delete back over one word (letters and digits). */
 export function deleteWordBackwardAlnum(state: EditorState): EditorState {
   const from = wordStartBefore(state, isWordUnit);
-  return from === state.cursor ? state : replaceRange(state, from, state.cursor, "", state.text.slice(from, state.cursor));
+  return from === state.cursor
+    ? state
+    : replaceRange(state, from, state.cursor, "", state.text.slice(from, state.cursor));
 }
 
 export function deleteWordForward(state: EditorState): EditorState {
@@ -367,7 +416,10 @@ export interface Layout {
  * Wraps the text into visual rows of at most `width` cells, breaking after a
  * space where one exists, and locates the cursor.
  */
-export function layoutEditor(state: Pick<EditorState, "text" | "pastes" | "images" | "cursor">, width: number): Layout {
+export function layoutEditor(
+  state: Pick<EditorState, "text" | "pastes" | "images" | "cursor">,
+  width: number,
+): Layout {
   const limit = Math.max(2, width);
   const units = unitsOf(state);
   const rows: VisualRow[] = [];
@@ -444,7 +496,11 @@ function offsetAtColumn(state: EditorState, row: VisualRow, column: number): num
   return offset;
 }
 
-function moveVertical(state: EditorState, width: number, delta: -1 | 1): { state: EditorState; moved: boolean } {
+function moveVertical(
+  state: EditorState,
+  width: number,
+  delta: -1 | 1,
+): { state: EditorState; moved: boolean } {
   const layout = layoutEditor(state, width);
   const target = layout.cursorRow + delta;
   if (target < 0 || target >= layout.rows.length) return { state, moved: false };
@@ -459,7 +515,10 @@ export function moveUp(state: EditorState, width: number): { state: EditorState;
 }
 
 /** Moves one visual row down; `moved` is false on the last row. */
-export function moveDown(state: EditorState, width: number): { state: EditorState; moved: boolean } {
+export function moveDown(
+  state: EditorState,
+  width: number,
+): { state: EditorState; moved: boolean } {
   return moveVertical(state, width, 1);
 }
 

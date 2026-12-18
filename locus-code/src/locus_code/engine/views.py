@@ -27,6 +27,16 @@ MODES: tuple[tuple[str, str, str], ...] = (
 
 MODE_IDS: frozenset[str] = frozenset(m[0] for m in MODES)
 
+#: A fifth mode, offered only where the person turned it on themselves: with
+#: the launch flag, or in their own settings file. It is not in ``MODES``, so
+#: nothing offers it or accepts it by accident.
+BYPASS = "bypass"
+BYPASS_MODE: tuple[str, str, str] = (
+    BYPASS,
+    "Bypass permissions",
+    "Nothing asks first. The never-run list, your deny and ask rules and your hooks still apply.",
+)
+
 ToolStatus = Literal["pending", "in_progress", "completed", "failed"]
 
 #: The Agent Client Protocol's tool kinds.
@@ -69,6 +79,8 @@ class ToolView:
     duration_ms: float | None = None
     #: The tool ran and reported a failure the model can read.
     is_error: bool = False
+    #: ``text`` is what a command has printed so far: it is still running.
+    live: bool = False
 
 
 @dataclass
@@ -210,6 +222,9 @@ class Host(Protocol):
     #: Whether :meth:`wake` gets a turn started. When false nothing is
     #: scheduled and a session works only when it is sent a message.
     can_wake: bool
+    #: Whether a person watches the calls as they run. When true a command's
+    #: output is reported while the command runs, not only when it ends.
+    follows: bool
 
     async def agent_text(self, text: str, message_id: str) -> None: ...
 
@@ -246,6 +261,18 @@ class Host(Protocol):
         """
         ...
 
+    async def moved(self, cwd: str) -> None:
+        """The session works in another folder from now on (a worktree, or back)."""
+        ...
+
+    async def typed(self) -> list[str]:
+        """What the person typed while the agent worked, oldest first.
+
+        The messages are taken from them: the host shows each as sent, and
+        does not send it again.
+        """
+        ...
+
 
 class NullHost:
     """A host that shows nothing and approves nothing. A base for real ones."""
@@ -253,6 +280,7 @@ class NullHost:
     can_ask = False
     can_approve = False
     can_wake = False
+    follows = False
 
     async def agent_text(self, text: str, message_id: str) -> None:
         return None
@@ -295,3 +323,9 @@ class NullHost:
 
     async def wake(self, wake_id: str, title: str, *, withdrawn: bool = False) -> None:
         return None
+
+    async def moved(self, cwd: str) -> None:
+        return None
+
+    async def typed(self) -> list[str]:
+        return []

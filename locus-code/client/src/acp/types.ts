@@ -29,6 +29,12 @@ export interface StatusObject {
   /** Set while the session has a goal: the goal and where it stands. */
   goal?: string;
   workspace?: string;
+  /** The sandbox the agent's commands run in, as a line for a person. Absent when off. */
+  sandbox?: string;
+  /** The administrator's settings file and what it sets. Absent without one. */
+  administrator?: string;
+  /** How hard the model thinks: a level, or `default`. Absent on a model without the setting. */
+  effort?: string;
   contextUsed?: number;
   contextSize?: number;
   costUsd?: number;
@@ -53,10 +59,6 @@ export interface SignedIn {
   /** `stored`, `environment`, `settings` or `oci config`. */
   source: string;
   detail: string;
-}
-
-export interface FilesResult {
-  files: string[];
 }
 
 export interface ShellResult {
@@ -96,12 +98,6 @@ export interface AskQuestion {
    * declared `secretInput`.
    */
   secret?: boolean;
-}
-
-export interface AskUserParams {
-  sessionId: string;
-  toolCallId: string;
-  questions: AskQuestion[];
 }
 
 /**
@@ -175,17 +171,31 @@ export function parseStatus(value: unknown): StatusObject {
   text("worktree");
   text("goal");
   text("workspace");
+  text("sandbox");
+  text("administrator");
+  text("effort");
   text("title");
   text("sessionId");
   text("engine");
   if (typeof value["vision"] === "boolean") status.vision = value["vision"];
-  if (Array.isArray(value["problems"])) status.problems = value["problems"].filter((t): t is string => typeof t === "string");
-  if (Array.isArray(value["skills"])) status.skills = value["skills"].filter((t): t is string => typeof t === "string");
+  if (Array.isArray(value["problems"]))
+    status.problems = value["problems"].filter((t): t is string => typeof t === "string");
+  if (Array.isArray(value["skills"]))
+    status.skills = value["skills"].filter((t): t is string => typeof t === "string");
   if (Array.isArray(value["signedIn"])) {
     status.signedIn = value["signedIn"].flatMap((row): SignedIn[] => {
       if (!isRecord(row)) return [];
       const name = str(row["name"]);
-      return name ? [{ name, label: str(row["label"]) ?? name, source: str(row["source"]) ?? "", detail: str(row["detail"]) ?? "" }] : [];
+      return name
+        ? [
+            {
+              name,
+              label: str(row["label"]) ?? name,
+              source: str(row["source"]) ?? "",
+              detail: str(row["detail"]) ?? "",
+            },
+          ]
+        : [];
     });
   }
   const number = (key: "contextUsed" | "contextSize" | "costUsd"): void => {
@@ -197,7 +207,8 @@ export function parseStatus(value: unknown): StatusObject {
   number("costUsd");
   const tokens = parseTokens(value["tokens"]);
   if (tokens) status.tokens = tokens;
-  if (Array.isArray(value["tools"])) status.tools = value["tools"].filter((t): t is string => typeof t === "string");
+  if (Array.isArray(value["tools"]))
+    status.tools = value["tools"].filter((t): t is string => typeof t === "string");
   if (Array.isArray(value["instructions"])) {
     status.instructions = value["instructions"].filter((t): t is string => typeof t === "string");
   }

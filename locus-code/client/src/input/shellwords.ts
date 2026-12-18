@@ -12,6 +12,29 @@ export class ShellWordsError extends Error {}
 
 const DOUBLE_QUOTE_ESCAPABLE = new Set(['"', "\\", "$", "`", "\n"]);
 
+/**
+ * Reads a double-quoted word whose opening quote is before `start`. Returns
+ * its text and the index after the closing quote. A backslash escapes only
+ * the characters a shell lets it escape there; before a newline both go.
+ */
+function doubleQuoted(input: string, start: number): { text: string; next: number } {
+  const n = input.length;
+  let text = "";
+  let i = start;
+  while (i < n) {
+    const c = input[i]!;
+    if (c === '"') return { text, next: i + 1 };
+    if (c === "\\" && i + 1 < n && DOUBLE_QUOTE_ESCAPABLE.has(input[i + 1]!)) {
+      if (input[i + 1] !== "\n") text += input[i + 1]!;
+      i += 2;
+    } else {
+      text += c;
+      i += 1;
+    }
+  }
+  throw new ShellWordsError("unterminated double quote");
+}
+
 export function splitCommandLine(input: string): string[] {
   const words: string[] = [];
   let current = "";
@@ -28,29 +51,14 @@ export function splitCommandLine(input: string): string[] {
       inWord = true;
       i = end + 1;
     } else if (ch === '"') {
-      i += 1;
-      let closed = false;
-      while (i < n) {
-        const c = input[i]!;
-        if (c === '"') {
-          closed = true;
-          i += 1;
-          break;
-        }
-        if (c === "\\" && i + 1 < n && DOUBLE_QUOTE_ESCAPABLE.has(input[i + 1]!)) {
-          if (input[i + 1] !== "\n") current += input[i + 1];
-          i += 2;
-        } else {
-          current += c;
-          i += 1;
-        }
-      }
-      if (!closed) throw new ShellWordsError("unterminated double quote");
+      const quoted = doubleQuoted(input, i + 1);
+      current += quoted.text;
       inWord = true;
+      i = quoted.next;
     } else if (ch === "\\") {
       if (i + 1 >= n) throw new ShellWordsError("trailing backslash");
       if (input[i + 1] !== "\n") {
-        current += input[i + 1];
+        current += input[i + 1]!;
         inWord = true;
       }
       i += 2;

@@ -200,6 +200,53 @@ async def test_an_mcp_servers_tools_are_named_gated_and_callable(project: Path) 
     await session.close()
 
 
+RESOURCE_SERVER = Path(__file__).parent / "fixtures" / "resource_server.py"
+
+
+async def test_what_an_mcp_server_publishes_can_be_listed_and_read(project: Path) -> None:
+    project_settings(
+        project,
+        mcpServers={
+            "notes": {"command": sys.executable, "args": [str(RESOURCE_SERVER), "notes"]},
+            "plain": {"command": sys.executable, "args": [str(RESOURCE_SERVER), "plain"]},
+        },
+    )
+    host = RecordingHost(answer="allow_always")
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+    assert session.problems == []
+    assert {"list_mcp_resources", "read_mcp_resource"} <= set(session.status()["tools"])
+
+    await session.prompt(call("list_mcp_resources"))
+    assert host.requests == [], "looking at what is offered is a read"
+    (listed,) = host.by_tool("list_mcp_resources")
+    assert listed.title == "Resources" and listed.kind == "search"
+    assert listed.summary == "notes: 7 resources, 1 template"
+    assert "notes://readme" in (listed.text or "")
+
+    await session.prompt(call("read_mcp_resource", server="notes", uri="notes://readme"))
+    await session.prompt(call("read_mcp_resource", server="notes", uri="notes://readme"))
+    assert len(host.requests) == 1, "reading sends a request to the server, so it asks once"
+    assert host.requests[0].view.title == "Resource(notes: notes://readme)"
+    read = host.by_tool("read_mcp_resource")
+    assert [view.kind for view in read] == ["read", "read"]
+    assert "What the team wrote down." in (read[-1].text or "")
+    assert "What the team wrote down." in last_result(session)
+    await session.close()
+
+
+async def test_no_resource_tools_without_a_server_that_publishes(project: Path) -> None:
+    project_settings(
+        project,
+        mcpServers={"plain": {"command": sys.executable, "args": [str(RESOURCE_SERVER), "plain"]}},
+    )
+    session = await Session.create(cwd=project, host=RecordingHost(), model="demo:coder")
+    assert session.problems == []
+    tools = set(session.status()["tools"])
+    assert not {"list_mcp_resources", "read_mcp_resource"} & tools
+    assert any(name.startswith("mcp__plain__") for name in tools)
+    await session.close()
+
+
 async def test_an_mcp_server_that_cannot_start_is_reported_not_fatal(project: Path) -> None:
     project_settings(project, mcpServers={"broken": {"command": "/no/such/program"}})
     host = RecordingHost()

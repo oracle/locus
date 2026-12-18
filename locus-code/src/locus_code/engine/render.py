@@ -16,6 +16,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from locus_code.engine import codemode, dropped, mcpres, media
 from locus_code.engine.views import Diff, ToolKind, ToolView
 
 #: The most output text sent to a client for one call. The model's copy is
@@ -25,6 +26,8 @@ MAX_SHOWN_HEAD = 4_000
 
 _KINDS: dict[str, ToolKind] = {
     "read": "read",
+    mcpres.LIST: "search",
+    mcpres.READ: "read",
     "ls": "search",
     "glob": "search",
     "grep": "search",
@@ -40,6 +43,7 @@ _KINDS: dict[str, ToolKind] = {
     "todo_write": "think",
     "todo_read": "think",
     "fetch_tool_result": "read",
+    dropped.NAME: "other",
     "web_fetch": "fetch",
     "web_search": "fetch",
     "browser_open": "fetch",
@@ -58,6 +62,17 @@ _KINDS: dict[str, ToolKind] = {
     "advisor": "think",
     "tool_search": "search",
     "task_stop": "execute",
+    "task_send": "think",
+    "list_agents": "read",
+    "enter_worktree": "execute",
+    "exit_worktree": "execute",
+    "run_code": "execute",
+    "run_workflow": "execute",
+    "team": "read",
+    "zoom_image": "read",
+    "record_artifact": "other",
+    "record_source": "other",
+    "report_findings": "think",
     "wait_shell": "read",
     "ask_user": "other",
     "enter_plan_mode": "switch_mode",
@@ -84,6 +99,10 @@ _NAMES: dict[str, str] = {
     "todo_write": "Update todos",
     "todo_read": "Read todos",
     "fetch_tool_result": "FetchResult",
+    dropped.NAME: "Drop result",
+    "generate_image": "Image",
+    "generate_speech": "Speech",
+    "generate_video": "Video",
     "web_fetch": "Fetch",
     "web_search": "Search",
     "browser_open": "Open page",
@@ -102,6 +121,19 @@ _NAMES: dict[str, str] = {
     "advisor": "Advisor",
     "tool_search": "ToolSearch",
     "task_stop": "TaskStop",
+    "task_send": "TaskSend",
+    "list_agents": "Agents",
+    "enter_worktree": "Enter worktree",
+    "exit_worktree": "Leave worktree",
+    "run_code": "Program",
+    "run_workflow": "Workflow",
+    "team": "Team",
+    mcpres.LIST: "Resources",
+    mcpres.READ: "Resource",
+    "zoom_image": "Zoom",
+    "record_artifact": "Artifact",
+    "record_source": "Source",
+    "report_findings": "Findings",
     "wait_shell": "Wait",
     "ask_user": "Ask",
     "enter_plan_mode": "Plan mode",
@@ -150,7 +182,10 @@ def patch_paths(patch: str) -> list[str]:
 def _subject(tool: str, args: Mapping[str, Any]) -> str:
     """What the call is about, for the title's parentheses."""
     if tool == "bash":
-        return _one_line(args.get("command", ""), 160)
+        # What the agent says the command does, when it says so: a person
+        # should not have to read a one-line program to follow along. The
+        # command itself is shown under the title, and in full when asked for.
+        return said(args) or _one_line(args.get("command", ""), 160)
     if tool in ("read", "edit", "multi_edit", "write", "notebook_edit"):
         return str(args.get("path", ""))
     if tool == "apply_patch":
@@ -168,6 +203,32 @@ def _subject(tool: str, args: Mapping[str, Any]) -> str:
         return str(args.get("handle", ""))
     if tool in ("task_output", "task_stop"):
         return str(args.get("task_id", ""))
+    if tool == "task_send":
+        return f"{args.get('task_id', '')}: {_one_line(args.get('message', ''), 90)}"
+    if tool == "enter_worktree":
+        return str(args.get("name") or "")
+    if tool == "exit_worktree":
+        action = str(args.get("action") or "keep")
+        return f"{action}, discarding its changes" if args.get("discard_changes") else action
+    if tool == "list_agents":
+        return ""
+    if tool == dropped.NAME:
+        return str(args.get("call_id") or "")
+    if tool in media.TOOLS:
+        return _one_line(args.get("prompt") or args.get("text") or "", 100)
+    if tool == mcpres.LIST:
+        return str(args.get("server") or "")
+    if tool == mcpres.READ:
+        return f"{args.get('server', '')}: {_one_line(args.get('uri', ''), 100)}"
+    if tool == "run_code":
+        lines = [line for line in str(args.get("code", "")).splitlines() if line.strip()]
+        return said(args) or _count(len(lines), "line")
+    if tool == "run_workflow":
+        given = _one_line(args.get("args") or "", 80)
+        name = str(args.get("name") or "")
+        return (f"{name}: {given}" if given else name) or "saved workflows"
+    if tool == "team":
+        return str(args.get("name") or "") or "saved teams"
     if tool == "lsp":
         about = str(args.get("symbol") or args.get("query") or "")
         where = str(args.get("path") or "")
@@ -189,8 +250,10 @@ def _subject(tool: str, args: Mapping[str, Any]) -> str:
         where = f"{args.get('skill_name', '')}/{args.get('path') or ''}".rstrip("/")
         looked = args.get("pattern")
         return f'"{_one_line(looked, 60)}" in {where}' if looked else where
-    if tool in ("todo_write", "todo_read", "ask_user", "exit_plan_mode"):
+    if tool in ("todo_write", "todo_read", "ask_user", "exit_plan_mode", "report_findings"):
         return ""
+    if tool in ("record_artifact", "record_source"):
+        return _one_line(args.get("title", ""), 100)
     if tool == "enter_plan_mode":
         return _one_line(args.get("reason", ""), 100)
     # An unknown tool (MCP, a plugin): its first short string argument.
@@ -198,6 +261,12 @@ def _subject(tool: str, args: Mapping[str, Any]) -> str:
         if isinstance(value, str) and value.strip():
             return _one_line(value, 80)
     return ""
+
+
+def said(args: Mapping[str, Any]) -> str:
+    """The plain-words description a call came with, on one line; empty when it has none."""
+    value = args.get("description")
+    return _one_line(value, 100) if isinstance(value, str) and value.strip() else ""
 
 
 def tool_title(tool: str, args: Mapping[str, Any]) -> str:
@@ -309,6 +378,8 @@ def looks_like_failure(tool: str, result: str) -> bool:
         if status.startswith("exit "):
             return status != "exit 0"
         return status.startswith("timed out")
+    if tool in ("run_code", "run_workflow"):
+        return bool(codemode.parts(result).get("error")) or result.startswith("Error: ")
     head = result.lstrip()[:200].lower()
     return (
         head.startswith(("error:", "refused:", "exc ", "patch not applied"))
@@ -362,7 +433,24 @@ def summarize(
         if body.startswith("Started in the background as "):
             return "running in the background as " + body.split()[5]
         return " · ".join(part for part in ("done", took) if part)
+    if tool in ("run_code", "run_workflow"):
+        return " · ".join(part for part in (codemode.summary(result), took) if part)
+    if tool in mcpres.NAMES:
+        return mcpres.summary(tool, args, result)
+    if tool == dropped.NAME:
+        return dropped.summary(result)
+    if tool in media.TOOLS:
+        first = _one_line(result.strip().splitlines()[0] if result.strip() else "", 120)
+        return first.removeprefix("Saved ").rstrip(".") if first.startswith("Saved ") else first
+    if tool == "report_findings":
+        if body.startswith("Error:"):
+            return _one_line(body, 80)
+        if body.startswith("Reported: no findings"):
+            return "No findings"
+        return _one_line(body.splitlines()[0].removeprefix("Reported").strip(" ."), 80)
     if tool == "ask_user":
+        if body.startswith("Question q"):
+            return f"Asked without waiting ({body.split()[1]})"
         answers = [
             line.split("Answer:", 1)[1].strip() for line in body.splitlines() if "Answer:" in line
         ]
@@ -385,4 +473,14 @@ def shown_text(tool: str, result: str, diffs: list[Diff]) -> str | None:
     if tool == "task":
         # The trailing "[task_id=...]" line is bookkeeping for the model.
         text = _TASK_FOOTER.sub("", text).rstrip()
+    if tool in ("run_code", "run_workflow"):
+        # What the program printed and returned, not the envelope around it.
+        text = codemode.shown(text) or ""
+    if tool in mcpres.NAMES:
+        text = mcpres.shown(tool, text) or ""
+    if tool == "report_findings":
+        # The first line is the count, which the summary carries already.
+        text = text.partition("\n")[2] if not text.startswith("Error:") else text
+    if tool in ("record_artifact", "record_source"):
+        return None if not text.startswith("Error:") else text
     return cap(text) if text else None

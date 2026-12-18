@@ -136,6 +136,21 @@ of another worktree unless the user asks for it. What you change here reaches th
 checkout only when this branch is merged, and merging is the user's decision."""
 
 
+#: What the agent is told about the worktree a subagent worked in.
+ISOLATED_CLEAN = (
+    "[It worked in a git worktree of its own and left nothing there: no file changed, no "
+    "commit made. The worktree was removed.]"
+)
+ISOLATED_LEFT = (
+    "[It worked in a git worktree of its own: {path}, on branch {branch}, which holds {held}. "
+    "None of that is in your checkout. Look at it with `git -C {path} status` and "
+    "`git log {branch}`. Bring over what should stay: `git merge {branch}` for its commits, "
+    "or copy the files that are not committed. Then remove it with "
+    "`git worktree remove --force {path}` and `git branch -D {branch}`.]"
+)
+ISOLATED_UNREAD = "[It worked in a git worktree of its own, {path}, which cannot be read: {why}]"
+
+
 SCHEDULE_NOTE = """\
 You can be started again without the user typing. continue_later comes back to this work \
 after a delay; schedule_create sends you a prompt later, on an interval or by a cron \
@@ -267,6 +282,15 @@ save what the code or its history already records, the state of the task in hand
 credential."""
 
 
+def kept_note(titles: str) -> str:
+    """What the agent is told when the notes pass saved something behind it."""
+    return (
+        f"A separate pass over this conversation saved notes for later sessions: {titles}. "
+        "They are saved: do not save them again. recall reads one, and forget removes one "
+        "that is wrong."
+    )
+
+
 def memory_note(index: str | None) -> str:
     """The system prompt's part on memory, or nothing when memory is off."""
     if index is None:
@@ -369,6 +393,47 @@ LOOPED_NOTE = (
     "you already know: act, answer, or say what is missing. In plan mode, present the plan "
     "with exit_plan_mode."
 )
+
+
+#: How an answer reaches an agent that went on working: with a tool result.
+ANSWER_NOTE = (
+    "[While you were working, the user dealt with a question you asked without waiting. Take "
+    "it into account from here on:\n{messages}]"
+)
+#: Sent as the next step of the same turn when the answer came as the agent finished.
+LATE_ANSWER = (
+    "As you were finishing, the user dealt with a question you asked without waiting:\n"
+    "{messages}\n\nTake it into account: do what now can be done, and give your final answer "
+    "again."
+)
+#: What starts a turn about an answer that came when nobody was working.
+ANSWER_WAKE = (
+    "Nobody typed this message: the user answered a question you asked earlier without "
+    "waiting, and the answer is in the notes below. Go on with the work that was waiting "
+    "for it, and tell the user what you did."
+)
+ASKED_LATER = (
+    "Question {name} is with the user, and you were not made to wait. Go on with the work "
+    "that does not depend on the answer. The answer is added to the result of a tool call you "
+    "make later, or reaches you as a message when your turn has ended. Do not ask it again "
+    "and do not act on a guess: when nothing is left that you can do without the answer, end "
+    "your turn and say what you are waiting for."
+)
+TOO_MANY_ASKED = (
+    "Error: {open} questions are waiting for the user already ({names}). Go on with other "
+    "work, or end your turn and say what you are waiting for."
+)
+
+
+def answered_note(name: str, lines: str | None) -> str:
+    """What the agent is told when a question it did not wait for was dealt with."""
+    if lines is None:
+        return (
+            f"The user dismissed question {name} without answering. Do not ask it again "
+            "unless the work cannot go on without it: decide what you can, and say what you "
+            "assumed."
+        )
+    return f"The user answered question {name}:\n{lines}"
 
 
 def interrupted_note(written: str) -> str:

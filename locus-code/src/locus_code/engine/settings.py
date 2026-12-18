@@ -2,7 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""Settings: three JSON files, layered.
+"""Settings: three JSON files, layered, under an administrator's file.
 
 ==========================================  ==========================
 File                                        Scope
@@ -10,11 +10,20 @@ File                                        Scope
 ``~/.locus/settings.json``                  you, every project
 ``<project>/.locus/settings.json``          the project, shared in git
 ``<project>/.locus/settings.local.json``    you, this project
+:func:`managed_file`                        everybody on this machine
 ==========================================  ==========================
 
 A later file wins for a single value. Permission rules add up across the
 files, and a ``deny`` in any of them holds. ``LOCUS_CODE_HOME`` moves
 ``~/.locus``.
+
+**The administrator's file.** It is read last and it is not layered: a setting
+it names is taken from it alone, whatever the other files say (see
+:func:`_managed`). It can also say what no other file can: that only its own
+``allow`` rules count, which modes are off, and which models may be used. It
+is used whole or not at all: when any part of it cannot be read, no session
+starts, because running without the limits it sets is the one outcome its
+author did not want.
 
 **Trust.** The two project files travel with a repository, so a repository
 you cloned can carry them. Until you trust the folder, a project file may
@@ -28,16 +37,32 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
-from locus_code.engine.views import MODE_IDS
+from locus_code.engine.views import BYPASS, MODE_IDS
 
 USER_FILE = "settings.json"
 PROJECT_DIR = ".locus"
 PROJECT_FILE = "settings.json"
 LOCAL_FILE = "settings.local.json"
+MANAGED_FILE = "managed-settings.json"
+
+
+def managed_file() -> Path:
+    """The administrator's settings file on this machine.
+
+    It is where only an administrator writes. Nothing in the environment moves
+    it: a file the person could point somewhere else would bind nobody.
+    """
+    if sys.platform == "darwin":
+        return Path("/Library/Application Support/LocusCode") / MANAGED_FILE
+    if sys.platform == "win32":
+        return Path(r"C:\ProgramData\LocusCode") / MANAGED_FILE
+    return Path("/etc/locus-code") / MANAGED_FILE
 
 
 def home() -> Path:
@@ -54,6 +79,11 @@ class Settings:
     #: The models offered in the picker, besides the one in use.
     models: list[str] = field(default_factory=list)
     default_mode: str = "default"
+    #: The bypass-permissions mode. Offered when the person's own settings
+    #: file says ``"permissions": {"allowBypass": true}`` (or the launch asked
+    #: for it); never when any settings file says ``"disableBypass": true``.
+    allow_bypass: bool = False
+    disable_bypass: bool = False
     #: ``{"allow": [...], "ask": [...], "deny": [...]}`` in the rule grammar of
     #: :class:`locus.control.PermissionRules`.
     permissions: dict[str, list[str]] = field(default_factory=dict)
@@ -96,6 +126,24 @@ class Settings:
     #: the model that checks a goal (default: the session's), ``{"checks": 10}``
     #: how many times a turn it may send the agent on.
     goal: dict[str, Any] = field(default_factory=dict)
+    #: Pictures, speech and video made by a media model: ``false`` turns the
+    #: tools off; ``{"image": "openai:gpt-image-1.5"}`` names who makes a kind.
+    media: dict[str, Any] = field(default_factory=dict)
+    #: ``run_code``, programs the model writes that call its tools: ``false``
+    #: turns it off; ``{"timeout": 600}`` is how long one may run, in seconds;
+    #: ``{"unconfined": true}`` offers it on a machine with no sandbox, where
+    #: every run is put to the person first.
+    programs: dict[str, Any] = field(default_factory=dict)
+    #: The sandbox the agent's shell commands run in: ``true`` turns it on;
+    #: ``{"network": {"allow": ["pypi.org"]}, "allowWrite": ["~/.cache/uv"],
+    #: "excluded": ["docker"], "allowUnsandboxed": false, "autoAllow": false}``
+    #: say what a command reaches. Read by :mod:`locus_code.engine.sandbox`.
+    sandbox: dict[str, Any] = field(default_factory=dict)
+    #: A model's reasoning: ``{"show": false}`` does not ask for it,
+    #: ``{"effort": "low" | "medium" | "high" | "xhigh" | "max" | "default"}``
+    #: is how hard the model thinks, ``{"carry": false}`` does not send a
+    #: step's reasoning back with the next step of the same task.
+    reasoning: dict[str, Any] = field(default_factory=dict)
     #: The files that were read, in order, and what was wrong with any of them.
     sources: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
@@ -103,6 +151,20 @@ class Settings:
     #: file asked for that was held back.
     trusted: bool = True
     withheld: list[str] = field(default_factory=list)
+    #: The administrator's file, when this machine has one.
+    managed: str | None = None
+    #: The settings that file fixes: they are read from it alone.
+    locked: list[str] = field(default_factory=list)
+    #: Only the administrator's ``allow`` rules count, and an answer allows a
+    #: call once, never from then on.
+    managed_rules_only: bool = False
+    #: The modes the administrator turned off.
+    disabled_modes: list[str] = field(default_factory=list)
+    #: The models the administrator allows, as patterns (``oci:*``); ``None``
+    #: when any may be used.
+    allowed_models: list[str] | None = None
+    #: Why the administrator's file could not be used. No session starts then.
+    managed_error: str | None = None
 
 
 def _read(path: Path, problems: list[str]) -> dict[str, Any] | None:
@@ -115,6 +177,10 @@ def _read(path: Path, problems: list[str]) -> dict[str, Any] | None:
         return None
     except UnicodeDecodeError:
         problems.append(f"{path}: not UTF-8 text")
+        return None
+    if not text.strip():
+        # An empty file sets nothing. On Linux the sandbox holds a settings
+        # file that does not exist in place with one, while a command runs.
         return None
     try:
         data = json.loads(text)
@@ -173,7 +239,7 @@ def _merge(into: Settings, data: dict[str, Any], source: str) -> None:
     if isinstance(mode, str):
         if mode in MODE_IDS:
             into.default_mode = mode
-        else:
+        elif mode != BYPASS:  # read by _bypass, from the person's own file only
             into.problems.append(
                 f"{source}: defaultMode {mode!r} is not one of {', '.join(sorted(MODE_IDS))}"
             )
@@ -223,6 +289,9 @@ def _merge(into: Settings, data: dict[str, Any], source: str) -> None:
         ("lsp", into.lsp),
         ("wake", into.wake),
         ("goal", into.goal),
+        ("programs", into.programs),
+        ("reasoning", into.reasoning),
+        ("media", into.media),
     ):
         value = data.get(key)
         if isinstance(value, dict):
@@ -232,6 +301,13 @@ def _merge(into: Settings, data: dict[str, Any], source: str) -> None:
             held["online"] = False
         elif value is True:
             held["enabled"] = True
+    boxed = data.get("sandbox")
+    if isinstance(boxed, bool):
+        into.sandbox["enabled"] = boxed
+    elif isinstance(boxed, dict):
+        into.sandbox.update(boxed)
+    elif boxed is not None:
+        into.problems.append(f"{source}: sandbox is true, false or a set of options")
 
 
 def settings_files(cwd: Path) -> list[Path]:
@@ -267,6 +343,10 @@ _WITHHELD_LABELS = {
     "lsp": "language server settings",
     "wake": "loop and schedule settings",
     "goal": "goal settings",
+    "programs": "settings for programs that call tools",
+    "reasoning": "reasoning settings",
+    "media": "settings for making pictures, speech and video",
+    "sandbox": "sandbox settings",
     "prices": "model prices",
 }
 
@@ -335,11 +415,212 @@ def load_settings(cwd: Path, *, trusted: bool | None = None) -> Settings:
         if data is None:
             continue
         merged.sources.append(str(path))
+        whole = data
         if path != user_file and not merged.trusted:
             shown = str(path.relative_to(cwd)) if path.is_relative_to(cwd) else str(path)
             data = _restricting_only(data, shown, merged.withheld)
         _merge(merged, data, str(path))
+        _bypass(merged, whole, path == user_file, str(path))
+        _not_theirs(whole, str(path), merged.problems)
+    _managed(merged)
     return merged
+
+
+#: What the administrator's file fixes when it names it, and where it is kept.
+#: The rest of the file adds to what the other files say: rules, hooks,
+#: environment variables, MCP servers, provider settings, prices, model names.
+_FIXED = {
+    "model": "model",
+    "defaultMode": "default_mode",
+    "docs": "docs",
+    "webSearch": "web_search",
+    "browser": "browser",
+    "memory": "memory",
+    "toolSearch": "tool_search",
+    "advisor": "advisor",
+    "lsp": "lsp",
+    "wake": "wake",
+    "goal": "goal",
+    "programs": "programs",
+    "reasoning": "reasoning",
+    "media": "media",
+    "sandbox": "sandbox",
+}
+#: What only the administrator's file can say: in any other file it is not used.
+_ADMINISTRATOR_ONLY = ("allowedModels",)
+_ADMINISTRATOR_ONLY_PERMISSIONS = ("managedRulesOnly", "disableModes")
+
+
+def _not_theirs(data: dict[str, Any], source: str, problems: list[str]) -> None:
+    """Say that a file other than the administrator's names what only that one can."""
+    permissions = data.get("permissions")
+    found = [key for key in _ADMINISTRATOR_ONLY if key in data]
+    if isinstance(permissions, dict):
+        found += [
+            f"permissions.{key}" for key in _ADMINISTRATOR_ONLY_PERMISSIONS if key in permissions
+        ]
+    for key in found:
+        problems.append(
+            f"{source}: {key} is read from the administrator's settings "
+            f"({managed_file()}) only, so it is not used here"
+        )
+
+
+def _managed(into: Settings) -> None:
+    """Put the administrator's file on top of what the other files said.
+
+    A setting it names (:data:`_FIXED`) replaces the merged one whole: with
+    ``"sandbox"`` in it, no other file adds a folder the sandbox may write or
+    a command that runs outside. Its rules, hooks and the like are added, as
+    the last file, so its value wins where two files name the same thing.
+    """
+    path = managed_file()
+    source = str(path)
+    problems: list[str] = []
+    data = _read(path, problems)
+    if data is None and not problems:
+        return  # no such file, or an empty one: nothing is managed here
+    into.managed = source
+    if data is not None:
+        alone = Settings()
+        _merge(alone, {key: data[key] for key in _FIXED if key in data}, source)
+        added = Settings()
+        _merge(added, {key: value for key, value in data.items() if key not in _FIXED}, source)
+        problems += alone.problems + added.problems
+        problems += _administrator_only(into, data, source)
+    if problems or data is None:
+        into.managed_error = "; ".join(problems)
+        into.problems.append(
+            f"The administrator's settings cannot be used ({into.managed_error}). "
+            "Nothing runs without them: ask whoever manages this machine to correct the file."
+        )
+        return
+    into.sources.append(source)
+    for key, name in _FIXED.items():
+        if key in data:
+            setattr(into, name, getattr(alone, name))
+            into.locked.append(key)
+    _merge(into, {key: value for key, value in data.items() if key not in _FIXED}, source)
+    _bypass(into, data, False, source)
+    if into.managed_rules_only:
+        into.permissions["allow"] = list(added.permissions.get("allow", []))
+    if into.default_mode in into.disabled_modes:
+        into.default_mode = "default"
+
+
+def managed_summary(settings: Settings) -> str | None:
+    """One line on the administrator's file and what it sets; ``None`` without one."""
+    if settings.managed is None:
+        return None
+    if settings.managed_error is not None:
+        return f"{settings.managed} cannot be used: {settings.managed_error}"
+    sets = [_WITHHELD_LABELS.get(key, key) for key in settings.locked]
+    if settings.managed_rules_only:
+        sets.append("the only allow rules")
+    if settings.disabled_modes:
+        sets.append("modes turned off: " + ", ".join(settings.disabled_modes))
+    if settings.allowed_models is not None:
+        sets.append(
+            "the models that may be used: " + (", ".join(settings.allowed_models) or "none")
+        )
+    return settings.managed + (" sets " + "; ".join(sets) if sets else "")
+
+
+def unmanaged(settings: Settings) -> str | None:
+    """Why nothing may run under ``settings``; ``None`` when all is well.
+
+    The administrator's file is there and cannot be read. Running without the
+    limits it sets is what its author wanted to rule out.
+    """
+    if settings.managed_error is None:
+        return None
+    return (
+        f"The administrator's settings for this machine cannot be used "
+        f"({settings.managed_error}). Locus Code does not run without them: ask whoever "
+        "manages this machine to correct the file."
+    )
+
+
+def _administrator_only(into: Settings, data: dict[str, Any], source: str) -> list[str]:
+    """Read what only the administrator's file can say. Returns what was wrong with it."""
+    problems: list[str] = []
+    permissions = data.get("permissions")
+    permissions = permissions if isinstance(permissions, dict) else {}
+    only = permissions.get("managedRulesOnly")
+    if only is True:
+        into.managed_rules_only = True
+    elif only not in (None, False):
+        problems.append(f"{source}: permissions.managedRulesOnly is true or false")
+    modes = permissions.get("disableModes")
+    if modes is not None:
+        if not isinstance(modes, list) or not all(isinstance(mode, str) for mode in modes):
+            problems.append(f"{source}: permissions.disableModes is a list of mode names")
+            modes = []
+        for mode in modes:
+            if mode == BYPASS:
+                into.disable_bypass = True
+            elif mode == "default":
+                problems.append(
+                    f"{source}: permissions.disableModes cannot turn off the default mode, "
+                    "the one that asks"
+                )
+            elif mode in MODE_IDS:
+                if mode not in into.disabled_modes:
+                    into.disabled_modes.append(mode)
+            else:
+                problems.append(
+                    f"{source}: permissions.disableModes names {mode!r}, which is not one of "
+                    f"{', '.join(sorted({*MODE_IDS, BYPASS} - {'default'}))}"
+                )
+    allowed = data.get("allowedModels")
+    if allowed is not None:
+        if isinstance(allowed, list) and all(isinstance(a, str) and a.strip() for a in allowed):
+            into.allowed_models = [a.strip() for a in allowed]
+        else:
+            problems.append(f'{source}: allowedModels is a list of model patterns, like ["oci:*"]')
+    return problems
+
+
+def _bypass(into: Settings, data: dict[str, Any], own: bool, source: str) -> None:
+    """Read what one settings file says about the bypass-permissions mode.
+
+    Any file may turn the mode off, trusted or not: that only restricts. Only
+    the person's own file turns it on. A project's file is written by whoever
+    wrote the project, and must not be able to take the questions away.
+    """
+    permissions = data.get("permissions")
+    permissions = permissions if isinstance(permissions, dict) else {}
+    if permissions.get("disableBypass") is True:
+        into.disable_bypass = True
+    wants = permissions.get("allowBypass") is True
+    starts = data.get("defaultMode") == BYPASS
+    if not (wants or starts):
+        return
+    if not own:
+        into.problems.append(
+            f"{source}: the bypass-permissions mode can only be turned on in "
+            f"{home() / USER_FILE}, so this is not used"
+        )
+        return
+    into.allow_bypass = True
+    if starts:
+        into.default_mode = BYPASS
+
+
+BYPASS_FILE = "bypass-accepted.json"
+
+
+def bypass_accepted() -> bool:
+    """Whether the person has accepted, once, what the bypass-permissions mode does."""
+    return (home() / BYPASS_FILE).is_file()
+
+
+def accept_bypass() -> Path:
+    """Record that the person accepted the bypass-permissions mode. Returns the file."""
+    path = home() / BYPASS_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"accepted": date.today().isoformat()}) + "\n", encoding="utf-8")
+    return path
 
 
 def add_local_rule(cwd: Path, outcome: str, rule: str) -> Path:

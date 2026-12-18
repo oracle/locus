@@ -38,7 +38,8 @@ import {
 
 const at = (text: string, cursor: number): EditorState => ({ ...editorFromText(text), cursor });
 /** Shows the cursor as `|` inside the text. */
-const show = (state: EditorState): string => `${state.text.slice(0, state.cursor)}|${state.text.slice(state.cursor)}`;
+const show = (state: EditorState): string =>
+  `${state.text.slice(0, state.cursor)}|${state.text.slice(state.cursor)}`;
 const times = <T>(count: number, fn: (value: T) => T, start: T): T => {
   let value = start;
   for (let i = 0; i < count; i += 1) value = fn(value);
@@ -225,7 +226,11 @@ describe("pastes", () => {
 });
 
 describe("pictures", () => {
-  const picture = (name: string): EditorImage => ({ mimeType: "image/png", data: Buffer.from(name).toString("base64"), bytes: name.length });
+  const picture = (name: string): EditorImage => ({
+    mimeType: "image/png",
+    data: Buffer.from(name).toString("base64"),
+    bytes: name.length,
+  });
   const [one, two, three] = [picture("one"), picture("two"), picture("three")];
 
   it("puts a chip at the cursor, set off from the words around it", () => {
@@ -278,19 +283,31 @@ describe("pictures", () => {
     // The second is deleted, the third moved in front of the first.
     const edited: EditorState = { ...state, text: "compare [Image #3] with [Image #1]" };
     expect(attachedImages(edited)).toBe(2);
-    expect(composeMessage(edited)).toEqual({ text: "compare [Image #1] with [Image #2]", images: [three, one] });
+    expect(composeMessage(edited)).toEqual({
+      text: "compare [Image #1] with [Image #2]",
+      images: [three, one],
+    });
   });
 
   it("sends a picture once however often its label is written", () => {
-    const state: EditorState = { ...insertImage(EMPTY_EDITOR, one), text: "[Image #1] is the before; again [Image #1]" };
-    expect(composeMessage(state)).toEqual({ text: "[Image #1] is the before; again [Image #1]", images: [one] });
+    const state: EditorState = {
+      ...insertImage(EMPTY_EDITOR, one),
+      text: "[Image #1] is the before; again [Image #1]",
+    };
+    expect(composeMessage(state)).toEqual({
+      text: "[Image #1] is the before; again [Image #1]",
+      images: [one],
+    });
   });
 
   it("does not let a label without a picture read as one of the pictures sent", () => {
     // "[Image #1]" came back with an earlier message; the new picture is #2 and goes out as picture 1.
     const state = insertImage(editorFromText("like [Image #1] but see "), one);
     expect(state.text).toBe("like [Image #1] but see [Image #2] ");
-    expect(composeMessage(state)).toEqual({ text: "like [Image #1: not attached] but see [Image #1] ", images: [one] });
+    expect(composeMessage(state)).toEqual({
+      text: "like [Image #1: not attached] but see [Image #1] ",
+      images: [one],
+    });
     // A label beyond the pictures sent stands for nothing and is left as written.
     const beyond: EditorState = { ...state, text: "[Image #2] and [Image #9]" };
     expect(composeMessage(beyond)).toEqual({ text: "[Image #1] and [Image #9]", images: [one] });
@@ -303,7 +320,9 @@ describe("pictures", () => {
     expect(state.text).toBe("[Pasted text #1 +41 lines] vs [Image #1] ");
     const sent = composeMessage(state);
     expect(sent.images).toEqual([one]);
-    expect(sent.text).toBe(`${"log line\n".repeat(40)}see [Image #1: not attached] in the log vs [Image #1] `);
+    expect(sent.text).toBe(
+      `${"log line\n".repeat(40)}see [Image #1: not attached] in the log vs [Image #1] `,
+    );
   });
 
   it("opens a message again with its pictures", () => {
@@ -311,6 +330,9 @@ describe("pictures", () => {
     expect(state.cursor).toBe(state.text.length);
     expect(state.images).toEqual({ 1: one, 2: two });
     expect(insertImage(state, three).text).toBe("before [Image #1] after [Image #2] [Image #3] ");
-    expect(composeMessage(state)).toEqual({ text: "before [Image #1] after [Image #2]", images: [one, two] });
+    expect(composeMessage(state)).toEqual({
+      text: "before [Image #1] after [Image #2]",
+      images: [one, two],
+    });
   });
 });

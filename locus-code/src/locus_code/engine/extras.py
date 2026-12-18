@@ -79,6 +79,28 @@ def load_skills(cwd: Path, problems: list[str]) -> list[Any]:
     return list(found.values())
 
 
+def skills_mark(cwd: Path) -> tuple[tuple[str, int], ...]:
+    """The skill files as they are now: when it changes, the skills are read again."""
+    found: list[tuple[str, int]] = []
+    for directory in skill_dirs(cwd):
+        try:
+            for path in sorted(directory.glob("*/SKILL.md")):
+                found.append((str(path), path.stat().st_mtime_ns))
+        except OSError:
+            continue
+    return tuple(found)
+
+
+def read_skill(path: Path) -> tuple[str | None, str | None]:
+    """The name of the skill in ``path``, or why it does not load."""
+    from locus.skills import Skill
+
+    try:
+        return str(Skill.from_file(path).name), None
+    except Exception as exc:
+        return None, str(exc)
+
+
 def skills_plugin(skills: list[Any], *, uses_locus: bool) -> Any:
     """The SDK's skills plugin for a session: a catalog, and the guide when it applies.
 
@@ -186,6 +208,10 @@ async def connect_mcp(
                     headers={str(k): str(v) for k, v in (spec.get("headers") or {}).items()},
                     name=name,
                     prefix=prefix,
+                    # The address is the person's own setting, never the
+                    # model's choice: a server on this machine or on the
+                    # office network is the usual case.
+                    allow_private_url=True,
                 )
             else:
                 problems.append(f'mcpServers.{name}: needs a "command" or a "url"')

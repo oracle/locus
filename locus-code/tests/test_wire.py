@@ -61,11 +61,15 @@ async def test_new_session_describes_modes_model_and_status(wire: Wire, project:
     await wire.until(lambda: bool(wire.of("available_commands_update")))
     names = [c["name"] for c in wire.of("available_commands_update")[0]["availableCommands"]]
     assert names == [
+        "artifacts",
+        "autofix-pr",
         "compact",
+        "effort",
         "export",
         "fork",
         "goal",
         "init",
+        "learn",
         "login",
         "logout",
         "memory",
@@ -73,8 +77,11 @@ async def test_new_session_describes_modes_model_and_status(wire: Wire, project:
         "rename",
         "review",
         "rewind",
+        "sandbox",
         "swarm",
         "tasks",
+        "team",
+        "workflow",
     ]
 
 
@@ -170,7 +177,8 @@ async def test_cancel_ends_a_running_turn(wire: Wire, project: Path) -> None:
             for u in wire.of("tool_call_update")
         )
     )
-    await wire.until(lambda: len(wire.requests) == 1)  # approved; the command is starting
+    # A sleep is not asked about, so the command is starting already.
+    assert wire.requests == []
     await asyncio.sleep(0.4)
 
     started = time.monotonic()
