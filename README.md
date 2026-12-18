@@ -232,6 +232,26 @@ backend.close()   # the sandbox is stopped and deleted
 
 ---
 
+## A thin runtime, measured
+
+With the model replaced by a scripted double, what is left is the framework.
+The same three operations in six frameworks, each in its own environment:
+
+| framework | cold import | one model turn | tool call + turn |
+| --- | ---: | ---: | ---: |
+| **Locus** | **175 ms** | **0.23 ms** | **0.54 ms** |
+| LangGraph | 382 ms | 0.74 ms | 1.57 ms |
+| OpenAI Agents SDK | 377 ms | 0.79 ms | 1.85 ms |
+| PydanticAI | 358 ms | 1.35 ms | 2.52 ms |
+| Google ADK | 303 ms | 1.48 ms | 2.28 ms |
+| CrewAI | 905 ms | 5.15 ms | 7.60 ms |
+
+Measured by this project, so check it: `python benchmarks/compare/run.py`
+reruns all six. Versions, the machine, the method and what the table does
+not show are in [`benchmarks/`](benchmarks/README.md#against-other-frameworks).
+
+---
+
 ## Control, when you need it
 
 A prompt rule is advisory; `admit()` is structural: the gate wraps the tool, so the side-effecting

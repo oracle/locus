@@ -119,6 +119,13 @@ and links to the pages that go deeper.
     tests, attack your gates with a compromised model, and fail the build
     when evals regress.
 
+- {{ locus_glyph agent-loop }} **[Benchmark an AI agent framework](benchmark-agent-frameworks.md)**
+
+    ---
+    For choosing a framework on numbers you can check. Overhead of six
+    frameworks with the model held still, then time, tokens, cost and
+    correctness on six tasks you can port to any of them.
+
 - {{ locus_glyph web-ui }} **[Connect an agent to a web UI](agent-web-ui.md)**
 
     ---
