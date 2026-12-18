@@ -217,6 +217,7 @@ with the command under [Use it](#use-it).
 |---|---|---|
 | `Error: missing plugin.json` from `codex plugin add`, or no `codex plugin` command at all | Codex is older than 0.142.0 | `npm install -g @openai/codex@latest` |
 | `failed to run git clone`, `No such file or directory` | `git` is not on the `PATH` | Install `git`, then add the marketplace again |
+| `git clone` of the repository `failed with status exit status: 128` | `git` could not fetch the repository; Codex prints the status and not git's own message | `git ls-remote https://github.com/oracle/locus.git` shows the message. Once it answers, run the command again |
 | ``plugin `locus-sdk` was not found in marketplace `oracle-locus` `` | The marketplace was not added first | `codex plugin marketplace add oracle/locus`; `codex plugin marketplace list` shows what Codex has |
 | Codex builds the task without the SDK | The task names neither the skill nor the SDK, or the session predates the install | Start a new session and put `$locus-sdk:locus` in the task |
 
