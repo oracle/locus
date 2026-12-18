@@ -13,7 +13,10 @@ policy.
 - **The Codex skill installs as a Codex plugin.** The repository is a plugin
   marketplace: `codex plugin marketplace add oracle/locus`, then
   `codex plugin add locus-sdk@oracle-locus`, gives Codex the skill in every
-  project on the machine without placing it in each. `.agents/plugin.json`
+  project on the machine without placing it in each. It needs Codex CLI
+  0.142.0 or later, and a task names the skill with `$locus-sdk:locus`; the
+  Codex guide covers checking, using, updating and removing the plugin, and
+  what to do when an install fails. `.agents/plugin.json`
   is the manifest; it states the SDK's version, and the release check now
   compares the two. `scripts/build_codex_plugin.py` checks the package
   against the rules a public plugin directory publishes and writes the ZIP
