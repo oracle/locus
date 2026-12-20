@@ -211,84 +211,84 @@ async def wake(self: Session, wake_id: str) -> TurnResult:
             await self.waker.finished(woke, stopped=False, failed=False)
 
 
-async def _prompt(
-    self: Session,
-    blocks: list[dict[str, Any]],
-    *,
-    woke: wake_mod.Wake | None = None,
-    typed: str | None = None,
-    announce: tuple[str, str] | None = None,
-) -> TurnResult:
-    """One turn. ``woke`` is the wake it answers, when nobody typed it; ``typed`` is
-    what the person did type to set it off, when that is not the prompt itself;
-    ``announce`` is a notice (title, detail) for the start of the turn."""
-    text, attachments, about_pictures = await self._ingest(blocks)
-    if not attachments and not pictures.without_labels(text).strip():
-        # Nothing was said, or nothing but pictures that could not be sent.
-        return TurnResult(stop_reason="end_turn")
+async def _own_command(self: Session, name: str, arguments: str, text: str) -> TurnResult | None:
+    """Runs a command the session answers itself. None when ``name`` is not one of them."""
+    if name == "loop":
+        return await self._loop_turn(arguments, text)
+    if name == "goal" and goal_mod.enabled(self.settings):
+        return await self._goal_turn(arguments, text)
+    if name == "compact":
+        self.store.append("user", text=text)
+        return await self._compact_turn(arguments)
+    if name == "trust":
+        return await self._trust_turn()
+    if name == "rename":
+        return await self._rename_turn(arguments)
+    if name == "fork":
+        return await self._fork_turn(arguments)
+    # /memory tidy is work for the agent; the rest of /memory is not.
+    tidy = name == "memory" and self.memory is not None and arguments.split()[:1] == ["tidy"]
+    if name == "memory" and not tidy:
+        return await self._memory_turn(arguments.partition(" ")[0])
+    if name == "artifacts":
+        return await self._artifacts_turn()
+    if name == "effort":
+        return await self._effort_turn(arguments)
+    if name == "sandbox":
+        return await self._sandbox_turn(arguments)
+    if name == "export":
+        return await self._export_turn(arguments)
+    if name == "tasks":
+        return await self._tasks_turn(arguments)
+    if name == "worktree":
+        return await self._worktree_turn(arguments)
+    if name == "rewind":
+        return await self._rewind_turn(arguments)
+    if name == "login":
+        return await self._login_turn(arguments)
+    if name == "logout":
+        return await self._logout_turn(arguments)
+    return None
 
-    invoked = commands_mod.split_command(text)
-    sent = text
-    if invoked is not None and woke is not None and invoked[0] in _PERSON_ONLY:
-        return await self._not_scheduled(woke, invoked[0])
-    if invoked is not None:
-        name, arguments = invoked
-        if name == "loop":
-            return await self._loop_turn(arguments, text)
-        if name == "goal" and goal_mod.enabled(self.settings):
-            return await self._goal_turn(arguments, text)
-        if name == "compact":
-            self.store.append("user", text=text)
-            return await self._compact_turn(arguments)
-        if name == "trust":
-            return await self._trust_turn()
-        if name == "rename":
-            return await self._rename_turn(arguments)
-        if name == "fork":
-            return await self._fork_turn(arguments)
-        # /memory tidy is work for the agent; the rest of /memory is not.
-        tidy = name == "memory" and self.memory is not None and arguments.split()[:1] == ["tidy"]
-        if name == "memory" and not tidy:
-            return await self._memory_turn(arguments.partition(" ")[0])
-        if name == "artifacts":
-            return await self._artifacts_turn()
-        if name == "effort":
-            return await self._effort_turn(arguments)
-        if name == "sandbox":
-            return await self._sandbox_turn(arguments)
-        if name == "export":
-            return await self._export_turn(arguments)
-        if name == "tasks":
-            return await self._tasks_turn(arguments)
-        if name == "worktree":
-            return await self._worktree_turn(arguments)
-        if name == "rewind":
-            return await self._rewind_turn(arguments)
-        if name == "login":
-            return await self._login_turn(arguments)
-        if name == "logout":
-            return await self._logout_turn(arguments)
-        staged: str | None = None
-        if name in ("team", "workflow"):
-            # Answered here (a list, a mistake) or made into work for the agent.
-            staged = await (
-                self._team_prompt(arguments) if name == "team" else self._workflow_prompt(arguments)
-            )
-            if staged is None:
-                return TurnResult(stop_reason="end_turn")
-        command = keeper_mod.TIDY_COMMAND if tidy else self.commands.get(name)
-        if staged is not None:
-            sent = staged
-        elif command is None:
-            await self.host.notice(
-                "warning",
-                f"Unknown command /{name}",
-                "Type / to see the commands.",
-            )
+
+async def _command_prompt(self: Session, name: str, arguments: str) -> str | TurnResult:
+    """What a command sends the agent: its text, or the result of a turn it ended itself."""
+    tidy = name == "memory" and self.memory is not None and arguments.split()[:1] == ["tidy"]
+    staged: str | None = None
+    if name in ("team", "workflow"):
+        # Answered here (a list, a mistake) or made into work for the agent.
+        staged = await (
+            self._team_prompt(arguments) if name == "team" else self._workflow_prompt(arguments)
+        )
+        if staged is None:
             return TurnResult(stop_reason="end_turn")
-        else:
-            sent = command.expand(arguments.partition("tidy")[2] if tidy else arguments)
+    command = keeper_mod.TIDY_COMMAND if tidy else self.commands.get(name)
+    if staged is not None:
+        return staged
+    elif command is None:
+        await self.host.notice(
+            "warning",
+            f"Unknown command /{name}",
+            "Type / to see the commands.",
+        )
+        return TurnResult(stop_reason="end_turn")
+    else:
+        return command.expand(arguments.partition("tidy")[2] if tidy else arguments)
 
+
+async def _compose(
+    self: Session,
+    sent: str,
+    attachments: list[str],
+    about_pictures: list[str],
+    woke: wake_mod.Wake | None,
+    announce: tuple[str, str] | None,
+) -> str | TurnResult:
+    """The prompt as the model gets it, with the notes that go with this turn.
+
+    A message too long for the model is refused here, and its notes kept for
+    the next turn.
+    """
     notes = list(self._next_notes)
     self._next_notes.clear()
     notes.extend(self._background_notes())
@@ -309,18 +309,11 @@ async def _prompt(
         self._next_notes[:0] = notes[:kept]
         await self.host.notice("error", "The message is too long", too_long)
         return TurnResult(stop_reason="max_tokens", error=too_long)
+    return full
 
-    self.backend.resume()
-    for place in self._isolated:
-        place.backend.resume()
-    turn = _Turn(number=self.meta.turns + 1)
-    self._turn = turn
-    self._turn_task = asyncio.current_task()
-    self._stopped.clear()
-    self.gate.start_turn()
-    await self._record_start(turn, text, woke, typed)
-    if announce is not None:
-        await self._tell("info", *announce)
+
+async def _run_agent(self: Session, turn: _Turn, full: str) -> None:
+    """Runs the agent on the prompt until its work ends, is stopped, or fails."""
     try:
         sending: str | None = full
         while sending is not None:
@@ -367,6 +360,10 @@ async def _prompt(
         # What nobody read stays with the host, which sends it as the next turn.
         self._typed.waiting = 0
 
+
+async def _close_turn(self: Session, turn: _Turn, woke: wake_mod.Wake | None) -> None:
+    """What follows the agent's work: the record of the turn, what is said of how it ended,
+    and what the session starts by itself next."""
     cut_short = turn.streamed
     await self._flush_text(turn)
     if self._stopped.is_set() or (self.gate.halted and turn.stop == "cancelled"):
@@ -380,6 +377,22 @@ async def _prompt(
         # The turn ended in another folder than it began in, and not at the
         # end of the agent's work (it was stopped, or it failed).
         await self._resettle()
+    await _say_ending(self, turn)
+    stopped = turn.stop == "cancelled"
+    if woke is not None:
+        await self.waker.finished(woke, stopped=stopped, failed=turn.error is not None)
+    self._watch_background()
+    await self.waker.release()
+    with contextlib.suppress(Exception):
+        await self._skills_again()
+    if not stopped:
+        await self._wake_for_background()
+        if turn.error is None:
+            self._keep_later()
+
+
+async def _say_ending(self: Session, turn: _Turn) -> None:
+    """Tells the person when a turn went in circles or failed, and keeps it on the record."""
     if turn.looped:
         detail = (
             f"Its last {REPEATS_BEFORE_STOP} tool calls repeated earlier ones and returned "
@@ -393,17 +406,55 @@ async def _prompt(
     if turn.error is not None:
         await self.host.notice("error", "The turn failed", turn.error)
         self.store.append("notice", severity="error", title="The turn failed", text=turn.error)
-    stopped = turn.stop == "cancelled"
-    if woke is not None:
-        await self.waker.finished(woke, stopped=stopped, failed=turn.error is not None)
-    self._watch_background()
-    await self.waker.release()
-    with contextlib.suppress(Exception):
-        await self._skills_again()
-    if not stopped:
-        await self._wake_for_background()
-        if turn.error is None:
-            self._keep_later()
+
+
+async def _prompt(
+    self: Session,
+    blocks: list[dict[str, Any]],
+    *,
+    woke: wake_mod.Wake | None = None,
+    typed: str | None = None,
+    announce: tuple[str, str] | None = None,
+) -> TurnResult:
+    """One turn. ``woke`` is the wake it answers, when nobody typed it; ``typed`` is
+    what the person did type to set it off, when that is not the prompt itself;
+    ``announce`` is a notice (title, detail) for the start of the turn."""
+    text, attachments, about_pictures = await self._ingest(blocks)
+    if not attachments and not pictures.without_labels(text).strip():
+        # Nothing was said, or nothing but pictures that could not be sent.
+        return TurnResult(stop_reason="end_turn")
+
+    invoked = commands_mod.split_command(text)
+    sent = text
+    if invoked is not None and woke is not None and invoked[0] in _PERSON_ONLY:
+        return await self._not_scheduled(woke, invoked[0])
+    if invoked is not None:
+        name, arguments = invoked
+        answered = await _own_command(self, name, arguments, text)
+        if answered is not None:
+            return answered
+        expanded = await _command_prompt(self, name, arguments)
+        if isinstance(expanded, TurnResult):
+            return expanded
+        sent = expanded
+
+    full = await _compose(self, sent, attachments, about_pictures, woke, announce)
+    if isinstance(full, TurnResult):
+        return full
+
+    self.backend.resume()
+    for place in self._isolated:
+        place.backend.resume()
+    turn = _Turn(number=self.meta.turns + 1)
+    self._turn = turn
+    self._turn_task = asyncio.current_task()
+    self._stopped.clear()
+    self.gate.start_turn()
+    await self._record_start(turn, text, woke, typed)
+    if announce is not None:
+        await self._tell("info", *announce)
+    await _run_agent(self, turn, full)
+    await _close_turn(self, turn, woke)
     return TurnResult(
         stop_reason=turn.stop,  # type: ignore[arg-type]
         tokens=turn.tokens,
