@@ -1487,9 +1487,6 @@ class Agent(AgentRuntimeMixin, BaseModel):
         # tends to put its follow-up question in plain text, which ends the
         # run instead of pausing it. Answering the call keeps the exchange in
         # the tool protocol, so ask → answer → ask-again holds for N turns.
-        answered = {
-            m.tool_call_id for m in state.messages if m.role == Role.TOOL and m.tool_call_id
-        }
         # ANY unanswered call, not just ``ask_user``. The rhythm argument above
         # is name-independent: an approval hold suspends on the governed call
         # itself (``refund_customer``), so restricting the search to ask_user
@@ -1521,8 +1518,13 @@ class Agent(AgentRuntimeMixin, BaseModel):
         held_ids = {hold.tool_call_id for hold in holds_of(state)}
         dangling = None
         unanswered: list[Any] = []
+        # Only results after the latest call group can answer its calls.
+        # Earlier groups may reuse the same provider-issued IDs.
+        answered: set[str] = set()
         for msg in reversed(state.messages):
-            if msg.role == Role.ASSISTANT and msg.tool_calls:
+            if msg.role == Role.TOOL and msg.tool_call_id:
+                answered.add(msg.tool_call_id)
+            elif msg.role == Role.ASSISTANT and msg.tool_calls:
                 unanswered = [tc for tc in msg.tool_calls if tc.id not in answered]
                 by_id = {tc.id: tc for tc in unanswered}
                 dangling = by_id.get(paused_id) or next(

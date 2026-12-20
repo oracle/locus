@@ -86,6 +86,15 @@ policy.
   nothing: the message was started from the thread the hook ran on, and
   lost. The warning now reaches the person, and a failure names the exit
   code with what the hook printed.
+- **An approved call is performed when its id was used earlier in the
+  thread.** `resume` counted a call as answered when any tool result in the
+  thread carried its id. The OCI Cohere adapter, the OCI Generic adapter
+  when the model sends no id, and `locus.testing.tool_call` derive the id
+  from the tool name, so a second call to the same tool gets the id of the
+  first. An approved call could be skipped with its approval still
+  `approved` and its hold still in the checkpoint. In a separate case,
+  an `ask_user` answer was folded as a system note. Only results after
+  the latest group of tool calls now answer those calls (#714).
 - **Three wordings of the Locus Code command line.** `locus acp --help`
   shows its usage as `locus acp`; `locus code eval` says `1 tool call`, not
   `1 tool calls`; and the help of `--debug` says that with `-p` the log goes
