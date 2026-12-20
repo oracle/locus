@@ -1069,8 +1069,9 @@ async def test_a_very_long_line_is_decided_without_parsing_it(
     settings(project, permissions={"allow": ["Bash"], "deny": ["Bash(touch:*)"]})
     host = RecordingHost(answer="reject_once")
     session = await make(project, host, "auto")
-    monkeypatch.setattr(permissions, "parse_command", never_parsed)
-    monkeypatch.setattr(permissions, "classify_command", never_parsed)
+    monkeypatch.setattr(permissions.shell, "parse_command", never_parsed)
+    monkeypatch.setattr(permissions.shell, "classify_command", never_parsed)
+    monkeypatch.setattr(permissions.wrapping, "classify_command", never_parsed)
 
     started = time.monotonic()
     await session.prompt(call("bash", command=long))

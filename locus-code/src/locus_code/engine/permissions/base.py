@@ -1,0 +1,174 @@
+# Copyright (c) 2026 Oracle and/or its affiliates.
+# Licensed under the Universal Permissive License v1.0 as shown at
+# https://oss.oracle.com/licenses/upl/
+
+"""What a decision is made of: the kinds of call, the tags that change how one is weighed, and
+the records the gate keeps.
+"""
+
+from __future__ import annotations
+
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Literal
+
+from locus_code.engine.views import (
+    Diff,
+    ToolView,
+)
+
+if TYPE_CHECKING:
+    pass
+
+
+Outcome = Literal["allow", "ask", "deny"]
+
+
+#: The id of the tool call running in this task or thread. The harness reports
+#: file changes from a worker thread; this is how a change finds its call.
+CURRENT_CALL: ContextVar[str | None] = ContextVar("locus_code_current_call", default=None)
+
+
+#: True in the code of a subagent working in the background. Stopping the turn
+#: the person is watching (Esc, or declining a call without a reason) does not
+#: stop it: it is stopped by name, or with the session.
+IN_BACKGROUND: ContextVar[bool] = ContextVar("locus_code_in_background", default=False)
+
+
+FILE_TOOLS = frozenset({"edit", "multi_edit", "write", "apply_patch", "notebook_edit"})
+
+
+#: Tools whose path is matched by ``Read(...)`` rules.
+READ_TOOLS = frozenset({"read", "ls", "glob", "grep"})
+
+
+#: Tools that act only on what the agent itself keeps or started: its task
+#: list, the output of its own commands, stopping one of them. They never ask.
+OWN_TOOLS = frozenset({"todo_write", "todo_read", "bash_output", "kill_shell", "fetch_tool_result"})
+
+
+#: Commands with subcommands: "don't ask again" covers the subcommand
+#: (``git status``), not the whole program.
+_SUBCOMMAND_PROGRAMS = frozenset(
+    {
+        "git", "npm", "pnpm", "yarn", "bun", "npx", "cargo", "go", "docker", "kubectl", "uv",
+        "pip", "pip3", "poetry", "make", "gradle", "mvn", "dotnet", "gh", "brew", "apt",
+        "terraform", "helm", "oci", "rustup", "conda", "deno", "nx", "turbo", "just",
+    }
+)  # fmt: skip
+
+
+#: Programs that run whatever they are handed. "Don't ask again" for one of
+#: these covers the exact command line only, never the program.
+_NO_PREFIX_PROGRAMS = frozenset(
+    {
+        "rm", "sudo", "su", "sh", "bash", "zsh", "fish", "python", "python3", "node", "ruby",
+        "perl", "php", "curl", "wget", "ssh", "scp", "rsync", "eval", "exec", "xargs", "env",
+        "dd", "chmod", "chown", "mv", "cp", "kill", "pkill", "killall", "nc", "ncat", "osascript",
+        "powershell", "pwsh", "find", "awk", "sed", "tee", "source", ".",
+    }
+)  # fmt: skip
+
+
+#: The tag of a call that acts where the person is signed in (their browser).
+ACTS_AS_THE_PERSON = "browser:as-the-person"
+
+
+#: A call that throws away work kept nowhere else. No mode answers for the
+#: person: they are asked, unless a rule of theirs already answers.
+DISCARDS_WORK = "discards-work"
+
+
+#: A program the model wrote, run outside any sandbox: it can do whatever a
+#: command can, and no rule for commands has read it. The person is asked.
+UNCONFINED_PROGRAM = "unconfined-program"
+
+
+#: Tags whose question is put every time: no "don't ask again" is offered.
+#: A command that asks to run outside the sandbox the session has on. The
+#: sandbox is the person's own protection: only they let a command out of it.
+RUNS_OUTSIDE = "exec:unsandboxed"
+
+
+_EVERY_TIME = frozenset({DISCARDS_WORK, UNCONFINED_PROGRAM, RUNS_OUTSIDE})
+
+
+#: The kind of a call that starts a language server in the project: a program
+#: that may run the project's own build scripts. It asks in every mode but auto,
+#: plan mode included, since what it gives back is reading.
+KIND_SERVER = "server.start"
+
+
+#: A picture, a clip of speech or a video made by a media model: it is billed
+#: to the person's account, and what it is made from is sent to the provider.
+KIND_MEDIA = "media.generate"
+
+
+PLAN_REFUSAL = (
+    "Refused: plan mode is on, so nothing is changed or run yet. Keep researching with the "
+    "read-only tools. When the plan is ready, call exit_plan_mode with it and wait for the "
+    "user's answer."
+)
+
+
+STOPPED_REFUSAL = "Not run: the user stopped the turn before this call started."
+
+
+#: The label a refused call is shown with, by the step that refused it.
+_REFUSED_AS = {"plan": "Plan mode", "guard": "Refused"}
+
+
+@dataclass(frozen=True)
+class Pending:
+    """A call, as the gate weighs it."""
+
+    tool: str
+    arguments: dict[str, Any]
+    kind: str
+    tags: frozenset[str] = frozenset()
+    asset: str = ""
+    #: Why the SDK flagged the command, when it did.
+    reasons: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Decision:
+    outcome: Outcome
+    reason: str
+    #: The rule that decided, as written in the settings.
+    rule: str | None = None
+    #: Which step decided: ``floor``, ``rule``, ``guard``, ``plan``, ``hook``,
+    #: ``session``, ``mode``.
+    by: str = "mode"
+    #: What the model is told when the call is refused, when the usual
+    #: wording would not say enough.
+    say: str = ""
+
+
+@dataclass
+class CallRecord:
+    """What the gate knows about one call, for the session to show."""
+
+    decision: str = ""
+    refused: bool = False
+    #: A short label when refused: ``Declined``, ``Denied by rule``.
+    label: str = ""
+    diffs: list[Diff] = field(default_factory=list)
+
+
+def _rule_text(match: Any) -> str:
+    rule = match.rule
+    return f"{rule.tool}({rule.specifier})" if rule.specifier else str(rule.tool)
+
+
+def plan_view(call_id: str, plan: str) -> ToolView:
+    """The view of an ``exit_plan_mode`` call: the plan, for the person to judge."""
+    return ToolView(
+        id=call_id,
+        tool="exit_plan_mode",
+        title="Ready to code?",
+        kind="switch_mode",
+        status="pending",
+        raw_input={"plan": plan},
+        text=plan,
+    )
