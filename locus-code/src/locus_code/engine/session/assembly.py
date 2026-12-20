@@ -12,16 +12,18 @@ import os
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from locus.agent import Agent
+from locus.agent import Agent, AgentSpec
 from locus.harness import (
     DEFAULT_TOOLS,
     KIND_EXEC,
     KIND_READ,
     PATCH_TOOLS,
+    Harness,
     HarnessConfig,
     build_harness,
 )
 from locus.memory.backends import FileCheckpointer
+from locus.tools.decorator import Tool
 from locus.tools.structured_output import StructuredOutputTool
 
 from locus_code.engine import advisor as advisor_mod
@@ -95,8 +97,8 @@ def _edit_tools(edit_format: str) -> tuple[str, ...]:
     return both if edit_format == "apply_patch" else tuple(DEFAULT_TOOLS)
 
 
-def _build(self: Session) -> None:
-    """Build the workspace, the gate, the tools and the agent."""
+def _model(self: Session) -> tuple[models.ModelInfo, Any]:
+    """The model the session runs on, and what is known about it."""
     settings = self.settings
     details = models.info(self.meta.model)
     model = models.build_model(
@@ -108,7 +110,12 @@ def _build(self: Session) -> None:
     if details.vision and not models.carries_pictures(model):
         details = replace(details, vision=False)
     self._model_info = details
+    return details, model
 
+
+def _gate(self: Session) -> None:
+    """The workspace and the permission gate, with the rules as the settings have them now."""
+    settings = self.settings
     if not hasattr(self, "backend"):
         self.backend = Workspace(self.cwd, env=settings.env)
     # One entry at a time: a rule that cannot be read is reported and left
@@ -134,6 +141,9 @@ def _build(self: Session) -> None:
     self.gate.lasting_edits = "accept-edits" not in settings.disabled_modes
     self._box()
 
+
+def _harness(self: Session, details: models.ModelInfo) -> Harness:
+    """The coding harness: the file and shell tools, each behind the gate."""
     names = (*_edit_tools(details.edit_format), "fetch_tool_result")
     self._harness_names = names
     harness = build_harness(
@@ -152,13 +162,29 @@ def _build(self: Session) -> None:
     )
     self.gate.harness = harness
     self.harness = harness
+    return harness
 
+
+def _first_tools(self: Session, harness: Harness) -> list[Tool]:
+    """The harness's tools, and the ones every session has beside them."""
     toolset = list(harness.tools)
     toolset.append(tools_mod.make_web_fetch(self.gate))
     toolset.append(tools_mod.make_enter_plan_mode(self))
     toolset.append(tools_mod.make_exit_plan_mode(self))
     if self._raw_host.can_ask:
         toolset.append(tools_mod.make_ask_user(self))
+    return toolset
+
+
+def _add_subagents(
+    self: Session, toolset: list[Tool], details: models.ModelInfo, model: Any
+) -> tuple[list[AgentSpec], list[Any], bool]:
+    """The task tools.
+
+    Returns the agents on offer, the pool a subagent chooses its tools from
+    (filled later), and whether a background subagent may outlive its turn.
+    """
+    settings = self.settings
     problems: list[str] = []
     specs = tools_mod.subagent_specs(
         self.cwd, problems, trusted=settings.trusted, withheld=settings.withheld
@@ -203,6 +229,11 @@ def _build(self: Session) -> None:
         )
     )
     toolset.append(tools_mod.make_list_agents(specs))
+    return specs, subagent_pool, stays
+
+
+def _add_worktrees(self: Session, toolset: list[Tool]) -> None:
+    """Entering and leaving a git worktree, in a repository."""
     if git_root(self.cwd) is not None:
         enter, leave = worktree_mod.make_tools(self)
         toolset.append(
@@ -227,6 +258,10 @@ def _build(self: Session) -> None:
                 ),
             )
         )
+
+
+def _add_waiting(self: Session, toolset: list[Tool], stays: bool) -> None:
+    """Tools for work that goes on meanwhile: background tasks, schedules, a shell to wait for."""
     if stays:
         toolset.extend(background.make_tools(self.jobs))
     if self.can_wake:
@@ -234,6 +269,11 @@ def _build(self: Session) -> None:
     toolset.append(background.make_wait_shell(self.backend))
     if self._shell_watch is None or self._shell_watch.backend is not self.backend:
         self._shell_watch = background.ShellWatch(self.backend)
+
+
+def _add_mcp(self: Session, toolset: list[Tool]) -> None:
+    """What the MCP servers offer to call and to read."""
+    settings = self.settings
     toolset.extend(extras.on_demand(settings, self._mcp_tools))
     if self._mcp_resources:
         # What the servers publish to read, next to what they offer to call.
@@ -256,7 +296,12 @@ def _build(self: Session) -> None:
                 asset=lambda a: f"{a.get('server', '')}: {a.get('uri', '')}",
             )
         )
-    problems = []
+
+
+def _add_knowledge(self: Session, toolset: list[Tool]) -> list[str]:
+    """Skills, the Locus documentation and web search. Returns what could not be loaded."""
+    settings = self.settings
+    problems: list[str] = []
     self.skills = extras.load_skills(self.cwd, problems)
     self._skills_seen = extras.skills_mark(self.cwd)
     self._uses_locus = knowledge.project_uses_locus(self.cwd)
@@ -281,11 +326,22 @@ def _build(self: Session) -> None:
                 on_usage=lambda usage: self.count_usage(usage, searcher),
             )
         )
+    return problems
+
+
+def _add_browser(self: Session, toolset: list[Tool]) -> None:
+    """A browser to drive, where one is set up."""
+    settings = self.settings
     if not self._browser_made:
         self.browser = browser_mod.for_session(settings, self.problems)
         self._browser_made = True
     if self.browser is not None:
         toolset.extend(browser_mod.make_tools(self.browser, self.gate, lambda: self.sees_pictures))
+
+
+def _add_code_intelligence(self: Session, toolset: list[Tool]) -> lsp_mod.Servers | None:
+    """The ``lsp`` tool, where a language server is installed."""
+    settings = self.settings
     if not self._servers_found:
         found = lsp_mod.find_servers(settings)
         if found:
@@ -306,6 +362,12 @@ def _build(self: Session) -> None:
                 asset=lambda arguments: str(arguments.get("path") or "the project"),
             )
         )
+    return servers
+
+
+def _add_advisor(self: Session, toolset: list[Tool]) -> str | None:
+    """The ``advisor`` tool. Returns the model that is consulted, if any."""
+    settings = self.settings
     consulted = advisor_mod.advisor_model(settings)
     if consulted is not None:
         toolset.append(
@@ -314,6 +376,12 @@ def _build(self: Session) -> None:
                 lambda usage: self.count_usage(usage, consulted),
             )
         )
+    return consulted
+
+
+def _add_memory(self: Session, toolset: list[Tool]) -> None:
+    """Notes kept from one session to the next, unless the settings turn them off."""
+    settings = self.settings
     if settings.memory.get("enabled") is False:
         self.memory = self._memory_index = None
     elif self.memory is None:
@@ -323,6 +391,10 @@ def _build(self: Session) -> None:
         self._memory_index = self.memory.index()
     if self.memory is not None:
         toolset.extend(memory_mod.make_tools(self.memory))
+
+
+def _add_kept(self: Session, toolset: list[Tool], details: models.ModelInfo) -> None:
+    """What a session records and looks at again: its ledger, media, dropped results, pictures."""
     toolset.extend(ledger_mod.make_tools(self.ledger, lambda: self.cwd))
     toolset.extend(self._media_tools())
     toolset.append(
@@ -341,6 +413,10 @@ def _build(self: Session) -> None:
                 asset=lambda arguments: str(arguments.get("path") or "a picture"),
             )
         )
+
+
+def _add_output(self: Session, toolset: list[Tool]) -> None:
+    """The tool a turn answers with when the answer must match a schema."""
     self.output = (
         StructuredOutputTool(_as_arguments(self._output_schema), max_reminders=STOP_HOOK_ROUNDS)
         if self._output_schema is not None
@@ -348,6 +424,15 @@ def _build(self: Session) -> None:
     )
     if self.output is not None:
         toolset.append(self._output_tool(self.output))
+
+
+def _finish_tools(
+    self: Session, toolset: list[Tool], specs: list[AgentSpec], subagent_pool: list[Any]
+) -> None:
+    """Fills the pool subagents choose from, then adds the tools made from it.
+
+    Those are programs, saved workflows and saved teams.
+    """
     tools_mod.make_portable(toolset)
     held_back = (
         "advisor",
@@ -381,6 +466,11 @@ def _build(self: Session) -> None:
     )
     self._tool_names = [t.name for t in toolset]
 
+
+def _system_prompt(
+    self: Session, harness: Harness, servers: lsp_mod.Servers | None, consulted: str | None
+) -> str:
+    """The instructions the agent is given, from the project and from what this session has."""
     self.instructions = load_instructions(self.cwd)
     self.commands = commands_mod.load_commands(self.cwd)
     top = git_root(self.cwd)
@@ -416,6 +506,19 @@ def _build(self: Session) -> None:
             if note
         ),
     )
+    return system
+
+
+def _make_agent(
+    self: Session,
+    system: str,
+    model: Any,
+    toolset: list[Tool],
+    details: models.ModelInfo,
+    problems: list[str],
+) -> None:
+    """The agent itself, with its hooks and the check on its final answer."""
+    settings = self.settings
     #: The instructions the agent was last built with.
     self.system_prompt = system
     if not hasattr(self, "checkpointer"):
@@ -462,3 +565,25 @@ def _build(self: Session) -> None:
         if problem not in self.problems:
             self.problems.append(problem)
     self.agent = Agent(**config)
+
+
+def _build(self: Session) -> None:
+    """Build the workspace, the gate, the tools and the agent."""
+    details, model = _model(self)
+    _gate(self)
+    harness = _harness(self, details)
+    toolset = _first_tools(self, harness)
+    specs, subagent_pool, stays = _add_subagents(self, toolset, details, model)
+    _add_worktrees(self, toolset)
+    _add_waiting(self, toolset, stays)
+    _add_mcp(self, toolset)
+    problems = _add_knowledge(self, toolset)
+    _add_browser(self, toolset)
+    servers = _add_code_intelligence(self, toolset)
+    consulted = _add_advisor(self, toolset)
+    _add_memory(self, toolset)
+    _add_kept(self, toolset, details)
+    _add_output(self, toolset)
+    _finish_tools(self, toolset, specs, subagent_pool)
+    system = _system_prompt(self, harness, servers, consulted)
+    _make_agent(self, system, model, toolset, details, problems)
