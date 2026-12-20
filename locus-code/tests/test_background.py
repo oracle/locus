@@ -16,10 +16,9 @@ from locus.testing import text, tool_call
 
 from conftest import RecordingHost, say
 from locus_code.engine import background
-from locus_code.engine import session as session_mod
 from locus_code.engine.demo_model import DemoModel
 from locus_code.engine.permissions import IN_BACKGROUND, STOPPED_REFUSAL
-from locus_code.engine.session import Session
+from locus_code.engine.session import Session, watching
 
 
 class StayingHost(RecordingHost):
@@ -433,7 +432,7 @@ async def test_wait_shell_gives_up_after_the_time_it_was_given(session: Session)
 async def test_a_command_that_exits_while_nobody_works_is_told_to_both(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(session_mod, "WATCH_SECONDS", 0.05)
+    monkeypatch.setattr(watching, "WATCH_SECONDS", 0.05)
     seen: list[str] = []
 
     def script(self: Any, request: Any, prompt: str, results: list[str], offered: set[str]) -> Any:
