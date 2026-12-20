@@ -95,6 +95,13 @@ policy.
   every turn then failed with a 404 on `/v1/v1/messages`.
 - **Locus Code: the name proposed for such an endpoint is one the sign-in
   accepts.** It proposed the provider's own name and then refused it.
+- **`MemoryCheckpointer` returns the latest save when two saves share a
+  timestamp.** `load` returned the earlier checkpoint, `list_checkpoints`
+  and `list` put it first, and `max_checkpoints_per_thread=1` deleted the
+  newest. Saving again under an existing id kept its old place. On Windows,
+  where two quick saves can read the same time, `test_load_latest_checkpoint`
+  and `test_list_checkpoints` failed. The latest save now wins a tie
+  (#715).
 - **Locus Code: a rejected key is not repeated in a failed turn's message.**
   A provider's own echo of the key, first and last characters, reached the
   notice and the transcript.
