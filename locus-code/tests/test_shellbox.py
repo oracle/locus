@@ -82,7 +82,7 @@ def outside(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    monkeypatch.setattr(sandbox, "_temp_folders", lambda: [scratch.resolve()])
+    monkeypatch.setattr(sandbox.policy, "_temp_folders", lambda: [scratch.resolve()])
     folder = tmp_path / "elsewhere"
     folder.mkdir()
     return folder.resolve()
@@ -147,7 +147,7 @@ async def test_a_sandbox_that_cannot_be_used_runs_nothing(
     project: Path, host: RecordingHost, home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     missing = Found(None, "there is no sandbox for commands on this system")
-    monkeypatch.setattr(sandbox, "check", lambda *, again=False: missing)
+    monkeypatch.setattr(sandbox.runtime, "check", lambda *, again=False: missing)
     session = await boxed(project, host, home)
     assert session.shellbox.wanted and not session.shellbox.on
     assert any("cannot be used" in problem for problem in session.problems)
@@ -449,7 +449,7 @@ async def test_it_cannot_be_turned_on_where_there_is_none(
     session: Session, host: RecordingHost, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     missing = Found(None, "there is no sandbox for commands on this system")
-    monkeypatch.setattr(sandbox, "check", lambda *, again=False: missing)
+    monkeypatch.setattr(sandbox.runtime, "check", lambda *, again=False: missing)
     await session.prompt(say("/sandbox on"))
     assert host.notices[-1][:2] == ("warning", "The sandbox cannot be turned on here")
     assert not session.shellbox.wanted

@@ -76,7 +76,7 @@ def place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Place:
     # The tests themselves live in the machine's temp folder, which a
     # sandboxed command may write. Here one folder stands in for it, so the
     # rest of ``base`` is outside.
-    monkeypatch.setattr(sandbox, "_temp_folders", lambda: [scratch])
+    monkeypatch.setattr(sandbox.policy, "_temp_folders", lambda: [scratch])
     return Place(base=base, person=person, locus=locus, project=project, scratch=scratch)
 
 
@@ -498,7 +498,7 @@ def test_a_folder_that_cannot_be_looked_into_does_not_stop_the_sandbox(
     closed.chmod(0)
     try:
         monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
-        monkeypatch.setattr(sandbox, "LINUX_SOCKETS", (str(closed / "service.sock"),))
+        monkeypatch.setattr(sandbox.linux, "LINUX_SOCKETS", (str(closed / "service.sock"),))
         policy = place.policy()
         arguments = sandbox.linux_arguments(
             policy, policy.layout(place.project), bwrap="/usr/bin/bwrap", cwd=place.project
@@ -535,7 +535,7 @@ def test_a_linux_line_takes_away_what_it_put_in_place(
     place: Place, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
-    monkeypatch.setattr(sandbox.shutil, "which", lambda name: "/usr/bin/bwrap")
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/bwrap")
     (place.project / ".locus" / "settings.local.json").unlink(missing_ok=True)
     policy = place.policy()
     wrapped = sandbox.wrap(
@@ -628,7 +628,7 @@ def test_a_sandbox_that_is_not_there_is_an_error_and_not_a_plain_run(
     layout = policy.layout(place.project)
     with pytest.raises(SandboxError, match="no sandbox called"):
         sandbox.wrap("true", policy, layout, how="a made-up sandbox", cwd=place.project)
-    monkeypatch.setattr(sandbox.shutil, "which", lambda name: None)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
     with pytest.raises(SandboxError, match="bwrap"):
         sandbox.wrap("true", policy, layout, how=sandbox.LINUX, cwd=place.project)
 
@@ -641,7 +641,7 @@ def found(how: str | None, reason: str = "") -> Any:
 
 
 def test_off_means_a_command_runs_as_it_is(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sandbox, "check", found(sandbox.MAC))
+    monkeypatch.setattr(sandbox.runtime, "check", found(sandbox.MAC))
     box = Sandbox(place.policy(False))
     assert not box.on and not box.wanted
     assert box.wrap("echo hi", place.project) is None
@@ -655,7 +655,7 @@ def test_off_means_a_command_runs_as_it_is(place: Place, monkeypatch: pytest.Mon
 def test_on_wraps_every_command_but_the_excluded(
     place: Place, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(sandbox, "check", found(sandbox.MAC))
+    monkeypatch.setattr(sandbox.runtime, "check", found(sandbox.MAC))
     box = Sandbox(place.policy({"enabled": True, "excluded": ["docker"]}))
     assert box.on and box.wanted and box.how == sandbox.MAC
     wrapped = box.wrap("echo hi", place.project)
@@ -680,7 +680,7 @@ def test_on_wraps_every_command_but_the_excluded(
 def test_the_engines_own_folders_can_be_added(
     place: Place, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(sandbox, "check", found(sandbox.MAC))
+    monkeypatch.setattr(sandbox.runtime, "check", found(sandbox.MAC))
     # Also inside Locus Code's own folder, which is otherwise closed.
     own = place.locus / "sessions" / "one" / "files"
     own.mkdir(parents=True)
@@ -694,7 +694,9 @@ def test_the_engines_own_folders_can_be_added(
 
 
 def test_on_without_a_sandbox_runs_nothing(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sandbox, "check", found(None, "bubblewrap (the bwrap program) is missing"))
+    monkeypatch.setattr(
+        sandbox.runtime, "check", found(None, "bubblewrap (the bwrap program) is missing")
+    )
     box = Sandbox(place.policy())
     assert box.wanted and not box.on and box.how is None
     with pytest.raises(SandboxError, match=r"cannot be used: bubblewrap .* Nothing was run"):
@@ -710,7 +712,7 @@ def test_on_without_a_sandbox_runs_nothing(place: Place, monkeypatch: pytest.Mon
 
 
 def test_switching_and_new_settings(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sandbox, "check", found(sandbox.MAC))
+    monkeypatch.setattr(sandbox.runtime, "check", found(sandbox.MAC))
     box = Sandbox(place.policy(False))
     assert box.switch(True) is None
     assert box.on
@@ -727,14 +729,14 @@ def test_switching_and_new_settings(place: Place, monkeypatch: pytest.MonkeyPatc
 def test_a_machine_without_the_mechanism_says_why(
     monkeypatch: pytest.MonkeyPatch, forget: None
 ) -> None:
-    monkeypatch.setattr(sandbox.sys, "platform", "linux")
-    monkeypatch.setattr(sandbox.shutil, "which", lambda name: None)
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(shutil, "which", lambda name: None)
     result = sandbox.check()
     assert result.how is None
     assert "bubblewrap" in result.reason
     assert sandbox.available() is None
     assert "bubblewrap" in sandbox.unavailable_reason()
-    monkeypatch.setattr(sandbox.sys, "platform", "win32")
+    monkeypatch.setattr(sys, "platform", "win32")
     assert "no sandbox for commands on this system" in sandbox.check().reason
 
 
@@ -766,8 +768,8 @@ def test_a_machine_without_the_mechanism_says_why(
 def test_a_sandbox_that_does_not_hold_is_not_offered(
     home: Path, monkeypatch: pytest.MonkeyPatch, forget: None, did: dict[str, bool], said: str
 ) -> None:
-    monkeypatch.setattr(sandbox, "_mechanism", lambda: Found(sandbox.MAC))
-    monkeypatch.setattr(sandbox, "probe", lambda how: (did, ""))
+    monkeypatch.setattr(sandbox.runtime, "_mechanism", lambda: Found(sandbox.MAC))
+    monkeypatch.setattr(sandbox.runtime, "probe", lambda how: (did, ""))
     result = sandbox.check()
     assert result.how is None
     assert said in result.reason
@@ -777,8 +779,10 @@ def test_a_sandbox_that_does_not_hold_is_not_offered(
 def test_a_probe_that_cannot_start_is_not_a_sandbox(
     monkeypatch: pytest.MonkeyPatch, forget: None
 ) -> None:
-    monkeypatch.setattr(sandbox, "_mechanism", lambda: Found(sandbox.MAC))
-    monkeypatch.setattr(sandbox, "probe", lambda how: (None, "sandbox_apply: not permitted"))
+    monkeypatch.setattr(sandbox.runtime, "_mechanism", lambda: Found(sandbox.MAC))
+    monkeypatch.setattr(
+        sandbox.runtime, "probe", lambda how: (None, "sandbox_apply: not permitted")
+    )
     result = sandbox.check()
     assert result.how is None
     assert "could not start a sandbox here: sandbox_apply: not permitted" in result.reason
@@ -795,8 +799,8 @@ def test_a_sandbox_that_held_is_remembered(
         asked.append(how)
         return held, ""
 
-    monkeypatch.setattr(sandbox, "_mechanism", lambda: Found(sandbox.MAC))
-    monkeypatch.setattr(sandbox, "probe", probe)
+    monkeypatch.setattr(sandbox.runtime, "_mechanism", lambda: Found(sandbox.MAC))
+    monkeypatch.setattr(sandbox.runtime, "probe", probe)
     assert sandbox.check().how == sandbox.MAC
     record = json.loads((home / "sandbox" / "proven.json").read_text(encoding="utf-8"))
     assert record["held"] is True
@@ -809,7 +813,7 @@ def test_a_sandbox_that_held_is_remembered(
     assert sandbox.check(again=True).how == sandbox.MAC
     assert len(asked) == 2
     sandbox._found.clear()
-    monkeypatch.setattr(sandbox, "VERSION", sandbox.VERSION + 1)
+    monkeypatch.setattr(sandbox.runtime, "VERSION", sandbox.VERSION + 1)
     assert sandbox.check().how == sandbox.MAC
     assert len(asked) == 3
 
@@ -1139,7 +1143,7 @@ def test_the_proxy_stops_and_lets_go_of_its_port() -> None:
 def test_the_sessions_sandbox_runs_one_proxy_and_stops_it(
     place: Place, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(sandbox, "check", found(sandbox.MAC))
+    monkeypatch.setattr(sandbox.runtime, "check", found(sandbox.MAC))
     box = Sandbox(place.policy({"enabled": True, "network": {"allow": ["127.0.0.1"]}}))
     first = box.wrap("true", place.project)
     second = box.wrap("true", place.project)
@@ -1340,7 +1344,7 @@ def test_real_what_would_run_outside_later_cannot_be_changed(place: Place, comma
 def test_real_the_engines_own_folder_is_written_and_the_rest_of_its_home_is_not(
     place: Place, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(sandbox, "check", found(HOW))
+    monkeypatch.setattr(sandbox.runtime, "check", found(HOW))
     own = place.locus / "sessions" / "one" / "files"
     own.mkdir(parents=True)
     box = Sandbox(place.policy(), extra_write=[own])
@@ -1539,7 +1543,7 @@ FETCH = (
 def test_real_a_listed_host_is_reached_through_the_proxy_and_nothing_else(
     place: Place, web: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(sandbox, "check", found(HOW))
+    monkeypatch.setattr(sandbox.runtime, "check", found(HOW))
     box = Sandbox(place.policy({"enabled": True, "network": {"allow": ["127.0.0.1"]}}))
     try:
         allowed = box.wrap(FETCH + f"http://127.0.0.1:{web}/listed", place.project)
