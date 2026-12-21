@@ -51,6 +51,7 @@ function placeRows(state: AppState): Rows {
   // Only automatic mode has calls for it to look at.
   if (status.autoCheck && state.session.modeId === "auto")
     rows.push(["Auto-mode check", status.autoCheck]);
+  if (status.answerCheck) rows.push(["Answer check", status.answerCheck]);
   if (status.administrator) rows.push(["Administrator", status.administrator]);
   return rows;
 }

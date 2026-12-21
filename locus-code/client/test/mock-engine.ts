@@ -226,6 +226,7 @@ export function createMockAgent(options: MockOptions = {}): AgentApp {
     vision: !session.model.includes("llama"),
     effort: session.effort,
     autoCheck: "on, no call looked at yet",
+    answerCheck: "on, no answer checked yet · says so under the answer",
     problems: [],
   });
 

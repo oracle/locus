@@ -30,7 +30,7 @@ import { App } from "./ui/App";
 import { Interaction } from "./ui/interaction";
 import { VERSION } from "./version";
 
-const NAME = "locus-code";
+const NAME = "locus";
 /** Upper bound for the whole shutdown; the engine is killed when it is reached. */
 const SHUTDOWN_LIMIT_MS = 5000;
 

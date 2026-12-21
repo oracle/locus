@@ -8,7 +8,7 @@ engine's standard input and output. Standard error is the engine's log.
 
 The client starts the engine as a child process and is the ACP *client*; the
 engine is the ACP *agent*. Any other ACP client (an editor) can start the same
-engine with `locus-code acp`.
+engine with `locus acp`.
 
 This page is the contract: which ACP messages are used, what goes in them, and
 the extensions under the `locus` key. Everything not listed here is unused and
@@ -273,6 +273,7 @@ The status object:
  "title": "...", "sessionId": "...", "engine": "0.1.0", "problems": [],
  "administrator": null, "effort": "medium",
  "autoCheck": "on, oci:meta.llama-3.3-70b-instruct · 12 looked at, 1 held, 0.14 s each",
+ "answerCheck": "on, oci:meta.llama-3.3-70b-instruct · 9 checked, 1 flagged, 1.4 s each · says so under the answer",
  "signedIn": [{"name": "anthropic", "label": "Anthropic", "source": "stored",
                "detail": "key ending 1a2b"}]}
 ```
@@ -299,6 +300,11 @@ sent, and `null` on a model without the setting.
 `autoCheck` is a line for a person about the check on automatic mode: off
 and why, resting, or on with the model that looks and what it has looked
 at. A client shows it while the mode is `auto`.
+
+`answerCheck` is a line for a person about the check of an answer against
+what the tools returned: off and why, resting, or on with the model that
+checks, how many answers it has checked and flagged, and what a finding
+leads to. A client shows it in every mode.
 
 `signedIn` lists the model providers the machine can reach. `source` says
 how: `stored` (a sign-in made with `/login`), `environment` (a key in the

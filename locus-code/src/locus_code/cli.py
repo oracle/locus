@@ -2,21 +2,28 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""The ``locus-code`` command.
+"""The ``locus`` command.
 
 ==============================  ==============================================
-``locus-code``                  the terminal interface, in this directory
-``locus-code "fix the test"``   the same, starting with that prompt
-``locus-code -p "..."``         one prompt, the answer printed, no interface
-``locus-code login``            sign in to a model provider (``logout`` removes one)
-``locus-code acp``              the engine on stdio, for an editor to drive
-``locus-code sessions``         the saved sessions of this directory
-``locus-code doctor``           what is installed and what is missing
-``locus-code eval SUITE``       run it on a set of tasks and score the results
+``locus``                       the terminal interface, in this directory
+``locus "fix the test"``        the same, starting with that prompt
+``locus -p "..."``         one prompt, the answer printed, no interface
+``locus login``            sign in to a model provider (``logout`` removes one)
+``locus acp``              the engine on stdio, for an editor to drive
+``locus sessions``         the saved sessions of this directory
+``locus doctor``           what is installed and what is missing
+``locus code eval SUITE``       run it on a set of tasks and score the results
 ==============================  ==============================================
 
 The interface is a Node.js program shipped inside this package; this command
 finds Node, starts it, and tells it how to start the engine.
+
+The Locus SDK installs a ``locus`` command of its own, with subcommands
+(``locus run``, ``locus serve``, ...). The two share the name (:func:`route`):
+a line that starts with one of the SDK's subcommands is the SDK's, and
+everything else is Locus Code. ``locus code ...`` is always Locus Code, which
+is how its own ``eval`` is reached. ``locus-code`` and ``python -m
+locus_code`` are the same program without the sharing.
 """
 
 from __future__ import annotations
@@ -27,6 +34,7 @@ import functools
 import json
 import logging
 import os
+import re
 import select
 import shlex
 import shutil
@@ -44,6 +52,18 @@ MIN_NODE = 22
 MODES = ("default", "accept-edits", "plan", "auto", "bypass")
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 COMMANDS = ("acp", "sessions", "doctor", "login", "logout", "worktree", "eval")
+#: What people type, and what it is called.
+PROGRAM = "locus"
+PRODUCT = "Locus Code"
+#: The approved short name of the SDK that Locus Code is part of. The banner of
+#: the interface shows the same line (``client/src/ui/banner.ts``).
+OFFICIAL = "Oracle Generative AI \u2013 Multi-Agent Locus SDK"
+#: Under the name ``locus`` this word is the SDK's own command.
+SHARED = frozenset({"eval"})
+#: Written first, a line is Locus Code's whatever follows.
+OWN = "code"
+#: Tries at the first sign-in before the person is left to start again.
+FIRST_RUN_TRIES = 5
 
 
 def client_path() -> Path:
@@ -103,17 +123,34 @@ def engine_command(model: str | None, mode: str | None, effort: str | None = Non
     return command
 
 
-def build_parser() -> argparse.ArgumentParser:
+def version_line() -> str:
+    """What ``--version`` prints: the product, and the SDK it runs on."""
+    try:
+        sdk = f" (Locus SDK {metadata.version('locus-sdk')})"
+    except metadata.PackageNotFoundError:
+        sdk = ""
+    return f"{PRODUCT} {__version__}{sdk}"
+
+
+def build_parser(sdk: frozenset[str] = frozenset()) -> argparse.ArgumentParser:
+    """The parser of a session's command line. ``sdk`` names the SDK's commands for the help."""
+    epilog = (
+        "Commands: 'locus login' signs in to a model provider and 'locus logout' "
+        "removes a sign-in; 'locus acp' runs the engine on stdio for an editor; "
+        "'locus sessions' lists saved sessions; 'locus worktree' lists and removes "
+        "the worktrees of sessions; 'locus code eval' runs it on a set of tasks and scores "
+        "the results; 'locus doctor' checks the install."
+    )
+    if sdk:
+        epilog += (
+            " The Locus SDK's own commands are here too: "
+            + ", ".join(sorted(sdk))
+            + " ('locus <command> --help')."
+        )
     parser = argparse.ArgumentParser(
-        prog="locus-code",
+        prog=PROGRAM,
         description="Locus Code: a coding agent in your terminal, built on the Locus SDK.",
-        epilog=(
-            "Commands: 'locus-code login' signs in to a model provider and 'locus-code logout' "
-            "removes a sign-in; 'locus-code acp' runs the engine on stdio for an editor; "
-            "'locus-code sessions' lists saved sessions; 'locus-code worktree' lists and removes "
-            "the worktrees of sessions; 'locus-code eval' runs it on a set of tasks and scores "
-            "the results; 'locus-code doctor' checks the install."
-        ),
+        epilog=epilog,
     )
     parser.add_argument("prompt", nargs="*", help="start with this prompt")
     parser.add_argument(
@@ -183,7 +220,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--debug", action="store_true", help="log the engine and the wire to ~/.locus/logs"
     )
-    parser.add_argument("-v", "--version", action="version", version=f"locus-code {__version__}")
+    parser.add_argument("-v", "--version", action="version", version=version_line())
     return parser
 
 
@@ -230,34 +267,87 @@ def home_problem() -> str | None:
     return None
 
 
-def main(argv: list[str] | None = None) -> int:
+_WORD = re.compile(r"[a-z][a-z0-9-]*")
+
+
+@functools.lru_cache(maxsize=1)
+def sdk_commands() -> frozenset[str]:
+    """The subcommands of the Locus SDK's own ``locus`` command, read from its parser."""
+    try:
+        from locus.cli import build_parser as sdk_parser
+
+        parser = sdk_parser()
+    except Exception:
+        return frozenset()
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            return frozenset(str(name) for name in action.choices)
+    return frozenset()
+
+
+def route(argv: list[str]) -> tuple[str, list[str]]:
+    """Whose command line ``argv`` is under the name ``locus``: ``code`` or ``sdk``.
+
+    Locus Code's: no argument, an option, a prompt, one of its own commands,
+    and anything after the word ``code``. The SDK's: a line that starts with
+    one of the SDK's subcommands. The SDK is asked for them only when the
+    first word could be one, so that starting a session does not wait for it.
+    """
+    if not argv:
+        return "code", argv
+    first = argv[0]
+    if first == OWN:
+        return "code", argv[1:]
+    if first in COMMANDS and first not in SHARED:
+        return "code", argv
+    if _WORD.fullmatch(first) and first in sdk_commands():
+        return "sdk", argv
+    return "code", argv
+
+
+def locus(argv: list[str] | None = None) -> int:
+    """The ``locus`` command: Locus Code, and the Locus SDK's own commands beside it."""
     argv = list(sys.argv[1:] if argv is None else argv)
+    whose, rest = route(argv)
+    if whose == "sdk":
+        from locus.cli import main as sdk_main
+
+        return int(sdk_main(rest) or 0)
+    return main(rest, shared=True)
+
+
+def main(argv: list[str] | None = None, *, shared: bool = False) -> int:
+    """Locus Code's own command line. ``shared`` says the name is shared with the SDK."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == OWN:
+        argv = argv[1:]
     if argv and argv[0] in COMMANDS:
         try:
             Path.cwd()
         except OSError:
-            print("locus-code: the current directory no longer exists", file=sys.stderr)
+            print("locus: the current directory no longer exists", file=sys.stderr)
             return 2
         return _command(argv[0], argv[1:])
 
-    args = build_parser().parse_args(argv)
+    asks_help = shared and bool({"-h", "--help"} & set(argv))
+    args = build_parser(sdk_commands() if asks_help else frozenset()).parse_args(argv)
     if args.dangerously_skip_permissions:
         args.mode = "bypass"
     try:
         cwd = Path(args.cwd).expanduser().resolve() if args.cwd else Path.cwd()
     except OSError:
-        print("locus-code: the current directory no longer exists", file=sys.stderr)
+        print("locus: the current directory no longer exists", file=sys.stderr)
         return 2
     if not cwd.is_dir():
-        print(f"locus-code: {cwd} is not a directory", file=sys.stderr)
+        print(f"locus: {cwd} is not a directory", file=sys.stderr)
         return 2
     if not os.access(cwd, os.R_OK | os.X_OK):
-        print(f"locus-code: {cwd} cannot be read", file=sys.stderr)
+        print(f"locus: {cwd} cannot be read", file=sys.stderr)
         return 2
     problem = home_problem()
     if problem:
         print(
-            f"locus-code: {problem}\n"
+            f"locus: {problem}\n"
             "  Sessions are kept there. Set LOCUS_CODE_HOME to a folder you can write to.",
             file=sys.stderr,
         )
@@ -268,7 +358,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.json_schema is not None:
         if not args.headless:
             print(
-                "locus-code: --json-schema is for a run without the interface: add -p",
+                "locus: --json-schema is for a run without the interface: add -p",
                 file=sys.stderr,
             )
             return 2
@@ -277,7 +367,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             schema = load_schema(args.json_schema)
         except SchemaError as exc:
-            print(f"locus-code: --json-schema: {exc}", file=sys.stderr)
+            print(f"locus: --json-schema: {exc}", file=sys.stderr)
             return 2
 
     worktree: Path | None = None
@@ -287,7 +377,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             made = worktrees.create(cwd, None if args.worktree is True else str(args.worktree))
         except worktrees.WorktreeError as exc:
-            print(f"locus-code: {exc}", file=sys.stderr)
+            print(f"locus: {exc}", file=sys.stderr)
             return 2
         worktree = made.path
         if not (args.headless and args.quiet):
@@ -303,22 +393,26 @@ def main(argv: list[str] | None = None) -> int:
         # A first run: there is nothing to start a session on yet.
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             print(
-                "locus-code: no model is connected yet. Sign in with: locus-code login",
+                "locus: no model is connected yet. Sign in with: locus login",
                 file=sys.stderr,
             )
             return 2
-        print("No model is connected yet. Sign in to a provider to start.")
-        if _login([]) != 0:
+        # Before any question: a sign-in is no use to an interface that cannot start.
+        _, problem = _interface()
+        if problem:
+            print(problem, file=sys.stderr)
+            return 2
+        if _first_run() != 0:
             return 2
 
     if args.headless:
         piped = _piped_input(wait=not prompt)
         if piped:
-            # The request first, then what it is about: `git diff | locus-code -p "review"`.
+            # The request first, then what it is about: `git diff | locus -p "review"`.
             prompt = f"{prompt}\n\n{piped}" if prompt else piped
         if not prompt:
             print(
-                "locus-code: -p needs a prompt, as an argument or on standard input",
+                "locus: -p needs a prompt, as an argument or on standard input",
                 file=sys.stderr,
             )
             return 2
@@ -360,36 +454,41 @@ def main(argv: list[str] | None = None) -> int:
     return _interactive(args, cwd, prompt, worktree)
 
 
-def _interactive(
-    args: argparse.Namespace, cwd: Path, prompt: str, worktree: Path | None = None
-) -> int:
+def _interface() -> tuple[str, str]:
+    """The Node.js that runs the interface, and why it cannot start (``""`` when it can)."""
     client = client_path()
     if not client.is_file():
-        print(
-            "locus-code: the terminal client is not built into this install.\n"
+        return "", (
+            "locus: the terminal client is not built into this install.\n"
             f"  expected: {client}\n"
             "  From a source checkout, build it with:\n"
             "      cd client && npm install && npm run bundle:py\n"
-            '  Without it you can still run one prompt:  locus-code -p "..."',
-            file=sys.stderr,
+            '  Without it you can still run one prompt:  locus -p "..."'
         )
-        return 2
     node, major = find_node()
     if node is None:
-        print(
-            f"locus-code: Node.js {MIN_NODE} or newer is needed for the terminal interface and "
+        return "", (
+            f"locus: Node.js {MIN_NODE} or newer is needed for the terminal interface and "
             "was not found on PATH.\n"
             "  Install it from https://nodejs.org, or set LOCUS_CODE_NODE to the node binary.\n"
-            '  Without it you can still run one prompt:  locus-code -p "..."',
-            file=sys.stderr,
+            '  Without it you can still run one prompt:  locus -p "..."'
         )
-        return 2
     if major is not None and major < MIN_NODE:
-        print(
-            f"locus-code: {node} is Node.js {major}; version {MIN_NODE} or newer is needed.",
-            file=sys.stderr,
+        return "", (
+            f"locus: {node} is Node.js {major}; version {MIN_NODE} or newer is needed.\n"
+            "  Install a newer one from https://nodejs.org, or set LOCUS_CODE_NODE to its binary."
         )
+    return node, ""
+
+
+def _interactive(
+    args: argparse.Namespace, cwd: Path, prompt: str, worktree: Path | None = None
+) -> int:
+    node, problem = _interface()
+    if problem:
+        print(problem, file=sys.stderr)
         return 2
+    client = client_path()
 
     command = [node, *node_flags(node_version(node)), str(client)]
     command += ["--engine", shlex.join(engine_command(args.model, args.mode, args.effort))]
@@ -449,8 +548,57 @@ def _nothing_connected(cwd: Path) -> bool:
     from locus_code.engine import connections
     from locus_code.engine.settings import load_settings
 
-    settings = load_settings(cwd)
-    return not settings.model and not connections.status(settings)
+    return not connections.can_start(load_settings(cwd))
+
+
+def _welcome() -> None:
+    """What a person sees the first time: what this is, and the one thing to do next."""
+    from locus_code import mark
+
+    colour = mark.coloured()
+    bold, dim, reset = (mark.BOLD, mark.DIM, mark.RESET) if colour else ("", "", "")
+    said = [
+        f"{bold}Welcome to {PRODUCT}{reset}",
+        f"{dim}{OFFICIAL}{reset}",
+        "",
+        "A coding agent in your terminal. It reads your project,",
+        "edits files and runs commands with you,",
+        "and asks before it changes anything.",
+    ]
+    print()
+    if mark.supported() and shutil.get_terminal_size().columns >= mark.MIN_COLUMNS:
+        for drawn, text in zip(mark.lines(colour=colour), said, strict=True):
+            print(f"  {drawn}   {text}".rstrip())
+    else:
+        for text in said:
+            print(f"  {text}".rstrip())
+    print()
+    print("  To start, connect a model. One sign-in is enough: more are added later with /login.")
+    print(f"  {dim}Nothing is sent anywhere until you choose.{reset}")
+
+
+def _first_run() -> int:
+    """Nothing is connected yet: welcome the person and sign them in. 0 when a session can start."""
+    _welcome()
+    for _ in range(FIRST_RUN_TRIES):
+        _, ended = _sign_in([])
+        if ended == "done":
+            print()
+            print("You are set. Three things to know before the first session:")
+            print("  - Ask in plain words. It reads the project before it answers.")
+            print("  - It asks before it changes a file or runs a command. Shift+Tab changes that.")
+            print("  - /init writes an AGENTS.md that tells every session about this project;")
+            print("    /help lists everything else.")
+            print()
+            return 0
+        if ended == "cancelled":
+            break
+        print("\nThat did not work, and nothing was stored. Choose again, or leave empty to stop.")
+    print(
+        f"\nNo model is connected. Run `{PROGRAM}` again when you are ready, or look at the "
+        f"interface without a model:  {PROGRAM} --model demo:coder"
+    )
+    return 2
 
 
 class _Terminal:
@@ -516,20 +664,25 @@ class _Terminal:
 
 
 def _login(argv: list[str]) -> int:
+    return _sign_in(argv)[0]
+
+
+def _sign_in(argv: list[str]) -> tuple[int, str]:
+    """The sign-in. The exit status, and how it ended: ``done``, ``cancelled`` or ``failed``."""
     parser = argparse.ArgumentParser(
-        prog="locus-code login",
+        prog="locus login",
         description=(
             "Sign in to a model provider. Choose one, then connect it the way it works: an "
             "API key, a URL and a key, or the Oracle Cloud sign-in in the browser. Several "
             "can be kept side by side; /model moves a session between them."
         ),
         epilog=(
-            "Examples:  locus-code login            choose from a menu\n"
-            "           locus-code login anthropic  an API key\n"
-            "           locus-code login openrouter\n"
-            "           locus-code login oci        the Oracle Cloud sign-in\n"
-            "           locus-code login --url https://gateway.example.com/v1 --name gateway\n"
-            "           locus-code login --status   what is signed in"
+            "Examples:  locus login            choose from a menu\n"
+            "           locus login anthropic  an API key\n"
+            "           locus login openrouter\n"
+            "           locus login oci        the Oracle Cloud sign-in\n"
+            "           locus login --url https://gateway.example.com/v1 --name gateway\n"
+            "           locus login --status   what is signed in"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -569,24 +722,24 @@ def _login(argv: list[str]) -> int:
         for line in login_mod.summary(connections.status(settings)):
             print(line)
         for problem in connections.problems():
-            print(f"locus-code: {problem}", file=sys.stderr)
-        return 0
+            print(f"locus: {problem}", file=sys.stderr)
+        return 0, "done"
 
     key: str | None = None
     attended = sys.stdin.isatty() and sys.stdout.isatty()
     if args.key_stdin:
         if not (args.provider or args.url):
-            print("locus-code: --key-stdin needs the provider, or --url", file=sys.stderr)
-            return 2
+            print("locus: --key-stdin needs the provider, or --url", file=sys.stderr)
+            return 2, "failed"
         key = sys.stdin.read().strip()
         attended = False
     elif not attended:
         print(
-            "locus-code: signing in asks questions and needs a terminal. In a script, name the "
+            "locus: signing in asks questions and needs a terminal. In a script, name the "
             "provider and pass the key on standard input with --key-stdin.",
             file=sys.stderr,
         )
-        return 2
+        return 2, "failed"
 
     terminal = _Terminal(attended=attended)
     try:
@@ -606,12 +759,12 @@ def _login(argv: list[str]) -> int:
         )
     except KeyboardInterrupt:
         print("\nSign-in cancelled. Nothing was stored.")
-        return 130
+        return 130, "cancelled"
     made = outcome.connection
     if made is None:
         if terminal.unasked:
             print(
-                "locus-code: nothing was stored, because this could not be asked without a "
+                "locus: nothing was stored, because this could not be asked without a "
                 f"terminal: {terminal.unasked}\n"
                 "  Give it on the command line (--name, --model, --api), or --no-check to store "
                 "a key that could not be tried.",
@@ -619,7 +772,7 @@ def _login(argv: list[str]) -> int:
             )
         else:
             print(outcome.message, file=sys.stderr)
-        return 1
+        return 1, "cancelled" if outcome is login_mod.CANCELLED else "failed"
     print(outcome.message)
     print(f"Stored in {connections.path()}, readable by you only.")
     if outcome.model:
@@ -628,17 +781,15 @@ def _login(argv: list[str]) -> int:
             print(
                 f"Sessions still start on {pinned}, which is named in "
                 f"{'LOCUS_CODE_MODEL' if os.environ.get('LOCUS_CODE_MODEL') else 'the settings'}."
-                f"\nUse this one with:  locus-code --model {outcome.model}   (or /model inside)"
+                f"\nUse this one with:  locus --model {outcome.model}   (or /model inside)"
             )
         else:
             print(f"Sessions start on {outcome.model}. Other models: /model inside a session.")
-    return 0
+    return 0, "done"
 
 
 def _logout(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(
-        prog="locus-code logout", description="Remove a stored sign-in."
-    )
+    parser = argparse.ArgumentParser(prog="locus logout", description="Remove a stored sign-in.")
     parser.add_argument("name", nargs="?", default="", help="the connection to remove")
     parser.add_argument("--all", action="store_true", help="remove every stored sign-in")
     args = parser.parse_args(argv)
@@ -657,7 +808,7 @@ def _logout(argv: list[str]) -> int:
     elif len(stored) == 1:
         names = list(stored)
     else:
-        print("Several sign-ins are stored. Say which:  locus-code logout <name>")
+        print("Several sign-ins are stored. Say which:  locus logout <name>")
         for item in stored.values():
             print(f"  {item.name:<14} {connections.describe(item)}")
         return 2
@@ -670,7 +821,7 @@ def _logout(argv: list[str]) -> int:
 
 
 def _sessions(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="locus-code sessions", description="List saved sessions.")
+    parser = argparse.ArgumentParser(prog="locus sessions", description="List saved sessions.")
     parser.add_argument("--all", action="store_true", help="every project, not only this directory")
     parser.add_argument("--json", action="store_true", help="print JSON")
     args = parser.parse_args(argv)
@@ -704,13 +855,13 @@ def _sessions(argv: list[str]) -> int:
         print(
             f"{meta.session_id[:8]}  {meta.updated_at}  {meta.turns:>3} turns  {meta.title}{where}"
         )
-    print("\nResume one with:  locus-code --resume <id>")
+    print("\nResume one with:  locus --resume <id>")
     return 0
 
 
 def _worktree(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
-        prog="locus-code worktree",
+        prog="locus worktree",
         description=(
             "The git worktrees that sessions started with --worktree work in. "
             "Without a command, they are listed."
@@ -741,18 +892,18 @@ def _worktree(argv: list[str]) -> int:
             return 0
         found = worktrees.listing(Path.cwd())
     except worktrees.WorktreeError as exc:
-        print(f"locus-code: {exc}", file=sys.stderr)
+        print(f"locus: {exc}", file=sys.stderr)
         return 2
     if not found:
-        print("No worktrees. Start a session in one with:  locus-code --worktree [name]")
+        print("No worktrees. Start a session in one with:  locus --worktree [name]")
         return 0
     width = max(len(worktree.name) for worktree, _ in found)
     for worktree, held in found:
         what = held.describe() if held is not None else "its folder is missing"
         print(f"{worktree.name:<{width}}  {worktree.branch or '(no branch)'}  {what}")
         print(f"{'':<{width}}  {worktree.path}")
-    print("\nGo back to one with:  locus-code --worktree <name> --continue")
-    print("Remove one with:      locus-code worktree remove <name>")
+    print("\nGo back to one with:  locus --worktree <name> --continue")
+    print("Remove one with:      locus worktree remove <name>")
     return 0
 
 
@@ -764,7 +915,7 @@ def _took(seconds: float) -> str:
 
 def _eval(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
-        prog="locus-code eval",
+        prog="locus code eval",
         description=(
             "Run Locus Code on a set of tasks and score what it did. Each case gets a folder "
             "of its own and a session nobody attends; the case's commands check the folder "
@@ -834,7 +985,7 @@ def _eval(argv: list[str]) -> int:
         suite = evals.load(args.suite).only(args.case, args.tag)
         baseline = evals.read_report(Path(args.baseline)) if args.baseline else None
     except evals.SuiteError as exc:
-        print(f"locus-code: {exc}", file=sys.stderr)
+        print(f"locus: {exc}", file=sys.stderr)
         return 2
     if args.list:
         for case in suite.cases:
@@ -843,13 +994,13 @@ def _eval(argv: list[str]) -> int:
         return 0
     problem = home_problem()
     if problem:
-        print(f"locus-code: {problem}", file=sys.stderr)
+        print(f"locus: {problem}", file=sys.stderr)
         return 2
     try:
         models.ensure_demo_provider()
         model = models.choose_model(load_settings(Path.cwd()), args.model)
     except models.ModelError as exc:
-        print(f"locus-code: {exc}", file=sys.stderr)
+        print(f"locus: {exc}", file=sys.stderr)
         return 2
 
     logging.basicConfig(stream=sys.stderr, level=os.environ.get("LOCUS_CODE_LOG", "ERROR").upper())
@@ -893,7 +1044,7 @@ def _eval(argv: list[str]) -> int:
             )
         )
     except KeyboardInterrupt:
-        print("locus-code: stopped", file=sys.stderr)
+        print("locus: stopped", file=sys.stderr)
         return 130
 
     report = outcome.report
@@ -905,7 +1056,7 @@ def _eval(argv: list[str]) -> int:
             else:
                 report.save(target)
         except OSError as exc:
-            print(f"locus-code: {target} was not written: {exc.strerror or exc}", file=sys.stderr)
+            print(f"locus: {target} was not written: {exc.strerror or exc}", file=sys.stderr)
             return 2
     if args.json:
         print(report.model_dump_json(indent=2))
@@ -947,7 +1098,7 @@ def _eval(argv: list[str]) -> int:
 
 
 def _doctor(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="locus-code doctor", description="Check the install.")
+    parser = argparse.ArgumentParser(prog="locus doctor", description="Check the install.")
     parser.parse_args(argv)
     ok = True
 
@@ -955,7 +1106,7 @@ def _doctor(argv: list[str]) -> int:
         mark = "ok  " if good else ("--  " if good is None else "FAIL")
         print(f"  {mark}  {label:<18} {detail}")
 
-    print(f"locus-code {__version__}")
+    print(f"{PRODUCT} {__version__}")
     line(True, "python", f"{sys.version.split()[0]}  ({sys.executable})")
     try:
         line(True, "locus-sdk", metadata.version("locus-sdk"))

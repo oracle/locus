@@ -12,9 +12,17 @@ interface Sent {
   finish(outcome?: Partial<PromptOutcome>): void;
 }
 
-/** A controller on a connection whose turns the test ends by hand. */
-async function scripted(): Promise<{
+/**
+ * A controller on a connection whose turns the test ends by hand. With
+ * `hold`, the session does not open until the test calls `open`, and
+ * `started` settles once it has. `holdNext` does the same to the session
+ * opened next.
+ */
+async function scripted(options: { hold?: boolean; prompt?: string } = {}): Promise<{
   controller: Controller;
+  open(): void;
+  holdNext(): void;
+  started: Promise<void>;
   sent: Sent[];
   /** The counts the engine was told, in order. */
   told: number[];
@@ -25,12 +33,23 @@ async function scripted(): Promise<{
 }> {
   const sent: Sent[] = [];
   const told: number[] = [];
+  let open = (): void => {};
+  let opened: Promise<void> = Promise.resolve();
+  const holdNext = (): void => {
+    opened = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+  };
+  if (options.hold) holdNext();
   const connection = {
     closed: new Promise<void>(() => {}),
     isClosed: false,
     close: () => {},
     initialize: async () => ({ name: "fake", version: "1", engine: "", sdk: "" }),
-    newSession: async () => ({ sessionId: "s1", modes: null, configOptions: null, meta: {} }),
+    newSession: async () => {
+      await opened;
+      return { sessionId: "s1", modes: null, configOptions: null, meta: {} };
+    },
     listSessions: async () => [],
     closeSession: async () => {},
     cancel: async () => {},
@@ -56,11 +75,17 @@ async function scripted(): Promise<{
     },
   });
   controller.attach(connection as unknown as EngineConnection);
-  await controller.start({});
+  const started = controller.start(options.prompt ? { prompt: options.prompt } : {});
+  if (!options.hold) await started;
   const texts = (items: readonly Item[]): string[] =>
     items.flatMap((item) => (item.type === "user" ? [item.text] : []));
   return {
     controller,
+    open: () => {
+      open();
+    },
+    holdNext,
+    started,
     sent,
     told,
     take: (sessionId = "s1") => controller.handlers.onTyped?.({ sessionId }) ?? [],
@@ -70,6 +95,53 @@ async function scripted(): Promise<{
 }
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("a message typed before the session has opened", () => {
+  it("waits, and is sent as soon as the session is there", async () => {
+    // The engine takes a moment to start, and people type at once. The
+    // message used to stay "queued" for good: nothing sent it.
+    const f = await scripted({ hold: true });
+    f.controller.submit("what does this project do?");
+    expect(f.queued()).toEqual(["what does this project do?"]);
+    expect(f.sent).toHaveLength(0);
+
+    f.open();
+    await f.started;
+
+    expect(f.sent.map((turn) => turn.what)).toEqual(["what does this project do?"]);
+    expect(f.queued()).toEqual([]);
+    expect(f.users()).toEqual(["what does this project do?"]);
+  });
+
+  it("goes after the prompt of the command line", async () => {
+    const f = await scripted({ hold: true, prompt: "from the command line" });
+    f.controller.submit("typed early");
+
+    f.open();
+    await f.started;
+
+    expect(f.sent.map((turn) => turn.what)).toEqual(["from the command line"]);
+    expect(f.queued()).toEqual(["typed early"]);
+    f.sent[0]!.finish();
+    await settle();
+    expect(f.sent.map((turn) => turn.what)).toEqual(["from the command line", "typed early"]);
+    expect(f.queued()).toEqual([]);
+  });
+
+  it("is sent after /clear has opened the new session", async () => {
+    const f = await scripted();
+    f.holdNext();
+    const cleared = f.controller.clearSession();
+    await settle();
+    f.controller.submit("in the new session");
+    expect(f.queued()).toEqual(["in the new session"]);
+    f.open();
+    await cleared;
+
+    expect(f.sent.map((turn) => turn.what)).toEqual(["in the new session"]);
+    expect(f.queued()).toEqual([]);
+  });
+});
 
 describe("a message typed while the agent works", () => {
   it("is told to the engine, and joins the conversation when the engine takes it", async () => {

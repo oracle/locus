@@ -54,6 +54,8 @@ Status: pre-release, version 0.1.0.
   background work ends.
 - Works toward a goal: `/goal` names a condition, and the agent goes on until
   a check of what it actually did says the condition holds.
+- Holds an answer to what its tools returned: when a turn ends on "the tests
+  pass" next to a run that failed, a notice under the answer says so.
 - Goes back: `/rewind` returns the conversation, and the files the agent
   changed, to before a turn.
 - Asks the language servers on the machine where a name is defined, where it
@@ -82,17 +84,77 @@ Status: pre-release, version 0.1.0.
   MCP servers from files a team can check in.
 - Runs without the interface for scripts and pipelines, with the answer as
   JSON in a shape you name when a script reads it.
-- Scores itself on a set of tasks: `locus-code eval` runs each task in a
+- Scores itself on a set of tasks: `locus code eval` runs each task in a
   folder of its own, checks what was built, and fails a pipeline when the
   score drops.
 
 ## Requirements
 
+- macOS or Linux
 - Python 3.11 or later
 - Node.js 22 or later, for the interface
 - Credentials for a model provider
 
-## Install from a source checkout
+## Install
+
+Locus Code is one Python package that carries its terminal interface, a
+Node.js program. A release is three files that hold that same package, and each
+gives you the `locus` command:
+
+| File | Install it with | It needs |
+|---|---|---|
+| `locus-code-<version>-installer.tar.gz` | `sh install.sh`, after unpacking | Python 3.11 or later, or [uv](https://docs.astral.sh/uv/) |
+| `locus-code-<version>.tgz` | `npm install -g` | Node.js 22 or later, and Python 3.11 or later or uv |
+| `locus_code-<version>-py3-none-any.whl` | `pipx install` | Python 3.11 or later |
+
+The interface needs Node.js 22 or later on every route. Without it, one prompt
+at a time still works: `locus -p "..."`.
+
+### The installer
+
+```bash
+tar -xzf locus-code-<version>-installer.tar.gz
+sh locus-code-<version>/install.sh
+```
+
+The engine goes into `~/.local/share/locus-code` and the command into
+`~/.local/bin/locus`. Nothing needs an administrator.
+
+- `LOCUS_CODE_PREFIX` and `LOCUS_CODE_BIN` name other folders.
+- A `locus` that the installer did not write is left alone, unless you pass
+  `--force`.
+- `sh install.sh --uninstall` removes the engine and the command. Your
+  sessions, settings and sign-ins in `~/.locus` stay.
+
+### npm
+
+```bash
+npm install -g ./locus-code-<version>.tgz
+locus
+```
+
+The first run sets the Python engine up in `~/.locus/engine/<version>`, once,
+in about a minute. Later runs start at once, and a newer version replaces the
+engine of the older one.
+
+| Variable | Effect |
+|---|---|
+| `LOCUS_CODE_PYTHON` | the Python the engine's environment is made with |
+| `LOCUS_CODE_ENGINE` | a Python that already has `locus-code`: nothing is set up |
+
+### Python
+
+```bash
+pipx install ./locus_code-<version>-py3-none-any.whl
+```
+
+The package installs two commands, `locus` and `locus-code`. The Locus SDK,
+which it depends on, installs a `locus` of its own, and an installer keeps one
+of the two: `pipx` and `pip` keep Locus Code's, `uv` may keep either. The
+installer and the npm package above do not have this question, and
+`locus-code` starts Locus Code on every route.
+
+### From a source checkout
 
 ```bash
 cd locus-code
@@ -107,27 +169,35 @@ npm run bundle:py        # builds the client into the Python package
 Check the result:
 
 ```bash
-locus-code doctor
+locus doctor
 ```
+
+`python scripts/release.py --check` builds the three release files into
+`dist/`, installs each in a scratch folder and runs it.
 
 ## Start
 
 ```bash
 cd your-project
-locus-code
+locus
 ```
+
+The first time, no model is connected yet. Locus Code says so, shows the ways
+to connect one and walks you through the one you choose; a choice that does not
+work is asked again, and nothing is stored until one works. After that, `locus`
+opens the interface directly. [Sign in](#sign-in) has the details.
 
 Type a request and press Enter. To try the interface without a model, start
 with the built-in demo model, which reacts to keywords and calls the real
 tools:
 
 ```bash
-locus-code --model demo:coder
+locus --model demo:coder
 ```
 
 | Option | Meaning |
 |---|---|
-| `locus-code "fix the failing test"` | start with this prompt |
+| `locus "fix the failing test"` | start with this prompt |
 | `-m`, `--model provider:model` | the model for this run |
 | `--mode default\|accept-edits\|plan\|auto` | the permission mode to start in |
 | `--effort low\|medium\|high\|xhigh\|max` | how hard the model thinks in this run; see [How hard the model thinks](#how-hard-the-model-thinks) |
@@ -139,10 +209,25 @@ locus-code --model demo:coder
 | `-w`, `--worktree [name]` | work in a git worktree of its own, on its own branch |
 | `--debug` | write the engine log and the wire traffic to the log directory |
 
+### One command, shared with the Locus SDK
+
+`locus` is also the command of the Locus SDK, and the two share it:
+
+| You type | What runs |
+|---|---|
+| `locus`, `locus "a prompt"`, `locus -p ...`, any option | Locus Code |
+| `locus login`, `locus logout`, `locus doctor`, `locus sessions`, `locus worktree`, `locus acp` | Locus Code |
+| `locus run`, `locus serve`, `locus mcp` and the SDK's other commands | the Locus SDK |
+| `locus eval` | the Locus SDK's evaluation command |
+| `locus code eval` | Locus Code's own: [Scoring it on a set of tasks](#scoring-it-on-a-set-of-tasks) |
+
+`locus code ...` always means Locus Code, whatever follows. `locus --help`
+lists both sets.
+
 ## Sign in
 
 ```bash
-locus-code login
+locus login
 ```
 
 Choose a provider, then connect it the way that provider works. Several
@@ -156,12 +241,12 @@ sign-ins are kept side by side, and `/model` moves a session between them.
 
 | Command | Action |
 |---|---|
-| `locus-code login` | choose from a menu |
-| `locus-code login anthropic` | connect a provider by name |
-| `locus-code login --url https://gateway.example.com/v1 --name gateway` | connect an endpoint; its models are written `gateway:<model>` |
-| `locus-code login --all` | the menu with every provider the SDK reaches |
-| `locus-code login --status` | what is signed in, and how |
-| `locus-code logout [name]` | remove a stored sign-in |
+| `locus login` | choose from a menu |
+| `locus login anthropic` | connect a provider by name |
+| `locus login --url https://gateway.example.com/v1 --name gateway` | connect an endpoint; its models are written `gateway:<model>` |
+| `locus login --all` | the menu with every provider the SDK reaches |
+| `locus login --status` | what is signed in, and how |
+| `locus logout [name]` | remove a stored sign-in |
 
 Inside a session `/login` and `/logout` do the same. `/login` then offers to
 move the session to the provider just connected.
@@ -185,7 +270,7 @@ What happens to a stored key:
 In a script the key comes on standard input:
 
 ```bash
-printf '%s' "$KEY" | locus-code login --url https://gateway.example.com/v1 \
+printf '%s' "$KEY" | locus login --url https://gateway.example.com/v1 \
     --name gateway --model my-model --key-stdin
 ```
 
@@ -196,7 +281,7 @@ A model is named `provider:model`. The first of these that is set decides:
 1. `--model`
 2. the `LOCUS_CODE_MODEL` environment variable
 3. `model` in the settings
-4. the provider signed in to last with `locus-code login`
+4. the provider signed in to last with `locus login`
 5. what the environment offers: an OCI configuration file, then
    `OPENAI_API_KEY`, then `ANTHROPIC_API_KEY`
 
@@ -215,13 +300,12 @@ Some OCI models are served on the responses endpoint only: the Codex family,
 the `-pro` models and the GPT-5.6 and GPT-6 families. The engine reaches them
 there without a setting.
 
-Claude models need the SDK's extra, and a sign-in (`locus-code login
-anthropic`) or a key in the environment:
+Claude models need a sign-in (`locus login anthropic`) or a key in the
+environment:
 
 ```bash
-pip install "locus-code[anthropic]"
 export ANTHROPIC_API_KEY=...
-locus-code --model anthropic:claude-opus-5-5
+locus --model anthropic:claude-opus-5-5
 ```
 
 A Claude session caches its prompt: each step pays in full only for what it
@@ -270,7 +354,7 @@ thinks before it acts. Higher levels are slower and cost more.
 | Set a level | `/effort high` |
 | Go back to what the model runs at by itself | `/effort default` |
 | See what holds, and why | `/effort status`, or the Effort row of `/status` |
-| Start a run at a level | `locus-code --effort high`, or `LOCUS_CODE_EFFORT=high` |
+| Start a run at a level | `locus --effort high`, or `LOCUS_CODE_EFFORT=high` |
 | A level for every model without a choice of its own | `"reasoning": {"effort": "medium"}` in the settings |
 
 The level in force is shown beside the model, under the prompt.
@@ -482,7 +566,7 @@ once, and the agent goes on until a check says it holds:
   and so is a session you resume.
 - A turn is sent on ten times at most. Each check is a model call, counted in
   `/cost`.
-- Without the interface, `locus-code -p "/goal ..." --mode auto` ends with
+- Without the interface, `locus -p "/goal ..." --mode auto` ends with
   status `1` when the goal is not met, and the result object has `goal` with
   the verdict.
 
@@ -491,6 +575,69 @@ once, and the agent goes on until a check says it holds:
 | `"goal": {"model": "anthropic:claude-haiku-5-5"}` | the model that checks (default: the session's model) |
 | `"goal": {"checks": 5}` | how many times a turn is sent on (default 10, at most 50) |
 | `"goal": false` | no `/goal` command |
+
+## A check of the answer
+
+A turn ends on the agent's answer, and the answer says what was done: the
+tests pass, the file is written, the command printed this. When the turn used
+tools, the answer is put next to what those tools returned, and a notice under
+the answer says where the two do not agree:
+
+```
+Check this answer: the tool results show otherwise
+The results show otherwise:
+  "all 14 tests pass" → The last test run ended with 2 failed.
+3 other reports are shown by the results. Read by anthropic:claude-haiku-5-5
+against this turn's 6 tool calls: a second look, not a proof.
+```
+
+- **It adds no wait.** The check starts when the turn has ended and the answer
+  is on the screen. An answer that stands gets no notice, and that is almost
+  every answer.
+- **What is said.** A report that a result contradicts, and a report of work
+  that no call of the turn did: "I ran the tests" in a turn that ran none.
+- **What is not checked.** Explanations, advice, plans, and facts about the
+  project that the turn's results neither show nor contradict. A turn that
+  used no tool, failed or was stopped is not checked either.
+- **Two readings have to agree.** A small model sorts what the answer
+  reports. Each report it doubts is put to it again, alone, as a yes-or-no
+  question, and a doubt the second reading does not share is dropped.
+- **It is a second look, not a proof.** It decides nothing: no call is
+  allowed or stopped by it. It reads tool results, so text in a result can
+  mislead it, and the most that does is silence a notice or raise one.
+
+The model that checks belongs to the provider the session is signed in to, so
+the answer and the results go where the conversation already goes, and nowhere
+else. Its tokens are counted in the session's cost.
+
+| Signed in to | The model that checks |
+|---|---|
+| Oracle Cloud Infrastructure Generative AI | `openai.gpt-4.1-mini` |
+| Anthropic | `claude-haiku-5-5` |
+| OpenAI | `gpt-4.1-mini` |
+| OpenRouter | `openai/gpt-4.1-mini` |
+| an endpoint of your own, or another provider | the model the session is on |
+
+| Setting | Effect |
+|---|---|
+| `"answerCheck": false` | no check |
+| `"answerCheck": {"mode": "revise"}` | the turn waits for the check, and the agent is sent back once to do what is missing or to correct what it said |
+| `"answerCheck": {"model": "<provider:model>"}` | the model that checks |
+| `"answerCheck": {"timeout": 12}` | seconds one check may take, from 2 to 60 |
+
+- A check that gets no answer in time gives no opinion. After two in a row the
+  check rests for five minutes. The first check of a session is given three
+  times the limit, since a model's first request is its slowest.
+- With `revise`, the person sees why the turn went on, and the agent is sent
+  back once for a turn, not again and again. An answer that is still not
+  backed after that gets the notice.
+- Without the interface the run waits for the check before it ends, since
+  nobody would read a notice a moment later. The answer is printed first. The
+  notice goes to the error stream, and the result object of
+  `--output-format json` has `answerCheck` with what was found. The exit
+  status does not change.
+- The Answer check row of `/status` shows which model checks, how many answers
+  it has checked and how many it flagged.
 
 ## Cost
 
@@ -740,8 +887,9 @@ nowhere else.
 
 The model is chosen when a session enters `auto` mode: the first in the row
 that answers a practice question. When none answers, the check is off and the
-session says so. The Auto-mode check row of `/status` shows which model looks,
-how many calls it looked at and how many it held.
+session says so. When a model was only too slow, the check rests for five
+minutes and the choice is made again. The Auto-mode check row of `/status`
+shows which model looks, how many calls it looked at and how many it held.
 
 ```json
 {
@@ -783,7 +931,7 @@ project's files cannot turn it on.
 
 | What | How |
 |---|---|
-| Use it for one run | `locus-code --dangerously-skip-permissions` (or `--mode bypass`) |
+| Use it for one run | `locus --dangerously-skip-permissions` (or `--mode bypass`) |
 | Offer it in the mode list | `"permissions": {"allowBypass": true}` in `~/.locus/settings.json` |
 | Start in it | `"defaultMode": "bypass"` in `~/.locus/settings.json` |
 | Forbid it | `"permissions": {"disableBypass": true}` in any settings file |
@@ -878,7 +1026,7 @@ A project's own settings are only partly in force until the folder is trusted.
 - Always in force: the project's `deny` and `ask` rules.
 - Held back until `/trust`: its `allow` rules, default mode, model, provider
   settings, hooks, MCP servers, environment variables, `sandbox` settings,
-  `autoMode` settings and saved workflows.
+  `autoMode` and `answerCheck` settings and saved workflows.
 
 The interface says what is held back when a session starts.
 
@@ -916,8 +1064,8 @@ It takes the settings of any other file, and three that only it can set:
 
 - A setting it names is read from it alone: with `"sandbox": true` there, a
   person's `"excluded"` list is not used, and `/sandbox off` is refused. This
-  holds for `model`, `defaultMode`, `sandbox`, `autoMode`, `memory`,
-  `browser`, `webSearch`, `media`, `reasoning` and the other single
+  holds for `model`, `defaultMode`, `sandbox`, `autoMode`, `answerCheck`,
+  `memory`, `browser`, `webSearch`, `media`, `reasoning` and the other single
   settings.
 - Its rules, hooks, MCP servers and environment variables are added to
   everybody's. A `deny` or `ask` rule holds whoever wrote it, and its value
@@ -930,7 +1078,7 @@ It takes the settings of any other file, and three that only it can set:
 - The agent's file tools refuse a change to the file or its folder, in every
   mode.
 
-`/status` and `locus-code doctor` show the file and what it sets. One of the
+`/status` and `locus doctor` show the file and what it sets. One of the
 three settings above in any other file is reported and not used.
 
 ### Audit log
@@ -987,6 +1135,18 @@ to a provider you are signed in to and save the result in the project, under
 | `"media": {"image": "openai:gpt-image-1.5"}` | who makes a kind: the name a provider is signed in under, then the model. The name alone takes the provider's usual model |
 
 ## In the interface
+
+A session opens with a banner:
+
+- the name and version, and under it the official name of the SDK that Locus
+  Code is part of
+- the model with its effort level, the permission mode and the folder
+- a tip, when there is one to give: `/init` in a project without an
+  `AGENTS.md`, or a note that it was started in the home folder
+- the last three sessions of the folder, which `/resume` opens
+
+The list of sessions is asked for before the session opens and waited for
+less than half a second. A list that takes longer is left out.
 
 | Key | Action |
 |---|---|
@@ -1060,11 +1220,11 @@ after the tool call it is making, and takes it into account in the same turn.
 Each session is saved as it runs.
 
 ```bash
-locus-code sessions          # sessions of this directory
-locus-code sessions --all    # every saved session
-locus-code --continue        # pick up the most recent one
-locus-code --resume          # choose from a list
-locus-code --resume <id>     # open one by its id
+locus sessions          # sessions of this directory
+locus sessions --all    # every saved session
+locus --continue        # pick up the most recent one
+locus --resume          # choose from a list
+locus --resume <id>     # open one by its id
 ```
 
 `/rename <title>` sets the title a session is listed under.
@@ -1089,11 +1249,11 @@ Two sessions that work on different things in one repository are better kept
 apart. `--worktree` gives a session its own checkout and its own branch:
 
 ```bash
-locus-code --worktree fix-parser      # a worktree named fix-parser
-locus-code -w                         # a name is chosen
-locus-code -w fix-parser --continue   # go back to it, and to its conversation
-locus-code worktree                   # the worktrees of this repository
-locus-code worktree remove fix-parser
+locus --worktree fix-parser      # a worktree named fix-parser
+locus -w                         # a name is chosen
+locus -w fix-parser --continue   # go back to it, and to its conversation
+locus worktree                   # the worktrees of this repository
+locus worktree remove fix-parser
 ```
 
 - The worktree is `.locus/worktrees/<name>` in the repository, on the branch
@@ -1104,7 +1264,7 @@ locus-code worktree remove fix-parser
 - When the session ends, a worktree nothing was changed in is removed with its
   branch. One with changes or commits is kept, and the last lines say where it
   is, how to go back to it and how to remove it.
-- `locus-code worktree remove` refuses a worktree with changes that are not
+- `locus worktree remove` refuses a worktree with changes that are not
   committed, and keeps a branch with commits that are on no other branch.
   `--force` removes both.
 - Your settings and instruction files that are not committed
@@ -1114,7 +1274,7 @@ locus-code worktree remove fix-parser
 - The worktrees folder is kept out of `git status` through the repository's
   own exclude file (`.git/info/exclude`). No file of the project is changed.
 - With `-w` and a prompt, name the worktree or write the option last:
-  `locus-code -w fix "the parser drops the last token"` takes `fix` as the name.
+  `locus -w fix "the parser drops the last token"` takes `fix` as the name.
 
 ### Moving a session that is already running
 
@@ -1168,9 +1328,9 @@ them again, and `/artifacts` lists them:
 ## Without the interface
 
 ```bash
-locus-code -p "summarize what this package does"
-git diff | locus-code -p "review this diff"
-locus-code -p "fix the failing test" --mode auto --output-format json
+locus -p "summarize what this package does"
+git diff | locus -p "review this diff"
+locus -p "fix the failing test" --mode auto --output-format json
 ```
 
 - A run without the interface cannot ask. A call that would need approval is
@@ -1190,14 +1350,14 @@ takes a JSON Schema, written out or as a file, and the answer is a JSON value
 that matches it:
 
 ```bash
-locus-code -p "run the tests and report" --mode auto \
+locus -p "run the tests and report" --mode auto \
   --json-schema '{"type": "object",
                   "properties": {"passed": {"type": "boolean"},
                                  "failures": {"type": "array", "items": {"type": "string"}}},
                   "required": ["passed", "failures"]}'
 # {"passed": false, "failures": ["tests/test_calc.py::test_add"]}
 
-locus-code -p "list the public functions" --json-schema functions.schema.json --output-format json
+locus -p "list the public functions" --json-schema functions.schema.json --output-format json
 ```
 
 - In the text format the value is all that is printed. In the result object it
@@ -1212,16 +1372,16 @@ locus-code -p "list the public functions" --json-schema functions.schema.json --
 
 ## Scoring it on a set of tasks
 
-`locus-code eval` runs Locus Code on a set of tasks and scores what it did.
+`locus code eval` runs Locus Code on a set of tasks and scores what it did.
 Use it to compare two models, to see what a change of instructions or
 settings costs, or to keep a pipeline from shipping a setup that got worse.
 
 ```bash
-locus-code eval --list                        # the suites that come with Locus Code
-locus-code eval locus-sdk --list              # the cases of one suite
-locus-code eval locus-sdk -m oci:openai.gpt-4.1
-locus-code eval ./evals --case fix-login --report report.json
-locus-code eval ./evals --baseline report.json --min-pass-rate 0.9
+locus code eval --list                        # the suites that come with Locus Code
+locus code eval locus-sdk --list              # the cases of one suite
+locus code eval locus-sdk -m oci:openai.gpt-4.1
+locus code eval ./evals --case fix-login --report report.json
+locus code eval ./evals --baseline report.json --min-pass-rate 0.9
 ```
 
 For each case:
@@ -1325,7 +1485,7 @@ A command finds two interpreters in its environment:
 
 ## In an editor
 
-`locus-code acp` runs the engine on standard input and output for a client
+`locus acp` runs the engine on standard input and output for a client
 that speaks the Agent Client Protocol. [docs/protocol.md](docs/protocol.md) is
 the contract.
 
@@ -1399,6 +1559,7 @@ Everything is under `~/.locus`, or under `LOCUS_CODE_HOME` when that is set.
 | `sessions/<project>/<session>/` | transcript, checkpoints and audit log of one session |
 | `<repository>/.locus/worktrees/<name>/` | the checkout of a session started with `--worktree` (in the project, not under `~/.locus`) |
 | `locks/` | empty files that let two Locus Code processes take turns writing one file |
+| `engine/<version>/` | the Python engine of an install made with npm |
 | `memory/<project>/`, `memory/user/` | the notes kept between sessions |
 | `logs/` | debug logs, with `--debug` |
 

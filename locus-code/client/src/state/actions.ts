@@ -7,7 +7,13 @@
  * person does, and what the client itself decides.
  */
 
-import type { PermissionRequest, PromptImage, QuestionRequest, Severity } from "./types";
+import type {
+  PermissionRequest,
+  PromptImage,
+  QuestionRequest,
+  RecentSession,
+  Severity,
+} from "./types";
 
 export type Action =
   | {
@@ -22,6 +28,7 @@ export type Action =
   | { type: "client_closing"; now: number }
   | { type: "moved"; cwd: string }
   | { type: "replay_started" }
+  | { type: "recent_sessions"; sessions: RecentSession[] }
   | {
       type: "session_opened";
       sessionId: string;

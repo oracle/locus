@@ -16,7 +16,7 @@ import { ShellWordsError, splitCommandLine } from "./input/shellwords";
 import { restoreTerminal } from "./terminal";
 import { VERSION } from "./version";
 
-const NAME = "locus-code";
+const NAME = "locus";
 
 function fail(message: string): number {
   process.stderr.write(`${NAME}: ${message}\n`);

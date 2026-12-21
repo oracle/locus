@@ -448,7 +448,7 @@ class Signed:
 
     name: str
     label: str
-    #: ``stored``, ``environment``, ``settings`` or ``oci config``.
+    #: ``stored``, ``environment`` or ``settings``.
     source: str
     detail: str
     model: str = ""
@@ -478,6 +478,44 @@ def describe(connection: Connection) -> str:
     return ", ".join(parts)
 
 
+#: Variables that name the Oracle Cloud profile of this process, as the SDK
+#: reads them. A configuration file alone names none: it can hold several
+#: profiles, and none of them says which region serves the models.
+OCI_PROFILE_VARIABLES = ("LOCUS_OCI_PROFILE", "OCI_PROFILE")
+
+
+def oci_profile_in_environment() -> str:
+    """The variable that names an Oracle Cloud profile for this process, or ``""``."""
+    return next((name for name in OCI_PROFILE_VARIABLES if os.environ.get(name)), "")
+
+
+def unsigned_start(settings: Settings | None = None) -> str:
+    """The provider a session can start on with no stored sign-in, or ``""``.
+
+    One that the settings describe or the environment signs in to. The order
+    is the order a new session looks in.
+    """
+    if settings is not None and settings.providers.get("oci"):
+        return "oci"
+    if oci_profile_in_environment():
+        return "oci"
+    if os.environ.get("OPENAI_API_KEY"):
+        return "openai"
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        return "anthropic"
+    return ""
+
+
+def can_start(settings: Settings | None = None) -> bool:
+    """Whether a new session has a model to start on without being told one."""
+    if settings is not None and settings.model:
+        return True
+    signed = newest()
+    if signed is not None and signed.start_model():
+        return True
+    return bool(unsigned_start(settings))
+
+
 def status(settings: Settings | None = None) -> list[Signed]:
     """Every provider this machine can reach, and how: stored sign-ins first."""
     rows: list[Signed] = []
@@ -495,8 +533,8 @@ def status(settings: Settings | None = None) -> list[Signed]:
         if configured:
             named = configured.get("profile") or configured.get("auth_type") or "configured"
             rows.append(Signed("oci", "OCI Generative AI", "settings", f"profile {named}"))
-        elif Path(os.environ.get("OCI_CONFIG_FILE", "~/.oci/config")).expanduser().is_file():
-            rows.append(Signed("oci", "OCI Generative AI", "oci config", "~/.oci/config"))
+        elif variable := oci_profile_in_environment():
+            rows.append(Signed("oci", "OCI Generative AI", "environment", f"{variable} is set"))
     return rows
 
 

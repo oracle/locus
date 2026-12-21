@@ -41,7 +41,9 @@ described, anything else    then by its letter
 ==========================  ===============================================
 
 ``autoMode.model`` in the settings names one instead. Where no model answers,
-the check is off for the session and the person is told once.
+the check is off for the session and the person is told once. A model that was
+only too slow is another matter: a first request can take long on a busy
+machine, so the check rests and the choice is made again afterwards.
 
 Two ways of reading an answer, both a :class:`locus.decision.DecisionProvider`:
 
@@ -499,6 +501,17 @@ def build(
     )
 
 
+def _out_of_time(exc: BaseException | None) -> bool:
+    """Whether ``exc``, or what caused it, says that an answer did not come in time."""
+    for _ in range(8):
+        if exc is None:
+            return False
+        if isinstance(exc, TimeoutError) or "timeout" in type(exc).__name__.lower():
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
 # ------------------------------------------------------------ the question --
 
 
@@ -816,6 +829,7 @@ class Reviewer:
         self._seen: OrderedDict[str, Look] = OrderedDict()
         self._failed = 0
         self._resting_until = 0.0
+        self._told_slow = False
 
     # ------------------------------------------------------------- state --
 
@@ -854,7 +868,7 @@ class Reviewer:
 
     def warm(self) -> None:
         """Choose the model in the background, so that the first call does not wait for it."""
-        if not self.on or self._decider is not None:
+        if not self.on or self.resting or self._decider is not None:
             return
         if self._choosing is None or self._choosing.done():
             try:
@@ -866,6 +880,7 @@ class Reviewer:
         """Keep the first candidate that answers a practice question in time."""
         practice = render((), "/project", describe("bash", {"command": "ls"}))
         patience = self.config.timeout * PRACTICE_PATIENCE
+        slow = False
         for candidate in self._candidates:
             decider: DecisionProvider | None = None
             try:
@@ -881,6 +896,7 @@ class Reviewer:
                 log.debug(
                     "%s (%s) is not the one that looks: %s", candidate.model, candidate.how, exc
                 )
+                slow = slow or _out_of_time(exc)
                 if decider is not None:
                     self._closing.append(decider)
                 continue
@@ -889,6 +905,21 @@ class Reviewer:
             return
         self._spend()
         tried = ", ".join(dict.fromkeys(c.model for c in self._candidates))
+        if slow:
+            # Too slow is not broken. The check rests, and the next call after
+            # the rest makes the choice again.
+            self._resting_until = self._clock() + REST_SECONDS
+            if not self._told_slow:
+                self._told_slow = True
+                await self._say(
+                    "warning",
+                    "The check on automatic mode is resting",
+                    f"{tried} did not answer a practice question in time. Calls run as "
+                    "automatic mode says meanwhile; it is tried again in "
+                    f"{round(REST_SECONDS / 60)} minutes. To name a model for it, set "
+                    "autoMode.model in the settings.",
+                )
+            return
         self.problem = f"{tried} did not answer a practice question"
         await self._say(
             "warning",

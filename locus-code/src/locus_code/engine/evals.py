@@ -2,7 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""Locus Code scored on a set of tasks: ``locus-code eval``.
+"""Locus Code scored on a set of tasks: ``locus code eval``.
 
 A suite is a ``locus.evaluation`` suite, and the grading is the SDK's. What
 this module adds is the thing being graded: a whole Locus Code session, in a

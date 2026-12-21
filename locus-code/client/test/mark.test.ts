@@ -16,8 +16,8 @@ import { graphemes, lineText, lineWidth, textWidth } from "../src/render/text";
 import { colors } from "../src/render/theme";
 import { initialState, reduce } from "../src/state/reducer";
 import type { AppState } from "../src/state/types";
+import { BANNER_HINT, OFFICIAL_NAME, renderBanner } from "../src/ui/banner";
 import type { RenderContext } from "../src/ui/itemParts";
-import { renderBanner } from "../src/ui/items";
 import { closeSessions, startSession } from "./harness";
 
 afterEach(async () => {
@@ -134,31 +134,99 @@ describe("the banner", () => {
         expect(box[index + 1]!.startsWith(`│ ${mark.text}  `)).toBe(true);
       });
       expect(box[1]).toContain(`${MARK_ROWS[0]!.text}  Locus Code  v0.1.0`);
-      expect(box[2]!.slice(2 + MARK_WIDTH).trim()).toBe("│");
-      expect(box[3]).toContain(`${MARK_ROWS[2]!.text}  model oci:openai.gpt-4.1`);
-      expect(box[4]).toContain(`${MARK_ROWS[3]!.text}  mode  Ask before changes`);
-      expect(box[5]).toContain(`${MARK_ROWS[4]!.text}  cwd   ~/project`);
+      expect(box[2]).toContain(`${MARK_ROWS[1]!.text}  ${OFFICIAL_NAME}`);
+      expect(box[3]!.slice(2 + MARK_WIDTH).trim()).toBe("│");
+      expect(box[4]).toContain(`${MARK_ROWS[3]!.text}  model oci:openai.gpt-4.1`);
+      expect(box[5]).toContain(`${MARK_ROWS[4]!.text}  mode  Ask before changes`);
+      expect(box[6]).toContain(`${MARK_ROWS[5]!.text}  cwd   ~/project`);
       expect(rows.join("\n")).not.toContain("●");
-      expect(rows[8]).toBe("  /help for commands · @ to mention a file · ! to run a command");
+      expect(rows[8]).toBe(`  ${BANNER_HINT}`);
     }
+  });
+
+  it("says Locus Code, and under it the official name of the SDK it is part of", () => {
+    expect(OFFICIAL_NAME).toBe("Oracle Generative AI – Multi-Agent Locus SDK");
+    expect(BANNER_HINT).toBe("/help for commands · @ to mention a file · ! to run a command");
+    const rows = renderBanner(opened(), ctx(100, true)).map(lineText);
+    const name = rows.findIndex((row) => row.includes("Locus Code  v0.1.0"));
+    expect(rows[name + 1]).toContain(OFFICIAL_NAME);
+  });
+
+  it("breaks the official name at its dash where one line has no room", () => {
+    const rows = renderBanner(opened(), ctx(MARK_MIN_COLUMNS, true)).map(lineText);
+    expect(rows[2]).toContain(`${MARK_ROWS[1]!.text}  Oracle Generative AI –`);
+    expect(rows[3]).toContain(`${MARK_ROWS[2]!.text}  Multi-Agent Locus SDK`);
+    // One row more than the mark has: the last one has no mark, and the text stays in line.
+    expect(rows[7]).toMatch(/^│ {15}cwd {3}~\/project +│$/);
+    expect(rows[8]!.startsWith("╰")).toBe(true);
+    for (const row of rows.slice(0, 9)) expect(textWidth(row)).toBe(MARK_MIN_COLUMNS);
   });
 
   it("keeps a long directory inside the box next to the mark", () => {
     const deep = `/home/dev/${"a-rather-long-directory-name/".repeat(6)}project`;
     const rows = renderBanner(opened(deep), ctx(80, true)).map(lineText);
     for (const row of rows.slice(0, 8)) expect(textWidth(row)).toBe(68);
-    expect(rows[5]).toMatch(/cwd {3}….*project +│$/);
+    expect(rows[6]).toMatch(/cwd {3}….*project +│$/);
   });
 
-  it("stays as it was without the mark", () => {
+  it("stays compact without the mark", () => {
     const rows = renderBanner(opened(), ctx(50, false)).map(lineText);
     expect(rows.join("\n")).not.toMatch(BRAILLE);
-    // Two borders around five rows; the hint below wraps at this width.
-    expect(rows[6]!.startsWith("╰")).toBe(true);
-    expect(rows.slice(7).join(" ")).toContain("/help for commands · @ to mention a file");
+    // Two borders around six rows; the hint below wraps at this width.
+    expect(rows[7]!.startsWith("╰")).toBe(true);
+    expect(rows.slice(8).join(" ")).toContain("/help for commands · @ to mention a file");
     expect(rows[1]).toContain("│ ● Locus Code  v0.1.0");
-    expect(rows[3]).toContain("│   model oci:openai.gpt-4.1");
-    for (const row of rows.slice(0, 7)) expect(textWidth(row)).toBe(50);
+    expect(rows[2]).toContain(`│   ${OFFICIAL_NAME}`);
+    expect(rows[4]).toContain("│   model oci:openai.gpt-4.1");
+    for (const row of rows.slice(0, 8)) expect(textWidth(row)).toBe(50);
+  });
+
+  it("adds nothing when there is nothing to say", () => {
+    const told = reduce(opened(), { type: "status", status: { instructions: ["AGENTS.md"] } });
+    for (const state of [opened(), told]) {
+      const text = renderBanner(state, ctx(80, true)).map(lineText).join("\n");
+      expect(text).not.toContain("Tips for getting started");
+      expect(text).not.toContain("Recent sessions");
+    }
+  });
+
+  it("says how to give the agent its notes in a project that has none", () => {
+    const state = reduce(opened(), { type: "status", status: { instructions: [] } });
+    const rows = renderBanner(state, ctx(80, true)).map(lineText);
+    const title = rows.findIndex((row) => row.includes("Tips for getting started"));
+    expect(title).toBe(8);
+    expect(rows[7]!.slice(1, -1).trim()).toBe("");
+    expect(rows[9]).toContain("/init writes AGENTS.md");
+    expect(rows.at(-2)!.startsWith("╰")).toBe(true);
+    for (const row of rows.slice(0, -1)) expect(textWidth(row)).toBe(68);
+  });
+
+  it("says so when it was started in the home folder", () => {
+    const home = reduce(opened("/home/dev"), { type: "status", status: { instructions: [] } });
+    const text = renderBanner(home, ctx(80, true)).map(lineText).join("\n");
+    expect(text).toContain("This is your home folder.");
+    expect(text).not.toContain("/init");
+  });
+
+  it("lists the sessions the folder already has, newest first, and not the open one", () => {
+    const sessions = ["s1", "s2", "s3", "s4", "s5"].map((id, index) => ({
+      id,
+      title: `task number ${index + 1} ${"with a long title ".repeat(6)}`,
+      when: `${index + 1}h ago`,
+    }));
+    const state = reduce(opened(), { type: "recent_sessions", sessions });
+    const rows = renderBanner(state, ctx(80, true)).map(lineText);
+    const title = rows.findIndex((row) => row.includes("Recent sessions"));
+    // s1 is the session that is open: the three after it are listed.
+    expect(rows[title + 1]).toMatch(/^│ 2h ago {4}task number 2 .*… │$/);
+    expect(rows[title + 2]).toContain("3h ago    task number 3");
+    expect(rows[title + 3]).toContain("4h ago    task number 4");
+    expect(rows[title + 4]).toContain("/resume opens one of them");
+    expect(rows[title + 5]!.startsWith("╰")).toBe(true);
+    expect(rows.join("\n")).not.toContain("task number 1");
+    expect(rows.join("\n")).not.toContain("task number 5");
+    for (const row of rows.slice(0, -1)) expect(textWidth(row)).toBe(68);
+    for (const row of rows) expect(textWidth(row)).toBeLessThanOrEqual(80);
   });
 
   it("is drawn with the mark on a large UTF-8 terminal and without it otherwise", async () => {

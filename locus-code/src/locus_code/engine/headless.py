@@ -2,7 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""One prompt in, the answer out, no interface: ``locus-code -p``.
+"""One prompt in, the answer out, no interface: ``locus -p``.
 
 For scripts and pipelines. Nobody is there to approve anything, so a call
 that would ask is refused; give the run what it needs up front with ``--mode``
@@ -118,7 +118,9 @@ def _effort_of(session: Session) -> dict[str, str]:
     return {"effort": shown} if shown else {}
 
 
-def result_object(session: Session, result: TurnResult) -> dict[str, Any]:
+def result_object(
+    session: Session, result: TurnResult, unbacked: dict[str, Any] | None = None
+) -> dict[str, Any]:
     return {
         "type": "result",
         "result": result.text,
@@ -146,6 +148,9 @@ def result_object(session: Session, result: TurnResult) -> dict[str, Any]:
             if result.goal_met is not None
             else {}
         ),
+        # Present only when the check of the answer found something the tool
+        # results do not back: what the answer says, and what they show.
+        **({"answerCheck": unbacked} if unbacked else {}),
     }
 
 
@@ -180,7 +185,7 @@ async def run_headless(
         if resume:
             store = find_session(resume)
             if store is None:
-                err.write(f"locus-code: no saved session {resume}\n")
+                err.write(f"locus: no saved session {resume}\n")
                 return 2
         elif continue_last:
             saved = list_sessions(cwd)
@@ -195,16 +200,19 @@ async def run_headless(
                 cwd=cwd, host=host, model=model, mode=mode, output_schema=schema, effort=effort
             )
     except models.ModelError as exc:
-        err.write(f"locus-code: {exc}\n")
+        err.write(f"locus: {exc}\n")
         return 2
 
     loop = asyncio.get_running_loop()
     interrupted = False
+    checking: asyncio.Task[Any] | None = None
 
     def on_interrupt() -> None:
         nonlocal interrupted
         interrupted = True
         session.cancel()
+        if checking is not None:
+            checking.cancel()
 
     for signum in (signal.SIGINT, signal.SIGTERM):
         # Not every platform or thread can take a signal handler.
@@ -221,8 +229,24 @@ async def run_headless(
     )
     await session.tell_opening()
     said: list[str] = []
+    unbacked: dict[str, Any] | None = None
     try:
         result = await session.prompt([{"type": "text", "text": prompt}])
+        if fmt == "text" and schema is None and result.text:
+            # The answer first: the check of it takes a moment, and a pipe
+            # should not wait for that.
+            out.write(result.text.rstrip("\n") + "\n")
+            out.flush()
+        # Nobody is there to read a notice a moment later, so the check of the
+        # answer against the tool results is waited for. It has a time limit.
+        checking = asyncio.ensure_future(session.answer_checked())
+        try:
+            found = await checking
+        except asyncio.CancelledError:
+            if not checking.cancelled():
+                raise
+            found = None  # interrupted while the check was at work
+        unbacked = found.record() if found is not None else None
     finally:
         said = await session.close()
     # A worktree the run moved into: a quiet run says only that one is left.
@@ -248,15 +272,12 @@ async def run_headless(
     ):
         # A goal was set and no verdict came back: the caller cannot tell, so it is not a pass.
         result.error = "the goal could not be checked"
-    payload = result_object(session, result)
+    payload = result_object(session, result, unbacked)
     if fmt == "text":
-        if schema is not None:
-            if result.has_output:
-                out.write(json.dumps(result.output, default=str) + "\n")
-        elif result.text:
-            out.write(result.text.rstrip("\n") + "\n")
+        if schema is not None and result.has_output:
+            out.write(json.dumps(result.output, default=str) + "\n")
         if result.error and result.error not in host.noted:
-            err.write(f"locus-code: the run failed: {result.error}\n")
+            err.write(f"locus: the run failed: {result.error}\n")
     else:
         out.write(json.dumps(payload, default=str) + "\n")
     out.flush()

@@ -255,8 +255,8 @@ def test_a_worktree_with_changes_is_kept_and_the_person_is_told(repo: Path) -> N
     assert said == [
         f"Worktree busy is kept: {made.path}",
         "  branch worktree-busy: 1 file not committed",
-        "  Go back to it:  locus-code --worktree busy --continue",
-        "  Remove it:      locus-code worktree remove busy",
+        "  Go back to it:  locus --worktree busy --continue",
+        "  Remove it:      locus worktree remove busy",
     ]
     assert (made.path / "new.txt").is_file()
 
@@ -406,7 +406,7 @@ def test_a_run_that_changes_something_keeps_its_worktree(home: Path, repo: Path)
     assert not (repo / "notes.txt").exists(), "the main checkout is not touched"
     assert f"Worktree edit is kept: {where}" in done.stderr
     assert "branch worktree-edit: 1 file not committed" in done.stderr
-    assert "locus-code --worktree edit --continue" in done.stderr
+    assert "locus --worktree edit --continue" in done.stderr
 
     listed = run(home, repo, "worktree")
     assert listed.returncode == 0
@@ -620,7 +620,7 @@ async def test_a_session_that_ends_in_a_worktree_it_entered(repo: Path) -> None:
     said = await session.close()
     assert said[0] == f"Worktree busy is kept: {there}"
     assert said[1] == "  branch worktree-busy: 1 file not committed"
-    assert said[2] == f"  Go back to it:  locus-code --resume {session.id}"
+    assert said[2] == f"  Go back to it:  locus --resume {session.id}"
 
     again = await Session.open(store=session.store, host=MovingHost(), model="demo:coder")
     assert again.cwd == there and again.meta.origin == str(repo), "it opens where it was"

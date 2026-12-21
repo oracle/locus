@@ -2,7 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""``locus-code eval``: a suite of tasks, a session for each, and the SDK's grading."""
+"""``locus code eval``: a suite of tasks, a session for each, and the SDK's grading."""
 
 from __future__ import annotations
 
@@ -546,7 +546,7 @@ def test_the_command_says_what_it_cannot_run(
     assert "cannot be read" in capsys.readouterr().err
 
     assert cli.main(["eval", str(shop), "-m", "nosuchprovider:model"]) == 2
-    assert capsys.readouterr().err.startswith("locus-code: ")
+    assert capsys.readouterr().err.startswith("locus: ")
 
     for bad in (
         ["eval"],

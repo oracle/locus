@@ -1457,4 +1457,23 @@ describe("the status report", () => {
   it("leaves the check out of every other mode, where it has nothing to look at", () => {
     expect(checked("default").map((row) => row[0])).not.toContain("Auto-mode check");
   });
+
+  it("says who checks an answer against the tool results, in every mode", () => {
+    const line = "on, small-model · 4 checked, 1 flagged, 1.2 s each · says so under the answer";
+    for (const modeId of ["default", "auto", "plan"]) {
+      const rows = statusRows(
+        run(
+          baseState(),
+          { type: "status", status: { answerCheck: line } },
+          { type: "mode_changed", modeId },
+        ),
+        null,
+      ).map((row) => [...row]);
+      expect(rows).toContainEqual(["Answer check", line]);
+    }
+  });
+
+  it("has no line for the answer check from an engine that does not report one", () => {
+    expect(checked("auto").map((row) => row[0])).not.toContain("Answer check");
+  });
 });

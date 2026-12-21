@@ -152,6 +152,12 @@ class Settings:
     #: held or let through, in their own words, ``{"timeout": 3}`` how long
     #: one look may take, in seconds. Read by :mod:`locus_code.engine.autocheck`.
     auto_mode: dict[str, Any] = field(default_factory=dict)
+    #: The check of a turn's answer against what its tools returned: ``false``
+    #: turns it off; ``{"mode": "revise"}`` sends the agent back once where
+    #: the default says so under the answer, ``{"model": "provider:model"}``
+    #: names the model that checks, ``{"timeout": 12}`` how long one check may
+    #: take, in seconds. Read by :mod:`locus_code.engine.answercheck`.
+    answer_check: dict[str, Any] = field(default_factory=dict)
     #: The files that were read, in order, and what was wrong with any of them.
     sources: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
@@ -301,6 +307,7 @@ def _merge(into: Settings, data: dict[str, Any], source: str) -> None:
         ("reasoning", into.reasoning),
         ("media", into.media),
         ("autoMode", into.auto_mode),
+        ("answerCheck", into.answer_check),
     ):
         value = data.get(key)
         if isinstance(value, dict):
@@ -355,6 +362,7 @@ _WITHHELD_LABELS = {
     "programs": "settings for programs that call tools",
     "reasoning": "reasoning settings",
     "autoMode": "settings for the check on automatic mode",
+    "answerCheck": "settings for the check of an answer against the tool results",
     "media": "settings for making pictures, speech and video",
     "sandbox": "sandbox settings",
     "prices": "model prices",
@@ -454,6 +462,7 @@ _FIXED = {
     "programs": "programs",
     "reasoning": "reasoning",
     "autoMode": "auto_mode",
+    "answerCheck": "answer_check",
     "media": "media",
     "sandbox": "sandbox",
 }

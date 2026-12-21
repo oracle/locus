@@ -23,7 +23,7 @@ export interface CliOptions {
 
 export class UsageError extends Error {}
 
-export const USAGE = `Usage: locus-code [prompt...] --engine "<command line>" [options]
+export const USAGE = `Usage: locus [prompt...] --engine "<command line>" [options]
 
 Options:
   --engine <cmd>        Engine command line (or env LOCUS_CODE_ENGINE)

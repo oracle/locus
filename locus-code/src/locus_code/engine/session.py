@@ -46,6 +46,7 @@ from locus.tools.structured_output import StructuredOutputTool
 from locus_code import __version__
 from locus_code.engine import advisor as advisor_mod
 from locus_code.engine import (
+    answercheck,
     autocheck,
     background,
     codemode,
@@ -366,6 +367,10 @@ class _Turn:
     #: The last check of the session's goal in this turn, and how many sent the agent on.
     goal: goal_mod.Verdict | None = None
     goal_checks: int = 0
+    #: The agent's own calls of this turn, each with what it returned, as the
+    #: check of the answer reads them; and the answer that check has already seen.
+    evidence: list[str] = field(default_factory=list)
+    checked: str = ""
 
     @property
     def message_id(self) -> str:
@@ -562,6 +567,11 @@ class Session:
         self._judge: goal_mod.Judge | None = None
         #: The second look at what automatic mode runs without asking.
         self.reviewer: autocheck.Reviewer | None = None
+        #: The check of a turn's answer against what its tools returned, the
+        #: checks still at work, and the one of the latest turn.
+        self.checker: answercheck.Checker | None = None
+        self._checks: set[asyncio.Task[answercheck.Finding | None]] = set()
+        self._last_check: asyncio.Task[answercheck.Finding | None] | None = None
         self.skills: list[Any] = []
         #: The skill files as they were when the skills were last read.
         self._skills_seen: tuple[tuple[str, int], ...] = ()
@@ -834,7 +844,8 @@ class Session:
         self.gate.box = self.shellbox
 
     def _review(self) -> None:
-        """The second look at what automatic mode runs, as the settings and the model are now."""
+        """The second look at what automatic mode runs, and the check of an answer against
+        the tool results, as the settings and the model are now."""
         if self.reviewer is None:
             self.reviewer = autocheck.Reviewer(
                 self.settings, self.meta.model, tell=self._tell, spent=self.count_usage
@@ -844,6 +855,12 @@ class Session:
         self.gate.reviewer = self.reviewer
         if self.meta.mode == "auto":
             self.reviewer.warm()
+        if self.checker is None:
+            self.checker = answercheck.Checker(
+                self.settings, self.meta.model, spent=self.count_usage
+            )
+        else:
+            self.checker.configure(self.settings, self.meta.model)
 
     def _build(self) -> None:
         """Build the workspace, the gate, the tools and the agent."""
@@ -1279,6 +1296,7 @@ class Session:
             "administrator": settings_mod.managed_summary(self.settings),
             "effort": self.effort_shown(),
             "autoCheck": self.reviewer.status() if self.reviewer is not None else None,
+            "answerCheck": self.checker.status() if self.checker is not None else None,
             "contextUsed": self.context_used,
             "contextSize": self.context_size,
             "vision": self.sees_pictures,
@@ -1873,6 +1891,7 @@ class Session:
         self._turn = turn
         self._turn_task = asyncio.current_task()
         self._stopped.clear()
+        self._last_check = None
         self.gate.start_turn()
         try:
             # Inside the guarded part: writing the start of a long session takes
@@ -1953,6 +1972,7 @@ class Session:
             await self.host.notice("error", "The turn failed", turn.error)
             self.store.append("notice", severity="error", title="The turn failed", text=turn.error)
         stopped = turn.stop == "cancelled"
+        self._check_later(turn)
         if woke is not None:
             await self.waker.finished(woke, stopped=stopped, failed=turn.error is not None)
         self._watch_background()
@@ -2391,9 +2411,87 @@ class Session:
         if self.output is not None and self._turn is not None and not self._turn.has_output:
             # The caller reads the answer from the tool call, and there is none yet.
             return prompt_mod.OUTPUT_NOT_DELIVERED.format(tool=self.output.name)
+        unbacked = await self._revise(draft, ctx)
+        if unbacked is not None:
+            return unbacked
         if self._stop_check is not None:
             return cast("str | None", await self._stop_check(draft, ctx))
         return None
+
+    async def _revise(self, draft: str, ctx: Any) -> str | None:
+        """With ``answerCheck.mode`` set to ``revise``: what sends the agent back, once, over
+        an answer that the turn's tool results do not back."""
+        checker, turn = self.checker, self._turn
+        if (
+            checker is None
+            or turn is None
+            or not checker.revises
+            or getattr(ctx, "attempt", 0) != 0
+            or not checker.worth(draft, turn.evidence)
+        ):
+            return None
+        finding = await checker.check(draft, list(turn.evidence))
+        turn.checked = draft.strip()
+        if finding is None:
+            return None
+        await self._flush_text(turn)
+        await self._tell("info", "The answer was sent back to the agent", finding.found())
+        return finding.send_back()
+
+    def _check_later(self, turn: _Turn) -> None:
+        """Put the turn's answer next to what its tools returned, now that the turn is over.
+
+        Nothing waits for it: what it finds is said under the answer when it is found.
+        """
+        checker = self.checker
+        answer = turn.last_text.strip()
+        if (
+            checker is None
+            or turn.stop != "end_turn"
+            or turn.error is not None
+            or turn.looped
+            or answer == turn.checked
+            or not checker.worth(answer, turn.evidence)
+        ):
+            return
+        task = asyncio.get_running_loop().create_task(
+            self._check_now(checker, answer, list(turn.evidence))
+        )
+        self._checks.add(task)
+        self._last_check = task
+        task.add_done_callback(self._checks.discard)
+
+    async def _check_now(
+        self, checker: answercheck.Checker, answer: str, evidence: list[str]
+    ) -> answercheck.Finding | None:
+        try:
+            finding = await checker.check(answer, evidence)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.debug("the answer was not checked", exc_info=True)
+            return None
+        if finding is not None:
+            await self._tell("warning", finding.title(), finding.detail())
+        return finding
+
+    async def answer_checked(self) -> answercheck.Finding | None:
+        """Wait for the check of the latest turn's answer; what it found, or ``None``.
+
+        For a run nobody watches, where a notice a moment later would reach no one.
+        The check has its own time limit, so the wait has one too.
+        """
+        task = self._last_check
+        if task is None:
+            return None
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if task.cancelled():
+                return None  # the session closed under it
+            raise
+        except Exception:
+            return None
 
     def _program_tool(self, reach: list[Any]) -> Tool | None:
         """``run_code``, when programs are on and this machine can run one safely."""
@@ -2675,6 +2773,18 @@ class Session:
                 view.text = None
         await self.host.tool(view, started=False)
         self.store.append("tool", view=_view_dict(view))
+        if view.parent_id is None:
+            # The agent's own call: what the check of its answer is read against.
+            outcome = (
+                "refused"
+                if record.refused
+                else "interrupted"
+                if call_id in turn.interrupted
+                else "failed"
+                if error or view.is_error
+                else ""
+            )
+            turn.evidence.append(answercheck.piece(view.tool, view.raw_input, result, outcome))
         if view.tool == "todo_write" and view.parent_id is None and not record.refused:
             await self._publish_plan()
 
@@ -3719,8 +3829,8 @@ class Session:
                 return [
                     f"Worktree {worktree.name} is kept: {worktree.path}",
                     f"  {branch}: {held}",
-                    f"  Go back to it:  locus-code --resume {self.id}",
-                    f"  Remove it:      locus-code worktree remove {worktree.name}",
+                    f"  Go back to it:  locus --resume {self.id}",
+                    f"  Remove it:      locus worktree remove {worktree.name}",
                 ]
             origin = self.meta.origin
             self.meta.cwd, self.meta.origin = origin, ""
@@ -4062,7 +4172,7 @@ class Session:
             "info",
             "Forked",
             f'The conversation so far is saved as "{made.title}". This session goes on; open '
-            f"the copy with /resume, or with: locus-code --resume {made.session_id}",
+            f"the copy with /resume, or with: locus --resume {made.session_id}",
         )
         return TurnResult(stop_reason="end_turn")
 
@@ -4080,7 +4190,7 @@ class Session:
             await self.host.notice(
                 "info",
                 "Sign in from a terminal",
-                "Run `locus-code login` in a terminal, then choose a model of the provider with "
+                "Run `locus login` in a terminal, then choose a model of the provider with "
                 "/model. " + " · ".join(signed),
             )
             return done
@@ -4236,6 +4346,8 @@ class Session:
             self._watcher.cancel()
         for asking in list(self._asked.values()):
             asking.cancel()
+        for checking in list(self._checks):
+            checking.cancel()
         await self.waker.close()
         await self.jobs.close()
         if self.servers is not None:

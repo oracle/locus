@@ -391,5 +391,5 @@ async def test_no_model_configured_is_a_readable_error(
         await new_session(client, project)
 
     assert "No model is connected yet" in str(failure.value)
-    assert "locus-code login" in str(failure.value)
+    assert "locus login" in str(failure.value)
     await client.close()

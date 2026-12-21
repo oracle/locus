@@ -2,7 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""A session in a git worktree of its own: ``locus-code --worktree``, ``/worktree``.
+"""A session in a git worktree of its own: ``locus --worktree``, ``/worktree``.
 
 Two sessions in one checkout write the same files. A worktree gives a session
 a checkout and a branch of its own, inside the repository
@@ -320,7 +320,7 @@ def remove(cwd: Path, name: str, *, force: bool = False) -> str:
     path = (repo / DIR / name).resolve()
     known = _registered(repo)
     if path not in known:
-        raise WorktreeError(f"there is no worktree named {name}: locus-code worktree list")
+        raise WorktreeError(f"there is no worktree named {name}: locus worktree list")
     worktree = Worktree(name, path, known[path], repo.resolve())
     held = State(0, 0)
     if path.is_dir():
@@ -393,8 +393,8 @@ def finish(path: Path) -> list[str]:
     return [
         f"Worktree {worktree.name} is kept: {worktree.path}",
         f"  {branch}: {held.describe()}",
-        f"  Go back to it:  locus-code --worktree {worktree.name} --continue",
-        f"  Remove it:      locus-code worktree remove {worktree.name}",
+        f"  Go back to it:  locus --worktree {worktree.name} --continue",
+        f"  Remove it:      locus worktree remove {worktree.name}",
     ]
 
 

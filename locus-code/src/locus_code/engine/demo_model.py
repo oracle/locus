@@ -8,7 +8,7 @@ It does not understand language. It reacts to a few keywords with real tool
 calls, so the whole product can be driven end to end, by a person trying it
 or by a test, on a machine with no model access::
 
-    locus-code --model demo:coder
+    locus --model demo:coder
 
 Everything below the model is real: the tools run, the permission gate asks,
 files change.

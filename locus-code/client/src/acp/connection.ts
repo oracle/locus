@@ -103,8 +103,9 @@ function toEngineError(error: unknown): EngineError {
         : isRecord(data)
           ? (str(data["details"]) ?? str(data["message"]))
           : undefined;
-    // "Internal error" is the protocol's label, not information: the detail says it alone.
-    const generic = /^internal error$/i.test(error.message.trim());
+    // "Internal error" and "Invalid params" are the protocol's labels, not
+    // information: the detail says it alone.
+    const generic = /^(internal error|invalid params)$/i.test(error.message.trim());
     const text =
       detail && generic
         ? detail

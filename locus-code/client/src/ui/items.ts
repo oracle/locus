@@ -8,26 +8,23 @@
  */
 
 import { plural, tildify } from "../render/format";
-import { MARK_WIDTH, markLines } from "../render/mark";
 import { renderPart, renderTail } from "../render/stream";
 import {
   BLANK,
   type Line,
   type Segment,
   hardWrapLine,
-  indentLines,
   lineWidth,
   prefixLines,
   sanitize,
   textWidth,
   truncate,
   truncateLine,
-  truncateStart,
   wrapLine,
   wrapText,
 } from "../render/text";
 import { S, type Style, colors, glyphs } from "../render/theme";
-import { type Block, currentEffort, currentModel, modeName } from "../state/selectors";
+import type { Block } from "../state/selectors";
 import type {
   AppState,
   ErrorItem,
@@ -37,75 +34,16 @@ import type {
   ThinkingItem,
   UserItem,
 } from "../state/types";
+import { renderBanner } from "./banner";
 import {
   EXPAND_HINT,
   RESULT_INDENT,
   RESULT_PREFIX,
   RESULT_WIDTH,
   type RenderContext,
-  boxLines,
 } from "./itemParts";
 import { renderShell } from "./shellItems";
 import { renderToolLines } from "./toolItems";
-
-/** Cells between the mark and the text beside it. */
-const MARK_GAP = 2;
-
-/** The model, and how hard it thinks where that is set and there is room to say it. */
-function modelFact(state: AppState, room: number): string {
-  const model = currentModel(state);
-  const effort = currentEffort(state);
-  if (!model || !effort) return model;
-  const both = `${model} · ${effort} effort`;
-  return textWidth(both) <= room ? both : model;
-}
-
-export function renderBanner(state: AppState, ctx: RenderContext): Line[] {
-  const boxWidth = Math.max(30, Math.min(ctx.width, 68));
-  const inner = boxWidth - 4;
-  const name: Line = [
-    { text: "Locus Code", style: S.accentBold },
-    { text: `  v${state.clientVersion}`, style: S.dim },
-  ];
-  // Beside the mark the facts have less room than under the name.
-  const factRoom = Math.max(4, ctx.mark === true ? inner - MARK_WIDTH - MARK_GAP - 6 : inner - 8);
-  const facts: [string, string][] = [
-    ["model", modelFact(state, factRoom)],
-    ["mode", modeName(state)],
-    ["cwd", tildify(state.cwd, ctx.home)],
-  ];
-  const hint = "/help for commands · @ to mention a file · ! to run a command";
-  const footer = indentLines(wrapText(hint, Math.max(10, ctx.width - 2), S.dim), 2);
-
-  if (ctx.mark === true) {
-    // The mark at the left, the text beside it, centred against its rows.
-    const room = inner - MARK_WIDTH - MARK_GAP;
-    const label = ([key, value]: [string, string]): Line => [
-      { text: key.padEnd(6), style: S.dim },
-      { text: truncateStart(value || "…", Math.max(4, room - 6)), style: S.dim },
-    ];
-    const text: Line[] = [name, BLANK, ...facts.map(label)];
-    const mark = markLines();
-    const first = Math.floor((mark.length - text.length) / 2);
-    const content = mark.map((row, index): Line => [
-      ...row,
-      { text: " ".repeat(MARK_GAP) },
-      ...(text[index - first] ?? []),
-    ]);
-    return [...boxLines(content, boxWidth, S.accent), ...footer];
-  }
-
-  const label = ([key, value]: [string, string]): Line => [
-    { text: `  ${key.padEnd(6)}`, style: S.dim },
-    { text: truncateStart(value || "…", Math.max(4, inner - 8)), style: S.dim },
-  ];
-  const content: Line[] = [
-    [{ text: `${glyphs.bullet} `, style: S.accent }, ...name],
-    BLANK,
-    ...facts.map(label),
-  ];
-  return [...boxLines(content, boxWidth, S.accent), ...footer];
-}
 
 function renderUser(item: UserItem, ctx: RenderContext): Line[] {
   const body = wrapText(sanitize(item.text), Math.max(10, ctx.width - 2));

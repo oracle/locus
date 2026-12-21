@@ -2,7 +2,7 @@
 // Licensed under the Universal Permissive License v1.0 as shown at
 // https://oss.oracle.com/licenses/upl/
 //
-// Copies the built client into the Python package so `locus-code` can run it.
+// Copies the built client into the Python package so the `locus` command can run it.
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

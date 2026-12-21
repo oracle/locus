@@ -35,6 +35,7 @@ export function initialState(init: { cwd: string; clientVersion: string }): AppS
     permissions: [],
     questions: [],
     queue: [],
+    recent: [],
     detail: false,
     detailHintShown: false,
     replaying: false,
@@ -147,6 +148,7 @@ type SessionAction = Extract<
       | "client_closing"
       | "moved"
       | "replay_started"
+      | "recent_sessions"
       | "session_opened"
       | "session_update"
       | "mode_changed"
@@ -192,6 +194,8 @@ function reduceSession(state: AppState, action: SessionAction): AppState {
       return action.cwd && action.cwd !== state.cwd ? { ...state, cwd: action.cwd } : state;
     case "replay_started":
       return { ...state, replaying: true };
+    case "recent_sessions":
+      return { ...state, recent: action.sessions };
     case "session_opened":
       return openSession(state, action);
     case "session_update":
@@ -470,6 +474,7 @@ export function reduce(state: AppState, action: Action): AppState {
     case "client_closing":
     case "moved":
     case "replay_started":
+    case "recent_sessions":
     case "session_opened":
     case "session_update":
     case "mode_changed":

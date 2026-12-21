@@ -10,6 +10,7 @@ import type { SessionOpened, SessionOverrides } from "../acp/connection";
 import type { SessionSummary } from "../acp/types";
 import { formatRelativeTime, modelShortName } from "../render/format";
 import { currentModel } from "../state/selectors";
+import { RECENT_KEPT } from "../state/types";
 import type { Context } from "./context";
 import type { Dialogs } from "./dialogs";
 import type { Settings } from "./settings";
@@ -18,6 +19,8 @@ import type { Turns } from "./turns";
 import type { StartOptions } from "./types";
 
 const CLOSE_TIMEOUT_MS = 1000;
+/** The list of saved sessions for the banner is waited for this long, and no longer. */
+const RECENT_WAIT_MS = 400;
 /** A session id is echoed in messages up to this length. */
 const ID_SHOWN = 40;
 
@@ -48,6 +51,28 @@ export class Sessions {
     this.early.set(sessionId, queue);
   }
 
+  /**
+   * The sessions this folder already has, for the banner. They are asked for
+   * before the session opens, so that the new one is not among them, and not
+   * waited for long: a slow list costs the banner a block, not the start its time.
+   */
+  private async noteRecent(): Promise<void> {
+    const listed = await withTimeout(this.list(), RECENT_WAIT_MS).catch(() => undefined);
+    if (!listed) return;
+    const now = this.ctx.now();
+    this.ctx.dispatch({
+      type: "recent_sessions",
+      sessions: listed
+        .filter((session) => session.title !== "" && session.turns !== 0)
+        .slice(0, RECENT_KEPT)
+        .map((session) => ({
+          id: session.sessionId,
+          title: session.title,
+          when: formatRelativeTime(session.updatedAt, now),
+        })),
+    });
+  }
+
   /** Greets the engine and opens the session the command line asked for. */
   async start(options: StartOptions): Promise<void> {
     const connection = this.ctx.require();
@@ -61,6 +86,8 @@ export class Sessions {
       sdk: info.sdk,
       image: info.image,
     });
+
+    await this.noteRecent();
 
     let opened = false;
     let problem: string | null = null;
@@ -204,6 +231,9 @@ export class Sessions {
         type: "add_error",
         message: `Could not start a new session: ${messageOf(error)}`,
       });
+    } finally {
+      // What was typed while the new session was opening.
+      this.turns.drainQueue();
     }
   }
 
@@ -249,6 +279,9 @@ export class Sessions {
         type: "add_error",
         message: `Could not open the session: ${messageOf(error)}`,
       });
+    } finally {
+      // What was typed while the session was opening.
+      this.turns.drainQueue();
     }
   }
 

@@ -212,6 +212,17 @@ export interface TurnState {
 
 export type Phase = "starting" | "ready" | "crashed";
 
+/** A saved session of this folder, as the banner lists it. */
+export interface RecentSession {
+  id: string;
+  title: string;
+  /** How long ago it was last used, in words. */
+  when: string;
+}
+
+/** Saved sessions kept for the banner: one more than it shows, for the one that is open. */
+export const RECENT_KEPT = 4;
+
 export interface AppState {
   phase: Phase;
   cwd: string;
@@ -235,6 +246,8 @@ export interface AppState {
   permissions: PermissionRequest[];
   questions: QuestionRequest[];
   queue: QueuedPrompt[];
+  /** The sessions this folder had when this one opened, newest first. */
+  recent: RecentSession[];
   /** Show tool output, diffs and thinking in full. */
   detail: boolean;
   detailHintShown: boolean;

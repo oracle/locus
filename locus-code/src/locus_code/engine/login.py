@@ -2,7 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""Signing in to a model provider: ``locus-code login`` and ``/login``.
+"""Signing in to a model provider: ``locus login`` and ``/login``.
 
 The person picks a provider and connects it the way that provider works:
 
@@ -689,7 +689,6 @@ def summary(rows: list[connections.Signed]) -> list[str]:
         "stored": "signed in",
         "environment": "from the environment",
         "settings": "from the settings file",
-        "oci config": "from the OCI configuration file",
     }
     return [
         f"{row.label} ({row.name}): {how.get(row.source, row.source)}"

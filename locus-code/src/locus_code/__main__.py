@@ -2,7 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""``python -m locus_code``: the same as the ``locus-code`` command."""
+"""``python -m locus_code``: Locus Code, the same as ``locus code``."""
 
 from locus_code.cli import main
 

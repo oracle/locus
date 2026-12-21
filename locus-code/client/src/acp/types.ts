@@ -37,6 +37,8 @@ export interface StatusObject {
   effort?: string;
   /** The second look at what automatic mode runs unasked: who looks, and how often. */
   autoCheck?: string;
+  /** The check of an answer against what the tools returned: who checks, and how often. */
+  answerCheck?: string;
   contextUsed?: number;
   contextSize?: number;
   costUsd?: number;
@@ -177,6 +179,7 @@ export function parseStatus(value: unknown): StatusObject {
   text("administrator");
   text("effort");
   text("autoCheck");
+  text("answerCheck");
   text("title");
   text("sessionId");
   text("engine");

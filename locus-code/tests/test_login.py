@@ -2,7 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""Signing in to model providers: the store, the flow, ``/login`` and ``locus-code login``."""
+"""Signing in to model providers: the store, the flow, ``/login`` and ``locus login``."""
 
 from __future__ import annotations
 
@@ -38,6 +38,8 @@ def clean_machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         if spec.key_env:
             monkeypatch.delenv(spec.key_env, raising=False)
     monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    for name in connections.OCI_PROFILE_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("OCI_CONFIG_FILE", str(tmp_path / "no-oci-config"))
 
 
@@ -255,13 +257,21 @@ def test_status_says_how_each_provider_is_reached_without_showing_a_key(
     rows = connections.status(Settings())
     lines = login.summary(rows)
 
+    # An Oracle Cloud configuration file alone is not a sign-in: it can hold
+    # several profiles and says nothing of where the models are.
     assert [(row.name, row.source) for row in rows] == [
         ("anthropic", "stored"),
         ("openrouter", "environment"),
-        ("oci", "oci config"),
     ]
     assert "key ending cdef" in lines[0]
     assert KEY not in "\n".join(lines) and OTHER_KEY not in "\n".join(lines)
+
+    # A profile named in the environment is one, and so is a provider block.
+    monkeypatch.setenv("OCI_PROFILE", "SAMPLE")
+    named = connections.status(Settings())[-1]
+    assert (named.name, named.source, named.detail) == ("oci", "environment", "OCI_PROFILE is set")
+    described = connections.status(Settings(providers={"oci": {"profile": "SAMPLE"}}))[-1]
+    assert (described.name, described.source) == ("oci", "settings")
 
 
 # ------------------------------------------------------------- trying a key --
@@ -619,8 +629,46 @@ def test_the_settings_file_wins_over_the_stored_sign_in(monkeypatch: pytest.Monk
     }
 
 
+def test_an_oracle_cloud_configuration_file_alone_starts_no_session(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # What most Oracle people have before they ever sign in here. Taking it for
+    # a sign-in started a session on a model that then could not be set up.
+    config = tmp_path / "oci-config"
+    config.write_text("[DEFAULT]\nregion=us-ashburn-1\n", encoding="utf-8")
+    monkeypatch.setenv("OCI_CONFIG_FILE", str(config))
+
+    assert connections.unsigned_start(Settings()) == ""
+    assert connections.can_start(Settings()) is False
+    assert models.detect_default(Settings()) is None
+    with pytest.raises(models.ModelError, match="No model is connected yet"):
+        models.choose_model(Settings())
+
+
+def test_what_the_settings_or_the_environment_sign_in_to_starts_a_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    described = Settings(providers={"oci": {"profile": "WORK", "region": "us-chicago-1"}})
+    assert connections.can_start(described) is True
+    assert models.choose_model(described) == models.PROVIDER_DEFAULTS["oci"]
+
+    assert connections.can_start(Settings(model="anthropic:claude-haiku-5-5")) is True
+
+    monkeypatch.setenv("LOCUS_OCI_PROFILE", "WORK")
+    assert connections.oci_profile_in_environment() == "LOCUS_OCI_PROFILE"
+    assert models.detect_default(Settings()) == models.PROVIDER_DEFAULTS["oci"]
+    monkeypatch.delenv("LOCUS_OCI_PROFILE")
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
+    assert connections.unsigned_start(Settings()) == "anthropic"
+    assert models.detect_default(Settings()) == models.PROVIDER_DEFAULTS["anthropic"]
+    monkeypatch.setenv("OPENAI_API_KEY", OTHER_KEY)
+    assert connections.unsigned_start(Settings()) == "openai"
+
+
 def test_a_new_session_starts_on_the_provider_signed_in_to_last() -> None:
     assert models.detect_default() is None
+    assert connections.can_start(Settings()) is False
 
     connections.save(
         Connection("anthropic", "anthropic", api_key=KEY, default_model="claude-opus-5-5",
@@ -632,6 +680,7 @@ def test_a_new_session_starts_on_the_provider_signed_in_to_last() -> None:
     )  # fmt: skip
 
     assert models.detect_default() == "gateway:m1"
+    assert connections.can_start(Settings()) is True
     assert models.choose_model(Settings(model="anthropic:claude-haiku-5-5")) == (
         "anthropic:claude-haiku-5-5"
     ), "a model named in the settings still comes first"
@@ -767,7 +816,7 @@ async def test_login_is_sent_to_a_terminal_when_the_client_cannot_hide_a_key(
 
     assert host.questions == []
     assert host.notices[-1][1] == "Sign in from a terminal"
-    assert "locus-code login" in host.notices[-1][2]
+    assert "locus login" in host.notices[-1][2]
 
 
 async def test_logout_inside_a_session(project: Path) -> None:
@@ -791,7 +840,7 @@ async def test_logout_inside_a_session(project: Path) -> None:
     assert connections.load() == {}
 
 
-# ----------------------------------------------------------- locus-code login --
+# ----------------------------------------------------------- locus login --
 
 
 def test_login_from_a_script_takes_the_key_on_standard_input(
@@ -891,7 +940,30 @@ def test_a_first_run_with_nothing_connected_says_how_to_sign_in(
 
     assert cli._nothing_connected(project) is True
     assert cli.main([]) == 2
-    assert "locus-code login" in capsys.readouterr().err
+    assert "locus login" in capsys.readouterr().err
 
     connections.save(Connection("gateway", "custom", base_url="https://g", default_model="m"))
     assert cli._nothing_connected(project) is False
+
+
+def test_an_oracle_cloud_configuration_file_alone_is_a_first_run(
+    project: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    config = tmp_path / "oci-config"
+    config.write_text("[DEFAULT]\nregion=us-ashburn-1\n", encoding="utf-8")
+    monkeypatch.setenv("OCI_CONFIG_FILE", str(config))
+
+    assert cli._nothing_connected(project) is True
+
+    monkeypatch.setenv("OCI_PROFILE", "DEFAULT")
+    assert cli._nothing_connected(project) is False
+
+
+def test_an_oracle_cloud_model_with_no_sign_in_says_how_to_sign_in() -> None:
+    # Named with --model on a machine that never signed in: plain words, not
+    # the SDK's message about arguments nobody wrote.
+    with pytest.raises(models.ModelError) as refused:
+        models.build_model("oci:openai.gpt-4.1", Settings())
+
+    assert "no Oracle Cloud sign-in is set up yet" in str(refused.value)
+    assert "locus login oci" in str(refused.value)
