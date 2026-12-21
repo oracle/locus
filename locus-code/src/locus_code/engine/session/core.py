@@ -52,6 +52,7 @@ from locus_code.engine.permissions import (
 )
 from locus_code.engine.session import (
     assembly,
+    attachments,
     bypass,
     effort_turns,
     events,
@@ -63,6 +64,7 @@ from locus_code.engine.session import (
     rewinding,
     sidedoors,
     signin,
+    staged,
     switches,
     turns,
     watching,
@@ -367,8 +369,8 @@ class Session:
     _settle = turns._settle
     _unsaved_hint = turns._unsaved_hint
     _tell_unsaved = turns._tell_unsaved
-    _ingest = turns._ingest
-    _read_attachment = turns._read_attachment
+    _ingest = attachments._ingest
+    _read_attachment = attachments._read_attachment
 
     # The agent's events turned into what the person sees: ``events``
     _on_event = events._on_event
@@ -382,11 +384,11 @@ class Session:
     _workspaces = events._workspaces
     _show_live = events._show_live
     _check_answer = events._check_answer
-    _program_tool = events._program_tool
-    _workflows = events._workflows
-    _workflow_tool = events._workflow_tool
-    _team_prompt = events._team_prompt
-    _workflow_prompt = events._workflow_prompt
+    _program_tool = staged._program_tool
+    _workflows = staged._workflows
+    _workflow_tool = staged._workflow_tool
+    _team_prompt = staged._team_prompt
+    _workflow_prompt = staged._workflow_prompt
     inner_started = events.inner_started
     inner_ended = events.inner_ended
     _output_tool = events._output_tool
