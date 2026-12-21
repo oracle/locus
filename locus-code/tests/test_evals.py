@@ -672,9 +672,10 @@ def checked(folder: Path, script: str) -> subprocess.CompletedProcess[str]:
     """Run one check of the suite that comes with Locus Code, as a case does: files in, then it."""
     suite = evals.load("locus-sdk")
     shutil.copytree(suite.root / "checks", folder, dirs_exist_ok=True)
-    return subprocess.run(
-        [sys.executable, script], cwd=folder, capture_output=True, text=True, check=False
-    )
+    # -B: no bytecode cache. A test rewrites a module within the same second and at the
+    # same size, and Python would run the cached old version of it.
+    command = [sys.executable, "-B", script]
+    return subprocess.run(command, cwd=folder, capture_output=True, text=True, check=False)
 
 
 def test_the_agent_check_takes_an_agent_that_works_and_no_other(tmp_path: Path) -> None:
