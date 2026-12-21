@@ -49,7 +49,9 @@ agent = Agent(model=model, tools=harness.tools, system_prompt=harness.prompt_fra
   it calls this.
 
 `tools` picks by name. The default is `DEFAULT_TOOLS` — everything but
-`apply_patch`, and without the shell tools on a backend that has no shell.
+`apply_patch` and `fetch_tool_result`, and without the shell tools on a
+backend that has no shell. `fetch_tool_result` joins the set when the
+config names a `result_store`.
 `PATCH_TOOLS` swaps `edit`, `multi_edit` and `write` for `apply_patch`, the
 format the GPT family is trained on;
 `locus.models.profiles.profile_for(model).edit_format` says which a model

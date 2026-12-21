@@ -311,6 +311,11 @@ pip install "locus-sdk[oci]"
 locus codex run "Build a support agent with an order lookup and a gated refund tool, with tests"
 ```
 
+The same skill installs as a Codex plugin, once for every project on the machine:
+`codex plugin marketplace add oracle/locus`, then `codex plugin add locus-sdk@oracle-locus`.
+Start a new Codex session and name the skill in the task with `$locus-sdk:locus`;
+[the guide](https://locusagents.ai/how-to/codex/#as-a-codex-plugin) covers checking, updating and removing it.
+
 In a clone, [`codex/PROMPT.md`](https://github.com/oracle/locus/blob/main/codex/PROMPT.md) drives
 Codex through a first agent with a typed tool, an admission gate allowing, holding and denying, and
 the rogue-agent challenge, on OCI Generative AI, OpenAI, Anthropic or offline;
@@ -327,9 +332,9 @@ Codex itself can run on OCI Generative AI:
 loopback gateway that signs Codex's calls with your OCI profile, so neither Codex nor the agent it
 builds needs an account outside Oracle Cloud.
 
-[`codex/scenarios/`](https://github.com/oracle/locus/tree/main/codex/scenarios) is a series of twelve
-tasks Codex builds from the skill alone, each with an automatic check, and the runner that executes
-them: the proof that the skill produces correct applications, and the way a change to the SDK or to
+[`codex/scenarios/`](https://github.com/oracle/locus/tree/main/codex/scenarios) is a series of tasks
+Codex builds from the skill alone, each with an automatic check, and the runner that executes them,
+from a first gated tool to an evaluation suite that gates a build and work across OCI tenancies: the proof that the skill produces correct applications, and the way a change to the SDK or to
 the skill is tried before a release.
 
 → [Build it with Codex](https://locusagents.ai/how-to/codex/)

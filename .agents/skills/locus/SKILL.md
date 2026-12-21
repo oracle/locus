@@ -1,6 +1,6 @@
 ---
 name: locus
-description: Build, govern, test and run AI agents with Locus (`locus-sdk`), Oracle's Python agent SDK. Use whenever code imports `locus`, the task names Locus or locus-sdk, or an agent has to run on OCI Generative AI with tools that are gated, audited and testable. Covers Agent and @tool, the admission gate (gate_tool, admit, ControlPolicy as code or as a linted file, the tool-call judge, signed tool calls, AuditTrail, approvals in a file or a database), structured output, multi-agent shapes, memory and RAG on Oracle Database 26ai, the sandboxed coding harness, model providers, offline tests with model doubles, evaluation suites with rubrics and a CI gate, the agent server with resumable runs, and the locus command line. Not for other agent frameworks.
+description: Build, govern, test and run AI agents with Locus (`locus-sdk`), Oracle's Python agent SDK. Use whenever code imports `locus`, the task names Locus or locus-sdk, or an agent has to run on OCI Generative AI with tools that are gated, audited and testable. Covers Agent and @tool, the admission gate (gate_tool, admit, ControlPolicy as code or as a linted file, the tool-call judge, signed tool calls, AuditTrail, approvals in a file or a database), structured output, multi-agent shapes and A2A, MCP, memory and RAG on Oracle Database 26ai, the sandboxed coding harness and its backends, model providers, work across OCI tenancies, offline tests with model doubles, evaluation suites with rubrics and a CI gate, the agent server with resumable runs, deployment on OCI, and the locus command line. Not for other agent frameworks.
 license: UPL-1.0
 metadata:
   author: Oracle
@@ -50,13 +50,24 @@ person, or denied, and an `AuditTrail` whose chain the tests verify.
 | Anthropic | `pip install "locus-sdk[anthropic]"` | `anthropic:claude-sonnet-5-5` |
 | Oracle Database 26ai (checkpoints, memory, vectors) | `pip install "locus-sdk[oracledb]"` | |
 | Embeddings, vector stores, rerankers | `pip install "locus-sdk[rag]"` | |
-| HTTP server, MCP | `pip install "locus-sdk[server]"`, `"locus-sdk[mcp]"` | |
+| HTTP server, MCP | `pip install "locus-sdk[server]"`, `"locus-sdk[mcp]"` (the MCP client and what serving over MCP needs) | |
+| A sandbox for the coding harness | `"locus-sdk[oci-sandbox]"`, `"locus-sdk[oci-container]"`, `"locus-sdk[ssh]"`, `"locus-sdk[e2b]"`, `"locus-sdk[daytona]"`, `"locus-sdk[openshell]"` | |
+| Traces and metrics | `pip install "locus-sdk[telemetry]"` | |
+| The agent server on OCI | `pip install "locus-sdk[deploy]"` | |
 | Everything the tests use | `pip install "locus-sdk[sdk]"` | |
+
+Every other extra is one more `pip install "locus-sdk[<extra>]"`; the
+references name the extra beside each provider, checkpoint backend, vector
+store, reranker and sandbox that needs one. The other OpenAI-compatible
+endpoints (`groq:`, `mistral:`, `together:`, `openrouter:`, `ollama:` and
+more) need only `[openai]` and their own key.
 
 Environment for OCI: `OCI_PROFILE` (a `[section]` of `~/.oci/config`, API
 key or session token), `OCI_REGION` (a region that serves Generative AI),
-`OCI_COMPARTMENT_ID` (defaults to the profile's tenancy). On OCI compute,
-`OCI_AUTH_TYPE=instance_principal` and no profile. Other providers:
+`OCI_COMPARTMENT_ID` (defaults to the profile's tenancy). On OCI compute
+there is no profile: pass the principal on the model, as in
+`get_model("oci:openai.gpt-5.5", auth_type="instance_principal",
+compartment_id="ocid1.compartment...")`. Other providers:
 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`; `OPENAI_BASE_URL` points the OpenAI
 client at a proxy.
 
@@ -261,6 +272,17 @@ structured handlers. Budgets: `max_iterations`, `token_budget`,
 Every shape takes the same `Agent` instances and emits the same events; gate
 the tools, not the shape.
 
+## More than one OCI tenancy
+
+`locus.tenancy` names each OCI tenancy once and keeps its identity, region
+and compartment together: a `Tenancy`, or a `TenancyRegistry` read from a
+file with `TenancyRegistry.from_file("tenancies.toml")`. `tenancy.model(id)`
+and `tenancy.embedder()` are bound to their tenancy, and
+`across_tenancies(work, registry)` runs the same coroutine once per tenancy,
+collecting one result each. A model used while another tenancy is active
+raises before any request is made. The file format and every option are in
+`references/providers-memory-rag.md`.
+
 ## Memory, persistence, RAG
 
 A `checkpointer=` on the agent plus a `thread_id` on each run gives
@@ -362,17 +384,32 @@ connection, `POST /threads/{id}/runs` starts a turn in the background and
 `file.py:attr` naming an `Agent` or a zero-argument factory. Exit codes: 0,
 1 a check failed, 2 usage, 3 paused for a person.
 
+The rest of the command line, each with `--help`:
+
+| Command | Does |
+|---|---|
+| `locus resume`, `locus approvals` | continue a paused thread; list and decide held calls |
+| `locus policy lint`, `locus policy explain` | find rules that cannot fire; show the decision path for one action |
+| `locus eval run`, `locus eval diff`, `locus eval gate`, `locus eval summary`, `locus eval trend` | run a suite, compare two reports, gate a build, read a report, follow a suite over time |
+| `locus a2a card` | write an A2A agent card from an agent |
+| `locus mcp serve` | publish an agent's tools over MCP |
+| `locus deploy init`, `locus deploy plan`, `locus deploy apply`, `locus deploy destroy` | the agent server on OCI, from a generated Terraform directory |
+| `locus codex init`, `locus codex run`, `locus codex path` | place this skill for Codex and start Codex with it |
+
 ## Known behaviour
 
 | Seen | Meaning | Do |
 |---|---|---|
 | OCI `NotFoundError: ... 404 ... Authorization failed or requested resource not found` | the model id is not available to that tenancy in that region, or the profile has no Generative AI policy | try another id the region serves, or another region; report, do not loop |
-| OCI `NotAuthenticated` | the profile, key file or session token | the person refreshes with `oci session authenticate --profile-name <p> --region <r>`; never touch `~/.oci` |
+| OCI `NotAuthenticated`, or from an `oci:` model `openai.AuthenticationError: Error code: 401` with `INVALID_AUTHENTICATION_INFO` | the profile's key, fingerprint or session token is wrong or expired | report it; the person fixes the profile or refreshes with `oci session authenticate --profile-name <p> --region <r>`; never touch `~/.oci` |
 | `No context window known for model ...` on standard error | a token-counting notice for a model without metadata | nothing |
 | `ScriptedModel` raises "out of turns" | the agent asked for more turns than scripted, usually because it did not terminate | fix the termination or add the turn; `repeat_last=True` only when turn count is not the point |
 | `LLMMemoryManager` stored nothing | its default extractor is a keyword heuristic | phrase facts as "never ..." or "I'm a ..." or supply an extractor |
 | a gated tool ran with `require_human_for` set | the action's labels did not carry the tag | label from the real arguments; assert `trail.records()[-1].payload["outcome"]` in a test |
 | `LocusWarning: OCI Responses: the endpoint reported Zero Data Retention ...` or `OCIResponsesZeroDataRetentionError` | the tenancy enforces Zero Data Retention; under the default `store="auto"` the model switched to the stateless path and the run completed | nothing; `store=False` on that tenancy skips the first stateful attempt |
+| `OCIToolsNeedResponsesError` | the OCI chat endpoint does not serve function tools for that model | build it on the Responses API: `get_model("oci:<id>", transport="responses")` or `OCIResponsesModel` |
+| `GuardrailError: Tool '<name>' is blocked by guardrails`, `Tool arguments blocked: ...` or `Input blocked by guardrails: ...` out of the run | `GuardrailsHook` refused a tool, an argument or the prompt; a refusal ends the run and stays on `hook.violations` | catch `GuardrailError` (`locus.core.errors`; also a `ValueError`, with `rule`, `location`, `tool_name`) where the agent is called; allow a rule with `action_overrides` only when the person asks |
+| `run_sync` returns `stop_reason == "interrupted"` with a question as its message, or the stream ends on an `InterruptEvent` | a hook held a tool call for a person (`SteeringHook` answering `INTERRUPT`, a tool in `interrupt_tools`, any hook setting `event.interrupt`); the call has not run | `agent.resume("approve")` performs it, any other response declines it; `SteeringHook(on_interrupt="cancel")` skips the call with `REQUIRES APPROVAL: ...` and no pause; `gate_tool` with `require_human_for` records who approved |
 | a tool result reads `ToolCallIntegrityError: ... changed by <Hook> outside the re-sign API` | `tool_call_integrity` is on (the default) and a hook rewrote the arguments without re-signing | call `event.resign(by="<Hook>")` after the rewrite |
 
 ## Rules
@@ -392,14 +429,15 @@ connection, `POST /threads/{id}/runs` starts a turn in the background and
 
 | File | Read it for |
 |---|---|
-| `references/agent-and-tools.md` | `Agent` and `AgentConfig` options, `@tool`, `ToolContext`, structured output, streaming, hooks, termination, reflexion and grounding, decisions, skills, playbooks, evaluation (rubrics, evidence receipts and claims, reliability, report diffs and the CI gate), MCP, the testing doubles |
+| `references/agent-and-tools.md` | `Agent` and `AgentConfig` options, running and continuing a run, durable runs and crash replay, `@tool`, `ToolContext` and the tool submodules, structured output, streaming, hooks and the built-in guardrail, steering and telemetry hooks, termination, reflexion and grounding, decisions, skills, playbooks, evaluation (rubrics, evidence receipts and claims, reliability, report diffs, the CI gate, the trend and the `locus eval` commands), errors, the testing doubles, MCP (sign-in, token stores, elicitation, serving) |
 | `references/control-layer.md` | `ControlPolicy` in code and as a linted, hot-reloaded file (`locus policy`), `Action`, `admit`, `gate_tool`, the tool-call judge, tool-call integrity, approvals in a file or a database and the holds a checkpoint carries, authorities, interrupt and resume, `AuditTrail` with signed exports, Oracle immutable tables and object-storage anchors, permission rules, shell parsing, spend ledgers, the governed wrapper |
-| `references/multi-agent-harness-deploy.md` | each shape with code, `StateGraph` primitives, A2A, DeepAgent, the harness and its backends, the box runner, `AgentServer` with threads, resumable runs, the live socket and the AG-UI and Vercel AI SDK adapters, the command line, observability |
-| `references/providers-memory-rag.md` | every provider prefix and its environment, OCI transports (`store` modes, Zero Data Retention, reasoning, native compaction) and errors, checkpointers and backends, memory managers, Oracle Database 26ai, embeddings, vector stores, rerankers |
-| `references/extending-and-advanced.md` | subagents, voice sessions, external hooks, tool sandboxes, writing a model provider, the ReAct loop, core protocols, settings, events and errors, DeepAgent internals, graph evaluation, decision providers, router runnables, delta checkpointers, the runner, rogue and codex modules |
+| `references/multi-agent-harness-deploy.md` | each shape with code, `StateGraph` primitives, the cognitive router, A2A (bindings, transports, push notifications, the card command), DeepAgent, the harness, its backends and the sandbox layer, the box runner, `AgentServer` with threads, resumable runs, the live socket and the AG-UI and Vercel AI SDK adapters, the command line, observability, typed events and traces (OpenTelemetry, OCI APM), `locus deploy`, durable execution, the rogue-agent challenge |
+| `references/providers-memory-rag.md` | every provider prefix and its environment, OCI transports (`store` modes, Zero Data Retention, reasoning, native compaction) and errors, resilience and retry, OCI tenancies, checkpointers and backends, durability modes, replay and time travel, conversation managers and tiered compaction, memory managers, Oracle Database 26ai, embeddings, vector stores and hybrid search, rerankers |
+| `references/extending-and-advanced.md` | subagents, voice sessions, external hooks and plugins, tool sandboxes, URL and path guards, writing a model provider, core protocols, settings, state reducers, events and errors, DeepAgent internals, graph evaluation, typed grounding (GSAR), decision providers, the router's runnables and benchmark, playbooks v2, delta checkpointers, the runner, rogue and codex modules |
 
 The documentation site is <https://locusagents.ai/>; <https://locusagents.ai/llms.txt>
 lists every page and <https://locusagents.ai/llms-full.txt> holds the guides
-in one file. In a clone of the repository, `codex/SPEC.md` is a complete,
+in one file. Every page has a Markdown twin: add `index.md` to its address,
+as in <https://locusagents.ai/concepts/control-layer/index.md>. In a clone of the repository, `codex/SPEC.md` is a complete,
 checkpointed walk-through of a first agent, a controlled action and the
 rogue-agent challenge.

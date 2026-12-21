@@ -230,9 +230,9 @@ class MockModel(BaseModel):
 
         Preference goes to a tool whose name shares a word with the prompt —
         ``get_weather`` for "what's the weather in Tokyo" — so the chosen tool
-        reads as a deliberate decision rather than a coin toss. Falls back to
-        the first bound tool, because demonstrating the mechanism matters more
-        than picking correctly.
+        reads as a deliberate decision rather than a coin toss. The first such
+        tool in binding order wins. Falls back to the first bound tool, because
+        demonstrating the mechanism matters more than picking correctly.
         """
         from locus.core.messages import ToolCall  # local: keeps import cost off the top
 
@@ -241,16 +241,19 @@ class MockModel(BaseModel):
         if not specs:
             return None
 
-        words = {w for w in re.split(r"\W+", prompt.lower()) if len(w) > 2}
-        best = next(
-            (
-                s
-                for s in specs
-                if words & {w for w in re.split(r"\W+", s["name"].lower()) if len(w) > 2}
-            ),
-            specs[0],
-        )
+        prompt_words = self._words(prompt)
+        best = next((s for s in specs if prompt_words & self._words(s["name"])), specs[0])
         return ToolCall(name=best["name"], arguments=self._synth_arguments(best, prompt))
+
+    @staticmethod
+    def _words(text: str) -> set[str]:
+        """The words of a prompt or a tool name, three letters and up.
+
+        Underscores separate words as well as punctuation does: a tool name is
+        snake case, so ``get_weather`` has to yield ``weather`` to meet the
+        prompt half-way.
+        """
+        return {w for w in re.split(r"[\W_]+", text.lower()) if len(w) > 2}
 
     @staticmethod
     def _tool_spec(tool: dict[str, Any]) -> dict[str, Any]:

@@ -18,6 +18,11 @@ Two calling styles are supported:
 
 Behaviour:
 
+* Only ``http`` and ``https`` URLs pass by default. ``file://``, ``ftp://``,
+  ``gopher://`` and every other scheme are refused before any lookup: a host
+  that resolves to a public address says nothing about what a non-HTTP
+  client would do with the URL. A caller that dispatches another scheme
+  (``ws``, ``wss``) names it with ``schemes=``.
 * Cloud metadata hostnames (``metadata.google.internal``) and addresses
   (AWS / GCP / Azure / Alibaba IMDS, including the IPv6 variants) are
   **always** blocked, regardless of ``allow_private`` or the
@@ -25,6 +30,9 @@ Behaviour:
 * Private / loopback / link-local / CGNAT ranges are blocked by default
   but can be opened up by passing ``allow_private=True`` at the call
   site, or globally via ``LOCUS_ALLOW_PRIVATE_URLS=true``.
+* An IPv4 address written in its IPv6-mapped form (``::ffff:169.254.169.254``)
+  is judged as the IPv4 address it reaches, so the metadata block holds for
+  that spelling too.
 * DNS-resolution failures fail **closed** — if the name cannot be
   resolved here, the HTTP client would fail anyway, so blocking early
   loses nothing and avoids leaking DNS probes.
@@ -49,6 +57,7 @@ import ipaddress
 import logging
 import os
 import socket
+from collections.abc import Collection
 from urllib.parse import urlparse
 
 from locus.core.errors import ValidationError
@@ -60,6 +69,10 @@ __all__ = [
     "is_safe_url",
     "validate_url",
 ]
+
+# The schemes a URL may use unless the caller names others. The guard exists
+# for HTTP clients; anything else is refused rather than guessed at.
+_DEFAULT_SCHEMES: frozenset[str] = frozenset({"http", "https"})
 
 # Hostnames whose resolution is never safe — cloud metadata endpoints
 # with stable names. IP-only endpoints are covered by _ALWAYS_BLOCKED_IPS
@@ -107,6 +120,18 @@ def _env_allow_private() -> bool:
     return os.getenv(_ENV_VAR, "").strip().lower() in ("true", "1", "yes")
 
 
+def _reached_address(
+    ip: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    """The address a connection to ``ip`` reaches.
+
+    ``::ffff:a.b.c.d`` connects to the IPv4 host ``a.b.c.d``; judging the
+    IPv6 spelling against IPv4 block lists would let it through.
+    """
+    mapped = getattr(ip, "ipv4_mapped", None)
+    return mapped if mapped is not None else ip
+
+
 def _is_private_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     """Return True if ``ip`` lies in any range that requires opt-in."""
     if (
@@ -129,7 +154,12 @@ def _is_always_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> 
     return any(ip in net for net in _ALWAYS_BLOCKED_NETWORKS)
 
 
-def is_safe_url(url: str, *, allow_private: bool | None = None) -> bool:
+def is_safe_url(
+    url: str,
+    *,
+    allow_private: bool | None = None,
+    schemes: Collection[str] | None = None,
+) -> bool:
     """Return True when fetching ``url`` is safe per the SSRF guard.
 
     Args:
@@ -138,6 +168,8 @@ def is_safe_url(url: str, *, allow_private: bool | None = None) -> bool:
             (the default) consults ``LOCUS_ALLOW_PRIVATE_URLS``;
             pass ``True`` explicitly for in-cluster / loopback
             traffic that the caller knows is legitimate.
+        schemes: The URL schemes to accept, lower-case. ``None`` (the
+            default) accepts ``http`` and ``https``.
 
     Returns:
         ``True`` if the URL is safe, ``False`` otherwise. DNS failures
@@ -146,10 +178,19 @@ def is_safe_url(url: str, *, allow_private: bool | None = None) -> bool:
     if allow_private is None:
         allow_private = _env_allow_private()
 
-    # ``urlparse`` does not raise on malformed input — it returns
-    # an empty ``hostname`` instead, which we then reject below.
-    parsed = urlparse(url)
-    hostname = (parsed.hostname or "").strip().lower().rstrip(".")
+    # ``urlparse`` raises only on a malformed bracketed host; everything
+    # else comes back with an empty ``hostname``, which is rejected below.
+    try:
+        parsed = urlparse(url)
+        hostname = (parsed.hostname or "").strip().lower().rstrip(".")
+    except ValueError:
+        return False
+
+    allowed = _DEFAULT_SCHEMES if schemes is None else frozenset(s.lower() for s in schemes)
+    if parsed.scheme.lower() not in allowed:
+        logger.warning("Blocked URL: scheme %r is not one of %s", parsed.scheme, sorted(allowed))
+        return False
+
     if not hostname:
         return False
 
@@ -168,7 +209,7 @@ def is_safe_url(url: str, *, allow_private: bool | None = None) -> bool:
         # "%scope" suffix that might appear on IPv6 link-local strings.
         ip_str = str(sockaddr[0]).split("%", 1)[0]
         try:
-            ip = ipaddress.ip_address(ip_str)
+            ip = _reached_address(ipaddress.ip_address(ip_str))
         except ValueError:
             continue
 
@@ -183,11 +224,16 @@ def is_safe_url(url: str, *, allow_private: bool | None = None) -> bool:
     return True
 
 
-def validate_url(url: str, *, allow_private: bool | None = None) -> None:
+def validate_url(
+    url: str,
+    *,
+    allow_private: bool | None = None,
+    schemes: Collection[str] | None = None,
+) -> None:
     """Raise :class:`ValidationError` when ``url`` fails the SSRF guard.
 
     Thin wrapper over :func:`is_safe_url` for call sites that prefer
     to propagate a typed error rather than branch on a boolean.
     """
-    if not is_safe_url(url, allow_private=allow_private):
+    if not is_safe_url(url, allow_private=allow_private, schemes=schemes):
         raise ValidationError(f"URL rejected by SSRF guard: {url!r}")

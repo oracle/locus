@@ -376,3 +376,47 @@ def test_the_command_line_page_carries_the_token_and_is_in_the_nav() -> None:
     page = (root / "docs" / "how-to" / "command-line.md").read_text(encoding="utf-8")
     assert "{{ locus_cli_reference }}" in page
     assert "how-to/command-line.md" in (root / "mkdocs.yml").read_text(encoding="utf-8")
+
+
+def test_first_table_quotes_the_table_below_a_heading(tmp_path) -> None:
+    page = tmp_path / "page.md"
+    page.write_text(
+        "# Title\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n## Reference\n\nProse.\n\n"
+        "| File | For |\n|---|---|\n| `r.md` | things |\n\nAfter.\n"
+    )
+    assert build_metadata.first_table(page) == "| a | b |\n|---|---|\n| 1 | 2 |"
+    assert build_metadata.first_table(page, after="## Reference") == (
+        "| File | For |\n|---|---|\n| `r.md` | things |"
+    )
+
+
+def test_first_table_fails_the_build_when_there_is_nothing_to_quote(tmp_path) -> None:
+    with pytest.raises(RuntimeError, match="does not exist"):
+        build_metadata.first_table(tmp_path / "missing.md")
+    page = tmp_path / "page.md"
+    page.write_text("# Title\n\nNo table here.\n")
+    with pytest.raises(RuntimeError, match="has no table"):
+        build_metadata.first_table(page)
+    with pytest.raises(RuntimeError, match="has no line"):
+        build_metadata.first_table(page, after="## Reference")
+
+
+def test_the_codex_page_quotes_the_scenarios_and_the_skill_references() -> None:
+    from pathlib import Path  # noqa: PLC0415
+
+    root = Path(__file__).resolve().parents[2]
+    page = (root / "docs" / "how-to" / "codex.md").read_text(encoding="utf-8")
+    assert "{{ locus_codex_scenarios }}" in page
+    assert "{{ locus_codex_references }}" in page
+    rendered = build_metadata.on_page_markdown(
+        "{{ locus_codex_scenarios }}\n\n{{ locus_codex_references }}",
+        config={"extra": {"sdk_version": "0.0.0"}, "config_file_path": str(root / "mkdocs.yml")},
+    )
+    scenarios = sorted(p.parent.name for p in (root / "codex" / "scenarios").glob("*/PROMPT.md"))
+    assert scenarios, "the series has scenarios"
+    for name in scenarios:
+        assert f"| `{name}` |" in rendered, f"{name} is missing from the page"
+    references = sorted((root / ".agents" / "skills" / "locus" / "references").glob("*.md"))
+    assert references, "the skill ships reference files"
+    for reference in references:
+        assert f"| `references/{reference.name}` |" in rendered, reference.name

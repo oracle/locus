@@ -42,7 +42,7 @@ async def main():
         system_prompt="You are a support agent. Cite the indexed "
                       "evidence behind every recommendation; never guess.",
     )
-    result = await agent.run("Does the refund on ord-4821 need manager approval?")
+    result = await agent.arun("Does the refund on ord-4821 need manager approval?")
     print(result.message)
 
 

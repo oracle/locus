@@ -32,7 +32,8 @@ class RequiredProbe(BaseModel):
     the first while failing the second.
 
     `match` is tested as a case-insensitive substring against each of the step's
-    tool calls — the serialised arguments first, then the result. Substring
+    tool calls — the tool name and the serialised arguments, never the result:
+    a probe is met by what the agent asked for, not by what came back. Substring
     rather than regex on purpose: these are written by operations people, and a
     probe that silently never matches because of a bad escape is worse than no
     probe at all.
@@ -49,7 +50,7 @@ class RequiredProbe(BaseModel):
     match: str = Field(
         ...,
         min_length=1,
-        description="Case-insensitive substring sought in the step's tool calls and results.",
+        description="Case-insensitive substring sought in the step's tool names and arguments.",
     )
     description: str = Field(
         default="", description="What this evidence establishes, for whoever reads the record."

@@ -8,6 +8,154 @@ policy.
 
 ## [Unreleased]
 
+## [6.11.1] - 2026-12-18
+
+### Added
+
+- **The Codex skill installs as a Codex plugin.** The repository is a plugin
+  marketplace: `codex plugin marketplace add oracle/locus`, then
+  `codex plugin add locus-sdk@oracle-locus`, gives Codex the skill in every
+  project on the machine without placing it in each. It needs Codex CLI
+  0.142.0 or later, and a task names the skill with `$locus-sdk:locus`; the
+  Codex guide covers checking, using, updating and removing the plugin, and
+  what to do when an install fails. `.agents/plugin.json`
+  is the manifest; it states the SDK's version, and the release check now
+  compares the two. `scripts/build_codex_plugin.py` checks the package
+  against the rules a public plugin directory publishes and writes the ZIP
+  such a directory takes.
+
+## [6.11.0] - 2026-12-17
+
+### Added
+
+- **A hook can hold a tool call for a person.** In `on_before_tool_call`,
+  `event.interrupt = "Refund 49.00 on ord-1?"` holds the call: it does not
+  run, the calls after it in the turn wait, and the run pauses on an
+  `InterruptEvent` with the options `approve` and `deny`.
+  `agent.resume("approve")` performs the call, with hooks seeing
+  `event.approved`; any other response declines it and the model reads why.
+  The answer is read by the runtime, so it holds in a later process that
+  resumes the thread from a checkpoint. A hook that sets `event.cancel`
+  outranks the hold, and code mode refuses a held call.
+- **`GuardrailError`.** `GuardrailsHook` and `ContentFilterHook` raise it
+  when they block a prompt, a tool or its arguments. It is a `LocusError`
+  with `rule`, `location` and `tool_name`, and also a `ValueError`, which is
+  what both hooks raised before, so existing handlers keep working.
+- **`schemes=` on `validate_url` and `is_safe_url`**, for a caller that
+  dispatches a scheme other than `http` and `https`.
+- **A Codex scenario for the approval pause**, `codex/scenarios/26-approval-pause`.
+
+### Changed
+
+- **`SteeringHook` pauses the run on INTERRUPT.** The judge's INTERRUPT
+  answer, and every tool in `interrupt_tools`, now holds the call for a
+  person as described above. Before, the call was skipped, the model was
+  told it `REQUIRES APPROVAL`, and the run carried on with nobody asked.
+  `SteeringHook(on_interrupt="cancel")` keeps that behaviour for a run
+  nobody is watching.
+- **A paused run says so.** `run_sync`, `arun` and the server's `/invoke`
+  return `stop_reason == "interrupted"` with the question as the message
+  when the run pauses for a person, for `ask_user`, a gated tool and a hook
+  alike. Before, a pause was reported as `complete` with an empty message.
+- **The `mcp` extra installs `fastmcp`.** `pip install "locus-sdk[mcp]"` now
+  brings what `LocusMCPServer`, `create_tool_server` and `locus mcp serve`
+  need, as well as the client. The `sdk` extra gains it too.
+
+### Fixed
+
+- **A guardrail block names the rule that blocked.** With one rule set to
+  warn and another blocking, the error message described the first
+  violation seen, which could be the warning.
+- **The notebooks' mock model calls the tool the prompt asks for.** It
+  prefers a tool whose name shares a word with the prompt, and it compared
+  whole names, so `get_weather` never met "weather" and an offline run
+  called the first bound tool. Names now split on underscores. Notebook 06's
+  console part and notebook 40's second prompt call the tool written for
+  the request, and notebook 68 asks for its restart in plain words.
+
+### Security
+
+- **`validate_url` and `is_safe_url` refuse every scheme but `http` and
+  `https`.** `file://`, `ftp://`, `gopher://` and the rest passed whenever
+  their host resolved to a public address.
+- **The cloud-metadata block holds for IPv4-mapped IPv6 addresses.**
+  `http://[::ffff:169.254.169.254]/` passed with `allow_private=True`,
+  although metadata addresses are documented as blocked regardless of that
+  opt-in. A mapped address is now judged as the IPv4 address it reaches.
+
+## [6.10.0] - 2026-12-17
+
+### Added
+
+- **Thirteen more Codex scenarios.** `codex/scenarios/13` to `25` each give
+  Codex a task in an empty directory and a check that runs in the project it
+  built: a policy file with `locus policy lint`, the tool-call judge, an
+  evaluation suite with a CI gate, two OCI tenancies, an A2A peer, resumable
+  server runs, a pipeline with a handoff, an MCP tool server, a
+  `locus deploy` dry run, a signed audit export, model fallback, context
+  compaction and guardrails. `python codex/scenarios/run.py` runs the whole
+  series.
+- **The capabilities page covers the whole SDK.** New sections for OCI
+  tenancies, the coding harness and its sandbox backends, and the command
+  line and deployment, and rows for the pages it did not link: DeepAgent,
+  state, prompts, errors, typed decisions, the test doubles, the policy file,
+  the tool-call judge, the cognitive router, the OCI Responses API, Dedicated
+  AI Clusters, the long-term memory manager, `PgCheckpointer` and
+  `locus eval`. `tests/docs/test_capabilities_page.py` requires every concept
+  page and how-to guide in the navigation to be linked from it.
+
+### Changed
+
+- **The Codex skill covers the whole SDK.** `.agents/skills/locus/` (what
+  `locus codex init` places) now teaches OCI tenancies, every `locus`
+  command with its actions, every install extra, every provider prefix and
+  every `Agent` option. Its references gain durable runs and crash replay,
+  tiered compaction, resilience and fallback, the sandbox backends and
+  `locus deploy`, MCP sign-in and serving, the built-in guardrail, steering
+  and telemetry hooks, `locus eval trend`, typed grounding, playbooks v2 and
+  the URL and path guards. `tests/docs/test_codex_skill.py` measures the
+  skill against the installed SDK: every sub-package, command, extra, prefix
+  and `Agent` option has to be named.
+- **The Codex page quotes the scenario list and the skill's reference index**
+  from `codex/scenarios/README.md` and the skill itself, so the page cannot
+  fall behind either.
+
+### Fixed
+
+- **The Codex-on-OCI gateway installs `a2a-sdk`.** The LiteLLM proxy imports
+  it at start-up and stopped with a `TypeError` without it; the install line
+  in `examples/codex-on-oci/`, `codex/README.md` and the Codex page is now
+  `pip install "litellm[proxy]" a2a-sdk oci`.
+- **Install hints name the package.** The messages raised when a checkpoint
+  backend's driver or OpenTelemetry is missing said `pip install
+  locus[...]`; they now say `pip install 'locus-sdk[...]'`. The hint raised
+  when an OpenAI-compatible provider has no endpoint showed
+  `Agent(model=..., base_url=...)`, a keyword `Agent` refuses, and now shows
+  the `get_model(..., base_url=...)` call that works.
+- **Documentation that disagreed with the code.**
+  - A `GuardrailsHook` refusal ends the run with `ValueError`; the
+    guardrails page now says so and shows how to catch it.
+  - `SteeringHook`'s `INTERRUPT` cancels the call and tells the model; it
+    does not pause the run. The guardrails and hooks pages said it paused
+    for a person.
+  - `ContentFilterHook` checks the prompt and tool arguments;
+    `OutputFilterHook` is the output filter.
+  - `locus eval run` stores a report only with `--store`;
+    `LOCUS_EVAL_STORE` is read by `locus eval trend` and `report_store()`.
+  - The environment-variables page separates what the notebook harness
+    reads from what the SDK reads on its own, and the OSV check is listed
+    for `pnpx`, the launcher it recognises.
+  - The `oci:` factory reads `LOCUS_OCI_PROFILE`, then `OCI_PROFILE`, for
+    every transport, and the endpoint resolution order of the
+    OpenAI-compatible providers lists `RUNPOD_BASE_URL`, `GEMINI_BASE_URL`
+    and `RUNPOD_ENDPOINT_ID`.
+  - Smaller corrections: `await agent.arun(...)` in the RAG example,
+    `default_tiers(native=True)` as a function of `locus.memory.tiers`, the
+    scope of `@tool(idempotent=True)` on the tools page, the default span
+    name on the MCP page, and the `RequiredProbe` and `@hook` docstrings.
+- `AGENTS.md` and the `Makefile` no longer name a `packages/` directory the
+  repository does not have.
+
 ## [6.9.0] - 2026-12-10
 
 ### Added

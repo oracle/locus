@@ -159,6 +159,90 @@ class TestDegenerateInput:
 
 
 # ---------------------------------------------------------------------------
+# Scheme — the guard is for HTTP clients; anything else is refused.
+# ---------------------------------------------------------------------------
+
+
+class TestScheme:
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "file://example.com/etc/passwd",
+            "ftp://example.com/x",
+            "gopher://example.com:70/_x",
+            "javascript://example.com/%0aalert(1)",
+            "ws://example.com/socket",
+            "//example.com/no-scheme",
+        ],
+    )
+    def test_a_scheme_other_than_http_is_refused_before_any_lookup(
+        self, url: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        looked_up: list[str] = []
+
+        def _record(host: str, *args: Any, **kwargs: Any) -> Any:
+            looked_up.append(host)
+            return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 0))]
+
+        monkeypatch.setattr(socket, "getaddrinfo", _record)
+        assert is_safe_url(url) is False
+        assert is_safe_url(url, allow_private=True) is False
+        assert looked_up == []
+
+    @pytest.mark.parametrize("url", ["http://example.com/", "HTTPS://example.com/"])
+    def test_http_and_https_pass_in_any_case(
+        self, url: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(socket, "getaddrinfo", _mock_resolution("93.184.216.34"))
+        assert is_safe_url(url) is True
+
+    def test_a_caller_names_the_other_schemes_it_dispatches(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(socket, "getaddrinfo", _mock_resolution("93.184.216.34"))
+        assert is_safe_url("wss://example.com/socket", schemes={"ws", "WSS"}) is True
+        # Naming schemes replaces the default set; it does not add to it.
+        assert is_safe_url("https://example.com/", schemes={"wss"}) is False
+        assert validate_url("wss://example.com/socket", schemes=("wss",)) is None
+
+    def test_validate_url_raises_on_a_refused_scheme(self) -> None:
+        with pytest.raises(ValidationError, match="SSRF guard"):
+            validate_url("file://example.com/etc/passwd")
+
+    def test_a_malformed_bracketed_host_is_refused_not_raised(self) -> None:
+        assert is_safe_url("http://[not-an-address/") is False
+
+
+# ---------------------------------------------------------------------------
+# IPv4-mapped IPv6 — judged as the IPv4 address the connection reaches.
+# ---------------------------------------------------------------------------
+
+
+class TestIPv4MappedAddresses:
+    @pytest.mark.parametrize(
+        "mapped",
+        ["::ffff:169.254.169.254", "::ffff:169.254.170.2", "::ffff:100.100.100.200"],
+    )
+    def test_a_mapped_metadata_address_is_blocked_despite_opt_in(
+        self, mapped: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(socket, "getaddrinfo", _mock_resolution(mapped))
+        assert is_safe_url("https://imds.example/", allow_private=True) is False
+        assert is_safe_url(f"http://[{mapped}]/latest/meta-data/", allow_private=True) is False
+
+    def test_a_mapped_private_address_needs_the_opt_in(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(socket, "getaddrinfo", _mock_resolution("::ffff:10.0.0.5"))
+        assert is_safe_url("https://internal.example/") is False
+        assert is_safe_url("https://internal.example/", allow_private=True) is True
+
+    def test_a_mapped_public_address_passes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(socket, "getaddrinfo", _mock_resolution("::ffff:93.184.216.34"))
+        assert is_safe_url("https://example.com/") is True
+
+
+# ---------------------------------------------------------------------------
 # Env-var parsing.
 # ---------------------------------------------------------------------------
 

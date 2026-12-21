@@ -207,7 +207,7 @@ class _MySQLConnectionPool:
         except ImportError as e:
             raise ImportError(
                 "MySQLBackend requires the 'mysql-connector-python' package. "
-                "Install with: pip install locus[mysql]"
+                "Install with: pip install 'locus-sdk[mysql]'"
             ) from e
 
         kwargs = self._connect_kwargs()
