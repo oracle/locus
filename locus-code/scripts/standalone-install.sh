@@ -1,0 +1,112 @@
+#!/bin/sh
+# Copyright (c) 2026 Oracle and/or its affiliates.
+# Licensed under the Universal Permissive License v1.0 as shown at
+# https://oss.oracle.com/licenses/upl/
+#
+# Installs Locus Code from the download that carries its own Python and
+# Node.js. The machine needs neither, and nothing needs an administrator:
+# everything goes under the home folder.
+#
+#   sh install.sh                  install what lies next to this script
+#   sh install.sh --force          also over a `locus` this installer did not write
+#   sh install.sh --uninstall      remove what this script installed
+#
+#   LOCUS_CODE_PREFIX   where Locus Code goes      (default ~/.local/share/locus-code)
+#   LOCUS_CODE_BIN      where the command goes     (default ~/.local/bin)
+set -eu
+
+PREFIX="${LOCUS_CODE_PREFIX:-$HOME/.local/share/locus-code}"
+BIN="${LOCUS_CODE_BIN:-$HOME/.local/bin}"
+COMMAND="$BIN/locus"
+PLACE="$PREFIX/standalone"
+MARK="# Locus Code launcher, written by its installer."
+
+say() { printf '%s\n' "$*"; }
+fail() { printf 'install: %s\n' "$*" >&2; exit 1; }
+
+ours() { [ -f "$1" ] && grep -qF "$MARK" "$1" 2>/dev/null; }
+
+uninstall() {
+  if [ -e "$COMMAND" ]; then
+    if ours "$COMMAND"; then rm -f "$COMMAND"; say "Removed $COMMAND"
+    else say "Left $COMMAND alone: this installer did not write it."; fi
+  fi
+  if [ -d "$PLACE" ]; then rm -rf "$PLACE"; say "Removed $PLACE"; fi
+  # The folder itself goes only when nothing else is in it.
+  rmdir "$PREFIX" 2>/dev/null || true
+  say "Your sessions, settings and sign-ins in ~/.locus were not touched."
+}
+
+FORCE=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --force) FORCE=1; shift ;;
+    --uninstall) uninstall; exit 0 ;;
+    -h|--help) sed -n '6,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) fail "unknown option: $1 (see --help)" ;;
+  esac
+done
+
+HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+for part in bin/locus python/bin/python3 node/bin/node; do
+  [ -e "$HERE/$part" ] || fail "$part is missing next to this script: unpack the whole download"
+done
+
+# The download is built for one kind of machine, named in the file beside this script.
+WANT=$(cat "$HERE/PLATFORM" 2>/dev/null || true)
+case "$(uname -s)" in
+  Darwin) SYSTEM=macos ;;
+  Linux) SYSTEM=linux ;;
+  *) fail "this installer is for macOS and Linux" ;;
+esac
+case "$(uname -m)" in
+  arm64|aarch64) MACHINE=arm64 ;;
+  x86_64|amd64) MACHINE=x64 ;;
+  *) MACHINE=$(uname -m) ;;
+esac
+if [ -n "$WANT" ] && [ "$WANT" != "$SYSTEM-$MACHINE" ]; then
+  fail "this download is for $WANT, and this machine is $SYSTEM-$MACHINE.
+  Take the download for $SYSTEM-$MACHINE."
+fi
+
+if [ -e "$COMMAND" ] && ! ours "$COMMAND" && [ "$FORCE" -ne 1 ]; then
+  fail "$COMMAND exists and was not written by this installer.
+  Move it away, choose another folder with LOCUS_CODE_BIN, or pass --force to replace it."
+fi
+
+say "Installing Locus Code into $PLACE"
+mkdir -p "$PREFIX" "$BIN"
+rm -rf "$PLACE.new"
+mkdir "$PLACE.new"
+# -p keeps the times of the files: the Python's compiled modules stay valid.
+for part in bin python node licenses PLATFORM; do
+  [ -e "$HERE/$part" ] && cp -Rp "$HERE/$part" "$PLACE.new/"
+done
+rm -rf "$PLACE"
+mv "$PLACE.new" "$PLACE"
+
+cat > "$COMMAND" <<LAUNCHER
+#!/bin/sh
+$MARK
+exec "$PLACE/bin/locus" "\$@"
+LAUNCHER
+chmod 755 "$COMMAND"
+
+say ""
+"$COMMAND" --version || fail "the installed command did not start.
+  On macOS, a download made with a browser can be held back by the system until
+  it is allowed in System Settings, under Privacy & Security."
+say "Installed: $COMMAND"
+
+case ":$PATH:" in
+  *":$BIN:"*) ;;
+  *)
+    say ""
+    say "$BIN is not on your PATH. Add it, for example:"
+    say "    echo 'export PATH=\"$BIN:\$PATH\"' >> ~/.profile"
+    ;;
+esac
+
+say ""
+say "Start it in a project:"
+say "    cd your-project && locus"

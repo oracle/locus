@@ -24,6 +24,12 @@ two things people install from are that wheel with a way to put it in place:
     python scripts/release.py --check    then install each in a scratch folder and run it
     python scripts/release.py --check --skip-build    try what dist/ already holds
 
+``--standalone`` adds a fourth, for the machine the build runs on: a download
+that carries a Python and a Node.js of its own, so the machine it is installed
+on needs neither (``scripts/standalone.py``)::
+
+    python scripts/release.py --standalone --check
+
 Nothing is published: that is a step of its own, and somebody's decision.
 """
 
@@ -42,6 +48,9 @@ import tempfile
 import tomllib
 import zipfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import standalone
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
@@ -280,6 +289,14 @@ def check(artifacts: dict[str, Path], number: str) -> None:
         say(f"{artifacts['wheel'].name} holds the client and names both commands")
         check_installer(artifacts["installer"], number, scratch)
         check_npm(artifacts["npm"], number, scratch)
+        if "standalone" in artifacts:
+            standalone.check(
+                artifacts["standalone"],
+                number,
+                scratch,
+                try_command=try_command,
+                clean_env=clean_env,
+            )
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
@@ -304,6 +321,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--skip-client", action="store_true", help="keep the client already in the package"
     )
+    parser.add_argument(
+        "--standalone",
+        action="store_true",
+        help="also the download with a Python and a Node.js of its own, for this machine",
+    )
     args = parser.parse_args(argv)
     try:
         number = version()
@@ -315,13 +337,17 @@ def main(argv: list[str] | None = None) -> int:
             wheel = build_python(number)
             build_npm(number, wheel)
             build_installer(number, wheel)
+            if args.standalone:
+                standalone.build(number, wheel)
         artifacts = found(number)
+        if args.standalone:
+            artifacts["standalone"] = standalone.found(number)
         missing = [path.name for path in artifacts.values() if not path.is_file()]
         if missing:
             raise Stop(f"dist/ lacks: {', '.join(missing)}")
         if args.check:
             check(artifacts, number)
-    except Stop as stop:
+    except (Stop, standalone.Stop) as stop:
         print(f"release: {stop}", file=sys.stderr)
         return 1
     say()

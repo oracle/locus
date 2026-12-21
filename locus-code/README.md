@@ -91,24 +91,44 @@ Status: pre-release, version 0.1.0.
 ## Requirements
 
 - macOS or Linux
-- Python 3.11 or later
-- Node.js 22 or later, for the interface
+- Python 3.11 or later, and Node.js 22 or later for the interface. The
+  download with everything inside brings both.
 - Credentials for a model provider
 
 ## Install
 
 Locus Code is one Python package that carries its terminal interface, a
-Node.js program. A release is three files that hold that same package, and each
+Node.js program. A release is files that hold that same package, and each
 gives you the `locus` command:
 
 | File | Install it with | It needs |
 |---|---|---|
+| `locus-code-<version>-<platform>.tar.gz` | `sh install.sh`, after unpacking | nothing: it carries its own Python and Node.js |
 | `locus-code-<version>-installer.tar.gz` | `sh install.sh`, after unpacking | Python 3.11 or later, or [uv](https://docs.astral.sh/uv/) |
 | `locus-code-<version>.tgz` | `npm install -g` | Node.js 22 or later, and Python 3.11 or later or uv |
 | `locus_code-<version>-py3-none-any.whl` | `pipx install` | Python 3.11 or later |
 
-The interface needs Node.js 22 or later on every route. Without it, one prompt
-at a time still works: `locus -p "..."`.
+On the last three routes the interface needs Node.js 22 or later on the
+machine. Without it, one prompt at a time still works: `locus -p "..."`.
+
+### The download with everything inside
+
+```bash
+tar -xzf locus-code-<version>-macos-arm64.tar.gz
+sh locus-code-<version>-macos-arm64/install.sh
+```
+
+This one needs neither Python nor Node.js on the machine: both are inside, for
+one kind of machine each (`macos-arm64`, `macos-x64`, `linux-x64`,
+`linux-arm64`). It is the largest of the downloads for that reason.
+
+- It goes into `~/.local/share/locus-code/standalone`, and the command into
+  `~/.local/bin/locus`. Nothing needs an administrator.
+- `LOCUS_CODE_PREFIX`, `LOCUS_CODE_BIN`, `--force` and `--uninstall` work as
+  for the installer below.
+- `LOCUS_CODE_NODE` names another Node.js to run the interface with.
+- On macOS, a download made with a browser can be held back by the system the
+  first time it runs. One fetched with `curl` is not.
 
 ### The installer
 
@@ -176,8 +196,10 @@ Check the result:
 locus doctor
 ```
 
-`python scripts/release.py --check` builds the three release files into
-`dist/`, installs each in a scratch folder and runs it.
+`python scripts/release.py --check` builds the release files into `dist/`,
+installs each in a scratch folder and runs it. With `--standalone` it also
+builds the download with everything inside, for the machine it runs on, and
+tries it on a `PATH` that has no Python and no Node.js.
 
 ## Start
 

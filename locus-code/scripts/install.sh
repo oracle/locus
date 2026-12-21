@@ -47,7 +47,9 @@ uninstall() {
     if ours "$COMMAND"; then rm -f "$COMMAND"; say "Removed $COMMAND"
     else say "Left $COMMAND alone: this installer did not write it."; fi
   fi
-  if [ -d "$PREFIX" ]; then rm -rf "$PREFIX"; say "Removed $PREFIX"; fi
+  if [ -d "$PREFIX/venv" ]; then rm -rf "$PREFIX/venv"; say "Removed $PREFIX/venv"; fi
+  # The folder itself goes only when nothing else is in it.
+  rmdir "$PREFIX" 2>/dev/null || true
   say "Your sessions, settings and sign-ins in ~/.locus were not touched."
 }
 
