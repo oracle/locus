@@ -272,6 +272,7 @@ The status object:
  "tools": ["read", "..."], "instructions": ["AGENTS.md"], "skills": ["..."],
  "title": "...", "sessionId": "...", "engine": "0.1.0", "problems": [],
  "administrator": null, "effort": "medium",
+ "autoCheck": "on, oci:meta.llama-3.3-70b-instruct · 12 looked at, 1 held, 0.14 s each",
  "signedIn": [{"name": "anthropic", "label": "Anthropic", "source": "stored",
                "detail": "key ending 1a2b"}]}
 ```
@@ -294,6 +295,10 @@ file; with one it is a line for a person: the file, and what it sets.
 
 `effort` is how hard the model thinks: a level, `default` where none is
 sent, and `null` on a model without the setting.
+
+`autoCheck` is a line for a person about the check on automatic mode: off
+and why, resting, or on with the model that looks and what it has looked
+at. A client shows it while the mode is `auto`.
 
 `signedIn` lists the model providers the machine can reach. `source` says
 how: `stored` (a sign-in made with `/login`), `environment` (a key in the

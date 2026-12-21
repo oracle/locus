@@ -35,6 +35,8 @@ export interface StatusObject {
   administrator?: string;
   /** How hard the model thinks: a level, or `default`. Absent on a model without the setting. */
   effort?: string;
+  /** The second look at what automatic mode runs unasked: who looks, and how often. */
+  autoCheck?: string;
   contextUsed?: number;
   contextSize?: number;
   costUsd?: number;
@@ -174,6 +176,7 @@ export function parseStatus(value: unknown): StatusObject {
   text("sandbox");
   text("administrator");
   text("effort");
+  text("autoCheck");
   text("title");
   text("sessionId");
   text("engine");

@@ -123,7 +123,7 @@ from locus.harness import KIND_EXEC, KIND_NETWORK, KIND_READ, KIND_WRITE, classi
 from locus.harness import labels as sdk_labels
 from locus.tools.context import current_tool_context
 
-from locus_code.engine import connections, filelock, render, sandbox, shellguard
+from locus_code.engine import autocheck, connections, filelock, render, sandbox, shellguard
 from locus_code.engine import settings as settings_mod
 from locus_code.engine.views import (
     BYPASS,
@@ -209,6 +209,13 @@ STOPPED_REFUSAL = "Not run: the user stopped the turn before this call started."
 #: The label a refused call is shown with, by the step that refused it.
 _REFUSED_AS = {"plan": "Plan mode", "guard": "Refused"}
 
+#: Why a call runs when nothing but automatic mode lets it: the calls the
+#: check on automatic mode looks at.
+AUTO_MODE = "auto mode"
+#: What that check does not look at: a file change is shown as a diff and can
+#: be taken back, and a search sends nothing but its words.
+UNLOOKED = FILE_TOOLS | {"web_search"}
+
 
 @dataclass(frozen=True)
 class Pending:
@@ -230,11 +237,13 @@ class Decision:
     #: The rule that decided, as written in the settings.
     rule: str | None = None
     #: Which step decided: ``floor``, ``rule``, ``guard``, ``plan``, ``hook``,
-    #: ``session``, ``mode``.
+    #: ``session``, ``mode``, ``check``.
     by: str = "mode"
     #: What the model is told when the call is refused, when the usual
     #: wording would not say enough.
     say: str = ""
+    #: What the check on automatic mode said about the call, for the record.
+    look: Mapping[str, Any] | None = None
 
 
 @dataclass
@@ -705,6 +714,9 @@ class PermissionGate:
         #: settings say that each call is asked for.
         self.lasting = True
         self.lasting_edits = True
+        #: The second look at what automatic mode runs unasked, when the
+        #: session has one.
+        self.reviewer: autocheck.Reviewer | None = None
 
     # ----------------------------------------------------------- records --
 
@@ -1178,7 +1190,7 @@ class PermissionGate:
         if call.kind == KIND_READ:
             return Decision("allow", "reads run")
         if self.mode == "auto":
-            return Decision("allow", "auto mode")
+            return Decision("allow", AUTO_MODE)
         if self.mode == BYPASS:
             return Decision("allow", "the bypass-permissions mode")
         if call.kind == KIND_WRITE:
@@ -1318,9 +1330,20 @@ class PermissionGate:
             record.refused, record.label = True, "Not run"
             return STOPPED_REFUSAL
         decision = self.decide(call)
+        held = False
         if decision.outcome == "allow":
-            record.decision = decision.reason
-            return await self._admit(call, "allow", perform, decision)
+            look = await self._looked(call, decision)
+            if look is not None and self.halted and not background:
+                record.refused, record.label = True, "Not run"
+                return STOPPED_REFUSAL  # stopped while the call was looked at
+            if look is not None:
+                decision = replace(decision, look=look.record())
+            if look is None or not look.held:
+                record.decision = decision.reason
+                return await self._admit(call, "allow", perform, decision)
+            # The check takes the mode's yes back to a question for the person.
+            held = True
+            decision = Decision("ask", look.reason(), by="check", look=look.record())
         if decision.outcome == "deny":
             record.refused, record.label = True, _REFUSED_AS.get(decision.by, "Denied")
             return await self._refuse(call, decision)
@@ -1335,7 +1358,11 @@ class PermissionGate:
             if self.halted and not background:
                 record.refused, record.label = True, "Not run"
                 return STOPPED_REFUSAL
-            decision = self.decide(call)
+            again = self.decide(call)
+            if not (held and again.outcome == "allow" and again.reason == AUTO_MODE):
+                # Anything but the mode's same yes is newer than the look: a
+                # rule the person added with their last answer, another mode.
+                decision = again
             if decision.outcome == "allow":
                 record.decision = decision.reason
                 outcome = "allow"
@@ -1364,6 +1391,13 @@ class PermissionGate:
         if approved_by is None:
             return await self._admit(call, outcome, perform, decision)
         return await self._admit(call, outcome, perform, decision, approved_by=approved_by)
+
+    async def _looked(self, call: Pending, decision: Decision) -> autocheck.Look | None:
+        """The second look at a call that only automatic mode lets run, when one is taken."""
+        reviewer = self.reviewer
+        if reviewer is None or decision.reason != AUTO_MODE or call.tool in UNLOOKED:
+            return None
+        return await reviewer.look(call.tool, call.arguments, call.kind, self.cwd)
 
     async def _answered(
         self,
@@ -1548,6 +1582,8 @@ class PermissionGate:
         context: dict[str, Any] = {"mode": self.mode, "decided_by": decision.by}
         if decision.rule:
             context["rule"] = decision.rule
+        if decision.look:
+            context["check"] = dict(decision.look)
         return context
 
     async def _admit(
@@ -1656,6 +1692,14 @@ class _Follower(PermissionGate):
     @mode.setter
     def mode(self, value: str) -> None:
         """The mode is the session's: it is changed there."""
+
+    @property
+    def reviewer(self) -> autocheck.Reviewer | None:
+        return self._leader.reviewer
+
+    @reviewer.setter
+    def reviewer(self, value: autocheck.Reviewer | None) -> None:
+        """The check is the session's: it is set on its own gate."""
 
     @property
     def halted(self) -> bool:

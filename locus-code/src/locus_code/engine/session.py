@@ -46,6 +46,7 @@ from locus.tools.structured_output import StructuredOutputTool
 from locus_code import __version__
 from locus_code.engine import advisor as advisor_mod
 from locus_code.engine import (
+    autocheck,
     background,
     codemode,
     confine,
@@ -557,6 +558,8 @@ class Session:
         #: The goal the session works toward (``/goal``), and the model that checks it.
         self.goal: goal_mod.Goal | None = goal_mod.Goal(meta.goal) if meta.goal else None
         self._judge: goal_mod.Judge | None = None
+        #: The second look at what automatic mode runs without asking.
+        self.reviewer: autocheck.Reviewer | None = None
         self.skills: list[Any] = []
         #: The skill files as they were when the skills were last read.
         self._skills_seen: tuple[tuple[str, int], ...] = ()
@@ -828,6 +831,18 @@ class Session:
         self.backend.box = self.shellbox
         self.gate.box = self.shellbox
 
+    def _review(self) -> None:
+        """The second look at what automatic mode runs, as the settings and the model are now."""
+        if self.reviewer is None:
+            self.reviewer = autocheck.Reviewer(
+                self.settings, self.meta.model, tell=self._tell, spent=self.count_usage
+            )
+        else:
+            self.reviewer.configure(self.settings, self.meta.model)
+        self.gate.reviewer = self.reviewer
+        if self.meta.mode == "auto":
+            self.reviewer.warm()
+
     def _build(self) -> None:
         """Build the workspace, the gate, the tools and the agent."""
         settings = self.settings
@@ -866,6 +881,7 @@ class Session:
         self.gate.lasting = not settings.managed_rules_only
         self.gate.lasting_edits = "accept-edits" not in settings.disabled_modes
         self._box()
+        self._review()
 
         names = (*_edit_tools(details.edit_format), "fetch_tool_result")
         self._harness_names = names
@@ -1260,6 +1276,7 @@ class Session:
             "sandbox": self._sandbox_line(),
             "administrator": settings_mod.managed_summary(self.settings),
             "effort": self.effort_shown(),
+            "autoCheck": self.reviewer.status() if self.reviewer is not None else None,
             "contextUsed": self.context_used,
             "contextSize": self.context_size,
             "vision": self.sees_pictures,
@@ -1367,6 +1384,8 @@ class Session:
         self.gate.mode = mode
         self.store.save_meta(self.meta)
         await self.host.mode(mode)
+        if mode == "auto" and self.reviewer is not None:
+            self.reviewer.warm()  # its model is chosen before the first call needs it
         if mode == BYPASS:
             await self.host.notice("warning", "Bypass permissions is on", BYPASS_WARNING)
 
@@ -1607,6 +1626,7 @@ class Session:
         for message in kept:
             # In the transcript where the agent read it, not at the end of the turn.
             self.store.append("user", text=message, typed=True)
+            self._heard(message)
         return kept
 
     def ask_later(self, call_id: str, questions: list[Question]) -> str:
@@ -1926,6 +1946,7 @@ class Session:
             # The person typed it: their client has shown it already.
             said = typed if typed is not None else text
             self.store.append("user", text=said, turn=turn.number)
+            self._heard(said)
             label = said
             if woke is not None:
                 await self._tell("info", f"{woke.title} started", woke.detail)
@@ -1964,6 +1985,11 @@ class Session:
         except (OSError, ValueError, RecursionError):
             return []
         return items if isinstance(items, list) else []
+
+    def _heard(self, said: str) -> None:
+        """The person typed ``said``: the check on automatic mode reads it with each call."""
+        if self.reviewer is not None:
+            self.reviewer.hear(said)
 
     async def _tell(self, severity: str, title: str, detail: str = "") -> None:
         """Say something to the person, and keep it in the record."""
@@ -4172,6 +4198,8 @@ class Session:
         self._mcp_clients = []
         if self.browser is not None:
             await self.browser.close()
+        if self.reviewer is not None:
+            await self.reviewer.close()
         self.shellbox.close()
         with contextlib.suppress(Exception):
             self.backend._stop()

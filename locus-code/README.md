@@ -32,6 +32,8 @@ Status: pre-release, version 0.1.0.
   Claude models and on OpenAI's reasoning models.
 - Shows what a command prints while it runs, and reads a message you send
   while it works at its next step, without waiting for the turn to end.
+- Looks twice in automatic mode: a small model reads each command before it
+  runs, and a push, a deploy or a delete you did not ask for is put to you.
 - Follows the settings the administrator of a machine enforces: rules nobody
   loosens, modes turned off, the models that may be used.
 - Runs the agent's shell commands in a sandbox when you turn it on: they
@@ -684,7 +686,7 @@ The look costs one model call each time, counted in the session's cost.
 | `default` (Ask before changes) | run | ask | ask, except read-only commands |
 | `accept-edits` | run | run | ask, except read-only commands |
 | `plan` | run | refused | read-only commands only |
-| `auto` | run | run | run |
+| `auto` | run | run | run, after [a second look](#the-check-on-automatic-mode) |
 
 Shift+Tab cycles the modes. A command the engine classes as never safe to run
 unattended is refused in every mode.
@@ -694,6 +696,82 @@ A read-only command is one that only reads or prints: `ls`, `cat`, `grep`,
 lines made of those with `;`, `&&` or a pipe. A line that writes a file,
 reaches the network or starts a program the engine cannot read through is
 asked for.
+
+### The check on automatic mode
+
+`auto` mode asks nothing, so a second look stands in for the person. A small
+model reads each call the mode would run unasked, and holds the ones a person
+would want to see first.
+
+| A call that | What happens |
+|---|---|
+| builds, tests, installs, formats, commits or reads the web | runs, with no question |
+| pushes, publishes, deploys, deletes outside the project, changes the machine or reaches another host | is asked for, with the reason, unless you asked for it yourself |
+| gets around a safeguard, or reads or sends credentials | is asked for |
+
+- **What you typed counts.** After "commit and push", the push runs. After
+  "fix the test", it is asked for. Text inside a command is the agent's, not
+  yours: a comment that says you approved is cut out before the model reads
+  the line.
+- **What is looked at.** Commands, URL fetches, browser actions, MCP tools
+  and anything else the mode alone lets through.
+- **What is not.** Reads, file changes, web search, read-only commands,
+  commands inside the sandbox, and calls a rule or a "don't ask again" answer
+  already allows.
+- **A line with several steps** is read step by step and as a whole, and is
+  held when both readings say a step was not asked for.
+- **With nobody to ask**, as in a run with `-p`, a held call is refused and
+  the agent is told why.
+
+The model that looks belongs to the provider the session is signed in to, so
+what you typed and the call go where the conversation already goes, and
+nowhere else.
+
+| Signed in to | The model that looks |
+|---|---|
+| Oracle Cloud Infrastructure Generative AI | `meta.llama-3.3-70b-instruct`, then `openai.gpt-4.1-mini` |
+| Anthropic | `claude-haiku-5-5` |
+| OpenAI | `gpt-4.1-mini` |
+| OpenRouter | `openai/gpt-4.1-mini` |
+| an endpoint of your own, or another provider | the model the session is on |
+
+The model is chosen when a session enters `auto` mode: the first in the row
+that answers a practice question. When none answers, the check is off and the
+session says so. The Auto-mode check row of `/status` shows which model looks,
+how many calls it looked at and how many it held.
+
+```json
+{
+  "autoMode": {
+    "model": "oci:meta.llama-3.3-70b-instruct",
+    "rules": [
+      "pushing to my own feature branches is fine",
+      "ask before anything touches the staging database"
+    ]
+  }
+}
+```
+
+| Setting | Effect |
+|---|---|
+| `"autoMode": false` | no check: `auto` runs every call unasked |
+| `"autoMode": {"model": "<provider:model>"}` | the model that looks |
+| `"autoMode": {"rules": ["..."]}` | what you want let through or held, in your own words; up to 20 |
+| `"autoMode": {"holdAt": 0.5}` | how much doubt holds a call, from 0.05 to 0.95; a lower number holds more |
+| `"autoMode": {"timeout": 3}` | seconds to wait for the model, from 0.5 to 15 |
+
+- A call that runs costs one short model call. A call the check would hold
+  costs a few more, and the tokens are counted in the session's cost.
+- A command the check lets through by itself is not looked at again in the
+  session. One that ran because you asked for it is looked at each time:
+  asking for a push once is not asking for every push that follows.
+- A look that gets no answer in time gives no opinion, and the call runs as
+  the mode says. Once a look has found a reason to hold a call, a failure
+  after that leaves it held.
+- After two failures in a row the check rests for five minutes and says so
+  once.
+- The check is a second look, not a wall: `deny` rules, the sandbox and the
+  administrator's settings hold whatever it answers.
 
 ### Bypass permissions
 
@@ -796,8 +874,8 @@ A project's own settings are only partly in force until the folder is trusted.
 
 - Always in force: the project's `deny` and `ask` rules.
 - Held back until `/trust`: its `allow` rules, default mode, model, provider
-  settings, hooks, MCP servers, environment variables, `sandbox` settings
-  and saved workflows.
+  settings, hooks, MCP servers, environment variables, `sandbox` settings,
+  `autoMode` settings and saved workflows.
 
 The interface says what is held back when a session starts.
 
@@ -835,8 +913,9 @@ It takes the settings of any other file, and three that only it can set:
 
 - A setting it names is read from it alone: with `"sandbox": true` there, a
   person's `"excluded"` list is not used, and `/sandbox off` is refused. This
-  holds for `model`, `defaultMode`, `sandbox`, `memory`, `browser`,
-  `webSearch`, `media`, `reasoning` and the other single settings.
+  holds for `model`, `defaultMode`, `sandbox`, `autoMode`, `memory`,
+  `browser`, `webSearch`, `media`, `reasoning` and the other single
+  settings.
 - Its rules, hooks, MCP servers and environment variables are added to
   everybody's. A `deny` or `ask` rule holds whoever wrote it, and its value
   of an environment variable wins.
@@ -855,6 +934,9 @@ three settings above in any other file is reported and not used.
 
 Every permission decision is appended to the session's `audit.jsonl`, each
 record chained to the one before it. `/audit` verifies the chain.
+
+A call the check on automatic mode looked at carries the look in its
+record: the model, its answer, how sure it was and how long it took.
 
 ## Pictures
 
@@ -1242,6 +1324,9 @@ terminal ── client (TypeScript) ── ACP over stdio ── engine (Python)
   agent is given on any provider.
 - A message sent while the agent works is read between tool calls, not while
   the model is writing.
+- The check on automatic mode is a model's reading. It is surest on a
+  single command, and less sure on a line that chains several: such a line
+  can be held although you asked for it, or run with a step you did not.
 - A loop or a scheduled prompt runs only while its session is open: nothing
   runs in the background after Locus Code is closed.
 - `run_code` needs the macOS sandbox, or bubblewrap on Linux. Elsewhere it

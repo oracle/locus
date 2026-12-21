@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { Controller } from "../src/app/controller";
+import { statusRows } from "../src/app/report";
 import { editorFromText, insertImage, insertText, EMPTY_EDITOR } from "../src/input/buffer";
 import { memoryHistory } from "../src/input/history";
 import { lineText, lineWidth, type Line } from "../src/render/text";
@@ -1432,5 +1433,28 @@ describe("a passing hint with a dialog open", () => {
       ).lines.map(lineText);
       expect(after[after.length - 1]).toBe(`  ${keys}`);
     }
+  });
+});
+
+describe("the status report", () => {
+  const checked = (modeId: string): string[][] =>
+    statusRows(
+      run(
+        baseState(),
+        { type: "status", status: { autoCheck: "on, small-model · 3 looked at, 1 held" } },
+        { type: "mode_changed", modeId },
+      ),
+      null,
+    ).map((row) => [...row]);
+
+  it("says who takes the second look, in automatic mode", () => {
+    expect(checked("auto")).toContainEqual([
+      "Auto-mode check",
+      "on, small-model · 3 looked at, 1 held",
+    ]);
+  });
+
+  it("leaves the check out of every other mode, where it has nothing to look at", () => {
+    expect(checked("default").map((row) => row[0])).not.toContain("Auto-mode check");
   });
 });

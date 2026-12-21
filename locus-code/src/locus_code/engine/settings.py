@@ -144,6 +144,14 @@ class Settings:
     #: is how hard the model thinks, ``{"carry": false}`` does not send a
     #: step's reasoning back with the next step of the same task.
     reasoning: dict[str, Any] = field(default_factory=dict)
+    #: The second look at what automatic mode runs without asking: ``false``
+    #: turns it off; ``{"model": "provider:model"}`` names the model that
+    #: looks (default: a small one of the provider the session is signed in
+    #: to), ``{"holdAt": 0.5}`` how unsure it may be before the call is put to
+    #: the person, ``{"rules": ["never push to main"]}`` what the person wants
+    #: held or let through, in their own words, ``{"timeout": 3}`` how long
+    #: one look may take, in seconds. Read by :mod:`locus_code.engine.autocheck`.
+    auto_mode: dict[str, Any] = field(default_factory=dict)
     #: The files that were read, in order, and what was wrong with any of them.
     sources: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
@@ -292,6 +300,7 @@ def _merge(into: Settings, data: dict[str, Any], source: str) -> None:
         ("programs", into.programs),
         ("reasoning", into.reasoning),
         ("media", into.media),
+        ("autoMode", into.auto_mode),
     ):
         value = data.get(key)
         if isinstance(value, dict):
@@ -345,6 +354,7 @@ _WITHHELD_LABELS = {
     "goal": "goal settings",
     "programs": "settings for programs that call tools",
     "reasoning": "reasoning settings",
+    "autoMode": "settings for the check on automatic mode",
     "media": "settings for making pictures, speech and video",
     "sandbox": "sandbox settings",
     "prices": "model prices",
@@ -443,6 +453,7 @@ _FIXED = {
     "goal": "goal",
     "programs": "programs",
     "reasoning": "reasoning",
+    "autoMode": "auto_mode",
     "media": "media",
     "sandbox": "sandbox",
 }

@@ -22,7 +22,11 @@ MODES: tuple[tuple[str, str, str], ...] = (
     ("default", "Ask before changes", "Reads run. Edits and commands ask first."),
     ("accept-edits", "Accept edits", "Reads and file edits run. Commands ask first."),
     ("plan", "Plan", "Research only. Nothing is changed until the plan is approved."),
-    ("auto", "Auto", "Everything runs except what a deny rule or the safety floor refuses."),
+    (
+        "auto",
+        "Auto",
+        "Everything runs, unless a deny rule, the safety floor or the check on this mode holds it.",
+    ),
 )
 
 MODE_IDS: frozenset[str] = frozenset(m[0] for m in MODES)
