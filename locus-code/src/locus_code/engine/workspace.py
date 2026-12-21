@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import os
+import signal
 import subprocess
 import threading
 import time
@@ -57,6 +58,21 @@ class Call:
 #: The call a command is started for. Unset means nobody said anything about
 #: it, and such a command runs inside the sandbox when there is one.
 CALL: ContextVar[Call | None] = ContextVar("locus_code_shell_call", default=None)
+
+
+#: How long what a stopped command had started gets to end quietly. The SDK
+#: gives a killed process group the same time before it is killed outright.
+STOP_GRACE_SECONDS = 2.0
+
+
+def _group_alive(group: int) -> bool:
+    """Whether a process of this group can still be signalled."""
+    try:
+        os.killpg(group, 0)
+    except OSError:
+        # No such group, or (macOS) a group of finished processes only.
+        return False
+    return True
 
 
 class Workspace(LocalBackend):
@@ -206,10 +222,49 @@ class Workspace(LocalBackend):
             self._foreground.clear()
         stopped = 0
         for handle in handles:
-            with contextlib.suppress(JobError):
+            halted = self._halt_shell(handle)
+            try:
                 self.kill_background(handle)
-                stopped += 1
+            except JobError:
+                # Gone already. When its shell was killed a moment ago, the
+                # call that waited on it has collected it meanwhile.
+                if not halted:
+                    continue
+            except OSError:
+                # macOS refuses the last signal to a group in which only
+                # finished processes are left. The command is stopped all the
+                # same, and a stop must not fail.
+                pass
+            stopped += 1
         return stopped
+
+    def _halt_shell(self, handle: str) -> bool:
+        """Kill the shell of a running command outright, then end what it started.
+
+        A stop signals the whole process group of the command. On macOS the
+        shell sometimes outlives that signal for a moment, sees its step end
+        and starts the next one: of ``make test; git push``, the push. A shell
+        that was killed starts nothing. What it had started is asked to end,
+        gets the time to do so quietly that it had before, and is killed after
+        that. True when a shell was running and was killed.
+        """
+        shell = getattr(self, "_shells", {}).get(handle)
+        proc = getattr(shell, "proc", None)
+        if proc is None or proc.poll() is not None:
+            return False
+        group = proc.pid
+        with contextlib.suppress(OSError):
+            os.kill(group, signal.SIGKILL)
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            proc.wait(timeout=STOP_GRACE_SECONDS)
+        with contextlib.suppress(OSError):
+            os.killpg(group, signal.SIGTERM)
+        deadline = time.monotonic() + STOP_GRACE_SECONDS
+        while time.monotonic() < deadline and _group_alive(group):
+            time.sleep(0.01)
+        with contextlib.suppress(OSError):
+            os.killpg(group, signal.SIGKILL)
+        return True
 
     def resume(self) -> None:
         """Let commands start again: a new turn, or the person's own command."""
