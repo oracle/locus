@@ -68,9 +68,14 @@ target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "C4", "RUF"]
+select = ["E", "F", "I", "UP", "B", "SIM", "C4", "RUF", "C901"]
 # A change summary reads "+3 −1" with a true minus sign, on purpose.
 allowed-confusables = ["−", "❯"]
+
+[tool.ruff.lint.mccabe]
+# The limit the client keeps (client/eslint.config.js). File and function length are
+# checked by tests/test_limits.py: ruff has no rule for them.
+max-complexity = 25
 
 [tool.mypy]
 python_version = "3.11"

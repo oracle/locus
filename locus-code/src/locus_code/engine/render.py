@@ -179,7 +179,9 @@ def patch_paths(patch: str) -> list[str]:
     return paths
 
 
-def _subject(tool: str, args: Mapping[str, Any]) -> str:
+# A switch on the tool's name, one flat branch for each: its length is not complexity.
+# (The client's limit counts a switch once, for the same reason.)
+def _subject(tool: str, args: Mapping[str, Any]) -> str:  # noqa: C901
     """What the call is about, for the title's parentheses."""
     if tool == "bash":
         # What the agent says the command does, when it says so: a person
@@ -387,7 +389,8 @@ def looks_like_failure(tool: str, result: str) -> bool:
     )
 
 
-def summarize(
+# A switch on the tool's name, like _subject.
+def summarize(  # noqa: C901
     tool: str, args: Mapping[str, Any], result: str, diffs: list[Diff], duration_ms: float | None
 ) -> str:
     """One line describing how the call went."""
