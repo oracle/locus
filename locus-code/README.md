@@ -349,6 +349,25 @@ The engine keeps the same sizes. `tests/test_limits.py` fails when a file has
 more than 500 lines of code or a function more than 100, and ruff checks a
 complexity of 25 (`pyproject.toml`).
 
+### Cutting a release
+
+A release of Locus Code is a GitHub release whose tag is
+`locus-code-v<version>`, cut from `main`:
+
+1. Set the version in `pyproject.toml`, `src/locus_code/__init__.py`, the two
+   `package.json` files and `install.sh`. `python scripts/release.py` stops
+   when they disagree.
+2. Merge that, then publish the release:
+   `gh release create locus-code-v<version> --target main --latest=false`.
+   `--latest=false` keeps the repository's latest release the SDK's own.
+3. Publishing starts the `Locus Code release` workflow. It builds the
+   download on each kind of machine, tries it there, and attaches the
+   downloads, the wheel, the npm package and the installer with their
+   `SHA256SUMS`. The one-line installer fetches from that release.
+
+`python scripts/release.py --standalone --check` builds and tries the same
+on the machine it runs on.
+
 ## License
 
 Copyright (c) 2026 Oracle and/or its affiliates.
