@@ -52,9 +52,9 @@ function officialName(room: number): Line[] {
   return [`${first} –`, second].flatMap((part) => wrapText(part, room, S.dim));
 }
 
-/** The mark at the left and the text beside it, centred against its rows. */
-function besideMark(text: Line[]): Line[] {
-  const mark = markLines();
+/** The mark at the left, at `frame` of its turn, and the text beside it, centred against its rows. */
+function besideMark(text: Line[], frame = 0): Line[] {
+  const mark = markLines(frame);
   const first = Math.max(0, Math.floor((mark.length - text.length) / 2));
   const noMark: Line = [{ text: " ".repeat(MARK_WIDTH) }];
   return Array.from({ length: Math.max(mark.length, text.length) }, (_, index): Line => [
@@ -100,27 +100,50 @@ function extras(state: AppState, ctx: RenderContext, room: number): Line[] {
   return [...section("Tips for getting started", advice), ...section("Recent sessions", recent)];
 }
 
-export function renderBanner(state: AppState, ctx: RenderContext): Line[] {
-  const boxWidth = Math.max(30, Math.min(ctx.width, 68));
-  const inner = boxWidth - 4;
-  const withMark = ctx.mark === true;
-  // Beside the mark the text has less room than under the name.
-  const room = Math.max(4, inner - (withMark ? MARK_WIDTH + MARK_GAP : 2));
+function boxWidthOf(ctx: RenderContext): number {
+  return Math.max(30, Math.min(ctx.width, 68));
+}
+
+/** The name, the official name and the facts of the session; `known` is false before it opens. */
+function headText(state: AppState, ctx: RenderContext, room: number, known: boolean): Line[] {
   const name: Line = [
     { text: "Locus Code", style: S.accentBold },
     { text: `  v${state.clientVersion}`, style: S.dim },
   ];
   const facts: [string, string][] = [
-    ["model", modelFact(state, room - KEY_WIDTH)],
-    ["mode", modeName(state)],
+    ["model", known ? modelFact(state, room - KEY_WIDTH) : currentModel(state)],
+    ["mode", known ? modeName(state) : ""],
     ["cwd", tildify(state.cwd, ctx.home)],
   ];
   const label = ([key, value]: [string, string]): Line => [
     { text: key.padEnd(KEY_WIDTH), style: S.dim },
     { text: truncateStart(value || "…", Math.max(4, room - KEY_WIDTH)), style: S.dim },
   ];
-  const text: Line[] = [name, ...officialName(room), BLANK, ...facts.map(label)];
+  return [name, ...officialName(room), BLANK, ...facts.map(label)];
+}
+
+export function renderBanner(state: AppState, ctx: RenderContext): Line[] {
+  const boxWidth = boxWidthOf(ctx);
+  const inner = boxWidth - 4;
+  const withMark = ctx.mark === true;
+  // Beside the mark the text has less room than under the name.
+  const room = Math.max(4, inner - (withMark ? MARK_WIDTH + MARK_GAP : 2));
+  const text = headText(state, ctx, room, true);
   const head = withMark ? besideMark(text) : underBullet(text);
   const footer = indentLines(wrapText(BANNER_HINT, Math.max(10, ctx.width - 2), S.dim), 2);
   return [...boxLines([...head, ...extras(state, ctx, inner)], boxWidth, S.accent), ...footer];
+}
+
+/**
+ * The banner while the engine starts: the same box, with the mark turning and
+ * the facts still to come. It stands where the banner is printed once the
+ * session is open, so the mark comes to rest in place. Nothing where the
+ * terminal draws no mark: there the working line says that it starts.
+ */
+export function renderOpening(state: AppState, ctx: RenderContext): Line[] {
+  if (ctx.mark !== true) return [];
+  const boxWidth = boxWidthOf(ctx);
+  const room = Math.max(4, boxWidth - 4 - MARK_WIDTH - MARK_GAP);
+  const head = besideMark(headText(state, ctx, room, false), Math.max(0, ctx.frame));
+  return boxLines(head, boxWidth, S.accent);
 }

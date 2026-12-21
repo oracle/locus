@@ -5,6 +5,9 @@ produced. Part of the [Locus Code](../README.md) documentation.
 
 ## In the interface
 
+While the engine starts, the banner's box is already there and the Locus mark
+in it turns. It comes to rest when the session opens, so it adds no wait.
+
 A session opens with a banner:
 
 - the name and version, and under it the official name of the SDK that Locus

@@ -14,6 +14,7 @@ import { BLANK, type Line, lineWidth, sanitize, truncate, truncateLine } from ".
 import { S } from "../render/theme";
 import { type Block, pinnedPlan } from "../state/selectors";
 import type { AppState } from "../state/types";
+import { renderOpening } from "./banner";
 import { MENU_ROWS, composerView, menuView } from "./composerView";
 import { planLines, renderBlock } from "./items";
 import { permissionView } from "./permissionView";
@@ -153,6 +154,16 @@ function liveRows(
 }
 
 /**
+ * The banner with its mark turning, while the engine starts and there is no
+ * session to print the banner of. Left out where it would not fit whole.
+ */
+function openingRows(app: AppState, ctx: FrameContext, available: number): Line[] {
+  if (app.phase !== "starting" || app.items.some((item) => item.type === "banner")) return [];
+  const opening = renderOpening(app, ctx);
+  return opening.length <= available ? opening : [];
+}
+
+/**
  * Renders everything below the printed transcript, in fewer rows than the
  * window has: a frame as tall as the window makes the terminal scroll on
  * every redraw. Whatever has the keyboard is fitted first; the task list, the
@@ -181,7 +192,10 @@ export function renderLive(
   const { widget, trailer } = focusedWidget(app, ui, ctx, menu, menuRows, room);
   if (dialog) showHint(widget, ui, ctx);
   const bottom: Line[] = [...middle, ...(gap ? [BLANK] : []), ...widget.lines, ...trailer];
-  const top = liveRows(live, app, ctx, limit - bottom.length, dialog);
+  const top = [
+    ...openingRows(app, ctx, limit - bottom.length),
+    ...liveRows(live, app, ctx, limit - bottom.length, dialog),
+  ];
 
   let lines = [...top, ...bottom].map((ln) =>
     lineWidth(ln) > width ? truncateLine(ln, width) : ln,
