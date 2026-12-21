@@ -521,6 +521,166 @@ html {
   display: none;
 }
 
+/* A terminal recording: a window frame around a video (figure.locus-term).
+   Dark in both schemes, as the terminal it shows is; the colours are the
+   recording's own, so the frame and the picture meet without a seam.
+   docs/javascripts/term-player.js adds the Pause / Play button. */
+.md-typeset figure.locus-term {
+  display: block;
+  width: 100%;
+  max-width: 46rem;
+  margin: 1.2rem 0;
+  border: 1px solid #2A2E39;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #111318;
+  box-shadow: 0 18px 50px -16px rgba(17, 19, 24, 0.45);
+  text-align: left;
+}
+.md-typeset .locus-term__bar {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.7rem;
+  background: #1B1E26;
+  border-bottom: 1px solid #2A2E39;
+}
+.md-typeset .locus-term__bar > span {
+  width: 0.58rem;
+  height: 0.58rem;
+  border-radius: 50%;
+  background: #3A3F4B;
+}
+.md-typeset .locus-term__bar > b {
+  margin-left: 0.45rem;
+  font-family: var(--locus-mono);
+  font-size: 0.64rem;
+  font-weight: 500;
+  color: #B4B4BC;
+}
+.md-typeset .locus-term__toggle {
+  margin-left: auto;
+  padding: 0.1rem 0.6rem;
+  border: 1px solid #3A3F4B;
+  border-radius: 999px;
+  background: transparent;
+  color: #D4D4DB;
+  font-family: var(--locus-sans);
+  font-size: 0.62rem;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.md-typeset .locus-term__toggle:hover,
+.md-typeset .locus-term__toggle:focus-visible {
+  border-color: #E2715F;
+  color: #FFFFFF;
+}
+.md-typeset .locus-term__toggle:focus-visible {
+  outline: 2px solid #E2715F;
+  outline-offset: 2px;
+}
+.md-typeset .locus-term__screen {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #111318;
+}
+.md-typeset figure.locus-term figcaption {
+  max-width: none;
+  margin: 0;
+  padding: 0.5rem 0.8rem 0.6rem;
+  border-top: 1px solid #2A2E39;
+  background: #1B1E26;
+  color: #B4B4BC;
+  font-size: 0.68rem;
+  font-style: normal;
+  line-height: 1.5;
+  text-align: left;
+}
+
+/* Home page: the recording beside the hero copy, the steps it shows under
+   it, and one band under both columns with the two install lines. */
+.md-typeset .locus-hero__demo {
+  min-width: 0;
+}
+.md-typeset .locus-hero__demo figure.locus-term {
+  max-width: none;
+  margin: 0.3rem 0 0.9rem;
+}
+.md-typeset .locus-hero__demo ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.md-typeset .locus-hero__demo ol > li {
+  position: relative;
+  margin: 0 0 0.45rem;
+  padding-left: 1.7rem;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--locus-mute);
+  counter-increment: step;
+}
+.md-typeset .locus-hero__demo ol > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0.08rem;
+  width: 1.15rem;
+  height: 1.15rem;
+  border: 1px solid var(--tl-red);
+  border-radius: 50%;
+  color: var(--tl-red);
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1.1rem;
+  text-align: center;
+}
+.md-typeset .locus-hero__demo ol > li strong {
+  color: var(--locus-ink);
+}
+.md-typeset .locus-install {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+  gap: 0.6rem 1.2rem;
+  min-width: 0;
+  padding-left: 1.75rem;
+}
+.md-typeset .locus-install > div {
+  min-width: 0;
+}
+.md-typeset .locus-hero .locus-install p {
+  margin: 0 0 0.25rem;
+  font-family: var(--locus-sans);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--locus-mute);
+}
+.md-typeset .locus-install .highlight {
+  border-left: 0;
+  border-radius: 6px;
+  margin: 0;
+}
+.md-typeset .locus-hero .locus-install pre {
+  background: var(--tl-bg-soft);
+  border: 0;
+  border-radius: 6px;
+  padding: 0.5rem 2.6rem 0.5rem 0.9rem;
+  margin: 0;
+  font-size: 0.72rem;
+}
+@media (max-width: 76em) {
+  .md-typeset .locus-install {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: 0;
+  }
+}
+
 /* Feature card grid — tighter, icon-first cards for the six-things section. */
 .md-typeset .locus-feature-cards {
   margin-bottom: 2.4rem;

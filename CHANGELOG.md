@@ -16,6 +16,18 @@ policy.
   subcommands (`locus run`, `locus serve`, `locus eval`, ...) is the SDK's, as
   before. Every other line (no argument, an option, a prompt) starts Locus
   Code. Without Locus Code installed, nothing changes.
+- **Locus Code has a section of its own on the documentation site.** A new
+  tab, Locus Code, holds its documentation: installing it with one command,
+  a first session, building agents on the SDK, and the guides that were in
+  `locus-code/docs/` (models, working with the agent, tools, the interface,
+  permissions, settings, automation, the protocol). The home page opens with
+  Locus Code and a recording of a session, and the README files carry the
+  install line.
+
+### Changed
+
+- **The Locus Code installer shows a folder under your home as `~`.** It
+  prints `Installed: ~/.local/bin/locus`, not the full path.
 
 ## [6.11.1] - 2026-12-18
 

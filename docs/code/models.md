@@ -1,7 +1,11 @@
+---
+description: "Locus Code signs in to OCI Generative AI, a hosted provider or an endpoint of your own: choosing a model, how hard it thinks, and what a session costs."
+---
+
 # Signing in, models and cost
 
 Connecting a model provider, choosing a model and how hard it thinks, and what
-a session costs. Part of the [Locus Code](../README.md) documentation.
+a session costs.
 
 ## Sign in
 

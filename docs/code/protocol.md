@@ -1,3 +1,7 @@
+---
+description: "The Agent Client Protocol as Locus Code speaks it: what the TypeScript client and the Python engine say to each other, for an editor or another client."
+---
+
 # The wire between the client and the engine
 
 Locus Code is two processes. The **engine** is Python: the agent loop, the
@@ -123,12 +127,14 @@ asks, `allow` runs.
   blocks; the engine adds a label the text lacks.
 
 A picture is PNG, JPEG, GIF or WebP, at most 5 MB, and a message carries at
-most ten. The engine goes by the bytes, not by `mimeType`. A picture it
-cannot send is left out and reported in a warning notice, and the rest of the
-message runs. When the status object's `vision` is `false` the model cannot
-see pictures: none is sent, and a notice says so. A replayed session sends
-the labels in the user text and no picture data. A `resource_link` to a
-picture file is attached as a picture.
+most ten. The engine goes by the bytes, not by `mimeType`.
+
+- A picture it cannot send is left out and reported in a warning notice, and
+  the rest of the message runs.
+- When the status object's `vision` is `false` the model cannot see
+  pictures: none is sent, and a notice says so.
+- A replayed session sends the labels in the user text and no picture data.
+- A `resource_link` to a picture file is attached as a picture.
 
 A prompt whose text starts with `/<command>` runs the engine command of that
 name (see `available_commands_update`). `/compact [instructions]`,

@@ -1,7 +1,11 @@
+---
+description: "The Locus Code terminal interface: every key and slash command, saved sessions, a session in a git worktree of its own, and what a session produced."
+---
+
 # The interface and sessions
 
 The terminal interface, saved sessions and worktrees, and what a session
-produced. Part of the [Locus Code](../README.md) documentation.
+produced.
 
 ## In the interface
 

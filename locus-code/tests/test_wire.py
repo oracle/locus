@@ -4,7 +4,7 @@
 
 """The engine as a process, spoken to in raw protocol lines.
 
-These tests are the contract in ``docs/protocol.md``, checked against the real
+These tests are the contract in ``docs/code/protocol.md``, checked against the real
 ``python -m locus_code.engine`` over its standard input and output.
 """
 

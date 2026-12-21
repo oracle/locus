@@ -1,8 +1,11 @@
+---
+description: "The files a project checks in for Locus Code, where Locus Code keeps its own settings and sessions, and the environment variables it reads."
+---
+
 # Project files and settings
 
 The files a project checks in, where Locus Code keeps its own, and the
-environment variables it reads. Part of the [Locus Code](../README.md)
-documentation.
+environment variables it reads.
 
 ## Project files
 

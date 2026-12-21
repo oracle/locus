@@ -3,7 +3,7 @@
 // https://oss.oracle.com/licenses/upl/
 
 /**
- * A scripted ACP agent that follows docs/protocol.md, for tests and manual
+ * A scripted ACP agent that follows docs/code/protocol.md, for tests and manual
  * runs of the client. Behaviour is chosen by the first word of the prompt:
  *
  *   edit | write   permission with a diff preview, then a `diff` result

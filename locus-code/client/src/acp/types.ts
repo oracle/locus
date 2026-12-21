@@ -3,7 +3,7 @@
 // https://oss.oracle.com/licenses/upl/
 
 /**
- * Types of the Locus extensions to ACP (docs/protocol.md): the `_meta.locus`
+ * Types of the Locus extensions to ACP (docs/code/protocol.md): the `_meta.locus`
  * payloads and the `_locus/*` methods. Standard ACP types come from the SDK.
  * Everything received is treated as untrusted: these types describe the
  * contract, the accessors below read it defensively.

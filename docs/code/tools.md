@@ -1,7 +1,11 @@
+---
+description: "What the Locus Code agent can reach: code intelligence, a second opinion, tools on demand, its knowledge of Locus, the web, a browser, memory and media."
+---
+
 # What the agent can reach
 
 Code intelligence, a second opinion, tools on demand, the web, a browser,
-memory and media. Part of the [Locus Code](../README.md) documentation.
+memory and media.
 
 ## Code intelligence
 

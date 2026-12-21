@@ -91,6 +91,7 @@ extra_javascript:
 - javascripts/table-filter.js
 - javascripts/notebook-filter.js
 - javascripts/sidebar-filter.js
+- javascripts/term-player.js
 
 copyright: <span class="footer-brand"><span class="footer-brand__o" aria-hidden="true"></span><span class="footer-brand__text">Oracle Generative AI</span></span><br><span class="footer-copy">Copyright &copy; 2025–2026 <span class="oracle-mark" role="img" aria-label="Oracle"></span> and/or its affiliates &middot; <a href="/legal/">Legal</a> &middot; <a href="https://github.com/oracle/locus/discussions">Discussions</a> &middot; <a href="/release-notes/">Release notes</a></span>
 
@@ -190,6 +191,26 @@ plugins:
 nav:
 # Home (index.md) is reached via the header wordmark + logo (both link to "/"),
 # so we don't repeat it as a tab here.
+- Locus Code:
+  - code/index.md
+  # The groups, their names and their order are the ones the tab's landing
+  # page shows (docs/code/index.md); tests/docs/test_nav_organization.py
+  # keeps the two in step.
+  - Get started:
+    - Install: code/install.md
+    - Your first session: code/first-session.md
+    - Signing in, models and cost: code/models.md
+  - Work with it:
+    - Building agents on the SDK: code/building-agents.md
+    - Working with the agent: code/working.md
+    - What the agent can reach: code/tools.md
+    - The interface and sessions: code/interface.md
+  - Stay in control:
+    - Permissions: code/permissions.md
+    - Project files and settings: code/configuration.md
+  - Automate and extend:
+    - Scripts, scoring and editors: code/automation.md
+    - The protocol: code/protocol.md
 - Concepts:
   - concepts/index.md
   - Start here:

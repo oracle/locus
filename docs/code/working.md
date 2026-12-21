@@ -1,8 +1,11 @@
+---
+description: "Working with Locus Code: background work, subagents, programs that call tools, saved teams and workflows, loops, goals, the check of an answer, going back."
+---
+
 # Working with the agent
 
 Work that goes on in the background, programs and saved workflows, questions,
-loops, goals, the check of an answer and going back. Part of the [Locus Code](../README.md)
-documentation.
+loops, goals, the check of an answer and going back.
 
 ## Background work
 

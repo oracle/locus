@@ -7,7 +7,7 @@
 This is the adapter between the wire and :class:`~locus_code.engine.session.Session`:
 it turns protocol requests into session calls and what a session reports into
 ``session/update`` notifications. The contract it implements is
-``docs/protocol.md``. Nothing here decides anything about the agent's work.
+``docs/code/protocol.md``. Nothing here decides anything about the agent's work.
 """
 
 from locus_code.engine.acp_agent.agent import LocusCodeAgent
