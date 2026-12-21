@@ -238,6 +238,23 @@ async def _text(page: Any, selector: str, offset: int) -> str:
     return f"{await _where(page)}\n\n{part.strip() or '(no text)'}{more}"
 
 
+async def _links(page: Any, contains: str) -> str:
+    """The links on ``page`` whose words or address contain ``contains``, one to a line."""
+    wanted = (contains or "").lower()
+    seen: dict[str, str] = {}
+    for words, address in await page.evaluate(_LINKS_SCRIPT):
+        if not str(address).startswith(("http://", "https://")) or address in seen:
+            continue
+        if wanted and wanted not in f"{words} {address}".lower():
+            continue
+        seen[address] = words
+    lines = [f"- {words or '(no words)'} — {address}" for address, words in seen.items()]
+    head = f"{await _where(page)}\n{len(lines)} links"
+    if len(lines) > MAX_LINKS:
+        head += f", the first {MAX_LINKS} shown: narrow it with contains"
+    return "\n".join([head, *lines[:MAX_LINKS]])
+
+
 def make_tools(browser: Browser, gate: PermissionGate, sees: Callable[[], bool]) -> list[Tool]:
     """The browser tools, each behind the permission gate."""
     session = browser.session
@@ -286,23 +303,7 @@ def make_tools(browser: Browser, gate: PermissionGate, sees: Callable[[], bool])
         Args:
             contains: Only links whose words or address contain this, any case.
         """
-
-        async def work(page: Any) -> str:
-            wanted = (contains or "").lower()
-            seen: dict[str, str] = {}
-            for words, address in await page.evaluate(_LINKS_SCRIPT):
-                if not str(address).startswith(("http://", "https://")) or address in seen:
-                    continue
-                if wanted and wanted not in f"{words} {address}".lower():
-                    continue
-                seen[address] = words
-            lines = [f"- {words or '(no words)'} — {address}" for address, words in seen.items()]
-            head = f"{await _where(page)}\n{len(lines)} links"
-            if len(lines) > MAX_LINKS:
-                head += f", the first {MAX_LINKS} shown: narrow it with contains"
-            return "\n".join([head, *lines[:MAX_LINKS]])
-
-        return await on_page(work)
+        return await on_page(lambda page: _links(page, contains))
 
     async def browser_screenshot() -> str:
         """Take a picture of the open page as it looks now, to see what the text does not say."""

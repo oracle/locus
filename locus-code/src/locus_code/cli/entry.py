@@ -56,6 +56,147 @@ def _piped_input(*, wait: bool) -> str:
     return stream.read().strip()
 
 
+class _Refused(Exception):
+    """The command line cannot be run as given. Why has been printed."""
+
+
+def _folder(args: argparse.Namespace) -> Path:
+    """The folder the session works in, once a session can work there."""
+    try:
+        cwd = Path(args.cwd).expanduser().resolve() if args.cwd else Path.cwd()
+    except OSError:
+        print("locus-code: the current directory no longer exists", file=sys.stderr)
+        raise _Refused from None
+    if not cwd.is_dir():
+        print(f"locus-code: {cwd} is not a directory", file=sys.stderr)
+        raise _Refused
+    if not os.access(cwd, os.R_OK | os.X_OK):
+        print(f"locus-code: {cwd} cannot be read", file=sys.stderr)
+        raise _Refused
+    problem = home_problem()
+    if problem:
+        print(
+            f"locus-code: {problem}\n"
+            "  Sessions are kept there. Set LOCUS_CODE_HOME to a folder you can write to.",
+            file=sys.stderr,
+        )
+        raise _Refused
+    return cwd
+
+
+def _schema(args: argparse.Namespace) -> dict[str, Any] | None:
+    """The schema the answer of a run without the interface has to fit, when one was named."""
+    schema: dict[str, Any] | None = None
+    if args.json_schema is not None:
+        if not args.headless:
+            print(
+                "locus-code: --json-schema is for a run without the interface: add -p",
+                file=sys.stderr,
+            )
+            raise _Refused
+        from locus.tools.structured_output import SchemaError, load_schema
+
+        try:
+            schema = load_schema(args.json_schema)
+        except SchemaError as exc:
+            print(f"locus-code: --json-schema: {exc}", file=sys.stderr)
+            raise _Refused from None
+    return schema
+
+
+def _in_worktree(args: argparse.Namespace, cwd: Path) -> tuple[Path | None, Path]:
+    """The worktree made for this run, when one was asked for, and the folder to work in."""
+    worktree: Path | None = None
+    if args.worktree is not None:
+        from locus_code.engine import worktree as worktrees
+
+        try:
+            made = worktrees.create(cwd, None if args.worktree is True else str(args.worktree))
+        except worktrees.WorktreeError as exc:
+            print(f"locus-code: {exc}", file=sys.stderr)
+            raise _Refused from None
+        worktree = made.path
+        if not (args.headless and args.quiet):
+            how = "new, on" if made.created else "on"
+            where = f"{made.path} ({how} branch {made.branch})"
+            print(f"Worktree {made.name}: {where}", file=sys.stderr)
+            if made.note:
+                print(f"  Note: {made.note}.", file=sys.stderr)
+        # The same place in the project as where the person stands.
+        cwd = worktrees.place(cwd, made)
+    return worktree, cwd
+
+
+def _first_sign_in(args: argparse.Namespace, cwd: Path) -> None:
+    """On a first run, with nothing to start a session on, sign in before anything else."""
+    if not args.headless and not args.model and _nothing_connected(cwd):
+        # A first run: there is nothing to start a session on yet.
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            print(
+                "locus-code: no model is connected yet. Sign in with: locus-code login",
+                file=sys.stderr,
+            )
+            raise _Refused
+        print("No model is connected yet. Sign in to a provider to start.")
+        if _login([]) != 0:
+            raise _Refused
+
+
+def _headless(
+    args: argparse.Namespace,
+    cwd: Path,
+    prompt: str,
+    schema: dict[str, Any] | None,
+    worktree: Path | None,
+) -> int:
+    """One prompt, the answer printed, no interface."""
+    piped = _piped_input(wait=not prompt)
+    if piped:
+        # The request first, then what it is about: `git diff | locus-code -p "review"`.
+        prompt = f"{prompt}\n\n{piped}" if prompt else piped
+    if not prompt:
+        print(
+            "locus-code: -p needs a prompt, as an argument or on standard input",
+            file=sys.stderr,
+        )
+        return 2
+    from locus_code.engine.headless import run_headless
+
+    # What a library logs is not part of the answer. A retry or a refusal
+    # reaches the person as a notice from the session; the raw log line,
+    # which can carry provider details, is for whoever asks for it.
+    level = "DEBUG" if args.debug else os.environ.get("LOCUS_CODE_LOG", "ERROR").upper()
+    logging.basicConfig(
+        stream=sys.stderr,
+        level=getattr(logging, level, logging.ERROR),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    warnings.simplefilter("ignore")
+    code = asyncio.run(
+        run_headless(
+            prompt,
+            cwd=cwd,
+            model=args.model,
+            mode=args.mode,
+            effort=args.effort,
+            fmt=args.output_format,
+            resume=args.resume if isinstance(args.resume, str) else None,
+            continue_last=args.continue_last,
+            quiet=args.quiet,
+            schema=schema,
+        )
+    )
+    if worktree is not None:
+        from locus_code.engine import worktree as worktrees
+
+        said = worktrees.finish(worktree)
+        # A quiet run says only what the caller has to know: that a worktree is left.
+        if not args.quiet or worktree.exists():
+            for line in said:
+                print(line, file=sys.stderr)
+    return code
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] in COMMANDS:
@@ -70,119 +211,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.dangerously_skip_permissions:
         args.mode = "bypass"
     try:
-        cwd = Path(args.cwd).expanduser().resolve() if args.cwd else Path.cwd()
-    except OSError:
-        print("locus-code: the current directory no longer exists", file=sys.stderr)
+        cwd = _folder(args)
+        prompt = " ".join(args.prompt).strip()
+        schema = _schema(args)
+        worktree, cwd = _in_worktree(args, cwd)
+        _first_sign_in(args, cwd)
+    except _Refused:
         return 2
-    if not cwd.is_dir():
-        print(f"locus-code: {cwd} is not a directory", file=sys.stderr)
-        return 2
-    if not os.access(cwd, os.R_OK | os.X_OK):
-        print(f"locus-code: {cwd} cannot be read", file=sys.stderr)
-        return 2
-    problem = home_problem()
-    if problem:
-        print(
-            f"locus-code: {problem}\n"
-            "  Sessions are kept there. Set LOCUS_CODE_HOME to a folder you can write to.",
-            file=sys.stderr,
-        )
-        return 2
-    prompt = " ".join(args.prompt).strip()
-
-    schema: dict[str, Any] | None = None
-    if args.json_schema is not None:
-        if not args.headless:
-            print(
-                "locus-code: --json-schema is for a run without the interface: add -p",
-                file=sys.stderr,
-            )
-            return 2
-        from locus.tools.structured_output import SchemaError, load_schema
-
-        try:
-            schema = load_schema(args.json_schema)
-        except SchemaError as exc:
-            print(f"locus-code: --json-schema: {exc}", file=sys.stderr)
-            return 2
-
-    worktree: Path | None = None
-    if args.worktree is not None:
-        from locus_code.engine import worktree as worktrees
-
-        try:
-            made = worktrees.create(cwd, None if args.worktree is True else str(args.worktree))
-        except worktrees.WorktreeError as exc:
-            print(f"locus-code: {exc}", file=sys.stderr)
-            return 2
-        worktree = made.path
-        if not (args.headless and args.quiet):
-            how = "new, on" if made.created else "on"
-            where = f"{made.path} ({how} branch {made.branch})"
-            print(f"Worktree {made.name}: {where}", file=sys.stderr)
-            if made.note:
-                print(f"  Note: {made.note}.", file=sys.stderr)
-        # The same place in the project as where the person stands.
-        cwd = worktrees.place(cwd, made)
-
-    if not args.headless and not args.model and _nothing_connected(cwd):
-        # A first run: there is nothing to start a session on yet.
-        if not (sys.stdin.isatty() and sys.stdout.isatty()):
-            print(
-                "locus-code: no model is connected yet. Sign in with: locus-code login",
-                file=sys.stderr,
-            )
-            return 2
-        print("No model is connected yet. Sign in to a provider to start.")
-        if _login([]) != 0:
-            return 2
-
     if args.headless:
-        piped = _piped_input(wait=not prompt)
-        if piped:
-            # The request first, then what it is about: `git diff | locus-code -p "review"`.
-            prompt = f"{prompt}\n\n{piped}" if prompt else piped
-        if not prompt:
-            print(
-                "locus-code: -p needs a prompt, as an argument or on standard input",
-                file=sys.stderr,
-            )
-            return 2
-        from locus_code.engine.headless import run_headless
-
-        # What a library logs is not part of the answer. A retry or a refusal
-        # reaches the person as a notice from the session; the raw log line,
-        # which can carry provider details, is for whoever asks for it.
-        level = "DEBUG" if args.debug else os.environ.get("LOCUS_CODE_LOG", "ERROR").upper()
-        logging.basicConfig(
-            stream=sys.stderr,
-            level=getattr(logging, level, logging.ERROR),
-            format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-        )
-        warnings.simplefilter("ignore")
-        code = asyncio.run(
-            run_headless(
-                prompt,
-                cwd=cwd,
-                model=args.model,
-                mode=args.mode,
-                effort=args.effort,
-                fmt=args.output_format,
-                resume=args.resume if isinstance(args.resume, str) else None,
-                continue_last=args.continue_last,
-                quiet=args.quiet,
-                schema=schema,
-            )
-        )
-        if worktree is not None:
-            from locus_code.engine import worktree as worktrees
-
-            said = worktrees.finish(worktree)
-            # A quiet run says only what the caller has to know: that a worktree is left.
-            if not args.quiet or worktree.exists():
-                for line in said:
-                    print(line, file=sys.stderr)
-        return code
+        return _headless(args, cwd, prompt, schema, worktree)
     return _interactive(args, cwd, prompt, worktree)
 
 

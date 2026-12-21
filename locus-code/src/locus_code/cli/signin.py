@@ -11,7 +11,11 @@ import asyncio
 import os
 import sys
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from locus_code.engine.login.base import Outcome
+    from locus_code.engine.settings import Settings
 
 
 def _nothing_connected(cwd: Path) -> bool:
@@ -87,7 +91,8 @@ class _Terminal:
         print(text, file=sys.stderr if problem else sys.stdout)
 
 
-def _login(argv: list[str]) -> int:
+def _login_parser() -> argparse.ArgumentParser:
+    """The arguments of ``locus-code login``."""
     parser = argparse.ArgumentParser(
         prog="locus-code login",
         description=(
@@ -130,7 +135,43 @@ def _login(argv: list[str]) -> int:
     )
     parser.add_argument("--status", action="store_true", help="show what is signed in, and stop")
     parser.add_argument("--all", action="store_true", help="offer every provider in the menu")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def _told(outcome: Outcome, terminal: _Terminal, settings: Settings) -> int:
+    """Say how a sign-in ended; the exit code."""
+    from locus_code.engine import connections
+
+    made = outcome.connection
+    if made is None:
+        if terminal.unasked:
+            print(
+                "locus-code: nothing was stored, because this could not be asked without a "
+                f"terminal: {terminal.unasked}\n"
+                "  Give it on the command line (--name, --model, --api), or --no-check to store "
+                "a key that could not be tried.",
+                file=sys.stderr,
+            )
+        else:
+            print(outcome.message, file=sys.stderr)
+        return 1
+    print(outcome.message)
+    print(f"Stored in {connections.path()}, readable by you only.")
+    if outcome.model:
+        pinned = os.environ.get("LOCUS_CODE_MODEL") or settings.model
+        if pinned and pinned != outcome.model:
+            print(
+                f"Sessions still start on {pinned}, which is named in "
+                f"{'LOCUS_CODE_MODEL' if os.environ.get('LOCUS_CODE_MODEL') else 'the settings'}."
+                f"\nUse this one with:  locus-code --model {outcome.model}   (or /model inside)"
+            )
+        else:
+            print(f"Sessions start on {outcome.model}. Other models: /model inside a session.")
+    return 0
+
+
+def _login(argv: list[str]) -> int:
+    args = _login_parser().parse_args(argv)
 
     from locus_code.engine import connections
     from locus_code.engine import login as login_mod
@@ -179,32 +220,7 @@ def _login(argv: list[str]) -> int:
     except KeyboardInterrupt:
         print("\nSign-in cancelled. Nothing was stored.")
         return 130
-    made = outcome.connection
-    if made is None:
-        if terminal.unasked:
-            print(
-                "locus-code: nothing was stored, because this could not be asked without a "
-                f"terminal: {terminal.unasked}\n"
-                "  Give it on the command line (--name, --model, --api), or --no-check to store "
-                "a key that could not be tried.",
-                file=sys.stderr,
-            )
-        else:
-            print(outcome.message, file=sys.stderr)
-        return 1
-    print(outcome.message)
-    print(f"Stored in {connections.path()}, readable by you only.")
-    if outcome.model:
-        pinned = os.environ.get("LOCUS_CODE_MODEL") or settings.model
-        if pinned and pinned != outcome.model:
-            print(
-                f"Sessions still start on {pinned}, which is named in "
-                f"{'LOCUS_CODE_MODEL' if os.environ.get('LOCUS_CODE_MODEL') else 'the settings'}."
-                f"\nUse this one with:  locus-code --model {outcome.model}   (or /model inside)"
-            )
-        else:
-            print(f"Sessions start on {outcome.model}. Other models: /model inside a session.")
-    return 0
+    return _told(outcome, terminal, settings)
 
 
 def _logout(argv: list[str]) -> int:

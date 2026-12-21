@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from locus_code.engine import netproxy
@@ -68,6 +69,113 @@ MAX_NOTED = 3
 MAX_SCANNED = 400
 
 
+@dataclass
+class _Signs:
+    """What the lines a failed command printed say the sandbox stopped."""
+
+    #: What was blocked, each in words, and the paths that were about.
+    found: list[str] = field(default_factory=list)
+    seen: set[Path] = field(default_factory=set)
+    signalled: bool = False
+    vague: bool = False
+    unread: bool = False
+    network: bool = False
+
+    def paths(self, line: str, wrapped: Wrapped, policy: Policy, *, denied: bool) -> bool:
+        """Note the paths on ``line`` that the sandbox closes; whether there was one."""
+        layout = wrapped.layout
+        matched = False
+        for text in _PATH.findall(line):
+            cleaned = text.rstrip(".")
+            if cleaned.startswith("~"):
+                path = _real(str(policy.user_home) + cleaned[1:])
+            else:
+                path = _real(cleaned if cleaned.startswith("/") else wrapped.cwd / cleaned)
+            if path in self.seen:
+                matched = True
+                continue
+            if layout.blocks_read(path):
+                self.seen.add(path)
+                matched = True
+                self.found.append(f"reading {path} (the sandbox keeps credentials closed)")
+                self.unread = True
+            elif denied:
+                why = layout.blocks_write(path)
+                if why is not None and (_there(path.parent) or _there(path)):
+                    self.seen.add(path)
+                    matched = True
+                    self.found.append(f"writing to {path} ({why})")
+        return matched
+
+
+def _signs(output: str, wrapped: Wrapped, policy: Policy) -> _Signs:
+    """Read the last lines of ``output`` for what the sandbox stopped."""
+    signs = _Signs()
+    closed_network = policy.network.mode != "all"
+    for line in output.splitlines()[-MAX_SCANNED:]:
+        if closed_network and _NETWORK.search(line):
+            signs.network = True
+        denied = _DENIED.search(line) is not None
+        if not denied and not _UNREAD.search(line):
+            continue
+        # A shell names itself by its path before what it says: that path is
+        # who was refused, not what.
+        speaker = _SPEAKER.match(line)
+        if speaker is not None and os.access(speaker.group(1), os.X_OK):
+            line = line[speaker.end() :]
+        matched = signs.paths(line, wrapped, policy, denied=denied)
+        if matched or not denied:
+            continue
+        if _SIGNAL.search(line):
+            signs.signalled = True
+        elif closed_network and _CONNECTING.search(line):
+            signs.network = True
+        else:
+            signs.vague = True
+    return signs
+
+
+def _blocked(signs: _Signs, hosts: list[str], wrapped: Wrapped, policy: Policy) -> list[str]:
+    """What the sandbox blocked, a sentence for each kind of thing."""
+    sentences: list[str] = []
+    if signs.found:
+        more = f", and {len(signs.found) - MAX_NOTED} more" if len(signs.found) > MAX_NOTED else ""
+        sentences.append(f"The sandbox blocked {_listed(signs.found[:MAX_NOTED])}{more}.")
+        if signs.unread and _GIT_SIGNS.search(wrapped.command):
+            sentences.append(
+                "Git signs with a key kept there, so a signed commit cannot be made inside "
+                "the sandbox. Do not turn signing off to get around it."
+            )
+    if hosts:
+        names = _listed(hosts[:MAX_NOTED])
+        sentences.append(
+            f"The sandbox blocked the network: {names} "
+            f"{'is' if len(hosts) == 1 else 'are'} not on the allow list (sandbox.network)."
+        )
+    elif signs.network:
+        sentences.append(
+            "The sandbox blocked the network: "
+            + (
+                "only the hosts on the allow list can be reached, through the proxy the "
+                "command was started with."
+                if policy.network.mode == "hosts"
+                else "commands have none."
+            )
+            + (
+                ""
+                if policy.local is True
+                else " Services on this machine (localhost) are closed too"
+                + (", except the ports the settings open." if policy.local else ".")
+            )
+        )
+    if signs.signalled:
+        sentences.append(
+            "The sandbox does not let a command signal a process it did not start: stop a "
+            "background command with kill_shell."
+        )
+    return sentences
+
+
 def explain(
     output: str,
     wrapped: Wrapped,
@@ -86,92 +194,10 @@ def explain(
     hosts = list(dict.fromkeys(refusal.host for refusal in refused))
     if exit_code == 0 and not hosts:
         return None
-    layout = wrapped.layout
-    found: list[str] = []
-    seen: set[Path] = set()
-    signalled = False
-    vague = False
-    unread = False
-    closed_network = policy.network.mode != "all"
-    network = False
-    for line in output.splitlines()[-MAX_SCANNED:]:
-        if closed_network and _NETWORK.search(line):
-            network = True
-        denied = _DENIED.search(line) is not None
-        if not denied and not _UNREAD.search(line):
-            continue
-        matched = False
-        # A shell names itself by its path before what it says: that path is
-        # who was refused, not what.
-        speaker = _SPEAKER.match(line)
-        if speaker is not None and os.access(speaker.group(1), os.X_OK):
-            line = line[speaker.end() :]
-        for text in _PATH.findall(line):
-            cleaned = text.rstrip(".")
-            if cleaned.startswith("~"):
-                path = _real(str(policy.user_home) + cleaned[1:])
-            else:
-                path = _real(cleaned if cleaned.startswith("/") else wrapped.cwd / cleaned)
-            if path in seen:
-                matched = True
-                continue
-            if layout.blocks_read(path):
-                seen.add(path)
-                matched = True
-                found.append(f"reading {path} (the sandbox keeps credentials closed)")
-                unread = True
-            elif denied:
-                why = layout.blocks_write(path)
-                if why is not None and (_there(path.parent) or _there(path)):
-                    seen.add(path)
-                    matched = True
-                    found.append(f"writing to {path} ({why})")
-        if matched or not denied:
-            continue
-        if _SIGNAL.search(line):
-            signalled = True
-        elif closed_network and _CONNECTING.search(line):
-            network = True
-        else:
-            vague = True
-    sentences: list[str] = []
-    if found:
-        more = f", and {len(found) - MAX_NOTED} more" if len(found) > MAX_NOTED else ""
-        sentences.append(f"The sandbox blocked {_listed(found[:MAX_NOTED])}{more}.")
-        if unread and _GIT_SIGNS.search(wrapped.command):
-            sentences.append(
-                "Git signs with a key kept there, so a signed commit cannot be made inside "
-                "the sandbox. Do not turn signing off to get around it."
-            )
-    if hosts:
-        names = _listed(hosts[:MAX_NOTED])
-        sentences.append(
-            f"The sandbox blocked the network: {names} "
-            f"{'is' if len(hosts) == 1 else 'are'} not on the allow list (sandbox.network)."
-        )
-    elif network:
-        sentences.append(
-            "The sandbox blocked the network: "
-            + (
-                "only the hosts on the allow list can be reached, through the proxy the "
-                "command was started with."
-                if policy.network.mode == "hosts"
-                else "commands have none."
-            )
-            + (
-                ""
-                if policy.local is True
-                else " Services on this machine (localhost) are closed too"
-                + (", except the ports the settings open." if policy.local else ".")
-            )
-        )
-    if signalled:
-        sentences.append(
-            "The sandbox does not let a command signal a process it did not start: stop a "
-            "background command with kill_shell."
-        )
+    signs = _signs(output, wrapped, policy)
+    sentences = _blocked(signs, hosts, wrapped, policy)
     if not sentences:
-        if not vague:
+        if not signs.vague:
             return None
         sentences.append(
             "This may be the sandbox: a command can write only in the project folder and the "

@@ -238,6 +238,14 @@ def _rules(
 
 
 def _merge(into: Settings, data: dict[str, Any], source: str) -> None:
+    """Add what one settings file says to ``into``; what it gets wrong goes to the problems."""
+    _merge_choices(into, data, source)
+    _merge_tables(into, data, source)
+    _merge_features(into, data, source)
+
+
+def _merge_choices(into: Settings, data: dict[str, Any], source: str) -> None:
+    """The model, the models offered, the mode a session starts in, and the permission rules."""
     if isinstance(data.get("model"), str) and data["model"].strip():
         into.model = data["model"].strip()
     for name in _strings(data.get("models")):
@@ -259,6 +267,10 @@ def _merge(into: Settings, data: dict[str, Any], source: str) -> None:
             rules.extend(r for r in found if r not in rules)
     elif permissions is not None:
         into.problems.append(f"{source}: permissions is not an object, so it is not used")
+
+
+def _merge_tables(into: Settings, data: dict[str, Any], source: str) -> None:
+    """Hooks, provider settings, MCP servers, the environment and prices: tables added to."""
     hooks = data.get("hooks")
     if isinstance(hooks, dict):
         for event, entries in hooks.items():
@@ -287,6 +299,10 @@ def _merge(into: Settings, data: dict[str, Any], source: str) -> None:
                     f"{source}: prices.{name} is not an object with input and output, "
                     "so it is not used"
                 )
+
+
+def _merge_features(into: Settings, data: dict[str, Any], source: str) -> None:
+    """A feature's options, or ``true`` or ``false`` to turn it on or off; and the sandbox."""
     for key, held in (
         ("docs", into.docs),
         ("webSearch", into.web_search),

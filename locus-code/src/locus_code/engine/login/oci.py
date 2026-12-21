@@ -109,15 +109,10 @@ def _short(ocid: str) -> str:
     return f"{ocid[:24]}…{ocid[-6:]}" if len(ocid) > 36 else ocid
 
 
-async def _login_oci(prompter: Prompter, *, model: str) -> Outcome:
-    has_cli = shutil.which("oci") is not None
-    profiles = oci_profiles()
-    if not profiles and not has_cli:
-        return Outcome(
-            None,
-            "OCI needs the OCI command line (the `oci` program) for the browser sign-in, or a "
-            f"profile in {oci_config_path()}. Neither was found.",
-        )
+async def _profile(
+    prompter: Prompter, profiles: list[OciProfile], has_cli: bool
+) -> tuple[OciProfile, bool] | Outcome:
+    """The profile the models use, and whether it is a new one to sign in to."""
     options = [
         Option(
             p.name,
@@ -155,25 +150,37 @@ async def _login_oci(prompter: Prompter, *, model: str) -> Outcome:
         return Outcome(None, f"There is no profile named {picked} in {oci_config_path()}.")
     else:
         fresh = False
+    return chosen, fresh
 
-    if chosen.session:
-        if not has_cli:
-            return Outcome(
-                None,
-                f"The profile {chosen.name} signs in through the browser, which needs the OCI "
-                "command line (the `oci` program). It was not found.",
-            )
-        if fresh or not await oci_session_valid(chosen.name):
-            await prompter.say(
-                "Opening the browser for the Oracle Cloud sign-in. Finish it there; "
-                "this waits for you."
-            )
-            signed, problem = await oci_sign_in(chosen.name, chosen.region)
-            if not signed:
-                return Outcome(None, f"The Oracle Cloud sign-in did not finish: {problem}.")
-            # The profile was written, or renewed, by the sign-in.
-            chosen = next((p for p in oci_profiles() if p.name == chosen.name), chosen)
 
+async def _signed_in(
+    prompter: Prompter, chosen: OciProfile, *, fresh: bool, has_cli: bool
+) -> OciProfile | Outcome:
+    """``chosen`` with a session that is valid now, signed in through the browser if need be."""
+    if not chosen.session:
+        return chosen
+    if not has_cli:
+        return Outcome(
+            None,
+            f"The profile {chosen.name} signs in through the browser, which needs the OCI "
+            "command line (the `oci` program). It was not found.",
+        )
+    if fresh or not await oci_session_valid(chosen.name):
+        await prompter.say(
+            "Opening the browser for the Oracle Cloud sign-in. Finish it there; this waits for you."
+        )
+        signed, problem = await oci_sign_in(chosen.name, chosen.region)
+        if not signed:
+            return Outcome(None, f"The Oracle Cloud sign-in did not finish: {problem}.")
+        # The profile was written, or renewed, by the sign-in.
+        chosen = next((p for p in oci_profiles() if p.name == chosen.name), chosen)
+    return chosen
+
+
+async def _region_and_compartment(
+    prompter: Prompter, chosen: OciProfile
+) -> tuple[str, str] | Outcome:
+    """The region that serves the models, and the compartment they are used in."""
     regions = list(dict.fromkeys((OCI_REGIONS[0], *([chosen.region] if chosen.region else []))))
     regions += [r for r in OCI_REGIONS if r not in regions][: 4 - len(regions)]
     region = await prompter.choose(
@@ -198,6 +205,29 @@ async def _login_oci(prompter: Prompter, *, model: str) -> Outcome:
     compartment = compartment.strip()
     if not compartment.startswith("ocid1."):
         return Outcome(None, "A compartment is named by its OCID, which starts with ocid1.")
+    return region.strip(), compartment
+
+
+async def _login_oci(prompter: Prompter, *, model: str) -> Outcome:
+    has_cli = shutil.which("oci") is not None
+    profiles = oci_profiles()
+    if not profiles and not has_cli:
+        return Outcome(
+            None,
+            "OCI needs the OCI command line (the `oci` program) for the browser sign-in, or a "
+            f"profile in {oci_config_path()}. Neither was found.",
+        )
+    picked = await _profile(prompter, profiles, has_cli)
+    if isinstance(picked, Outcome):
+        return picked
+    signed = await _signed_in(prompter, picked[0], fresh=picked[1], has_cli=has_cli)
+    if isinstance(signed, Outcome):
+        return signed
+    chosen = signed
+    place = await _region_and_compartment(prompter, chosen)
+    if isinstance(place, Outcome):
+        return place
+    region, compartment = place
 
     start = model or await _pick_model(prompter, list(OCI_MODELS))
     if start is None:
@@ -208,7 +238,7 @@ async def _login_oci(prompter: Prompter, *, model: str) -> Outcome:
         api=API_OCI,
         options={
             "profile": chosen.name,
-            "region": region.strip(),
+            "region": region,
             "compartment_id": compartment,
             "auth_type": "security_token" if chosen.session else "api_key",
         },

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -40,27 +41,21 @@ if TYPE_CHECKING:
     from locus.tools.decorator import Tool
 
 
-def make_tools(
-    cwd: Callable[[], Path],
-    key_for: KeyFor,
-    settings: Settings = None,
-    *,
-    progress: Progress | None = None,
-    transport: httpx.AsyncBaseTransport | None = None,
-    wait: float = VIDEO_WAIT,
-) -> list[Tool]:
-    """The tools of the kinds somebody signed in can make now.
+@dataclass
+class _Maker:
+    """What the three tools make media with; the arguments of :func:`make_tools`."""
 
-    ``cwd`` is called for the project folder: a session can move. ``settings``
-    is the ``media`` setting, or a function that returns it. ``progress`` is
-    told what a video job is doing. ``transport`` replaces the network, for
-    tests.
-    """
+    cwd: Callable[[], Path]
+    key_for: KeyFor
+    settings: Settings
+    transport: httpx.AsyncBaseTransport | None
     #: For each kind, who could not serve a request in this session: asked last
     #: from then on, so that each piece does not start with the same refusal.
-    later: dict[str, set[str]] = {}
+    later: dict[str, set[str]] = field(default_factory=dict)
 
-    async def asked(route: Route, kind: str, ask: Ask) -> tuple[Made | None, MediaError | None]:
+    async def asked(
+        self, route: Route, kind: str, ask: Ask
+    ) -> tuple[Made | None, MediaError | None]:
         """What ``route`` made; or ``None`` and why somebody else may be asked.
 
         Somebody else may be asked only when its first answer was a refusal to
@@ -73,7 +68,7 @@ def make_tools(
 
         try:
             async with httpx.AsyncClient(
-                transport=transport, event_hooks={"response": [heard]}
+                transport=self.transport, event_hooks={"response": [heard]}
             ) as client:
                 return await wire.make(client, route, kind, ask), None
         except wire.Refused as exc:
@@ -82,28 +77,28 @@ def make_tools(
             raise
 
     async def generate(
-        kind: str, text: str, path: str, ask: Ask, references: list[str] | None = None
+        self, kind: str, text: str, path: str, ask: Ask, references: list[str] | None = None
     ) -> str:
-        folder = Path(cwd())
+        folder = Path(self.cwd())
         key = ""
         #: What each provider said that could not serve the request.
         turned: list[str] = []
         try:
-            found = choices(kind, settings, key_for)
+            found = choices(kind, self.settings, self.key_for)
             if not found:
                 return "Error: " + missing(kind)
-            found.sort(key=lambda route: route.name in later.get(kind, ()))
+            found.sort(key=lambda route: route.name in self.later.get(kind, ()))
             key = found[0].key
             stem = settle(path, folder, text, kind)
             ask.references = _references(list(references or []), folder)
             route, made, refusal = found[0], None, None
             for route in found:
                 key = route.key
-                made, refusal = await asked(route, kind, ask)
+                made, refusal = await self.asked(route, kind, ask)
                 if made is not None or route is found[-1]:
                     break
                 turned.append(wire.scrub(str(refusal), key).rstrip("."))
-                later.setdefault(kind, set()).add(route.name)
+                self.later.setdefault(kind, set()).add(route.name)
             if made is None:
                 raise refusal or MediaError(f"{route.who} returned nothing")
             data, what = finish(kind, made, route)
@@ -124,13 +119,44 @@ def make_tools(
             )
         return line
 
-    def said(text: str, most: int, what: str) -> str | None:
-        """Why ``text`` cannot be sent, or ``None``."""
-        if not str(text or "").strip():
-            return f"Error: {what} is empty."
-        if len(text) > most:
-            return f"Error: {what} is {len(text):,} characters, and at most {most:,} are sent."
+
+def _unsendable(text: str, most: int, what: str) -> str | None:
+    """Why ``text`` cannot be sent, or ``None``."""
+    if not str(text or "").strip():
+        return f"Error: {what} is empty."
+    if len(text) > most:
+        return f"Error: {what} is {len(text):,} characters, and at most {most:,} are sent."
+    return None
+
+
+def _whole_seconds(seconds: Any) -> int | None:
+    """``seconds`` as the length of a video, or ``None`` when it is not one."""
+    length: Any = seconds
+    if isinstance(length, float) and length.is_integer():
+        # A model writes 5.0 as readily as 5.
+        length = int(length)
+    if isinstance(length, bool) or not isinstance(length, int) or not 0 <= length <= MOST_SECONDS:
         return None
+    return length
+
+
+def make_tools(
+    cwd: Callable[[], Path],
+    key_for: KeyFor,
+    settings: Settings = None,
+    *,
+    progress: Progress | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+    wait: float = VIDEO_WAIT,
+) -> list[Tool]:
+    """The tools of the kinds somebody signed in can make now.
+
+    ``cwd`` is called for the project folder: a session can move. ``settings``
+    is the ``media`` setting, or a function that returns it. ``progress`` is
+    told what a video job is doing. ``transport`` replaces the network, for
+    tests.
+    """
+    maker = _Maker(cwd, key_for, settings, transport)
 
     async def generate_image(
         prompt: str,
@@ -155,13 +181,13 @@ def make_tools(
                 portrait. Left out, the provider decides.
             references: Up to four picture files to edit or to draw on.
         """
-        if problem := said(prompt, MAX_PROMPT_CHARS, "the prompt"):
+        if problem := _unsendable(prompt, MAX_PROMPT_CHARS, "the prompt"):
             return problem
         try:
             wanted = wire.shape(size)
         except MediaError as exc:
             return f"Error: {exc}."
-        return await generate(IMAGE, prompt, path, Ask(prompt.strip(), wanted), references)
+        return await maker.generate(IMAGE, prompt, path, Ask(prompt.strip(), wanted), references)
 
     async def generate_speech(text: str, path: str = "", voice: str = "") -> str:
         """Have a text spoken aloud and save the audio as a file in the project.
@@ -176,11 +202,11 @@ def make_tools(
                 replaced, and the file's ending is the format that came back.
             voice: A voice of the provider. Left out, its usual one.
         """
-        if problem := said(text, MAX_SPEECH_CHARS, "the text"):
+        if problem := _unsendable(text, MAX_SPEECH_CHARS, "the text"):
             return problem
         wanted = Path(str(path or "")).suffix.lower().lstrip(".")
         ask = Ask(text.strip(), voice=str(voice or "").strip(), format=wanted)
-        return await generate(SPEECH, text, path, ask)
+        return await maker.generate(SPEECH, text, path, ask)
 
     async def generate_video(prompt: str, path: str = "", seconds: int = 0, size: str = "") -> str:
         """Make a short video from a description and save it as a file in the project.
@@ -200,17 +226,10 @@ def make_tools(
             size: A resolution like 720p, an aspect ratio like 16:9, or
                 1280x720. Left out, the provider decides.
         """
-        if problem := said(prompt, MAX_PROMPT_CHARS, "the prompt"):
+        if problem := _unsendable(prompt, MAX_PROMPT_CHARS, "the prompt"):
             return problem
-        length: Any = seconds
-        if isinstance(length, float) and length.is_integer():
-            # A model writes 5.0 as readily as 5.
-            length = int(length)
-        if (
-            isinstance(length, bool)
-            or not isinstance(length, int)
-            or not 0 <= length <= MOST_SECONDS
-        ):
+        length = _whole_seconds(seconds)
+        if length is None:
             return f"Error: seconds is {seconds!r}: a whole number up to {MOST_SECONDS}."
         try:
             wanted = wire.shape(size)
@@ -229,7 +248,7 @@ def make_tools(
                 await progress(call_id, text)
 
         ask = Ask(prompt.strip(), wanted, length or VIDEO_SECONDS, progress=tell, wait=wait)
-        return await generate(VIDEO, prompt, path, ask)
+        return await maker.generate(VIDEO, prompt, path, ask)
 
     made_by: dict[str, Callable[..., Awaitable[str]]] = {
         IMAGE: generate_image,

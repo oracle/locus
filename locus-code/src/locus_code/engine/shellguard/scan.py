@@ -32,6 +32,7 @@ from locus_code.engine.shellguard.reading import (
     WRAPPERS,
     Line,
 )
+from locus_code.engine.shellguard.words import _assigns, _closing_brace, _closing_paren, _Word
 
 
 def inspect(source: str) -> Line:
@@ -60,35 +61,6 @@ def agrees(line: Line, parsed: Any) -> bool:
     return theirs == list(line.commands)
 
 
-class _Word:
-    __slots__ = ("braces", "expands", "globs", "parts", "quoted_at", "size")
-
-    def __init__(self) -> None:
-        self.parts: list[str] = []
-        self.size = 0
-        #: Length of the word when its first quoted or escaped part began.
-        self.quoted_at: int | None = None
-        self.expands = False
-        self.globs = False
-        self.braces = False
-
-    def add(self, text: str, *, quoted: bool = False) -> None:
-        if quoted and self.quoted_at is None:
-            self.quoted_at = self.size
-        if text:
-            self.parts.append(text)
-            self.size += len(text)
-
-    @property
-    def text(self) -> str:
-        return "".join(self.parts)
-
-    @property
-    def bare(self) -> bool:
-        """No quote, escape or expansion anywhere in it."""
-        return self.quoted_at is None and not self.expands
-
-
 class _Scan:
     def __init__(self, source: str, *, depth: int) -> None:
         self.s = source
@@ -98,6 +70,13 @@ class _Scan:
         self.commands: list[tuple[str, ...]] = []
         self.candidates: list[str] = []
         self.programs: list[tuple[str, tuple[str, ...]]] = []
+        #: The words of the command being read, and the word being read.
+        self.words: list[_Word] = []
+        self.word: _Word | None = None
+        #: A redirection operator whose target has not been read yet.
+        self.redirect: str | None = None
+        #: The here-documents opened on this line: delimiter, tabs stripped, expands.
+        self.heredocs: list[tuple[str, bool, bool]] = []
 
     # ------------------------------------------------------------ notes --
 
@@ -121,152 +100,37 @@ class _Scan:
 
     def run(self) -> Line:
         s, n = self.s, len(self.s)
-        words: list[_Word] = []
-        word: _Word | None = None
-        redirect: str | None = None
-        heredocs: list[tuple[str, bool, bool]] = []
         i = 0
-
-        def end_word() -> None:
-            nonlocal word, redirect
-            if word is None:
-                return
-            if redirect is not None:
-                self._redirect(redirect, word)
-                redirect = None
-            else:
-                words.append(word)
-            word = None
-
-        def end_command() -> None:
-            nonlocal redirect
-            end_word()
-            if redirect is not None:
-                self._opaque("a redirection with no target")
-                redirect = None
-            if words:
-                self._command(words)
-                words.clear()
-
         while i < n:
             c = s[i]
             if c == "\\":
-                if i + 1 >= n:
-                    self._opaque("a line that ends in a backslash")
-                    i += 1
-                elif s[i + 1] == "\n":
-                    i += 2  # a continued line
-                else:
-                    word = word or _Word()
-                    word.add(s[i + 1], quoted=True)
-                    i += 2
+                i = self._escape(i)
             elif c == "'":
-                end = s.find("'", i + 1)
-                word = word or _Word()
-                if end < 0:
-                    self._opaque("an unbalanced quote")
-                    word.add(s[i + 1 :], quoted=True)
-                    i = n
-                else:
-                    word.add(s[i + 1 : end], quoted=True)
-                    if word.quoted_at is None:
-                        word.quoted_at = word.size
-                    i = end + 1
+                i = self._single(i)
             elif c == '"':
-                word = word or _Word()
+                word = self._open()
                 if word.quoted_at is None:
                     word.quoted_at = word.size
                 i = self._double(i + 1, word)
             elif c == "$":
-                word = word or _Word()
-                i = self._dollar(i, word, in_double=False)
+                i = self._dollar(i, self._open(), in_double=False)
             elif c == "`":
-                word = word or _Word()
-                i = self._backtick(i, word)
-            elif c == "#" and word is None:
+                i = self._backtick(i, self._open())
+            elif c == "#" and self.word is None:
                 end = s.find("\n", i)
                 i = n if end < 0 else end
             elif c in " \t":
-                end_word()
+                self._end_word()
                 i += 1
             elif c == "\n":
-                end_command()
-                i += 1
-                for delimiter, strip_tabs, expands in heredocs:
-                    i = self._heredoc_body(i, delimiter, strip_tabs, expands)
-                heredocs = []
-            elif c == ";":
-                end_command()
-                if s.startswith((";;", ";&"), i):
-                    self._opaque("a case statement")
-                    i += 1
-                i += 1
-            elif c == "&":
-                if s.startswith("&&", i):
-                    end_command()
-                    i += 2
-                elif s.startswith("&>", i):
-                    end_word()
-                    redirect = "&>"
-                    i += 3 if s.startswith("&>>", i) else 2
-                else:
-                    end_command()
-                    self._bar("it starts a command in the background")
-                    i += 1
-            elif c == "|":
-                end_command()
-                i += 2 if s.startswith(("||", "|&"), i) else 1
-            elif c in "()":
-                if c == "(" and word is not None:
-                    self._opaque("a function definition or a pattern in parentheses")
-                else:
-                    self._opaque("a subshell or command group")
-                end_command()
-                i += 1
+                i = self._newline(i)
+            elif c in ";&|()":
+                i = self._operator(i)
             elif c in "<>":
-                if word is not None and word.bare and word.text.isdigit():
-                    word = None  # the descriptor in `2>`, not an argument
-                else:
-                    end_word()
-                if redirect is not None:
-                    self._opaque("a redirection with no target")
-                    redirect = None
-                if s.startswith(("<(", ">("), i):
-                    self._opaque("a process substitution")
-                    end = _closing_paren(s, i + 2)
-                    word = _Word()
-                    word.expands = True
-                    word.add(_PLACEHOLDER)
-                    if end < 0:
-                        self._opaque("an unbalanced parenthesis")
-                        i = n
-                    else:
-                        self._nested(s[i + 2 : end - 1])
-                        i = end
-                elif s.startswith("<<", i) and not s.startswith("<<<", i):
-                    self._opaque("a here-document")
-                    strip_tabs = s.startswith("<<-", i)
-                    delimiter, quoted, i = self._heredoc_word(i + (3 if strip_tabs else 2))
-                    if delimiter:
-                        heredocs.append((delimiter, strip_tabs, not quoted))
-                else:
-                    for op in ("<<<", "<&", "<>", "<", ">>", ">&", ">|", ">"):
-                        if s.startswith(op, i):
-                            redirect = op
-                            i += len(op)
-                            break
+                i = self._angle(i)
             else:
-                special = _SPECIAL.search(s, i + 1)
-                stop = special.start() if special else n
-                run = s[i:stop]
-                word = word or _Word()
-                if any(ch in run for ch in "*?["):
-                    word.globs = True
-                if "{" in run:
-                    word.braces = True
-                word.add(run)
-                i = stop
-        end_command()
+                i = self._plain(i)
+        self._end_command()
         return Line(
             source=s,
             opaque=tuple(self.opaque),
@@ -275,6 +139,147 @@ class _Scan:
             candidates=tuple(dict.fromkeys(self.candidates)),
             programs=tuple(self.programs),
         )
+
+    # ------------------------------------------------------------ words --
+
+    def _open(self) -> _Word:
+        """The word being read, begun now when none is."""
+        if self.word is None:
+            self.word = _Word()
+        return self.word
+
+    def _end_word(self) -> None:
+        if self.word is None:
+            return
+        if self.redirect is not None:
+            self._redirect(self.redirect, self.word)
+            self.redirect = None
+        else:
+            self.words.append(self.word)
+        self.word = None
+
+    def _end_command(self) -> None:
+        self._end_word()
+        if self.redirect is not None:
+            self._opaque("a redirection with no target")
+            self.redirect = None
+        if self.words:
+            self._command(self.words)
+            self.words.clear()
+
+    def _escape(self, i: int) -> int:
+        """A backslash: the character after it is taken as it is."""
+        s = self.s
+        if i + 1 >= len(s):
+            self._opaque("a line that ends in a backslash")
+            return i + 1
+        if s[i + 1] == "\n":
+            return i + 2  # a continued line
+        self._open().add(s[i + 1], quoted=True)
+        return i + 2
+
+    def _single(self, i: int) -> int:
+        """A part in single quotes: everything up to the closing quote, as it is."""
+        s = self.s
+        end = s.find("'", i + 1)
+        word = self._open()
+        if end < 0:
+            self._opaque("an unbalanced quote")
+            word.add(s[i + 1 :], quoted=True)
+            return len(s)
+        word.add(s[i + 1 : end], quoted=True)
+        if word.quoted_at is None:
+            word.quoted_at = word.size
+        return end + 1
+
+    def _plain(self, i: int) -> int:
+        """A run of ordinary characters, up to the next one that means something."""
+        s = self.s
+        special = _SPECIAL.search(s, i + 1)
+        stop = special.start() if special else len(s)
+        run = s[i:stop]
+        word = self._open()
+        if any(ch in run for ch in "*?["):
+            word.globs = True
+        if "{" in run:
+            word.braces = True
+        word.add(run)
+        return stop
+
+    # -------------------------------------------------------- operators --
+
+    def _newline(self, i: int) -> int:
+        """The end of a line: the command ends, and the here-documents it opened follow."""
+        self._end_command()
+        i += 1
+        for delimiter, strip_tabs, expands in self.heredocs:
+            i = self._heredoc_body(i, delimiter, strip_tabs, expands)
+        self.heredocs = []
+        return i
+
+    def _operator(self, i: int) -> int:
+        """``;``, ``&``, ``|`` or a parenthesis: where one command ends and another begins."""
+        s, c = self.s, self.s[i]
+        if c == ";":
+            self._end_command()
+            if s.startswith((";;", ";&"), i):
+                self._opaque("a case statement")
+                i += 1
+            return i + 1
+        if c == "&":
+            if s.startswith("&&", i):
+                self._end_command()
+                return i + 2
+            if s.startswith("&>", i):
+                self._end_word()
+                self.redirect = "&>"
+                return i + (3 if s.startswith("&>>", i) else 2)
+            self._end_command()
+            self._bar("it starts a command in the background")
+            return i + 1
+        if c == "|":
+            self._end_command()
+            return i + (2 if s.startswith(("||", "|&"), i) else 1)
+        if c == "(" and self.word is not None:
+            self._opaque("a function definition or a pattern in parentheses")
+        else:
+            self._opaque("a subshell or command group")
+        self._end_command()
+        return i + 1
+
+    def _angle(self, i: int) -> int:
+        """``<`` or ``>``: a redirection, a here-document or a process substitution."""
+        s = self.s
+        if self.word is not None and self.word.bare and self.word.text.isdigit():
+            self.word = None  # the descriptor in `2>`, not an argument
+        else:
+            self._end_word()
+        if self.redirect is not None:
+            self._opaque("a redirection with no target")
+            self.redirect = None
+        if s.startswith(("<(", ">("), i):
+            self._opaque("a process substitution")
+            end = _closing_paren(s, i + 2)
+            word = self.word = _Word()
+            word.expands = True
+            word.add(_PLACEHOLDER)
+            if end < 0:
+                self._opaque("an unbalanced parenthesis")
+                return len(s)
+            self._nested(s[i + 2 : end - 1])
+            return end
+        if s.startswith("<<", i) and not s.startswith("<<<", i):
+            self._opaque("a here-document")
+            strip_tabs = s.startswith("<<-", i)
+            delimiter, quoted, i = self._heredoc_word(i + (3 if strip_tabs else 2))
+            if delimiter:
+                self.heredocs.append((delimiter, strip_tabs, not quoted))
+            return i
+        for op in ("<<<", "<&", "<>", "<", ">>", ">&", ">|", ">"):
+            if s.startswith(op, i):
+                self.redirect = op
+                return i + len(op)
+        return i
 
     # ----------------------------------------------------------- quotes --
 
@@ -541,56 +546,3 @@ class _Scan:
                             run = run[: run.index(stop)]
                     if run:
                         self._candidate([run[0].rsplit("/", 1)[-1] or run[0], *run[1:]])
-
-
-def _assigns(word: _Word) -> bool:
-    """Whether ``word`` is ``NAME=value`` with the name written plainly."""
-    found = _ASSIGNMENT.match(word.text)
-    if found is None:
-        return False
-    return word.quoted_at is None or word.quoted_at >= found.end()
-
-
-def _closing_paren(text: str, start: int) -> int:
-    """Index just past the ``)`` closing a group opened before ``start``; -1 if none."""
-    depth = 1
-    quote = ""
-    j, n = start, len(text)
-    while j < n:
-        c = text[j]
-        if quote == "'":
-            if c == "'":
-                quote = ""
-        elif c == "\\":
-            j += 1
-        elif quote == '"':
-            if c == '"':
-                quote = ""
-        elif c in "'\"":
-            quote = c
-        elif c == "(":
-            depth += 1
-        elif c == ")":
-            depth -= 1
-            if depth == 0:
-                return j + 1
-        j += 1
-    return -1
-
-
-def _closing_brace(text: str, start: int) -> int:
-    """Index of the ``}`` closing a ``${`` opened before ``start``; -1 if none."""
-    depth = 1
-    j, n = start, len(text)
-    while j < n:
-        c = text[j]
-        if c == "\\":
-            j += 1
-        elif c == "{":
-            depth += 1
-        elif c == "}":
-            depth -= 1
-            if depth == 0:
-                return j
-        j += 1
-    return -1

@@ -67,55 +67,60 @@ async def _ask_key(prompter: Prompter, spec: Provider, label: str) -> str | None
     return "" if typed == _NO_KEY else typed.strip()
 
 
-async def _login_key(
+async def _address(prompter: Prompter, spec: Provider, url: str) -> str | Outcome:
+    """Where requests go: the provider's address, or the one the person gives for an endpoint."""
+    base = spec.base_url
+    if not (url or spec.how == HOW_ENDPOINT):
+        return base
+    typed: str | None = url
+    while True:
+        if not typed:
+            typed = await prompter.text(
+                "The endpoint's address, for example https://gateway.example.com/v1",
+                header="URL",
+            )
+            if typed is None:
+                return CANCELLED
+        base, problem = normal_url(typed)
+        if not problem:
+            return base
+        if url:
+            return Outcome(None, problem)
+        await prompter.say(problem, problem=True)
+        typed = None
+
+
+async def _speaks(prompter: Prompter, spec: Provider, api: str) -> str | Outcome:
+    """The API a connection speaks: the provider's, or the one named or picked for an endpoint."""
+    if spec.id != CUSTOM.id:
+        return spec.api
+    if api:
+        return api
+    picked = await prompter.choose(
+        "Which API does it speak?",
+        [
+            Option("OpenAI-compatible", "Most gateways and local servers", API_OPENAI),
+            Option("Anthropic", "The Anthropic Messages API", API_ANTHROPIC),
+        ],
+        header="API",
+    )
+    if picked is None:
+        return CANCELLED
+    return picked if picked in (API_OPENAI, API_ANTHROPIC) else API_OPENAI
+
+
+async def _accepted_key(
     prompter: Prompter,
     spec: Provider,
     *,
-    name: str,
-    url: str,
-    api: str,
-    model: str,
-    key: str | None,
+    label: str,
+    base: str,
+    speaks: str,
+    given: str | None,
     verify: bool,
-) -> Outcome:
-    custom = spec.id == CUSTOM.id
-    base = spec.base_url
-    if url or spec.how == HOW_ENDPOINT:
-        typed: str | None = url
-        while True:
-            if not typed:
-                typed = await prompter.text(
-                    "The endpoint's address, for example https://gateway.example.com/v1",
-                    header="URL",
-                )
-                if typed is None:
-                    return CANCELLED
-            base, problem = normal_url(typed)
-            if not problem:
-                break
-            if url:
-                return Outcome(None, problem)
-            await prompter.say(problem, problem=True)
-            typed = None
-    speaks = spec.api
-    if custom:
-        speaks = api
-        if not speaks:
-            picked = await prompter.choose(
-                "Which API does it speak?",
-                [
-                    Option("OpenAI-compatible", "Most gateways and local servers", API_OPENAI),
-                    Option("Anthropic", "The Anthropic Messages API", API_ANTHROPIC),
-                ],
-                header="API",
-            )
-            if picked is None:
-                return CANCELLED
-            speaks = picked if picked in (API_OPENAI, API_ANTHROPIC) else API_OPENAI
-    label = urlparse(base).netloc if custom else spec.label
-
+) -> tuple[str, Checked] | Outcome:
+    """The key, asked for until the provider accepts one, and what trying it found."""
     checked = Checked(None, "it was not tried")
-    given = key
     for attempt in range(KEY_TRIES):
         secret = given if given is not None else await _ask_key(prompter, spec, label)
         if secret is None:
@@ -134,16 +139,67 @@ async def _login_key(
             if go_on != "yes":
                 return CANCELLED
         if not verify:
-            break
+            return secret, checked
         checked = await asyncio.to_thread(check, speaks, base, secret)
         if checked.ok is not False:
-            break
+            return secret, checked
         if given is not None or attempt + 1 == KEY_TRIES:
             return Outcome(None, f"{label} did not accept the key. Nothing was stored.")
         await prompter.say(f"{label} did not accept that key. Try again.", problem=True)
-    else:
-        return Outcome(None, "No key was given. Nothing was stored.")
+    return Outcome(None, "No key was given. Nothing was stored.")
 
+
+async def _called(prompter: Prompter, spec: Provider, name: str, base: str) -> str | Outcome:
+    """The name a connection is stored under: the provider's, or one given for an endpoint."""
+    called = name or spec.id
+    if spec.id != CUSTOM.id:
+        return called
+    while True:
+        if not name:
+            proposed = suggested_name(base)
+            picked = await prompter.text(
+                "A short name for this connection. Its models are written name:model.",
+                header="Name",
+                options=[Option(proposed, f"Models are written {proposed}:model")],
+            )
+            if picked is None:
+                return CANCELLED
+            called = picked.strip().lower()
+        wrong = connections.valid_name(called)
+        if not wrong and connections.provider(called) not in (None, CUSTOM):
+            wrong = f"{called} is the name of a provider. Choose another."
+        if not wrong:
+            return called
+        if name:
+            return Outcome(None, wrong)
+        await prompter.say(wrong, problem=True)
+
+
+async def _login_key(
+    prompter: Prompter,
+    spec: Provider,
+    *,
+    name: str,
+    url: str,
+    api: str,
+    model: str,
+    key: str | None,
+    verify: bool,
+) -> Outcome:
+    custom = spec.id == CUSTOM.id
+    base = await _address(prompter, spec, url)
+    if isinstance(base, Outcome):
+        return base
+    speaks = await _speaks(prompter, spec, api)
+    if isinstance(speaks, Outcome):
+        return speaks
+    label = urlparse(base).netloc if custom else spec.label
+    accepted = await _accepted_key(
+        prompter, spec, label=label, base=base, speaks=speaks, given=key, verify=verify
+    )
+    if isinstance(accepted, Outcome):
+        return accepted
+    secret, checked = accepted
     if verify and checked.ok is None:
         keep = await prompter.choose(
             f"The key could not be tried: {checked.detail}. Store it anyway?",
@@ -152,28 +208,9 @@ async def _login_key(
         )
         if keep != "yes":
             return CANCELLED
-
-    called = name or spec.id
-    if custom:
-        while True:
-            if not name:
-                proposed = suggested_name(base)
-                picked = await prompter.text(
-                    "A short name for this connection. Its models are written name:model.",
-                    header="Name",
-                    options=[Option(proposed, f"Models are written {proposed}:model")],
-                )
-                if picked is None:
-                    return CANCELLED
-                called = picked.strip().lower()
-            wrong = connections.valid_name(called)
-            if not wrong and connections.provider(called) not in (None, CUSTOM):
-                wrong = f"{called} is the name of a provider. Choose another."
-            if not wrong:
-                break
-            if name:
-                return Outcome(None, wrong)
-            await prompter.say(wrong, problem=True)
+    called = await _called(prompter, spec, name, base)
+    if isinstance(called, Outcome):
+        return called
 
     start: str | None = model or spec.default_model
     if not start:

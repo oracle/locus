@@ -36,7 +36,8 @@ from locus_code.engine.background.base import (
     Isolation,
 )
 from locus_code.engine.background.jobs import Inbox, Job, Jobs, listed
-from locus_code.engine.background.toolset import make_task, make_tools, make_wait_shell
+from locus_code.engine.background.starting import make_task
+from locus_code.engine.background.toolset import make_tools, make_wait_shell
 from locus_code.engine.background.watch import ShellWatch
 
 __all__ = [
