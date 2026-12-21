@@ -206,6 +206,42 @@ def test_the_launcher_starts_the_python_and_names_the_node_beside_it(
         assert f"node={root.resolve()}/node/bin/node" in ran.stdout
 
 
+def test_a_place_under_the_home_folder_is_shown_with_a_tilde(
+    standalone: ModuleType, tmp_path: Path
+) -> None:
+    root = download(tmp_path, standalone)
+    home = tmp_path / "home"
+    places = {
+        "LOCUS_CODE_PREFIX": str(home / ".local" / "share" / "locus-code"),
+        "LOCUS_CODE_BIN": str(home / ".local" / "bin"),
+    }
+
+    done = install(root, tmp_path, **places)
+
+    assert done.returncode == 0, done.stderr
+    assert "Installing Locus Code into ~/.local/share/locus-code/standalone" in done.stdout
+    assert "Installed: ~/.local/bin/locus" in done.stdout
+    assert "~/.local/bin is not on your PATH" in done.stdout
+    # The line a person pastes names the folder in full: it has to work as it is.
+    assert f'export PATH="{home}/.local/bin:$PATH"' in done.stdout
+
+    gone = install(root, tmp_path, "--uninstall", **places)
+
+    assert "Removed ~/.local/bin/locus" in gone.stdout
+    assert "Removed ~/.local/share/locus-code/standalone" in gone.stdout
+
+
+def test_a_place_outside_the_home_folder_is_shown_in_full(
+    standalone: ModuleType, tmp_path: Path
+) -> None:
+    root = download(tmp_path, standalone)
+
+    done = install(root, tmp_path)
+
+    assert done.returncode == 0, done.stderr
+    assert f"Installed: {tmp_path}/bin/locus" in done.stdout
+
+
 def test_a_node_of_ones_own_is_used_instead(standalone: ModuleType, tmp_path: Path) -> None:
     root = download(tmp_path, standalone)
     ran = subprocess.run(

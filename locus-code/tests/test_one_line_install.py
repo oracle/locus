@@ -335,6 +335,26 @@ def test_uninstall_removes_what_was_installed_and_downloads_nothing(tmp_path: Pa
     assert "were not touched" in done.stdout
 
 
+def test_uninstall_shows_a_place_under_the_home_folder_with_a_tilde(tmp_path: Path) -> None:
+    mark = re.search(r'^MARK="(.+)"$', SCRIPT.read_text(encoding="utf-8"), re.MULTILINE)
+    assert mark is not None
+    home = tmp_path / "home"
+    places = {
+        "LOCUS_CODE_PREFIX": str(home / ".local" / "share" / "locus-code"),
+        "LOCUS_CODE_BIN": str(home / ".local" / "bin"),
+    }
+    (home / ".local" / "share" / "locus-code" / "standalone").mkdir(parents=True)
+    (home / ".local" / "bin").mkdir()
+    (home / ".local" / "bin" / "locus").write_text(f"#!/bin/sh\n{mark.group(1)}\n", "utf-8")
+
+    done = install(tmp_path, "--uninstall", **places)
+
+    assert done.returncode == 0, done.stderr
+    assert "Removed ~/.local/bin/locus" in done.stdout
+    assert "Removed ~/.local/share/locus-code/standalone" in done.stdout
+    assert str(home) not in done.stdout
+
+
 def test_uninstall_leaves_a_command_it_did_not_write(tmp_path: Path) -> None:
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin" / "locus").write_text("#!/bin/sh\necho someone else's\n", encoding="utf-8")
