@@ -495,6 +495,8 @@ class Session:
         self.meta = meta
         self.settings = settings
         self._stopped = asyncio.Event()
+        #: A stop cut the turn's task and nothing has answered for it yet.
+        self._cut = False
         self._raw_host = host
         self.host: Host = cast("Host", _Attended(host, self._stopped))
         self.tokens = Tokens(
@@ -1603,11 +1605,20 @@ class Session:
         task = self._turn_task
         if task is None or task.done():
             return
+        turn = self._turn
+
+        def cut() -> None:
+            # Only while this turn is still at work. Once it has ended, the
+            # same task goes on to close the turn (and the next turn has a
+            # task of its own): neither is this stop's to cut.
+            if self._turn is turn and not task.done():
+                self._cut = True
+                task.cancel()
+
         # Nothing running a tool means the wait is on the model: cut it now.
         # Otherwise give the killed command a moment to return its output.
-        grace = STOP_GRACE_SECONDS if self._turn.running else 0.05
-        loop = asyncio.get_running_loop()
-        loop.call_later(grace, lambda: None if task.done() else task.cancel())
+        grace = STOP_GRACE_SECONDS if turn.running else 0.05
+        asyncio.get_running_loop().call_later(grace, cut)
 
     def typed_waiting(self, count: int) -> None:
         """The host holds ``count`` messages the person typed while the agent works."""
@@ -1686,8 +1697,39 @@ class Session:
         try:
             held = await self._unmanaged()
             return held or await self._prompt(blocks)
+        except asyncio.CancelledError:
+            if not self._stopped_outside():
+                raise
+            return TurnResult(stop_reason="cancelled")
         finally:
-            self._busy = False
+            self._no_turn()
+
+    def _no_turn(self) -> None:
+        """A prompt has ended, however it ended: nothing is running in this session.
+
+        A turn that was left marked as running would refuse every message
+        after it, and nothing the person can do would clear it.
+        """
+        self._busy = False
+        self._turn = None
+        self._turn_task = None
+        self._cut = False
+
+    def _stopped_outside(self) -> bool:
+        """Whether the cancellation being handled is the person's stop.
+
+        It cut the prompt outside the turn's own work, so the prompt ends
+        as stopped and the task goes on. Any other cancellation is left
+        to its owner: the engine is shutting down, or the caller gave up.
+        """
+        if not self._cut:
+            return False
+        self._cut = False
+        task = asyncio.current_task()
+        if task is not None:
+            while task.uncancel():
+                pass
+        return True
 
     async def _unmanaged(self) -> TurnResult | None:
         """The turn that is not run: the administrator's file broke since the session began."""
@@ -1712,8 +1754,12 @@ class Session:
             if held is not None:
                 return held
             return await self._prompt([{"type": "text", "text": woke.prompt}], woke=woke)
+        except asyncio.CancelledError:
+            if not self._stopped_outside():
+                raise
+            return TurnResult(stop_reason="cancelled")
         finally:
-            self._busy = False
+            self._no_turn()
             if self.waker.running is woke:  # the turn ended before it began
                 await self.waker.finished(woke, stopped=False, failed=False)
 
@@ -1828,10 +1874,12 @@ class Session:
         self._turn_task = asyncio.current_task()
         self._stopped.clear()
         self.gate.start_turn()
-        await self._record_start(turn, text, woke, typed)
-        if announce is not None:
-            await self._tell("info", *announce)
         try:
+            # Inside the guarded part: writing the start of a long session takes
+            # a moment, and a stop that lands in it must end the turn in order.
+            await self._record_start(turn, text, woke, typed)
+            if announce is not None:
+                await self._tell("info", *announce)
             sending: str | None = full
             while sending is not None:
                 async for event in self.agent.run(sending, thread_id=self.id, stream_tokens=True):
@@ -1852,6 +1900,7 @@ class Session:
             if not self._stopped.is_set():
                 raise
             # The turn was cut off by cancel(): that is an ending, not a failure.
+            self._cut = False
             task = asyncio.current_task()
             if task is not None:
                 while task.uncancel():
