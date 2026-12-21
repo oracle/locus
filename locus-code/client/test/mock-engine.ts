@@ -225,6 +225,7 @@ export function createMockAgent(options: MockOptions = {}): AgentApp {
     // Scripted: the open-weights model stands for one that cannot see pictures.
     vision: !session.model.includes("llama"),
     effort: session.effort,
+    autoCheck: "on, no call looked at yet",
     problems: [],
   });
 

@@ -12,6 +12,7 @@ from locus.harness import KIND_EXEC, KIND_NETWORK, KIND_READ, KIND_WRITE
 
 from locus_code.engine.permissions.base import (
     ACTS_AS_THE_PERSON,
+    AUTO_MODE,
     DISCARDS_WORK,
     KIND_MEDIA,
     KIND_SERVER,
@@ -106,7 +107,7 @@ def _mode_default(self: PermissionGate, call: Pending) -> Decision:
     if call.kind == KIND_READ:
         return Decision("allow", "reads run")
     if self.mode == "auto":
-        return Decision("allow", "auto mode")
+        return Decision("allow", AUTO_MODE)
     if self.mode == BYPASS:
         return Decision("allow", "the bypass-permissions mode")
     if call.kind == KIND_WRITE:

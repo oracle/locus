@@ -411,6 +411,11 @@ def mock_flow(run: Run) -> None:
     run.wait("accept edits on")
     term.send(SHIFT_TAB)
     run.wait("plan mode on")
+    term.send(SHIFT_TAB)
+    run.wait("auto mode on")
+    run.submit("/status")
+    run.wait("Auto-mode check", where="transcript")
+    run.see("on, no call looked at yet", "transcript")
     for _ in range(4):
         if "mode on" not in run.text() and "accept edits on" not in run.text():
             break

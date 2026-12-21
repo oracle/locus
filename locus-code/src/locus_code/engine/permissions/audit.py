@@ -37,6 +37,8 @@ def _context(self: PermissionGate, decision: Decision) -> Mapping[str, Any]:
     context: dict[str, Any] = {"mode": self.mode, "decided_by": decision.by}
     if decision.rule:
         context["rule"] = decision.rule
+    if decision.look:
+        context["check"] = dict(decision.look)
     return context
 
 

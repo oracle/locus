@@ -8,6 +8,7 @@ the records the gate keeps.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
@@ -118,6 +119,16 @@ STOPPED_REFUSAL = "Not run: the user stopped the turn before this call started."
 _REFUSED_AS = {"plan": "Plan mode", "guard": "Refused"}
 
 
+#: Why a call runs when nothing but automatic mode lets it: the calls the
+#: check on automatic mode looks at.
+AUTO_MODE = "auto mode"
+
+
+#: What that check does not look at: a file change is shown as a diff and can
+#: be taken back, and a search sends nothing but its words.
+UNLOOKED = FILE_TOOLS | {"web_search"}
+
+
 @dataclass(frozen=True)
 class Pending:
     """A call, as the gate weighs it."""
@@ -138,11 +149,13 @@ class Decision:
     #: The rule that decided, as written in the settings.
     rule: str | None = None
     #: Which step decided: ``floor``, ``rule``, ``guard``, ``plan``, ``hook``,
-    #: ``session``, ``mode``.
+    #: ``session``, ``mode``, ``check``.
     by: str = "mode"
     #: What the model is told when the call is refused, when the usual
     #: wording would not say enough.
     say: str = ""
+    #: What the check on automatic mode said about the call, for the record.
+    look: Mapping[str, Any] | None = None
 
 
 @dataclass

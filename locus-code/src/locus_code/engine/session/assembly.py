@@ -140,6 +140,7 @@ def _gate(self: Session) -> None:
     self.gate.lasting = not settings.managed_rules_only
     self.gate.lasting_edits = "accept-edits" not in settings.disabled_modes
     self._box()
+    self._review()
 
 
 def _harness(self: Session, details: models.ModelInfo) -> Harness:

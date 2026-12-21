@@ -16,12 +16,13 @@ from typing import TYPE_CHECKING, Any
 
 from locus.control import AuditTrail
 
-from locus_code.engine import effort as effort_mod
 from locus_code.engine import (
+    autocheck,
     extras,
     mcpres,
     models,
 )
+from locus_code.engine import effort as effort_mod
 from locus_code.engine import sandbox as sandbox_mod
 from locus_code.engine import settings as settings_mod
 from locus_code.engine.session.common import _error_text, log
@@ -274,6 +275,19 @@ def _box(self: Session) -> None:
     self.gate.box = self.shellbox
 
 
+def _review(self: Session) -> None:
+    """The second look at what automatic mode runs, as the settings and the model are now."""
+    if self.reviewer is None:
+        self.reviewer = autocheck.Reviewer(
+            self.settings, self.meta.model, tell=self._tell, spent=self.count_usage
+        )
+    else:
+        self.reviewer.configure(self.settings, self.meta.model)
+    self.gate.reviewer = self.reviewer
+    if self.meta.mode == "auto":
+        self.reviewer.warm()
+
+
 async def close(self: Session) -> list[str]:
     """Stop what is running and release the workspace.
 
@@ -296,6 +310,8 @@ async def close(self: Session) -> list[str]:
     self._mcp_clients = []
     if self.browser is not None:
         await self.browser.close()
+    if self.reviewer is not None:
+        await self.reviewer.close()
     self.shellbox.close()
     with contextlib.suppress(Exception):
         self.backend._stop()

@@ -48,6 +48,9 @@ function placeRows(state: AppState): Rows {
   if (status.goal) rows.push(["Goal", status.goal]);
   if (status.workspace) rows.push(["Workspace", status.workspace]);
   if (status.sandbox) rows.push(["Sandbox", status.sandbox]);
+  // Only automatic mode has calls for it to look at.
+  if (status.autoCheck && state.session.modeId === "auto")
+    rows.push(["Auto-mode check", status.autoCheck]);
   if (status.administrator) rows.push(["Administrator", status.administrator]);
   return rows;
 }

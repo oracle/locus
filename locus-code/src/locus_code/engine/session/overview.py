@@ -56,6 +56,7 @@ def status(self: Session) -> dict[str, Any]:
         "sandbox": self._sandbox_line(),
         "administrator": settings_mod.managed_summary(self.settings),
         "effort": self.effort_shown(),
+        "autoCheck": self.reviewer.status() if self.reviewer is not None else None,
         "contextUsed": self.context_used,
         "contextSize": self.context_size,
         "vision": self.sees_pictures,

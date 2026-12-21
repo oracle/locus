@@ -119,6 +119,7 @@ async def _take_typed(self: Session) -> list[str]:
     for message in kept:
         # In the transcript where the agent read it, not at the end of the turn.
         self.store.append("user", text=message, typed=True)
+        self._heard(message)
     return kept
 
 
@@ -489,6 +490,7 @@ async def _record_start(
         # The person typed it: their client has shown it already.
         said = typed if typed is not None else text
         self.store.append("user", text=said, turn=turn.number)
+        self._heard(said)
         label = said
         if woke is not None:
             await self._tell("info", f"{woke.title} started", woke.detail)
@@ -525,6 +527,12 @@ def _saved_schedules(self: Session) -> list[Any]:
     except (OSError, ValueError, RecursionError):
         return []
     return items if isinstance(items, list) else []
+
+
+def _heard(self: Session, said: str) -> None:
+    """The person typed ``said``: the check on automatic mode reads it with each call."""
+    if self.reviewer is not None:
+        self.reviewer.hear(said)
 
 
 async def _tell(self: Session, severity: str, title: str, detail: str = "") -> None:

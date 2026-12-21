@@ -58,6 +58,15 @@ _THINKS = re.compile(
     r"^claude-(?:opus-(?:4-[6-9]|[5-9])|sonnet-(?:4-[6-9]|[5-9])|haiku-[5-9]|fable-\d|mythos-\d)"
 )
 
+#: The models whose reasoning a request can turn off, for an answer of a few
+#: words. The newest large models reason on every request: they are asked for
+#: their lowest level and given room for it.
+_QUIET = re.compile(
+    r"^claude-(?:haiku-5-5|opus-5(?:$|-(?!5))|opus-4-[6-8]|sonnet-5(?:$|-(?!5))|sonnet-4-6)"
+)
+#: Room for the reasoning of a model that cannot go without it.
+BRIEF_ROOM = 1024
+
 #: What a request is given: everything, the summary and the effort only, or
 #: nothing beyond what the SDK sends.
 FULL, SHOWN, PLAIN = 0, 1, 2
@@ -232,6 +241,43 @@ class Claude(AnthropicModel):
         """Change how hard the model thinks from the next step on. Returns what holds now."""
         self._reasoning["effort"] = level
         return self.effort
+
+    # --------------------------------------------------------------- brief --
+
+    def _brief_params(self, system: str, user: str, max_tokens: int) -> dict[str, Any]:
+        """The request of :meth:`brief`."""
+        # Built here, not by the SDK's request builder: a question that differs
+        # every time has nothing to read back from the prompt cache, and
+        # would pay to write to it.
+        params: dict[str, Any] = {
+            "model": self.wire_model,
+            "max_tokens": max_tokens,
+            "system": system,
+            "messages": [{"role": "user", "content": user}],
+        }
+        name = family(self.config.model)
+        if self._off or not thinks(name):
+            return params
+        if _QUIET.match(name):
+            params["thinking"] = {"type": "disabled"}
+        else:
+            params["max_tokens"] = max(max_tokens, BRIEF_ROOM)
+        if effort_mod.levels("anthropic", name):
+            params["output_config"] = {**(params.get("output_config") or {}), "effort": "low"}
+        return params
+
+    async def brief(self, system: str, user: str, max_tokens: int) -> tuple[str, dict[str, int]]:
+        """A few words back as fast as the model gives them, and what the call used.
+
+        For a check on the side of the work, not for the work: the model's
+        reasoning is turned off where a request can do that, and asked for at
+        the lowest level where it cannot.
+        """
+        response = await self.client.messages.create(**self._brief_params(system, user, max_tokens))
+        said = "".join(
+            block.text for block in response.content if getattr(block, "type", "") == "text"
+        )
+        return said, _usage(response.usage)
 
     # ------------------------------------------------------------- history --
 

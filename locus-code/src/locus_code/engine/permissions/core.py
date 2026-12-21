@@ -20,7 +20,7 @@ from locus.control import (
     PermissionRules,
 )
 
-from locus_code.engine import sandbox
+from locus_code.engine import autocheck, sandbox
 from locus_code.engine.permissions import (
     asking,
     audit,
@@ -82,6 +82,9 @@ class PermissionGate:
         #: settings say that each call is asked for.
         self.lasting = True
         self.lasting_edits = True
+        #: The second look at what automatic mode runs unasked, when the
+        #: session has one.
+        self.reviewer: autocheck.Reviewer | None = None
 
     def follower(self, cwd: Path, rules: PermissionRules) -> PermissionGate:
         """The gate of another folder of the same session: a subagent's worktree.
@@ -149,6 +152,7 @@ class PermissionGate:
 
     # One call through the gate: ``calls``
     _call = calls._call
+    _looked = calls._looked
     _answered = calls._answered
     _remember = calls._remember
 
@@ -199,6 +203,14 @@ class _Follower(PermissionGate):
     @mode.setter
     def mode(self, value: str) -> None:
         """The mode is the session's: it is changed there."""
+
+    @property
+    def reviewer(self) -> autocheck.Reviewer | None:
+        return self._leader.reviewer
+
+    @reviewer.setter
+    def reviewer(self, value: autocheck.Reviewer | None) -> None:
+        """The check is the session's: it is set on its own gate."""
 
     @property
     def halted(self) -> bool:

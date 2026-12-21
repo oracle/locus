@@ -7,13 +7,17 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from locus_code.engine import autocheck
 from locus_code.engine.permissions.base import (
     _REFUSED_AS,
+    AUTO_MODE,
     FILE_TOOLS,
     IN_BACKGROUND,
     STOPPED_REFUSAL,
+    UNLOOKED,
     CallRecord,
     Decision,
     Pending,
@@ -36,9 +40,20 @@ async def _call(
         record.refused, record.label = True, "Not run"
         return STOPPED_REFUSAL
     decision = self.decide(call)
+    held = False
     if decision.outcome == "allow":
-        record.decision = decision.reason
-        return await self._admit(call, "allow", perform, decision)
+        look = await self._looked(call, decision)
+        if look is not None and self.halted and not background:
+            record.refused, record.label = True, "Not run"
+            return STOPPED_REFUSAL  # stopped while the call was looked at
+        if look is not None:
+            decision = replace(decision, look=look.record())
+        if look is None or not look.held:
+            record.decision = decision.reason
+            return await self._admit(call, "allow", perform, decision)
+        # The check takes the mode's yes back to a question for the person.
+        held = True
+        decision = Decision("ask", look.reason(), by="check", look=look.record())
     if decision.outcome == "deny":
         record.refused, record.label = True, _REFUSED_AS.get(decision.by, "Denied")
         return await self._refuse(call, decision)
@@ -53,7 +68,11 @@ async def _call(
         if self.halted and not background:
             record.refused, record.label = True, "Not run"
             return STOPPED_REFUSAL
-        decision = self.decide(call)
+        again = self.decide(call)
+        if not (held and again.outcome == "allow" and again.reason == AUTO_MODE):
+            # Anything but the mode's same yes is newer than the look: a
+            # rule the person added with their last answer, another mode.
+            decision = again
         if decision.outcome == "allow":
             record.decision = decision.reason
             outcome = "allow"
@@ -82,6 +101,14 @@ async def _call(
     if approved_by is None:
         return await self._admit(call, outcome, perform, decision)
     return await self._admit(call, outcome, perform, decision, approved_by=approved_by)
+
+
+async def _looked(self: PermissionGate, call: Pending, decision: Decision) -> autocheck.Look | None:
+    """The second look at a call that only automatic mode lets run, when one is taken."""
+    reviewer = self.reviewer
+    if reviewer is None or decision.reason != AUTO_MODE or call.tool in UNLOOKED:
+        return None
+    return await reviewer.look(call.tool, call.arguments, call.kind, self.cwd)
 
 
 async def _answered(

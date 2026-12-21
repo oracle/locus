@@ -37,6 +37,8 @@ async def set_mode(self: Session, mode: str) -> None:
     self.gate.mode = mode
     self.store.save_meta(self.meta)
     await self.host.mode(mode)
+    if mode == "auto" and self.reviewer is not None:
+        self.reviewer.warm()  # its model is chosen before the first call needs it
     if mode == BYPASS:
         await self.host.notice("warning", "Bypass permissions is on", BYPASS_WARNING)
 

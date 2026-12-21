@@ -24,6 +24,7 @@ from locus.memory.backends import FileCheckpointer
 from locus.tools.structured_output import StructuredOutputTool
 
 from locus_code.engine import (
+    autocheck,
     background,
     confine,
     dropped,
@@ -205,6 +206,8 @@ class Session:
         #: The goal the session works toward (``/goal``), and the model that checks it.
         self.goal: goal_mod.Goal | None = goal_mod.Goal(meta.goal) if meta.goal else None
         self._judge: goal_mod.Judge | None = None
+        #: The second look at what automatic mode runs without asking.
+        self.reviewer: autocheck.Reviewer | None = None
         self.skills: list[Any] = []
         #: The skill files as they were when the skills were last read.
         self._skills_seen: tuple[tuple[str, int], ...] = ()
@@ -320,6 +323,7 @@ class Session:
     _connect = lifecycle._connect
     _on_hook_run = lifecycle._on_hook_run
     _box = lifecycle._box
+    _review = lifecycle._review
     close = lifecycle.close
 
     # Building what a session runs on: ``assembly``
@@ -358,6 +362,7 @@ class Session:
     _record_start = turns._record_start
     _keep_schedules = turns._keep_schedules
     _saved_schedules = turns._saved_schedules
+    _heard = turns._heard
     _tell = turns._tell
     _settle = turns._settle
     _unsaved_hint = turns._unsaved_hint
