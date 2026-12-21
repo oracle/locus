@@ -142,10 +142,14 @@ class Run:
             (self.workspace / "README.md").write_text("# Project\n\nA small calculator.\n")
         self.home = self.root / ".locus"
 
+        # The terminal of a person, wherever this runs. On a build server the
+        # interface would otherwise draw nothing that changes: with CI or
+        # CONTINUOUS_INTEGRATION set, it prints only what scrolls away.
+        dropped = ("LOCUS_", "FORCE_COLOR", "NO_COLOR", "COLORTERM")
         env = {
             key: value
             for key, value in os.environ.items()
-            if not key.startswith(("LOCUS_", "FORCE_COLOR", "NO_COLOR", "COLORTERM"))
+            if not key.startswith(dropped) and key not in ("CI", "CONTINUOUS_INTEGRATION")
         }
         env.update(
             HOME=str(self.root),
