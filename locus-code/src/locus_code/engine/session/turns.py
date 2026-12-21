@@ -438,6 +438,7 @@ async def _close_turn(self: Session, turn: _Turn, woke: wake_mod.Wake | None) ->
         await self._resettle()
     await _say_ending(self, turn)
     stopped = turn.stop == "cancelled"
+    self._check_later(turn)
     if woke is not None:
         await self.waker.finished(woke, stopped=stopped, failed=turn.error is not None)
     self._watch_background()
@@ -508,6 +509,7 @@ async def _prompt(
     self._turn = turn
     self._turn_task = asyncio.current_task()
     self._stopped.clear()
+    self._last_check = None
     self.gate.start_turn()
     await _run_agent(self, turn, full, _start(self, turn, text, woke, typed, announce))
     await _close_turn(self, turn, woke)

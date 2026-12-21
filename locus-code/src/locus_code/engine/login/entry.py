@@ -110,7 +110,6 @@ def summary(rows: list[connections.Signed]) -> list[str]:
         "stored": "signed in",
         "environment": "from the environment",
         "settings": "from the settings file",
-        "oci config": "from the OCI configuration file",
     }
     return [
         f"{row.label} ({row.name}): {how.get(row.source, row.source)}"

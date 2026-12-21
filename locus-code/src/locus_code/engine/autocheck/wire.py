@@ -212,3 +212,14 @@ def build(
         timeout=timeout,
         transport=_Wire(tally),
     )
+
+
+def _out_of_time(exc: BaseException | None) -> bool:
+    """Whether ``exc``, or what caused it, says that an answer did not come in time."""
+    for _ in range(8):
+        if exc is None:
+            return False
+        if isinstance(exc, TimeoutError) or "timeout" in type(exc).__name__.lower():
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False

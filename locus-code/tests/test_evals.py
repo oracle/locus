@@ -2,7 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""``locus-code eval``: a suite of tasks, a session for each, and the SDK's grading."""
+"""``locus code eval``: a suite of tasks, a session for each, and the SDK's grading."""
 
 from __future__ import annotations
 
@@ -546,7 +546,7 @@ def test_the_command_says_what_it_cannot_run(
     assert "cannot be read" in capsys.readouterr().err
 
     assert cli.main(["eval", str(shop), "-m", "nosuchprovider:model"]) == 2
-    assert capsys.readouterr().err.startswith("locus-code: ")
+    assert capsys.readouterr().err.startswith("locus: ")
 
     for bad in (
         ["eval"],
@@ -672,9 +672,10 @@ def checked(folder: Path, script: str) -> subprocess.CompletedProcess[str]:
     """Run one check of the suite that comes with Locus Code, as a case does: files in, then it."""
     suite = evals.load("locus-sdk")
     shutil.copytree(suite.root / "checks", folder, dirs_exist_ok=True)
-    return subprocess.run(
-        [sys.executable, script], cwd=folder, capture_output=True, text=True, check=False
-    )
+    # -B: no bytecode cache. A test rewrites a module within the same second and at the
+    # same size, and Python would run the cached old version of it.
+    command = [sys.executable, "-B", script]
+    return subprocess.run(command, cwd=folder, capture_output=True, text=True, check=False)
 
 
 def test_the_agent_check_takes_an_agent_that_works_and_no_other(tmp_path: Path) -> None:

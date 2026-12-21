@@ -2,7 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""``locus-code eval``: run it on a set of tasks and score the results."""
+"""``locus code eval``: run it on a set of tasks and score the results."""
 
 from __future__ import annotations
 
@@ -28,9 +28,9 @@ def _took(seconds: float) -> str:
 
 
 def _eval_parser() -> argparse.ArgumentParser:
-    """The arguments of ``locus-code eval``."""
+    """The arguments of ``locus code eval``."""
     parser = argparse.ArgumentParser(
-        prog="locus-code eval",
+        prog="locus code eval",
         description=(
             "Run Locus Code on a set of tasks and score what it did. Each case gets a folder "
             "of its own and a session nobody attends; the case's commands check the folder "
@@ -111,7 +111,7 @@ def _reported(args: argparse.Namespace, outcome: evals.Outcome) -> int:
             else:
                 report.save(target)
         except OSError as exc:
-            print(f"locus-code: {target} was not written: {exc.strerror or exc}", file=sys.stderr)
+            print(f"locus: {target} was not written: {exc.strerror or exc}", file=sys.stderr)
             return 2
     if args.json:
         print(report.model_dump_json(indent=2))
@@ -173,7 +173,7 @@ def _eval(argv: list[str]) -> int:
         suite = evals.load(args.suite).only(args.case, args.tag)
         baseline = evals.read_report(Path(args.baseline)) if args.baseline else None
     except evals.SuiteError as exc:
-        print(f"locus-code: {exc}", file=sys.stderr)
+        print(f"locus: {exc}", file=sys.stderr)
         return 2
     if args.list:
         for case in suite.cases:
@@ -182,13 +182,13 @@ def _eval(argv: list[str]) -> int:
         return 0
     problem = home_problem()
     if problem:
-        print(f"locus-code: {problem}", file=sys.stderr)
+        print(f"locus: {problem}", file=sys.stderr)
         return 2
     try:
         models.ensure_demo_provider()
         model = models.choose_model(load_settings(Path.cwd()), args.model)
     except models.ModelError as exc:
-        print(f"locus-code: {exc}", file=sys.stderr)
+        print(f"locus: {exc}", file=sys.stderr)
         return 2
 
     logging.basicConfig(stream=sys.stderr, level=os.environ.get("LOCUS_CODE_LOG", "ERROR").upper())
@@ -217,7 +217,7 @@ def _eval(argv: list[str]) -> int:
             )
         )
     except KeyboardInterrupt:
-        print("locus-code: stopped", file=sys.stderr)
+        print("locus: stopped", file=sys.stderr)
         return 130
 
     return _reported(args, outcome)

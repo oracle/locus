@@ -10,7 +10,7 @@ starts on is the first of:
 1. ``--model`` on the command line
 2. ``LOCUS_CODE_MODEL`` in the environment
 3. ``model`` in the settings files
-4. the provider signed in to last with ``locus-code login`` or ``/login``
+4. the provider signed in to last with ``locus login`` or ``/login``
 5. what the machine has credentials for: OCI, then OpenAI, then Anthropic
 
 The prefix of a model string is a provider of the SDK (``anthropic``,
@@ -24,7 +24,6 @@ import fnmatch
 import os
 import re
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from locus.models import get_model
@@ -166,27 +165,30 @@ def sdk_name(model: str) -> str:
     return model if kind == prefix else f"{kind}:{name}"
 
 
-def detect_default() -> str | None:
-    """A model for what this machine is signed in to, or ``None``."""
+def detect_default(settings: Settings | None = None) -> str | None:
+    """A model for what this machine is signed in to, or ``None``.
+
+    The sign-in made last, else a provider the settings describe or the
+    environment signs in to. An Oracle Cloud configuration file alone is not
+    a sign-in: nothing in it says which profile and which region to use.
+    """
     signed = connections.newest()
     if signed is not None and signed.start_model():
         return signed.start_model()
-    oci_config = Path(os.environ.get("OCI_CONFIG_FILE", "~/.oci/config")).expanduser()
-    if oci_config.is_file() or os.environ.get("OCI_RESOURCE_PRINCIPAL_VERSION"):
-        return PROVIDER_DEFAULTS["oci"]
-    if os.environ.get("OPENAI_API_KEY"):
-        return PROVIDER_DEFAULTS["openai"]
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        return PROVIDER_DEFAULTS["anthropic"]
-    return None
+    return PROVIDER_DEFAULTS.get(connections.unsigned_start(settings))
 
 
 def choose_model(settings: Settings, requested: str | None = None) -> str:
     """The model string a new session starts on."""
-    chosen = requested or os.environ.get("LOCUS_CODE_MODEL") or settings.model or detect_default()
+    chosen = (
+        requested
+        or os.environ.get("LOCUS_CODE_MODEL")
+        or settings.model
+        or detect_default(settings)
+    )
     if not chosen:
         raise ModelError(
-            "No model is connected yet. Sign in to a provider with `locus-code login`, or name "
+            "No model is connected yet. Sign in to a provider with `locus login`, or name "
             "a model with --model, the LOCUS_CODE_MODEL environment variable, or "
             '"model" in ~/.locus/settings.json: for example oci:openai.gpt-4.1. '
             f"To try the interface without a model, use --model {DEMO_MODEL}."
@@ -226,7 +228,7 @@ def validate(model: str) -> str:
         yours = f" Your connections: {', '.join(named)}." if named else ""
         raise ModelError(
             f"Unknown model provider {provider!r}.{hint} Available: {', '.join(known)}.{yours} "
-            "A connection to an endpoint of your own is made with `locus-code login`."
+            "A connection to an endpoint of your own is made with `locus login`."
         )
     return name
 
@@ -433,6 +435,16 @@ def provider_kwargs(
     return kwargs
 
 
+def _oci_signed_in(kwargs: dict[str, Any]) -> bool:
+    """Whether an Oracle Cloud model has a sign-in to be built with.
+
+    A profile or a way to sign in, from the stored sign-in or the settings; or
+    a profile named in the environment, which the SDK reads itself.
+    """
+    named = {"profile", "profile_name", "auth_type"} & kwargs.keys()
+    return bool(named) or bool(connections.oci_profile_in_environment())
+
+
 def _wanted(settings: Settings, effort: str | None) -> Any:
     return effort if effort is not None else settings.reasoning.get("effort")
 
@@ -565,8 +577,16 @@ def build_model(
     name = validate(model)
     if not allowed(name, settings):
         raise ModelError(not_allowed(name, settings))
+    kwargs = provider_kwargs(name, settings, effort, taken)
+    if kind_of(name) == "oci" and not _oci_signed_in(kwargs):
+        # Said here in plain words: the SDK's own message is about arguments
+        # a person never wrote.
+        raise ModelError(
+            f"{name} is an Oracle Cloud model, and no Oracle Cloud sign-in is set up yet. "
+            "Sign in with:  locus login oci"
+        )
     try:
-        built = get_model(sdk_name(name), **provider_kwargs(name, settings, effort, taken))
+        built = get_model(sdk_name(name), **kwargs)
         if kind_of(name) in effort_mod.OPENAI_KINDS - {"oci"}:
             level = effort_held(name, _wanted(settings, effort), taken)
             if level is not None:

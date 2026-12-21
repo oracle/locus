@@ -111,6 +111,6 @@ async def _fork_turn(self: Session, title: str) -> TurnResult:
         "info",
         "Forked",
         f'The conversation so far is saved as "{made.title}". This session goes on; open '
-        f"the copy with /resume, or with: locus-code --resume {made.session_id}",
+        f"the copy with /resume, or with: locus --resume {made.session_id}",
     )
     return TurnResult(stop_reason="end_turn")

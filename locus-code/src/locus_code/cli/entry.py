@@ -2,7 +2,11 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""``locus-code``: read the arguments, then start the client, run one prompt, or run a command."""
+"""``locus``: read the arguments, then start the client, run one prompt, or run a command.
+
+Under the name ``locus`` the Locus SDK's own subcommands are handed to the SDK first
+(:func:`locus`); ``locus-code`` is :func:`main`, without the sharing.
+"""
 
 from __future__ import annotations
 
@@ -19,11 +23,13 @@ import warnings
 from pathlib import Path
 from typing import Any
 
-from locus_code.cli.base import COMMANDS, MIN_NODE, home_problem
+from locus_code.cli.base import COMMANDS, OWN, home_problem
 from locus_code.cli.doctor import _doctor
 from locus_code.cli.evals import _eval
-from locus_code.cli.node import client_path, engine_command, find_node, node_flags, node_version
+from locus_code.cli.firstrun import _first_run
+from locus_code.cli.node import client_path, engine_command, interface, node_flags, node_version
 from locus_code.cli.parser import build_parser
+from locus_code.cli.routing import route, sdk_commands
 from locus_code.cli.sessions import _sessions
 from locus_code.cli.signin import _login, _logout, _nothing_connected
 from locus_code.cli.worktree import _worktree
@@ -66,18 +72,18 @@ def _folder(args: argparse.Namespace) -> Path:
     try:
         cwd = Path(args.cwd).expanduser().resolve() if args.cwd else Path.cwd()
     except OSError:
-        print("locus-code: the current directory no longer exists", file=sys.stderr)
+        print("locus: the current directory no longer exists", file=sys.stderr)
         raise _Refused from None
     if not cwd.is_dir():
-        print(f"locus-code: {cwd} is not a directory", file=sys.stderr)
+        print(f"locus: {cwd} is not a directory", file=sys.stderr)
         raise _Refused
     if not os.access(cwd, os.R_OK | os.X_OK):
-        print(f"locus-code: {cwd} cannot be read", file=sys.stderr)
+        print(f"locus: {cwd} cannot be read", file=sys.stderr)
         raise _Refused
     problem = home_problem()
     if problem:
         print(
-            f"locus-code: {problem}\n"
+            f"locus: {problem}\n"
             "  Sessions are kept there. Set LOCUS_CODE_HOME to a folder you can write to.",
             file=sys.stderr,
         )
@@ -91,7 +97,7 @@ def _schema(args: argparse.Namespace) -> dict[str, Any] | None:
     if args.json_schema is not None:
         if not args.headless:
             print(
-                "locus-code: --json-schema is for a run without the interface: add -p",
+                "locus: --json-schema is for a run without the interface: add -p",
                 file=sys.stderr,
             )
             raise _Refused
@@ -100,7 +106,7 @@ def _schema(args: argparse.Namespace) -> dict[str, Any] | None:
         try:
             schema = load_schema(args.json_schema)
         except SchemaError as exc:
-            print(f"locus-code: --json-schema: {exc}", file=sys.stderr)
+            print(f"locus: --json-schema: {exc}", file=sys.stderr)
             raise _Refused from None
     return schema
 
@@ -114,7 +120,7 @@ def _in_worktree(args: argparse.Namespace, cwd: Path) -> tuple[Path | None, Path
         try:
             made = worktrees.create(cwd, None if args.worktree is True else str(args.worktree))
         except worktrees.WorktreeError as exc:
-            print(f"locus-code: {exc}", file=sys.stderr)
+            print(f"locus: {exc}", file=sys.stderr)
             raise _Refused from None
         worktree = made.path
         if not (args.headless and args.quiet):
@@ -134,12 +140,16 @@ def _first_sign_in(args: argparse.Namespace, cwd: Path) -> None:
         # A first run: there is nothing to start a session on yet.
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             print(
-                "locus-code: no model is connected yet. Sign in with: locus-code login",
+                "locus: no model is connected yet. Sign in with: locus login",
                 file=sys.stderr,
             )
             raise _Refused
-        print("No model is connected yet. Sign in to a provider to start.")
-        if _login([]) != 0:
+        # Before any question: a sign-in is no use to an interface that cannot start.
+        _, problem = interface()
+        if problem:
+            print(problem, file=sys.stderr)
+            raise _Refused
+        if _first_run() != 0:
             raise _Refused
 
 
@@ -153,11 +163,11 @@ def _headless(
     """One prompt, the answer printed, no interface."""
     piped = _piped_input(wait=not prompt)
     if piped:
-        # The request first, then what it is about: `git diff | locus-code -p "review"`.
+        # The request first, then what it is about: `git diff | locus -p "review"`.
         prompt = f"{prompt}\n\n{piped}" if prompt else piped
     if not prompt:
         print(
-            "locus-code: -p needs a prompt, as an argument or on standard input",
+            "locus: -p needs a prompt, as an argument or on standard input",
             file=sys.stderr,
         )
         return 2
@@ -198,17 +208,32 @@ def _headless(
     return code
 
 
-def main(argv: list[str] | None = None) -> int:
+def locus(argv: list[str] | None = None) -> int:
+    """The ``locus`` command: Locus Code, and the Locus SDK's own commands beside it."""
     argv = list(sys.argv[1:] if argv is None else argv)
+    whose, rest = route(argv)
+    if whose == "sdk":
+        from locus.cli import main as sdk_main
+
+        return int(sdk_main(rest) or 0)
+    return main(rest, shared=True)
+
+
+def main(argv: list[str] | None = None, *, shared: bool = False) -> int:
+    """Locus Code's own command line. ``shared`` says the name is shared with the SDK."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == OWN:
+        argv = argv[1:]
     if argv and argv[0] in COMMANDS:
         try:
             Path.cwd()
         except OSError:
-            print("locus-code: the current directory no longer exists", file=sys.stderr)
+            print("locus: the current directory no longer exists", file=sys.stderr)
             return 2
         return _command(argv[0], argv[1:])
 
-    args = build_parser().parse_args(argv)
+    asks_help = shared and bool({"-h", "--help"} & set(argv))
+    args = build_parser(sdk_commands() if asks_help else frozenset()).parse_args(argv)
     if args.dangerously_skip_permissions:
         args.mode = "bypass"
     try:
@@ -227,33 +252,11 @@ def main(argv: list[str] | None = None) -> int:
 def _interactive(
     args: argparse.Namespace, cwd: Path, prompt: str, worktree: Path | None = None
 ) -> int:
+    node, problem = interface()
+    if problem:
+        print(problem, file=sys.stderr)
+        return 2
     client = client_path()
-    if not client.is_file():
-        print(
-            "locus-code: the terminal client is not built into this install.\n"
-            f"  expected: {client}\n"
-            "  From a source checkout, build it with:\n"
-            "      cd client && npm install && npm run bundle:py\n"
-            '  Without it you can still run one prompt:  locus-code -p "..."',
-            file=sys.stderr,
-        )
-        return 2
-    node, major = find_node()
-    if node is None:
-        print(
-            f"locus-code: Node.js {MIN_NODE} or newer is needed for the terminal interface and "
-            "was not found on PATH.\n"
-            "  Install it from https://nodejs.org, or set LOCUS_CODE_NODE to the node binary.\n"
-            '  Without it you can still run one prompt:  locus-code -p "..."',
-            file=sys.stderr,
-        )
-        return 2
-    if major is not None and major < MIN_NODE:
-        print(
-            f"locus-code: {node} is Node.js {major}; version {MIN_NODE} or newer is needed.",
-            file=sys.stderr,
-        )
-        return 2
 
     command = [node, *node_flags(node_version(node)), str(client)]
     command += ["--engine", shlex.join(engine_command(args.model, args.mode, args.effort))]

@@ -2,7 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""``python -m locus_code.cli`` is ``locus-code``."""
+"""``python -m locus_code.cli`` is ``locus``."""
 
 from locus_code.cli.entry import main
 

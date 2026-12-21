@@ -54,6 +54,8 @@ Status: pre-release, version 0.1.0.
   background work ends.
 - Works toward a goal: `/goal` names a condition, and the agent goes on until
   a check of what it actually did says the condition holds.
+- Holds an answer to what its tools returned: when a turn ends on "the tests
+  pass" next to a run that failed, a notice under the answer says so.
 - Goes back: `/rewind` returns the conversation, and the files the agent
   changed, to before a turn.
 - Asks the language servers on the machine where a name is defined, where it
@@ -82,17 +84,77 @@ Status: pre-release, version 0.1.0.
   MCP servers from files a team can check in.
 - Runs without the interface for scripts and pipelines, with the answer as
   JSON in a shape you name when a script reads it.
-- Scores itself on a set of tasks: `locus-code eval` runs each task in a
+- Scores itself on a set of tasks: `locus code eval` runs each task in a
   folder of its own, checks what was built, and fails a pipeline when the
   score drops.
 
 ## Requirements
 
+- macOS or Linux
 - Python 3.11 or later
 - Node.js 22 or later, for the interface
 - Credentials for a model provider
 
-## Install from a source checkout
+## Install
+
+Locus Code is one Python package that carries its terminal interface, a
+Node.js program. A release is three files that hold that same package, and each
+gives you the `locus` command:
+
+| File | Install it with | It needs |
+|---|---|---|
+| `locus-code-<version>-installer.tar.gz` | `sh install.sh`, after unpacking | Python 3.11 or later, or [uv](https://docs.astral.sh/uv/) |
+| `locus-code-<version>.tgz` | `npm install -g` | Node.js 22 or later, and Python 3.11 or later or uv |
+| `locus_code-<version>-py3-none-any.whl` | `pipx install` | Python 3.11 or later |
+
+The interface needs Node.js 22 or later on every route. Without it, one prompt
+at a time still works: `locus -p "..."`.
+
+### The installer
+
+```bash
+tar -xzf locus-code-<version>-installer.tar.gz
+sh locus-code-<version>/install.sh
+```
+
+The engine goes into `~/.local/share/locus-code` and the command into
+`~/.local/bin/locus`. Nothing needs an administrator.
+
+- `LOCUS_CODE_PREFIX` and `LOCUS_CODE_BIN` name other folders.
+- A `locus` that the installer did not write is left alone, unless you pass
+  `--force`.
+- `sh install.sh --uninstall` removes the engine and the command. Your
+  sessions, settings and sign-ins in `~/.locus` stay.
+
+### npm
+
+```bash
+npm install -g ./locus-code-<version>.tgz
+locus
+```
+
+The first run sets the Python engine up in `~/.locus/engine/<version>`, once,
+in about a minute. Later runs start at once, and a newer version replaces the
+engine of the older one.
+
+| Variable | Effect |
+|---|---|
+| `LOCUS_CODE_PYTHON` | the Python the engine's environment is made with |
+| `LOCUS_CODE_ENGINE` | a Python that already has `locus-code`: nothing is set up |
+
+### Python
+
+```bash
+pipx install ./locus_code-<version>-py3-none-any.whl
+```
+
+The package installs two commands, `locus` and `locus-code`. The Locus SDK,
+which it depends on, installs a `locus` of its own, and an installer keeps one
+of the two: `pipx` and `pip` keep Locus Code's, `uv` may keep either. The
+installer and the npm package above do not have this question, and
+`locus-code` starts Locus Code on every route.
+
+### From a source checkout
 
 ```bash
 cd locus-code
@@ -107,27 +169,35 @@ npm run bundle:py        # builds the client into the Python package
 Check the result:
 
 ```bash
-locus-code doctor
+locus doctor
 ```
+
+`python scripts/release.py --check` builds the three release files into
+`dist/`, installs each in a scratch folder and runs it.
 
 ## Start
 
 ```bash
 cd your-project
-locus-code
+locus
 ```
+
+The first time, no model is connected yet. Locus Code says so, shows the ways
+to connect one and walks you through the one you choose; a choice that does not
+work is asked again, and nothing is stored until one works. After that, `locus`
+opens the interface directly. [Sign in](docs/models.md#sign-in) has the details.
 
 Type a request and press Enter. To try the interface without a model, start
 with the built-in demo model, which reacts to keywords and calls the real
 tools:
 
 ```bash
-locus-code --model demo:coder
+locus --model demo:coder
 ```
 
 | Option | Meaning |
 |---|---|
-| `locus-code "fix the failing test"` | start with this prompt |
+| `locus "fix the failing test"` | start with this prompt |
 | `-m`, `--model provider:model` | the model for this run |
 | `--mode default\|accept-edits\|plan\|auto` | the permission mode to start in |
 | `--effort low\|medium\|high\|xhigh\|max` | how hard the model thinks in this run; see [How hard the model thinks](docs/models.md#how-hard-the-model-thinks) |
@@ -139,12 +209,27 @@ locus-code --model demo:coder
 | `-w`, `--worktree [name]` | work in a git worktree of its own, on its own branch |
 | `--debug` | write the engine log and the wire traffic to the log directory |
 
+### One command, shared with the Locus SDK
+
+`locus` is also the command of the Locus SDK, and the two share it:
+
+| You type | What runs |
+|---|---|
+| `locus`, `locus "a prompt"`, `locus -p ...`, any option | Locus Code |
+| `locus login`, `locus logout`, `locus doctor`, `locus sessions`, `locus worktree`, `locus acp` | Locus Code |
+| `locus run`, `locus serve`, `locus mcp` and the SDK's other commands | the Locus SDK |
+| `locus eval` | the Locus SDK's evaluation command |
+| `locus code eval` | Locus Code's own: [Scoring it on a set of tasks](docs/automation.md#scoring-it-on-a-set-of-tasks) |
+
+`locus code ...` always means Locus Code, whatever follows. `locus --help`
+lists both sets.
+
 ## Documentation
 
 | Page | What it covers |
 |---|---|
 | [Signing in, models and cost](docs/models.md) | Connecting a model provider, choosing a model and how hard it thinks, and what a session costs. |
-| [Working with the agent](docs/working.md) | Work that goes on in the background, programs and saved workflows, questions, loops, goals and going back. |
+| [Working with the agent](docs/working.md) | Work that goes on in the background, programs and saved workflows, questions, loops, goals, the check of an answer and going back. |
 | [What the agent can reach](docs/tools.md) | Code intelligence, a second opinion, tools on demand, the web, a browser, memory and media. |
 | [Permissions](docs/permissions.md) | What runs without asking, what is asked first and what is refused: modes, the check on automatic mode, the sandbox, rules, trust, an administrator's settings and the audit log. |
 | [The interface and sessions](docs/interface.md) | The terminal interface, saved sessions and worktrees, and what a session produced. |

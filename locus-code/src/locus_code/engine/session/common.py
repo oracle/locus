@@ -173,6 +173,10 @@ class _Turn:
     #: The last check of the session's goal in this turn, and how many sent the agent on.
     goal: goal_mod.Verdict | None = None
     goal_checks: int = 0
+    #: The agent's own calls of this turn, each with what it returned, as the
+    #: check of the answer reads them; and the answer that check has already seen.
+    evidence: list[str] = field(default_factory=list)
+    checked: str = ""
 
     @property
     def message_id(self) -> str:

@@ -2,7 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""``locus-code sessions``: the saved sessions of a project."""
+"""``locus sessions``: the saved sessions of a project."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 
 def _sessions(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="locus-code sessions", description="List saved sessions.")
+    parser = argparse.ArgumentParser(prog="locus sessions", description="List saved sessions.")
     parser.add_argument("--all", action="store_true", help="every project, not only this directory")
     parser.add_argument("--json", action="store_true", help="print JSON")
     args = parser.parse_args(argv)
@@ -46,5 +46,5 @@ def _sessions(argv: list[str]) -> int:
         print(
             f"{meta.session_id[:8]}  {meta.updated_at}  {meta.turns:>3} turns  {meta.title}{where}"
         )
-    print("\nResume one with:  locus-code --resume <id>")
+    print("\nResume one with:  locus --resume <id>")
     return 0

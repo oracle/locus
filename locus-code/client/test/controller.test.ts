@@ -214,3 +214,65 @@ describe("--resume <id> at start", () => {
     expect(damaged.controller.getState().session.id).toBe("new-1");
   });
 });
+
+describe("the sessions the banner lists", () => {
+  const list = (f: Fake) =>
+    vi.spyOn(f.controller as unknown as { listSessions(): Promise<unknown[]> }, "listSessions");
+
+  it("are asked for before the session opens, so the new one is not among them", async () => {
+    const f = fake(["alpha-1", "beta-2"]);
+    await f.controller.start({});
+
+    const state = f.controller.getState();
+    expect(state.session.id).toBe("new-1");
+    expect(state.recent.map((session) => session.id)).toEqual(["alpha-1", "beta-2"]);
+    expect(state.recent.map((session) => session.title)).toEqual(["alpha-1", "beta-2"]);
+  });
+
+  it("keep one more than the banner shows, and none that was never used", async () => {
+    const f = fake(["a-1", "b-2", "c-3", "d-4", "e-5", "f-6"]);
+    const summary = (sessionId: string, turns: number, title = sessionId) => ({
+      sessionId,
+      cwd: "/work",
+      title,
+      updatedAt: null,
+      model: null,
+      turns,
+    });
+    list(f).mockResolvedValue([
+      summary("a-1", 0),
+      summary("b-2", 2, ""),
+      ...["c-3", "d-4", "e-5", "f-6", "g-7"].map((id) => summary(id, 1)),
+    ]);
+    await f.controller.start({});
+
+    const ids = f.controller.getState().recent.map((session) => session.id);
+    expect(ids).toEqual(["c-3", "d-4", "e-5", "f-6"]);
+  });
+
+  it("are not waited for long: a list that never comes does not hold the start", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fake(["alpha-1"]);
+      list(f).mockImplementation(() => new Promise(() => {}));
+      const started = f.controller.start({});
+      await vi.advanceTimersByTimeAsync(400);
+      await started;
+
+      expect(f.controller.getState().session.id).toBe("new-1");
+      expect(f.controller.getState().recent).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("are left out when the engine cannot list them", async () => {
+    const f = fake(["alpha-1"]);
+    list(f).mockRejectedValue(new Error("Method not found"));
+    await f.controller.start({});
+
+    expect(f.controller.getState().session.id).toBe("new-1");
+    expect(f.controller.getState().recent).toEqual([]);
+    expect(f.errors()).toEqual([]);
+  });
+});

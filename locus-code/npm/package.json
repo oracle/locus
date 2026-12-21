@@ -1,0 +1,31 @@
+{
+  "name": "locus-code",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Locus Code: a coding agent in your terminal, built on the Locus SDK.",
+  "license": "UPL-1.0",
+  "type": "module",
+  "bin": {
+    "locus": "bin/locus.js"
+  },
+  "files": [
+    "bin/",
+    "engine/*.whl",
+    "LICENSE.txt",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "os": [
+    "darwin",
+    "linux"
+  ],
+  "keywords": [
+    "locus",
+    "coding-agent",
+    "terminal",
+    "oci",
+    "generative-ai"
+  ]
+}

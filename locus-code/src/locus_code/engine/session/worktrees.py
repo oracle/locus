@@ -287,8 +287,8 @@ def _leave_worktree(self: Session) -> list[str]:
             return [
                 f"Worktree {worktree.name} is kept: {worktree.path}",
                 f"  {branch}: {held}",
-                f"  Go back to it:  locus-code --resume {self.id}",
-                f"  Remove it:      locus-code worktree remove {worktree.name}",
+                f"  Go back to it:  locus --resume {self.id}",
+                f"  Remove it:      locus worktree remove {worktree.name}",
             ]
         origin = self.meta.origin
         self.meta.cwd, self.meta.origin = origin, ""

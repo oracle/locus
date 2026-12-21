@@ -5,6 +5,18 @@ produced. Part of the [Locus Code](../README.md) documentation.
 
 ## In the interface
 
+A session opens with a banner:
+
+- the name and version, and under it the official name of the SDK that Locus
+  Code is part of
+- the model with its effort level, the permission mode and the folder
+- a tip, when there is one to give: `/init` in a project without an
+  `AGENTS.md`, or a note that it was started in the home folder
+- the last three sessions of the folder, which `/resume` opens
+
+The list of sessions is asked for before the session opens and waited for
+less than half a second. A list that takes longer is left out.
+
 | Key | Action |
 |---|---|
 | Enter | send; while a turn runs the message waits, and the agent reads it at its next step |
@@ -77,11 +89,11 @@ after the tool call it is making, and takes it into account in the same turn.
 Each session is saved as it runs.
 
 ```bash
-locus-code sessions          # sessions of this directory
-locus-code sessions --all    # every saved session
-locus-code --continue        # pick up the most recent one
-locus-code --resume          # choose from a list
-locus-code --resume <id>     # open one by its id
+locus sessions          # sessions of this directory
+locus sessions --all    # every saved session
+locus --continue        # pick up the most recent one
+locus --resume          # choose from a list
+locus --resume <id>     # open one by its id
 ```
 
 `/rename <title>` sets the title a session is listed under.
@@ -106,11 +118,11 @@ Two sessions that work on different things in one repository are better kept
 apart. `--worktree` gives a session its own checkout and its own branch:
 
 ```bash
-locus-code --worktree fix-parser      # a worktree named fix-parser
-locus-code -w                         # a name is chosen
-locus-code -w fix-parser --continue   # go back to it, and to its conversation
-locus-code worktree                   # the worktrees of this repository
-locus-code worktree remove fix-parser
+locus --worktree fix-parser      # a worktree named fix-parser
+locus -w                         # a name is chosen
+locus -w fix-parser --continue   # go back to it, and to its conversation
+locus worktree                   # the worktrees of this repository
+locus worktree remove fix-parser
 ```
 
 - The worktree is `.locus/worktrees/<name>` in the repository, on the branch
@@ -121,7 +133,7 @@ locus-code worktree remove fix-parser
 - When the session ends, a worktree nothing was changed in is removed with its
   branch. One with changes or commits is kept, and the last lines say where it
   is, how to go back to it and how to remove it.
-- `locus-code worktree remove` refuses a worktree with changes that are not
+- `locus worktree remove` refuses a worktree with changes that are not
   committed, and keeps a branch with commits that are on no other branch.
   `--force` removes both.
 - Your settings and instruction files that are not committed
@@ -131,7 +143,7 @@ locus-code worktree remove fix-parser
 - The worktrees folder is kept out of `git status` through the repository's
   own exclude file (`.git/info/exclude`). No file of the project is changed.
 - With `-w` and a prompt, name the worktree or write the option last:
-  `locus-code -w fix "the parser drops the last token"` takes `fix` as the name.
+  `locus -w fix "the parser drops the last token"` takes `fix` as the name.
 
 ### Moving a session that is already running
 

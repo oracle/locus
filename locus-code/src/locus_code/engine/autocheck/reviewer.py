@@ -56,7 +56,7 @@ from locus_code.engine.autocheck.question import (
     weigh,
     weigh_asked,
 )
-from locus_code.engine.autocheck.wire import Tally, build
+from locus_code.engine.autocheck.wire import Tally, _out_of_time, build
 from locus_code.engine.settings import Settings
 
 
@@ -114,6 +114,7 @@ class Reviewer:
         self._seen: OrderedDict[str, Look] = OrderedDict()
         self._failed = 0
         self._resting_until = 0.0
+        self._told_slow = False
 
     # ------------------------------------------------------------- state --
 
@@ -152,7 +153,7 @@ class Reviewer:
 
     def warm(self) -> None:
         """Choose the model in the background, so that the first call does not wait for it."""
-        if not self.on or self._decider is not None:
+        if not self.on or self.resting or self._decider is not None:
             return
         if self._choosing is None or self._choosing.done():
             try:
@@ -164,6 +165,7 @@ class Reviewer:
         """Keep the first candidate that answers a practice question in time."""
         practice = render((), "/project", describe("bash", {"command": "ls"}))
         patience = self.config.timeout * PRACTICE_PATIENCE
+        slow = False
         for candidate in self._candidates:
             decider: DecisionProvider | None = None
             try:
@@ -179,6 +181,7 @@ class Reviewer:
                 log.debug(
                     "%s (%s) is not the one that looks: %s", candidate.model, candidate.how, exc
                 )
+                slow = slow or _out_of_time(exc)
                 if decider is not None:
                     self._closing.append(decider)
                 continue
@@ -187,6 +190,9 @@ class Reviewer:
             return
         self._spend()
         tried = ", ".join(dict.fromkeys(c.model for c in self._candidates))
+        if slow:
+            await self._rest_slow(tried)
+            return
         self.problem = f"{tried} did not answer a practice question"
         await self._say(
             "warning",
@@ -194,6 +200,22 @@ class Reviewer:
             f"{tried} did not answer a practice question in time, so nothing takes a second "
             "look at what automatic mode runs. To name a model for it, set autoMode.model in "
             "the settings.",
+        )
+
+    async def _rest_slow(self, tried: str) -> None:
+        """Too slow is not broken: the check rests, and the next call after the rest makes
+        the choice again."""
+        self._resting_until = self._clock() + REST_SECONDS
+        if self._told_slow:
+            return
+        self._told_slow = True
+        await self._say(
+            "warning",
+            "The check on automatic mode is resting",
+            f"{tried} did not answer a practice question in time. Calls run as "
+            "automatic mode says meanwhile; it is tried again in "
+            f"{round(REST_SECONDS / 60)} minutes. To name a model for it, set "
+            "autoMode.model in the settings.",
         )
 
     async def _ready(self) -> DecisionProvider | None:

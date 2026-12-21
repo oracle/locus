@@ -614,6 +614,58 @@ async def test_with_no_model_that_answers_the_check_is_off_and_says_so_once() ->
     assert check.status() == "off: fake:small did not answer a practice question"
 
 
+async def test_a_model_that_was_only_too_slow_is_tried_again_after_a_rest() -> None:
+    # A first request can take long on a busy machine: that is not a model
+    # that cannot do the job, so the check is not off for the session.
+    now = [0.0]
+    slow = [True]
+
+    def admit(_: str) -> Any:
+        return TimeoutError() if slow[0] else "allow"
+
+    decider = Scripted(admit=admit)
+    check = reviewer(decider, clock=lambda: now[0])
+
+    assert await check.look("bash", bash("a"), "exec", "/w") is None
+    assert check.on is True and check.resting is True and check.problem == ""
+    ((severity, title, detail),) = check.told
+    assert (severity, title) == ("warning", "The check on automatic mode is resting")
+    assert "tried again in 5 minutes" in detail and "autoMode.model" in detail
+    assert check.status().startswith("resting")
+
+    # While it rests nothing is asked, and nothing is chosen either.
+    asked = len(decider.seen)
+    check.warm()
+    assert await check.look("bash", bash("b"), "exec", "/w") is None
+    assert len(decider.seen) == asked
+
+    # Still slow after the rest: it rests again, and does not say so twice.
+    now[0] += autocheck.REST_SECONDS + 1
+    assert await check.look("bash", bash("c"), "exec", "/w") is None
+    assert check.resting is True and len(check.told) == 1
+
+    # Answering after the next rest: it is chosen, and it looks.
+    now[0] += autocheck.REST_SECONDS + 1
+    slow[0] = False
+    look = await check.look("bash", bash("d"), "exec", "/w")
+    assert look is not None and look.held is False
+    assert check.model == "fake:small" and check.status().startswith("on, fake:small")
+
+
+async def test_a_timeout_inside_another_error_counts_as_too_slow() -> None:
+    class ReadTimeout(Exception):
+        """What an HTTP client raises, by its name."""
+
+    wrapped = DecisionError("no answer")
+    wrapped.__cause__ = ReadTimeout()
+    check = reviewer(Scripted(admit=wrapped))
+
+    assert await check.look("bash", bash("a"), "exec", "/w") is None
+
+    assert check.on is True and check.resting is True
+    assert check.told[0][1] == "The check on automatic mode is resting"
+
+
 async def test_turned_off_or_without_a_model_nothing_is_asked() -> None:
     off = Scripted()
     assert await reviewer(off, enabled=False).look("bash", bash("x"), "exec", "/w") is None

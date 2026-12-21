@@ -16,6 +16,7 @@ from locus.tools.decorator import Tool
 from locus.tools.structured_output import StructuredOutputTool
 
 from locus_code.engine import (
+    answercheck,
     models,
     pictures,
     render,
@@ -278,6 +279,9 @@ async def _check_answer(self: Session, draft: str, ctx: Any) -> str | None:
     if self.output is not None and self._turn is not None and not self._turn.has_output:
         # The caller reads the answer from the tool call, and there is none yet.
         return prompt_mod.OUTPUT_NOT_DELIVERED.format(tool=self.output.name)
+    unbacked = await self._revise(draft, ctx)
+    if unbacked is not None:
+        return unbacked
     if self._stop_check is not None:
         return cast("str | None", await self._stop_check(draft, ctx))
     return None
@@ -412,6 +416,18 @@ async def _on_tool_complete(self: Session, event: Any, turn: _Turn) -> None:
             view.text = None
     await self.host.tool(view, started=False)
     self.store.append("tool", view=_view_dict(view))
+    if view.parent_id is None:
+        # The agent's own call: what the check of its answer is read against.
+        outcome = (
+            "refused"
+            if record.refused
+            else "interrupted"
+            if call_id in turn.interrupted
+            else "failed"
+            if error or view.is_error
+            else ""
+        )
+        turn.evidence.append(answercheck.piece(view.tool, view.raw_input, result, outcome))
     if view.tool == "todo_write" and view.parent_id is None and not record.refused:
         await self._publish_plan()
 

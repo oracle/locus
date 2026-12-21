@@ -2,7 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""``locus-code doctor``: is everything a session needs in place."""
+"""``locus doctor``: is everything a session needs in place."""
 
 from __future__ import annotations
 
@@ -12,12 +12,12 @@ from importlib import metadata
 from pathlib import Path
 
 from locus_code import __version__
-from locus_code.cli.base import MIN_NODE, home_problem
+from locus_code.cli.base import MIN_NODE, PRODUCT, home_problem
 from locus_code.cli.node import client_path, find_node
 
 
 def _doctor(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="locus-code doctor", description="Check the install.")
+    parser = argparse.ArgumentParser(prog="locus doctor", description="Check the install.")
     parser.parse_args(argv)
     ok = True
 
@@ -25,7 +25,7 @@ def _doctor(argv: list[str]) -> int:
         mark = "ok  " if good else ("--  " if good is None else "FAIL")
         print(f"  {mark}  {label:<18} {detail}")
 
-    print(f"locus-code {__version__}")
+    print(f"{PRODUCT} {__version__}")
     line(True, "python", f"{sys.version.split()[0]}  ({sys.executable})")
     try:
         line(True, "locus-sdk", metadata.version("locus-sdk"))

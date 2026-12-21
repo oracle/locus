@@ -63,8 +63,9 @@ nowhere else.
 
 The model is chosen when a session enters `auto` mode: the first in the row
 that answers a practice question. When none answers, the check is off and the
-session says so. The Auto-mode check row of `/status` shows which model looks,
-how many calls it looked at and how many it held.
+session says so. When a model was only too slow, the check rests for five
+minutes and the choice is made again. The Auto-mode check row of `/status`
+shows which model looks, how many calls it looked at and how many it held.
 
 ```json
 {
@@ -106,7 +107,7 @@ project's files cannot turn it on.
 
 | What | How |
 |---|---|
-| Use it for one run | `locus-code --dangerously-skip-permissions` (or `--mode bypass`) |
+| Use it for one run | `locus --dangerously-skip-permissions` (or `--mode bypass`) |
 | Offer it in the mode list | `"permissions": {"allowBypass": true}` in `~/.locus/settings.json` |
 | Start in it | `"defaultMode": "bypass"` in `~/.locus/settings.json` |
 | Forbid it | `"permissions": {"disableBypass": true}` in any settings file |
@@ -201,7 +202,7 @@ A project's own settings are only partly in force until the folder is trusted.
 - Always in force: the project's `deny` and `ask` rules.
 - Held back until `/trust`: its `allow` rules, default mode, model, provider
   settings, hooks, MCP servers, environment variables, `sandbox` settings,
-  `autoMode` settings and saved workflows.
+  `autoMode` and `answerCheck` settings and saved workflows.
 
 The interface says what is held back when a session starts.
 
@@ -239,8 +240,8 @@ It takes the settings of any other file, and three that only it can set:
 
 - A setting it names is read from it alone: with `"sandbox": true` there, a
   person's `"excluded"` list is not used, and `/sandbox off` is refused. This
-  holds for `model`, `defaultMode`, `sandbox`, `autoMode`, `memory`,
-  `browser`, `webSearch`, `media`, `reasoning` and the other single
+  holds for `model`, `defaultMode`, `sandbox`, `autoMode`, `answerCheck`,
+  `memory`, `browser`, `webSearch`, `media`, `reasoning` and the other single
   settings.
 - Its rules, hooks, MCP servers and environment variables are added to
   everybody's. A `deny` or `ask` rule holds whoever wrote it, and its value
@@ -253,7 +254,7 @@ It takes the settings of any other file, and three that only it can set:
 - The agent's file tools refuse a change to the file or its folder, in every
   mode.
 
-`/status` and `locus-code doctor` show the file and what it sets. One of the
+`/status` and `locus doctor` show the file and what it sets. One of the
 three settings above in any other file is reported and not used.
 
 ## Audit log

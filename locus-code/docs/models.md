@@ -6,7 +6,7 @@ a session costs. Part of the [Locus Code](../README.md) documentation.
 ## Sign in
 
 ```bash
-locus-code login
+locus login
 ```
 
 Choose a provider, then connect it the way that provider works. Several
@@ -20,12 +20,12 @@ sign-ins are kept side by side, and `/model` moves a session between them.
 
 | Command | Action |
 |---|---|
-| `locus-code login` | choose from a menu |
-| `locus-code login anthropic` | connect a provider by name |
-| `locus-code login --url https://gateway.example.com/v1 --name gateway` | connect an endpoint; its models are written `gateway:<model>` |
-| `locus-code login --all` | the menu with every provider the SDK reaches |
-| `locus-code login --status` | what is signed in, and how |
-| `locus-code logout [name]` | remove a stored sign-in |
+| `locus login` | choose from a menu |
+| `locus login anthropic` | connect a provider by name |
+| `locus login --url https://gateway.example.com/v1 --name gateway` | connect an endpoint; its models are written `gateway:<model>` |
+| `locus login --all` | the menu with every provider the SDK reaches |
+| `locus login --status` | what is signed in, and how |
+| `locus logout [name]` | remove a stored sign-in |
 
 Inside a session `/login` and `/logout` do the same. `/login` then offers to
 move the session to the provider just connected.
@@ -49,7 +49,7 @@ What happens to a stored key:
 In a script the key comes on standard input:
 
 ```bash
-printf '%s' "$KEY" | locus-code login --url https://gateway.example.com/v1 \
+printf '%s' "$KEY" | locus login --url https://gateway.example.com/v1 \
     --name gateway --model my-model --key-stdin
 ```
 
@@ -60,7 +60,7 @@ A model is named `provider:model`. The first of these that is set decides:
 1. `--model`
 2. the `LOCUS_CODE_MODEL` environment variable
 3. `model` in the settings
-4. the provider signed in to last with `locus-code login`
+4. the provider signed in to last with `locus login`
 5. what the environment offers: an OCI configuration file, then
    `OPENAI_API_KEY`, then `ANTHROPIC_API_KEY`
 
@@ -79,13 +79,12 @@ Some OCI models are served on the responses endpoint only: the Codex family,
 the `-pro` models and the GPT-5.6 and GPT-6 families. The engine reaches them
 there without a setting.
 
-Claude models need the SDK's extra, and a sign-in (`locus-code login
-anthropic`) or a key in the environment:
+Claude models need a sign-in (`locus login anthropic`) or a key in the
+environment:
 
 ```bash
-pip install "locus-code[anthropic]"
 export ANTHROPIC_API_KEY=...
-locus-code --model anthropic:claude-opus-5-5
+locus --model anthropic:claude-opus-5-5
 ```
 
 A Claude session caches its prompt: each step pays in full only for what it
@@ -134,7 +133,7 @@ thinks before it acts. Higher levels are slower and cost more.
 | Set a level | `/effort high` |
 | Go back to what the model runs at by itself | `/effort default` |
 | See what holds, and why | `/effort status`, or the Effort row of `/status` |
-| Start a run at a level | `locus-code --effort high`, or `LOCUS_CODE_EFFORT=high` |
+| Start a run at a level | `locus --effort high`, or `LOCUS_CODE_EFFORT=high` |
 | A level for every model without a choice of its own | `"reasoning": {"effort": "medium"}` in the settings |
 
 The level in force is shown beside the model, under the prompt.

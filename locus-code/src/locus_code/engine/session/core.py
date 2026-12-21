@@ -24,6 +24,7 @@ from locus.memory.backends import FileCheckpointer
 from locus.tools.structured_output import StructuredOutputTool
 
 from locus_code.engine import (
+    answercheck,
     autocheck,
     background,
     confine,
@@ -51,6 +52,7 @@ from locus_code.engine.permissions import (
     PermissionGate,
 )
 from locus_code.engine.session import (
+    answers,
     assembly,
     attachments,
     bypass,
@@ -212,6 +214,11 @@ class Session:
         self._judge: goal_mod.Judge | None = None
         #: The second look at what automatic mode runs without asking.
         self.reviewer: autocheck.Reviewer | None = None
+        #: The check of a turn's answer against what its tools returned, the
+        #: checks still at work, and the one of the latest turn.
+        self.checker: answercheck.Checker | None = None
+        self._checks: set[asyncio.Task[answercheck.Finding | None]] = set()
+        self._last_check: asyncio.Task[answercheck.Finding | None] | None = None
         self.skills: list[Any] = []
         #: The skill files as they were when the skills were last read.
         self._skills_seen: tuple[tuple[str, int], ...] = ()
@@ -388,6 +395,10 @@ class Session:
     _workspaces = events._workspaces
     _show_live = events._show_live
     _check_answer = events._check_answer
+    _revise = answers._revise
+    _check_later = answers._check_later
+    _check_now = answers._check_now
+    answer_checked = answers.answer_checked
     _program_tool = staged._program_tool
     _workflows = staged._workflows
     _workflow_tool = staged._workflow_tool

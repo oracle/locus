@@ -76,6 +76,7 @@ Everything is under `~/.locus`, or under `LOCUS_CODE_HOME` when that is set.
 | `locks/` | empty files that let two Locus Code processes take turns writing one file |
 | `memory/<project>/`, `memory/user/` | the notes kept between sessions |
 | `logs/` | debug logs, with `--debug` |
+| `engine/<version>/` | the Python engine of an install made with npm |
 
 ## Environment variables
 

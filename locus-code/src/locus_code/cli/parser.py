@@ -2,27 +2,45 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""The arguments of ``locus-code``."""
+"""The arguments of ``locus``."""
 
 from __future__ import annotations
 
 import argparse
+from importlib import metadata
 
 from locus_code import __version__
-from locus_code.cli.base import EFFORT_LEVELS, MODES
+from locus_code.cli.base import EFFORT_LEVELS, MODES, PRODUCT, PROGRAM
 
 
-def build_parser() -> argparse.ArgumentParser:
+def version_line() -> str:
+    """What ``--version`` prints: the product, and the SDK it runs on."""
+    try:
+        sdk = f" (Locus SDK {metadata.version('locus-sdk')})"
+    except metadata.PackageNotFoundError:
+        sdk = ""
+    return f"{PRODUCT} {__version__}{sdk}"
+
+
+def build_parser(sdk: frozenset[str] = frozenset()) -> argparse.ArgumentParser:
+    """The parser of a session's command line. ``sdk`` names the SDK's commands for the help."""
+    epilog = (
+        "Commands: 'locus login' signs in to a model provider and 'locus logout' "
+        "removes a sign-in; 'locus acp' runs the engine on stdio for an editor; "
+        "'locus sessions' lists saved sessions; 'locus worktree' lists and removes "
+        "the worktrees of sessions; 'locus code eval' runs it on a set of tasks and scores "
+        "the results; 'locus doctor' checks the install."
+    )
+    if sdk:
+        epilog += (
+            " The Locus SDK's own commands are here too: "
+            + ", ".join(sorted(sdk))
+            + " ('locus <command> --help')."
+        )
     parser = argparse.ArgumentParser(
-        prog="locus-code",
+        prog=PROGRAM,
         description="Locus Code: a coding agent in your terminal, built on the Locus SDK.",
-        epilog=(
-            "Commands: 'locus-code login' signs in to a model provider and 'locus-code logout' "
-            "removes a sign-in; 'locus-code acp' runs the engine on stdio for an editor; "
-            "'locus-code sessions' lists saved sessions; 'locus-code worktree' lists and removes "
-            "the worktrees of sessions; 'locus-code eval' runs it on a set of tasks and scores "
-            "the results; 'locus-code doctor' checks the install."
-        ),
+        epilog=epilog,
     )
     parser.add_argument("prompt", nargs="*", help="start with this prompt")
     parser.add_argument(
@@ -92,5 +110,5 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--debug", action="store_true", help="log the engine and the wire to ~/.locus/logs"
     )
-    parser.add_argument("-v", "--version", action="version", version=f"locus-code {__version__}")
+    parser.add_argument("-v", "--version", action="version", version=version_line())
     return parser

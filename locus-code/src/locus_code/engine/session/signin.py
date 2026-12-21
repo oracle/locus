@@ -45,7 +45,7 @@ async def _login_turn(self: Session, arguments: str) -> TurnResult:
         await self.host.notice(
             "info",
             "Sign in from a terminal",
-            "Run `locus-code login` in a terminal, then choose a model of the provider with "
+            "Run `locus login` in a terminal, then choose a model of the provider with "
             "/model. " + " · ".join(signed),
         )
         return done

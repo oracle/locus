@@ -176,6 +176,12 @@ class Run:
         if shell:
             env["PS1"] = f"{SHELL_PROMPT} "
             env["BASH_SILENCE_DEPRECATION_WARNING"] = "1"
+            # A bash of version 5.1 or later turns bracketed paste on at every
+            # prompt of its own. The run checks what the client leaves behind
+            # when it is suspended, so the shell is told to keep out of it.
+            inputrc = self.root / "inputrc"
+            inputrc.write_text("set enable-bracketed-paste off\n", encoding="utf-8")
+            env["INPUTRC"] = str(inputrc)
             command = [sys.executable, "-c", JOB_CONTROL_SHELL]
         self.term = Terminal(command, columns, rows, env=env, cwd=str(self.workspace))
 

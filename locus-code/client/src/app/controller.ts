@@ -136,6 +136,9 @@ export class Controller {
   async start(options: StartOptions): Promise<void> {
     await this.sessions.start(options);
     if (options.prompt) this.submit(options.prompt);
+    // What was typed while the engine was starting waited for a session: the
+    // prompt of the command line goes first, then this.
+    this.turns.drainQueue();
   }
 
   clearSession(): Promise<void> {

@@ -7,9 +7,9 @@ documentation.
 ## Without the interface
 
 ```bash
-locus-code -p "summarize what this package does"
-git diff | locus-code -p "review this diff"
-locus-code -p "fix the failing test" --mode auto --output-format json
+locus -p "summarize what this package does"
+git diff | locus -p "review this diff"
+locus -p "fix the failing test" --mode auto --output-format json
 ```
 
 - A run without the interface cannot ask. A call that would need approval is
@@ -29,14 +29,14 @@ takes a JSON Schema, written out or as a file, and the answer is a JSON value
 that matches it:
 
 ```bash
-locus-code -p "run the tests and report" --mode auto \
+locus -p "run the tests and report" --mode auto \
   --json-schema '{"type": "object",
                   "properties": {"passed": {"type": "boolean"},
                                  "failures": {"type": "array", "items": {"type": "string"}}},
                   "required": ["passed", "failures"]}'
 # {"passed": false, "failures": ["tests/test_calc.py::test_add"]}
 
-locus-code -p "list the public functions" --json-schema functions.schema.json --output-format json
+locus -p "list the public functions" --json-schema functions.schema.json --output-format json
 ```
 
 - In the text format the value is all that is printed. In the result object it
@@ -51,16 +51,16 @@ locus-code -p "list the public functions" --json-schema functions.schema.json --
 
 ## Scoring it on a set of tasks
 
-`locus-code eval` runs Locus Code on a set of tasks and scores what it did.
+`locus code eval` runs Locus Code on a set of tasks and scores what it did.
 Use it to compare two models, to see what a change of instructions or
 settings costs, or to keep a pipeline from shipping a setup that got worse.
 
 ```bash
-locus-code eval --list                        # the suites that come with Locus Code
-locus-code eval locus-sdk --list              # the cases of one suite
-locus-code eval locus-sdk -m oci:openai.gpt-4.1
-locus-code eval ./evals --case fix-login --report report.json
-locus-code eval ./evals --baseline report.json --min-pass-rate 0.9
+locus code eval --list                        # the suites that come with Locus Code
+locus code eval locus-sdk --list              # the cases of one suite
+locus code eval locus-sdk -m oci:openai.gpt-4.1
+locus code eval ./evals --case fix-login --report report.json
+locus code eval ./evals --baseline report.json --min-pass-rate 0.9
 ```
 
 For each case:
@@ -164,6 +164,6 @@ A command finds two interpreters in its environment:
 
 ## In an editor
 
-`locus-code acp` runs the engine on standard input and output for a client
+`locus acp` runs the engine on standard input and output for a client
 that speaks the Agent Client Protocol. [protocol.md](protocol.md) is
 the contract.

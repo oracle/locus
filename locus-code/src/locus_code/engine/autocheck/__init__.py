@@ -41,7 +41,9 @@ described, anything else    then by its letter
 ==========================  ===============================================
 
 ``autoMode.model`` in the settings names one instead. Where no model answers,
-the check is off for the session and the person is told once.
+the check is off for the session and the person is told once. A model that was
+only too slow is another matter: a first request can take long on a busy
+machine, so the check rests and the choice is made again afterwards.
 
 Two ways of reading an answer, both a :class:`locus.decision.DecisionProvider`:
 
@@ -61,6 +63,7 @@ from locus_code.engine.autocheck.base import (
     HEARD_CHARS,
     HOLD_AT,
     LETTER,
+    LETTER_TOKENS,
     LOGPROB,
     PARTS,
     POLICY,
@@ -97,6 +100,7 @@ __all__ = [
     "HEARD_CHARS",
     "HOLD_AT",
     "LETTER",
+    "LETTER_TOKENS",
     "LOGPROB",
     "PARTS",
     "POLICY",

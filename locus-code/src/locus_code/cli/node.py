@@ -15,6 +15,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from locus_code.cli.base import MIN_NODE
+
 
 def client_path() -> Path:
     """Where the built terminal client lives inside the package."""
@@ -44,6 +46,33 @@ def find_node() -> tuple[str | None, int | None]:
         return None, None
     version = node_version(node)
     return node, version[0] if version else None
+
+
+def interface() -> tuple[str, str]:
+    """The Node.js that runs the interface, and why it cannot start (``""`` when it can)."""
+    client = client_path()
+    if not client.is_file():
+        return "", (
+            "locus: the terminal client is not built into this install.\n"
+            f"  expected: {client}\n"
+            "  From a source checkout, build it with:\n"
+            "      cd client && npm install && npm run bundle:py\n"
+            '  Without it you can still run one prompt:  locus -p "..."'
+        )
+    node, major = find_node()
+    if node is None:
+        return "", (
+            f"locus: Node.js {MIN_NODE} or newer is needed for the terminal interface and "
+            "was not found on PATH.\n"
+            "  Install it from https://nodejs.org, or set LOCUS_CODE_NODE to the node binary.\n"
+            '  Without it you can still run one prompt:  locus -p "..."'
+        )
+    if major is not None and major < MIN_NODE:
+        return "", (
+            f"locus: {node} is Node.js {major}; version {MIN_NODE} or newer is needed.\n"
+            "  Install a newer one from https://nodejs.org, or set LOCUS_CODE_NODE to its binary."
+        )
+    return node, ""
 
 
 def node_flags(version: tuple[int, int] | None) -> list[str]:

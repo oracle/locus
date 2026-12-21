@@ -2,7 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""``locus-code worktree``: the worktrees sessions have made."""
+"""``locus worktree``: the worktrees sessions have made."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from pathlib import Path
 
 def _worktree(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
-        prog="locus-code worktree",
+        prog="locus worktree",
         description=(
             "The git worktrees that sessions started with --worktree work in. "
             "Without a command, they are listed."
@@ -44,16 +44,16 @@ def _worktree(argv: list[str]) -> int:
             return 0
         found = worktrees.listing(Path.cwd())
     except worktrees.WorktreeError as exc:
-        print(f"locus-code: {exc}", file=sys.stderr)
+        print(f"locus: {exc}", file=sys.stderr)
         return 2
     if not found:
-        print("No worktrees. Start a session in one with:  locus-code --worktree [name]")
+        print("No worktrees. Start a session in one with:  locus --worktree [name]")
         return 0
     width = max(len(worktree.name) for worktree, _ in found)
     for worktree, held in found:
         what = held.describe() if held is not None else "its folder is missing"
         print(f"{worktree.name:<{width}}  {worktree.branch or '(no branch)'}  {what}")
         print(f"{'':<{width}}  {worktree.path}")
-    print("\nGo back to one with:  locus-code --worktree <name> --continue")
-    print("Remove one with:      locus-code worktree remove <name>")
+    print("\nGo back to one with:  locus --worktree <name> --continue")
+    print("Remove one with:      locus worktree remove <name>")
     return 0

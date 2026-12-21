@@ -2,7 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""Signing in to a model provider: ``locus-code login`` and ``/login``.
+"""Signing in to a model provider: ``locus login`` and ``/login``.
 
 The person picks a provider and connects it the way that provider works:
 
@@ -20,11 +20,12 @@ rejects is not stored; one that could not be tried (no network, an endpoint
 without a model list) is stored only if the person says so.
 """
 
-from locus_code.engine.login.base import Checked, Option
+from locus_code.engine.login.base import CANCELLED, Checked, Option
 from locus_code.engine.login.checking import check, normal_url, offered_models, suggested_name
 from locus_code.engine.login.entry import login, logout, summary
 
 __all__ = [
+    "CANCELLED",
     "Checked",
     "Option",
     "check",

@@ -23,9 +23,9 @@ classifiers = [
 ]
 dependencies = [
   # The engine: the agent loop, the coding harness, the gate, checkpoints.
-  # OCI Generative AI is the model provider a plain install runs on, and MCP
-  # servers are a settings key, so both work without naming an extra.
-  "locus-sdk[oci,mcp]>=6.9.0,<7",
+  # The sign-in offers OCI Generative AI and Claude first, and MCP servers are
+  # a settings key: all three work in a plain install, without naming an extra.
+  "locus-sdk[oci,mcp,anthropic]>=6.9.0,<7",
   # The wire to the terminal client and to editors.
   "agent-client-protocol>=1.1,<2",
   # Skills and agent files carry YAML frontmatter.
@@ -33,11 +33,17 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Part of every install now; the name is kept for those who ask for it.
 anthropic = ["locus-sdk[anthropic]>=6.9.0,<7"]
 browser = ["locus-sdk[browser]>=6.9.0,<7"]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6", "mypy>=1.10"]
 
 [project.scripts]
+# The command people type. The Locus SDK installs a `locus` of its own, with
+# subcommands; this one runs Locus Code and hands those subcommands over to
+# the SDK, so both are reached under the one name.
+locus = "locus_code.cli:locus"
+# The same program without the sharing: everything is Locus Code.
 locus-code = "locus_code.cli:main"
 
 [tool.hatch.build.targets.wheel]
@@ -50,7 +56,7 @@ artifacts = [
 ]
 
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/tests", "/docs", "/README.md"]
+include = ["/src", "/tests", "/docs", "/README.md", "/scripts", "/npm/bin", "/npm/package.json", "/npm/README.md"]
 artifacts = [
   "src/locus_code/_client/cli.js",
   "src/locus_code/_client/THIRD_PARTY_LICENSES.txt",

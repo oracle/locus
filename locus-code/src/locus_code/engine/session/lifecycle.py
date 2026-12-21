@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from locus.control import AuditTrail
 
 from locus_code.engine import (
+    answercheck,
     autocheck,
     extras,
     mcpres,
@@ -276,7 +277,8 @@ def _box(self: Session) -> None:
 
 
 def _review(self: Session) -> None:
-    """The second look at what automatic mode runs, as the settings and the model are now."""
+    """The second look at what automatic mode runs, and the check of an answer against
+    the tool results, as the settings and the model are now."""
     if self.reviewer is None:
         self.reviewer = autocheck.Reviewer(
             self.settings, self.meta.model, tell=self._tell, spent=self.count_usage
@@ -286,6 +288,10 @@ def _review(self: Session) -> None:
     self.gate.reviewer = self.reviewer
     if self.meta.mode == "auto":
         self.reviewer.warm()
+    if self.checker is None:
+        self.checker = answercheck.Checker(self.settings, self.meta.model, spent=self.count_usage)
+    else:
+        self.checker.configure(self.settings, self.meta.model)
 
 
 async def close(self: Session) -> list[str]:
@@ -299,6 +305,8 @@ async def close(self: Session) -> list[str]:
         self._watcher.cancel()
     for asking in list(self._asked.values()):
         asking.cancel()
+    for checking in list(self._checks):
+        checking.cancel()
     await self.waker.close()
     await self.jobs.close()
     if self.servers is not None:

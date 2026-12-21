@@ -10,3 +10,7 @@ src/locus_code/_client/
 client/node_modules/
 client/dist/
 client/dist-test/
+
+# The npm package is completed at release time: the wheel and the licence.
+npm/engine/
+npm/LICENSE.txt
