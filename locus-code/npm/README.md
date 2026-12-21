@@ -1,0 +1,39 @@
+# Locus Code
+
+A coding agent in your terminal, built on the Locus SDK.
+
+```bash
+npm install -g locus-code
+cd your-project
+locus
+```
+
+The first `locus` sets up the engine: a Python environment of its own in
+`~/.locus/engine`, made with `uv` when it is installed and with your Python
+otherwise. That is done once for each version and takes about a minute. Then
+it asks you to connect a model, and the interface starts.
+
+## What it needs
+
+- Node.js 22 or later
+- Python 3.11 or later, or [uv](https://docs.astral.sh/uv/), which brings a
+  Python of its own
+- macOS or Linux
+
+## Settings of the set-up
+
+| Variable | Effect |
+|---|---|
+| `LOCUS_CODE_PYTHON` | the Python the engine's environment is made with |
+| `LOCUS_CODE_ENGINE` | a Python that already has `locus-code` installed: nothing is set up |
+| `LOCUS_CODE_HOME` | moves `~/.locus`, and the engine with it |
+
+## Removing it
+
+```bash
+npm uninstall -g locus-code
+rm -rf ~/.locus/engine
+```
+
+`~/.locus` also holds your sessions, settings and sign-ins: remove the whole
+folder only when you want those gone too.

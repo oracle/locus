@@ -23,6 +23,21 @@ locus serve app.py:agent --port 8000
 
 {{ locus_cli_reference }}
 
+## Locus Code on the same command
+
+[Locus Code](https://github.com/oracle/locus/tree/main/locus-code), the coding
+agent for the terminal built on the SDK, answers to the same `locus` command
+once it is installed:
+
+| You type | What runs |
+|---|---|
+| `locus run`, `locus serve`, `locus eval` and the other commands above | the SDK |
+| `locus`, `locus "a prompt"`, `locus -p "..."`, any other line | Locus Code |
+| `locus code ...` | Locus Code, whatever follows |
+
+Without Locus Code installed, `locus` is the SDK's command alone, and a line
+that names no command is a usage error.
+
 ## Exit codes
 
 | Code | Meaning |

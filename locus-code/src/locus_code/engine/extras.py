@@ -1,0 +1,263 @@
+# Copyright (c) 2026 Oracle and/or its affiliates.
+# Licensed under the Universal Permissive License v1.0 as shown at
+# https://oss.oracle.com/licenses/upl/
+
+"""What a project or a person adds to a session: skills, hooks, MCP servers.
+
+Each comes from the SDK. This module is where Locus Code finds them on disk
+and in the settings, and where it puts the permission gate in front of the
+tools they bring.
+
+=========  ==================================================================
+Skills     ``SKILL.md`` folders in ``~/.locus/skills``, ``.locus/skills`` and
+           ``.agents/skills``. The agent sees a catalog and loads one on need.
+Hooks      Commands run at lifecycle points, from ``hooks`` in the settings.
+MCP        Servers from ``mcpServers`` in the settings. Their tools are named
+           ``mcp__<server>__<tool>`` and ask before they run.
+=========  ==================================================================
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from locus_code.engine.settings import Settings, home
+
+if TYPE_CHECKING:
+    from locus.tools.decorator import Tool
+
+    from locus_code.engine.permissions import PermissionGate
+
+log = logging.getLogger("locus_code.extras")
+
+#: The gate's kind for a tool it knows nothing about: it asks.
+KIND_MCP = "mcp.call"
+
+
+def skill_dirs(cwd: Path) -> list[Path]:
+    """Where skills live, most general first."""
+    return [home() / "skills", cwd / ".agents" / "skills", cwd / ".locus" / "skills"]
+
+
+def builtin_skills(problems: list[str]) -> list[Any]:
+    """The skills that come with the SDK: today its own guide, ``locus``.
+
+    The guide is the one the installed ``locus-sdk`` ships, so what the agent
+    reads about the SDK always matches the version it runs on.
+    """
+    from locus.skills import Skill
+
+    try:
+        from locus.codex import skill_source
+
+        return [Skill.from_file(skill_source())]
+    except Exception as exc:
+        problems.append(f"the built-in locus skill did not load: {exc}")
+        return []
+
+
+def load_skills(cwd: Path, problems: list[str]) -> list[Any]:
+    """Every skill for a project. A closer directory wins on a repeated name.
+
+    The built-in skills come first, so a person's or a project's own skill of
+    the same name replaces them.
+    """
+    from locus.skills import Skill
+
+    found: dict[str, Any] = {skill.name: skill for skill in builtin_skills(problems)}
+    for directory in skill_dirs(cwd):
+        if not directory.is_dir():
+            continue
+        try:
+            for skill in Skill.from_directory(directory):
+                found[skill.name] = skill
+        except Exception as exc:
+            problems.append(f"skills in {directory}: {exc}")
+    return list(found.values())
+
+
+def skills_mark(cwd: Path) -> tuple[tuple[str, int], ...]:
+    """The skill files as they are now: when it changes, the skills are read again."""
+    found: list[tuple[str, int]] = []
+    for directory in skill_dirs(cwd):
+        try:
+            for path in sorted(directory.glob("*/SKILL.md")):
+                found.append((str(path), path.stat().st_mtime_ns))
+        except OSError:
+            continue
+    return tuple(found)
+
+
+def read_skill(path: Path) -> tuple[str | None, str | None]:
+    """The name of the skill in ``path``, or why it does not load."""
+    from locus.skills import Skill
+
+    try:
+        return str(Skill.from_file(path).name), None
+    except Exception as exc:
+        return None, str(exc)
+
+
+def skills_plugin(skills: list[Any], *, uses_locus: bool) -> Any:
+    """The SDK's skills plugin for a session: a catalog, and the guide when it applies.
+
+    The model sees the catalog and loads a skill itself. The ``locus`` guide is
+    not left to that choice: it is in force for a turn that names Locus, and
+    for every turn in a project built on the SDK.
+    """
+    from locus.skills import SkillsPlugin
+
+    from locus_code.engine.knowledge import about_locus
+
+    has_guide = any(str(skill.name) == "locus" for skill in skills)
+
+    def route(text: str, run: Any) -> list[str]:
+        return ["locus"] if has_guide and (uses_locus or about_locus(text)) else []
+
+    # After the prompt: what was already sent stays the same from turn to
+    # turn, so a provider's cache keeps serving it when the guide comes and goes.
+    # After the system prompt, not after the person's message: what the model
+    # reads last is the request and the engine's notes on it (plan mode, an
+    # interruption), and a list of skills placed after those draws it away.
+    return SkillsPlugin(skills, catalog=True, router=route, placement="after_system")
+
+
+#: Hook events the settings may name that nothing fires yet. Saying so beats a
+#: hook that is accepted and silently never runs. ``PreCompact`` runs before
+#: ``/compact``; the compaction the agent does by itself mid-turn has no hook.
+NOT_RUN = ("SubagentStop", "Notification")
+
+
+def build_hooks(
+    settings: Settings,
+    *,
+    cwd: Path,
+    session_id: str,
+    gate: PermissionGate,
+    problems: list[str],
+    mode: Any,
+    on_run: Any,
+) -> list[Any]:
+    """The lifecycle hooks the settings configure, as SDK hook providers."""
+    if not settings.hooks:
+        return []
+    from locus.hooks import ExternalHooks, HookConfig
+
+    try:
+        config = HookConfig.from_settings(settings.hooks, source="settings")
+    except TypeError as exc:
+        problems.append(f"hooks: {exc}")
+        return []
+    problems.extend(f"hooks: {problem}" for problem in config.problems)
+    for event in NOT_RUN:
+        if config.has(event):
+            problems.append(f"hooks: {event} hooks are not run in this version")
+    return [
+        ExternalHooks(
+            config,
+            cwd=str(cwd),
+            session_id=session_id,
+            env=settings.env or None,
+            on_run=on_run,
+            on_permission=gate.hook_decision,
+            payload=lambda event: {"permission_mode": mode()},
+        )
+    ]
+
+
+def _subject(arguments: dict[str, Any]) -> str:
+    try:
+        return json.dumps(arguments, sort_keys=True, default=str)[:300]
+    except (TypeError, ValueError):
+        return ""
+
+
+async def connect_mcp(
+    settings: Settings, gate: PermissionGate, problems: list[str]
+) -> tuple[list[Tool], list[Any]]:
+    """Connect the configured MCP servers. Returns their gated tools and the clients."""
+    if not settings.mcp_servers:
+        return [], []
+    try:
+        from locus.integrations import MCPClient
+    except ImportError:
+        problems.append(
+            "mcpServers: the MCP client is not installed (pip install 'locus-code[mcp]')"
+        )
+        return [], []
+
+    tools: list[Tool] = []
+    clients: list[Any] = []
+    for name, spec in settings.mcp_servers.items():
+        prefix = f"mcp__{name}__"
+        try:
+            if spec.get("command"):
+                command = [str(spec["command"]), *[str(a) for a in spec.get("args") or []]]
+                client = MCPClient(
+                    server_command=command,
+                    env={str(k): str(v) for k, v in (spec.get("env") or {}).items()} or None,
+                    name=name,
+                    prefix=prefix,
+                )
+            elif spec.get("url"):
+                client = MCPClient(
+                    base_url=str(spec["url"]),
+                    headers={str(k): str(v) for k, v in (spec.get("headers") or {}).items()},
+                    name=name,
+                    prefix=prefix,
+                    # The address is the person's own setting, never the
+                    # model's choice: a server on this machine or on the
+                    # office network is the usual case.
+                    allow_private_url=True,
+                )
+            else:
+                problems.append(f'mcpServers.{name}: needs a "command" or a "url"')
+                continue
+            await client.connect()
+            made = client.to_locus_tools(await client.list_tools())
+        except Exception as exc:
+            problems.append(f"mcpServers.{name}: could not connect: {exc}")
+            continue
+        clients.append(client)
+        for tool in made:
+            named = (
+                tool
+                if tool.name.startswith(prefix)
+                else tool.model_copy(update={"name": prefix + tool.name})
+            )
+            tools.append(gate.guard(named, kind=KIND_MCP, asset=_subject))
+    return tools, clients
+
+
+#: MCP tools beyond this many are loaded on demand instead of all at once.
+EAGER_MCP_TOOLS = 12
+
+
+def on_demand(settings: Settings, tools: list[Tool]) -> list[Tool]:
+    """``tools`` as the agent gets them: all at once, or found through ``tool_search``.
+
+    Every tool's description is sent with every request. A few servers can
+    bring a hundred tools, most of them never used in a session: past a
+    count they are held back, and the SDK's ``tool_search`` loads the ones a
+    task needs. Only what the model is shown changes: a tool found this way
+    is gated like any other.
+    """
+    choice = settings.tool_search.get("enabled")
+    if choice is False or not tools:
+        return tools
+    above = settings.tool_search.get("above", EAGER_MCP_TOOLS)
+    limit = above if isinstance(above, int) and not isinstance(above, bool) else EAGER_MCP_TOOLS
+    if choice is not True and len(tools) <= limit:
+        return tools
+    return [tool.model_copy(update={"deferred": True}) for tool in tools]
+
+
+async def close_mcp(clients: list[Any]) -> None:
+    for client in clients:
+        try:
+            await client.close()
+        except Exception:
+            log.debug("closing an MCP client failed", exc_info=True)

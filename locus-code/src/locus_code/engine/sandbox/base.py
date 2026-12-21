@@ -1,0 +1,167 @@
+# Copyright (c) 2026 Oracle and/or its affiliates.
+# Licensed under the Universal Permissive License v1.0 as shown at
+# https://oss.oracle.com/licenses/upl/
+
+"""What the sandbox protects and what it lets through: the lists every part of it reads."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+MAC = "the macOS sandbox"
+
+
+LINUX = "bubblewrap"
+
+
+SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+
+
+PROBE_SECONDS = 30
+
+
+#: Bumped when the way a profile is built changes, so a machine is probed again.
+VERSION = 2
+
+
+#: Where credentials are kept, under the person's home folder. Not readable
+#: (and not writable) by a sandboxed command.
+DENY_READ = (
+    ".ssh",
+    ".aws",
+    ".oci",
+    ".claude",
+    ".codex",
+    ".config/gcloud",
+    ".netrc",
+    ".gnupg",
+    ".azure",
+    ".kube",
+    ".config/gh",
+    ".config/anthropic",
+    ".git-credentials",
+    ".docker/config.json",
+    ".pypirc",
+    ".cargo/credentials.toml",
+    ".gem/credentials",
+    ".terraform.d",
+    "Library/Keychains",
+)
+
+
+#: Files under the home folder that something runs by itself: a shell at
+#: start, git on every command, the login session. Never written by a
+#: sandboxed command, also when the project folder is the home folder.
+RUN_BY_THEMSELVES = (
+    ".zshenv",
+    ".zshrc",
+    ".zprofile",
+    ".zlogin",
+    ".bashrc",
+    ".bash_profile",
+    ".bash_login",
+    ".profile",
+    ".gitconfig",
+    ".config/git",
+    ".config/fish",
+    ".config/systemd",
+    ".config/autostart",
+    "Library/LaunchAgents",
+)
+
+
+#: Inside the project, never written by a sandboxed command.
+PROJECT_PROTECTED = (".locus/settings.json", ".locus/settings.local.json")
+
+
+GIT_PROTECTED = ("hooks", "config", "config.worktree")
+
+
+#: Which of those are files. Anything else that has to be held in place while
+#: it does not exist is held as a folder.
+PROTECTED_FILES = frozenset({"config", "config.worktree", "settings.json", "settings.local.json"})
+
+
+#: The system services a command line tool needs on macOS. Everything else a
+#: sandboxed command could ask the system for is refused: opening an
+#: application, the keychain, the clipboard, the window server.
+MAC_SERVICES = (
+    "com.apple.system.opendirectoryd.libinfo",
+    "com.apple.system.opendirectoryd.membership",
+    "com.apple.system.logger",
+    "com.apple.logd",
+    "com.apple.logd.events",
+    "com.apple.diagnosticd",
+    "com.apple.system.notification_center",
+    "com.apple.bsd.dirhelper",
+    "com.apple.cfprefsd.daemon",
+    "com.apple.cfprefsd.agent",
+    "com.apple.SystemConfiguration.configd",
+    "com.apple.SystemConfiguration.DNSConfiguration",
+    "com.apple.trustd",
+    "com.apple.trustd.agent",
+    "com.apple.FSEvents",
+    "com.apple.sysmond",
+)
+
+
+#: Programs macOS installs to run as root. A sandbox cannot start one unless
+#: it leaves the sandbox, and this one only prints the process list. ``top``
+#: is not here: it can send a signal to any process, so it stays refused.
+MAC_UNCONFINED = ("/bin/ps",)
+
+
+MAC_DEVICES = (
+    "/dev/null",
+    "/dev/zero",
+    "/dev/random",
+    "/dev/urandom",
+    "/dev/tty",
+    "/dev/ptmx",
+    "/dev/dtracehelper",
+    "/dev/stdout",
+    "/dev/stderr",
+)
+
+
+MAC_NAME_SERVICE = "/private/var/run/mDNSResponder"
+
+
+#: Sockets of services that hand out the whole machine. Hidden on Linux,
+#: where a socket is a file and the network rules do not cover it.
+LINUX_SOCKETS = (
+    "/run/docker.sock",
+    "/var/run/docker.sock",
+    "/run/containerd/containerd.sock",
+    "/run/podman/podman.sock",
+    "/run/dbus/system_bus_socket",
+    "/var/run/dbus/system_bus_socket",
+    "/run/snapd.socket",
+    "/run/systemd/private",
+)
+
+
+MAX_SOCKETS = 128
+
+
+PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "FTP_PROXY")
+
+
+#: What the note says the agent can do about a refusal. ``{escape}`` is how
+#: the tool call asks to run outside.
+ESCAPE = "unsandboxed=true"
+
+
+#: The argument of ``bash`` that asks for it.
+ARGUMENT = "unsandboxed"
+
+
+def asks_outside(arguments: Mapping[str, Any]) -> bool:
+    """Whether a ``bash`` call asks to run outside the sandbox."""
+    value = arguments.get(ARGUMENT)
+    return value is True or (isinstance(value, str) and value.strip().lower() == "true")
+
+
+class SandboxError(Exception):
+    """The sandbox cannot do what was asked: said in words a person can read."""

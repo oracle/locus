@@ -8,6 +8,15 @@ policy.
 
 ## [Unreleased]
 
+### Added
+
+- **`locus` alone starts Locus Code, where it is installed.** Locus Code, the
+  coding agent for the terminal built on the SDK (`locus-code/`), answers to
+  the same `locus` command. A line that starts with one of the SDK's
+  subcommands (`locus run`, `locus serve`, `locus eval`, ...) is the SDK's, as
+  before. Every other line (no argument, an option, a prompt) starts Locus
+  Code. Without Locus Code installed, nothing changes.
+
 ## [6.11.1] - 2026-12-18
 
 ### Added
