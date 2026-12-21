@@ -79,6 +79,12 @@ function which(name) {
   return null;
 }
 
+// Packages that ship built are taken first: a dependency whose newest version
+// would be compiled here, and need a C or Rust toolchain for it, is then taken
+// at the newest version that ships built. The plain install is the fallback.
+const BUILT_ONLY = ["--only-binary", ":all:"];
+const QUIET = { stdio: "ignore" };
+
 function run(command, args, options = {}) {
   return spawnSync(command, args, { stdio: ["ignore", "inherit", "inherit"], ...options });
 }
@@ -183,20 +189,19 @@ function setUp(folder, wheel, stamp) {
   if (uv) {
     // uv brings a Python of its own when the machine has none new enough.
     const request = python ?? `>=${MIN_PYTHON.join(".")}`;
+    const install = (more, options) =>
+      run(uv, ["pip", "install", "--quiet", ...more, "--python", pythonOf(folder), wheel], options)
+        .status === 0;
     made =
       run(uv, ["venv", "--quiet", "--python", request, venv]).status === 0 &&
-      run(uv, ["pip", "install", "--quiet", "--python", pythonOf(folder), wheel]).status === 0;
+      (install(BUILT_ONLY, QUIET) || install([]));
   } else if (python) {
+    const pip = ["-m", "pip", "install", "--quiet", "--disable-pip-version-check"];
+    const install = (more, options) =>
+      run(pythonOf(folder), [...pip, ...more, wheel], options).status === 0;
     made =
       run(python, ["-m", "venv", venv]).status === 0 &&
-      run(pythonOf(folder), [
-        "-m",
-        "pip",
-        "install",
-        "--quiet",
-        "--disable-pip-version-check",
-        wheel,
-      ]).status === 0;
+      (install(BUILT_ONLY, QUIET) || install([]));
   } else {
     rmSync(folder, { recursive: true, force: true });
     throw new SetUpError(

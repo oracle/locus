@@ -196,6 +196,12 @@ def python_into(stage: Path, wheel: Path) -> None:
             "--python",
             str(python),
             "--break-system-packages",
+            # Nothing is compiled on the builder: what is built here would need
+            # the builder's own system libraries on the machine it lands on.
+            # A dependency whose newest version ships no built package for
+            # this machine is taken at the newest version that does.
+            "--only-binary",
+            ":all:",
             str(wheel),
         ]
     )

@@ -95,13 +95,18 @@ fi
 say "Installing Locus Code into $PREFIX"
 rm -rf "$PREFIX/venv"
 mkdir -p "$PREFIX" "$BIN"
+# Packages that ship built are taken first: a dependency whose newest version
+# would be compiled here, and need a C or Rust toolchain for it, is then taken
+# at the newest version that ships built. The plain way is the fallback.
 if [ -n "$UV" ]; then
   # uv brings a Python of its own when the machine has none new enough.
   "$UV" venv --quiet --python "${PYTHON:->=3.11}" "$PREFIX/venv"
-  "$UV" pip install --quiet --python "$PREFIX/venv/bin/python" "$WHEEL"
+  "$UV" pip install --quiet --only-binary :all: --python "$PREFIX/venv/bin/python" "$WHEEL" 2>/dev/null ||
+    "$UV" pip install --quiet --python "$PREFIX/venv/bin/python" "$WHEEL"
 else
   "$PYTHON" -m venv "$PREFIX/venv"
-  "$PREFIX/venv/bin/python" -m pip install --quiet --disable-pip-version-check "$WHEEL"
+  "$PREFIX/venv/bin/python" -m pip install --quiet --disable-pip-version-check --only-binary :all: "$WHEEL" 2>/dev/null ||
+    "$PREFIX/venv/bin/python" -m pip install --quiet --disable-pip-version-check "$WHEEL"
 fi
 
 # The command runs the module, not the `locus` script of the environment: the

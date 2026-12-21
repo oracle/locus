@@ -47,6 +47,11 @@ case "$1" in
     ;;
   pip)
     if [ -n "${FAKE_UV_FAILS:-}" ]; then echo "no network" >&2; exit 1; fi
+    # A machine for which the newest version of a dependency ships no built package.
+    case " $* " in
+      *" --only-binary "*)
+        if [ -n "${FAKE_UV_NOTHING_BUILT:-}" ]; then echo "no built package" >&2; exit 1; fi ;;
+    esac
     ;;
 esac
 exit 0
@@ -325,6 +330,29 @@ def test_a_package_without_its_wheel_says_the_install_is_incomplete(
     assert "this install is incomplete" in done.stderr
 
 
+@needs_node
+def test_the_engine_is_set_up_from_built_packages_first(machine: Machine, tmp_path: Path) -> None:
+    """Nothing is compiled on the machine when a version that ships built will do."""
+    first = start(package(tmp_path), machine, "--version")
+
+    assert first.returncode == 0, first.stderr
+    assert "--only-binary :all:" in machine.asked()[1]
+
+
+@needs_node
+def test_the_engine_is_set_up_the_plain_way_when_nothing_ships_built(
+    machine: Machine, tmp_path: Path
+) -> None:
+    done = start(package(tmp_path), machine, "--version", FAKE_UV_NOTHING_BUILT="1")
+
+    assert done.returncode == 0, done.stderr
+    asked = machine.asked()
+    assert [line.split()[1] for line in asked] == ["venv", "pip", "pip"]
+    assert "--only-binary" in asked[1]
+    assert "--only-binary" not in asked[2]
+    assert "no built package" not in done.stderr
+
+
 # --------------------------------------------------------------- installer --
 
 
@@ -463,3 +491,23 @@ def test_the_installer_explains_itself_and_refuses_what_it_does_not_know(
     missing = install(machine, "--wheel", str(machine.tmp / "nothing.whl"))
     assert missing.returncode == 1
     assert "is not a file" in missing.stderr
+
+
+def test_the_installer_takes_built_packages_first(machine: Machine, a_wheel: Path) -> None:
+    done = install(machine, "--wheel", str(a_wheel))
+
+    assert done.returncode == 0, done.stderr
+    assert "--only-binary :all:" in machine.asked()[1]
+
+
+def test_the_installer_installs_the_plain_way_when_nothing_ships_built(
+    machine: Machine, a_wheel: Path
+) -> None:
+    done = install(machine, "--wheel", str(a_wheel), FAKE_UV_NOTHING_BUILT="1")
+
+    assert done.returncode == 0, done.stderr
+    asked = machine.asked()
+    assert [line.split()[1] for line in asked] == ["venv", "pip", "pip"]
+    assert "--only-binary" in asked[1]
+    assert "--only-binary" not in asked[2]
+    assert "no built package" not in done.stderr
