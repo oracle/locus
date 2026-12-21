@@ -1,0 +1,263 @@
+# Copyright (c) 2026 Oracle and/or its affiliates.
+# Licensed under the Universal Permissive License v1.0 as shown at
+# https://oss.oracle.com/licenses/upl/
+
+"""``locus-code``: read the arguments, then start the client, run one prompt, or run a command."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import os
+import select
+import shlex
+import stat
+import subprocess
+import sys
+import warnings
+from pathlib import Path
+from typing import Any
+
+from locus_code.cli.base import COMMANDS, MIN_NODE, home_problem
+from locus_code.cli.doctor import _doctor
+from locus_code.cli.node import client_path, engine_command, find_node, node_flags, node_version
+from locus_code.cli.parser import build_parser
+from locus_code.cli.sessions import _sessions
+from locus_code.cli.signin import _login, _logout, _nothing_connected
+from locus_code.cli.worktree import _worktree
+
+#: How long a prompt given as an argument waits for piped input to start.
+PIPE_WAIT_SECONDS = 3.0
+
+
+def _piped_input(*, wait: bool) -> str:
+    """What was piped or redirected into standard input, if anything.
+
+    With no prompt argument the input *is* the prompt, so this reads to the
+    end however long that takes (``wait``). With one, input is an optional
+    attachment: a pipe that stays silent, as one inherited from a parent
+    process that never writes to it does, must not hang the run.
+    """
+    stream = sys.stdin
+    if stream is None or stream.closed or stream.isatty():
+        return ""
+    try:
+        mode = os.fstat(stream.fileno()).st_mode
+    except (OSError, ValueError):
+        return ""
+    if not wait:
+        if not (stat.S_ISFIFO(mode) or stat.S_ISREG(mode)):
+            return ""
+        if stat.S_ISFIFO(mode):
+            ready, _, _ = select.select([stream], [], [], PIPE_WAIT_SECONDS)
+            if not ready:
+                return ""
+    return stream.read().strip()
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in COMMANDS:
+        try:
+            Path.cwd()
+        except OSError:
+            print("locus-code: the current directory no longer exists", file=sys.stderr)
+            return 2
+        return _command(argv[0], argv[1:])
+
+    args = build_parser().parse_args(argv)
+    if args.dangerously_skip_permissions:
+        args.mode = "bypass"
+    try:
+        cwd = Path(args.cwd).expanduser().resolve() if args.cwd else Path.cwd()
+    except OSError:
+        print("locus-code: the current directory no longer exists", file=sys.stderr)
+        return 2
+    if not cwd.is_dir():
+        print(f"locus-code: {cwd} is not a directory", file=sys.stderr)
+        return 2
+    if not os.access(cwd, os.R_OK | os.X_OK):
+        print(f"locus-code: {cwd} cannot be read", file=sys.stderr)
+        return 2
+    problem = home_problem()
+    if problem:
+        print(
+            f"locus-code: {problem}\n"
+            "  Sessions are kept there. Set LOCUS_CODE_HOME to a folder you can write to.",
+            file=sys.stderr,
+        )
+        return 2
+    prompt = " ".join(args.prompt).strip()
+
+    schema: dict[str, Any] | None = None
+    if args.json_schema is not None:
+        if not args.headless:
+            print(
+                "locus-code: --json-schema is for a run without the interface: add -p",
+                file=sys.stderr,
+            )
+            return 2
+        from locus.tools.structured_output import SchemaError, load_schema
+
+        try:
+            schema = load_schema(args.json_schema)
+        except SchemaError as exc:
+            print(f"locus-code: --json-schema: {exc}", file=sys.stderr)
+            return 2
+
+    worktree: Path | None = None
+    if args.worktree is not None:
+        from locus_code.engine import worktree as worktrees
+
+        try:
+            made = worktrees.create(cwd, None if args.worktree is True else str(args.worktree))
+        except worktrees.WorktreeError as exc:
+            print(f"locus-code: {exc}", file=sys.stderr)
+            return 2
+        worktree = made.path
+        if not (args.headless and args.quiet):
+            how = "new, on" if made.created else "on"
+            where = f"{made.path} ({how} branch {made.branch})"
+            print(f"Worktree {made.name}: {where}", file=sys.stderr)
+            if made.note:
+                print(f"  Note: {made.note}.", file=sys.stderr)
+        # The same place in the project as where the person stands.
+        cwd = worktrees.place(cwd, made)
+
+    if not args.headless and not args.model and _nothing_connected(cwd):
+        # A first run: there is nothing to start a session on yet.
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            print(
+                "locus-code: no model is connected yet. Sign in with: locus-code login",
+                file=sys.stderr,
+            )
+            return 2
+        print("No model is connected yet. Sign in to a provider to start.")
+        if _login([]) != 0:
+            return 2
+
+    if args.headless:
+        piped = _piped_input(wait=not prompt)
+        if piped:
+            # The request first, then what it is about: `git diff | locus-code -p "review"`.
+            prompt = f"{prompt}\n\n{piped}" if prompt else piped
+        if not prompt:
+            print(
+                "locus-code: -p needs a prompt, as an argument or on standard input",
+                file=sys.stderr,
+            )
+            return 2
+        from locus_code.engine.headless import run_headless
+
+        # What a library logs is not part of the answer. A retry or a refusal
+        # reaches the person as a notice from the session; the raw log line,
+        # which can carry provider details, is for whoever asks for it.
+        level = "DEBUG" if args.debug else os.environ.get("LOCUS_CODE_LOG", "ERROR").upper()
+        logging.basicConfig(
+            stream=sys.stderr,
+            level=getattr(logging, level, logging.ERROR),
+            format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        )
+        warnings.simplefilter("ignore")
+        code = asyncio.run(
+            run_headless(
+                prompt,
+                cwd=cwd,
+                model=args.model,
+                mode=args.mode,
+                effort=args.effort,
+                fmt=args.output_format,
+                resume=args.resume if isinstance(args.resume, str) else None,
+                continue_last=args.continue_last,
+                quiet=args.quiet,
+                schema=schema,
+            )
+        )
+        if worktree is not None:
+            from locus_code.engine import worktree as worktrees
+
+            said = worktrees.finish(worktree)
+            # A quiet run says only what the caller has to know: that a worktree is left.
+            if not args.quiet or worktree.exists():
+                for line in said:
+                    print(line, file=sys.stderr)
+        return code
+    return _interactive(args, cwd, prompt, worktree)
+
+
+def _interactive(
+    args: argparse.Namespace, cwd: Path, prompt: str, worktree: Path | None = None
+) -> int:
+    client = client_path()
+    if not client.is_file():
+        print(
+            "locus-code: the terminal client is not built into this install.\n"
+            f"  expected: {client}\n"
+            "  From a source checkout, build it with:\n"
+            "      cd client && npm install && npm run bundle:py\n"
+            '  Without it you can still run one prompt:  locus-code -p "..."',
+            file=sys.stderr,
+        )
+        return 2
+    node, major = find_node()
+    if node is None:
+        print(
+            f"locus-code: Node.js {MIN_NODE} or newer is needed for the terminal interface and "
+            "was not found on PATH.\n"
+            "  Install it from https://nodejs.org, or set LOCUS_CODE_NODE to the node binary.\n"
+            '  Without it you can still run one prompt:  locus-code -p "..."',
+            file=sys.stderr,
+        )
+        return 2
+    if major is not None and major < MIN_NODE:
+        print(
+            f"locus-code: {node} is Node.js {major}; version {MIN_NODE} or newer is needed.",
+            file=sys.stderr,
+        )
+        return 2
+
+    command = [node, *node_flags(node_version(node)), str(client)]
+    command += ["--engine", shlex.join(engine_command(args.model, args.mode, args.effort))]
+    command += ["--cwd", str(cwd)]
+    if args.model:
+        command += ["--model", args.model]
+    if args.mode:
+        command += ["--mode", args.mode]
+    if args.continue_last:
+        command.append("--continue")
+    if args.resume is True:
+        command.append("--resume")
+    elif isinstance(args.resume, str):
+        command += ["--resume", args.resume]
+    if args.debug:
+        command.append("--debug")
+    if worktree is not None:
+        # The client runs this once the session and the engine are closed: a
+        # worktree nothing was changed in is removed, another is reported.
+        finish = [sys.executable, "-m", "locus_code", "worktree", "finish", str(worktree)]
+        command += ["--at-exit", shlex.join(finish)]
+    if prompt:
+        command += ["--", prompt]
+
+    if os.name == "posix":
+        # Become the client: the terminal, its signals and its exit code are
+        # the client's own, with no parent in between.
+        os.execv(node, command)
+    return subprocess.call(command)
+
+
+def _command(name: str, argv: list[str]) -> int:
+    if name == "acp":
+        from locus_code.engine.__main__ import main as engine_main
+
+        return engine_main(argv)
+    if name == "sessions":
+        return _sessions(argv)
+    if name == "login":
+        return _login(argv)
+    if name == "logout":
+        return _logout(argv)
+    if name == "worktree":
+        return _worktree(argv)
+    return _doctor(argv)
