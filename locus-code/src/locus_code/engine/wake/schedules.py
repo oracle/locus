@@ -2,230 +2,39 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""Turns nobody typed: loops, scheduled prompts, and going on by itself.
-
-A session works when the person sends a message. Three things here start a
-turn without one:
-
-- ``/loop [interval] <prompt>``: the prompt runs now and again every
-  interval; without an interval the agent chooses, each round, when the next
-  one runs.
-- A prompt the agent schedules for itself: ``schedule_create`` (once after a
-  delay, on an interval, or by a cron expression), ``continue_later`` (come
-  back to this work after a delay), ``schedule_list``, ``schedule_delete``.
-- Background work that ends while nobody is working: the agent is started
-  with what it reported.
-
-The protocol has no way for an engine to start a turn, so the engine asks for
-one: it sends the client a *wake*, and the client, once the person's own
-messages are out of the way, sends a prompt that names it. A client that does
-not say it can do this gets none of the above.
-
-A schedule fires only while its session is open. It is kept with the session:
-a session that is resumed takes its schedules up again, a prompt that came due
-once in the meantime is sent shortly after, and a repeating one waits for its
-next time.
-"""
+"""Schedules: what is to run and when, and the waker that starts a turn when one is due."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from locus.tools import tool
-
 from locus_code.engine import render
+from locus_code.engine.wake.base import (
+    BY_AGENT,
+    BY_YOU,
+    EXPIRES_SECONDS,
+    MAX_DELAY_SECONDS,
+    MAX_ENTRIES,
+    MAX_FAILURES,
+    MIN_AGENT_EVERY_SECONDS,
+    MIN_DELAY_SECONDS,
+    MIN_EVERY_SECONDS,
+    PROMPT_CHARS,
+    TICK_SECONDS,
+    ScheduleError,
+    log,
+)
+from locus_code.engine.wake.cron import Cron
+from locus_code.engine.wake.intervals import spell
 
 if TYPE_CHECKING:
-    from locus.tools.decorator import Tool
-
-log = logging.getLogger("locus_code.wake")
-
-#: The tools that schedule. The agent the person talks to has them; a
-#: subagent does not.
-NAMES = ("continue_later", "schedule_create", "schedule_list", "schedule_delete")
-
-#: How many schedules one session holds.
-MAX_ENTRIES = 20
-#: The shortest interval of a loop the person starts, and of one the agent sets.
-MIN_EVERY_SECONDS = 10.0
-MIN_AGENT_EVERY_SECONDS = 60.0
-#: The shortest and the longest delay of a prompt scheduled once.
-MIN_DELAY_SECONDS = 5.0
-MAX_DELAY_SECONDS = 7 * 86_400.0
-#: A repeating schedule ends by itself after this long.
-EXPIRES_SECONDS = 7 * 86_400.0
-#: Rounds in a row that may fail before a repeating schedule is ended.
-MAX_FAILURES = 3
-PROMPT_CHARS = 4_000
-#: The longest the timer sleeps in one go: a machine that slept through a due
-#: time notices soon after it wakes.
-TICK_SECONDS = 30.0
-
-BY_YOU = "you"
-BY_AGENT = "agent"
-
-
-class ScheduleError(ValueError):
-    """A schedule that cannot be set, with the reason as its message."""
-
-
-# ---------------------------------------------------------------- intervals --
-
-_UNITS = {
-    **dict.fromkeys(("s", "sec", "secs", "second", "seconds"), 1),
-    **dict.fromkeys(("m", "min", "mins", "minute", "minutes"), 60),
-    **dict.fromkeys(("h", "hr", "hrs", "hour", "hours"), 3_600),
-    **dict.fromkeys(("d", "day", "days"), 86_400),
-}
-_PART = re.compile(r"(\d+(?:\.\d+)?)\s*([a-z]+)")
-
-
-def parse_interval(text: str) -> float | None:
-    """Seconds for ``30s``, ``5m``, ``1h30m`` or ``2 hours``; ``None`` for anything else."""
-    compact = text.strip().lower()
-    total = 0.0
-    end = 0
-    for match in _PART.finditer(compact):
-        unit = _UNITS.get(match.group(2))
-        if unit is None or compact[end : match.start()].strip():
-            return None
-        total += float(match.group(1)) * unit
-        end = match.end()
-    if end == 0 or compact[end:].strip():
-        return None
-    return total
-
-
-def split_interval(text: str) -> tuple[float | None, str]:
-    """``(seconds, prompt)`` for ``5m check the build`` or ``every 2 hours run the tests``.
-
-    ``seconds`` is ``None`` when the text does not start with an interval, and
-    the prompt is then the whole text.
-    """
-    words = text.split()
-    start = 1 if len(words) > 1 and words[0].lower() == "every" else 0
-    for width in (2, 1):
-        if len(words) < start + width:
-            continue
-        seconds = parse_interval(" ".join(words[start : start + width]))
-        if seconds is not None:
-            rest = text.split(None, start + width)
-            return seconds, rest[start + width] if len(rest) > start + width else ""
-    return None, text.strip()
-
-
-def spell(seconds: float) -> str:
-    """A length of time as a person writes it: ``45s``, ``5m``, ``1h 30m``."""
-    left = max(0, round(seconds))
-    if left < 60:
-        return f"{left}s"
-    parts = []
-    for size, unit in ((86_400, "d"), (3_600, "h"), (60, "m"), (1, "s")):
-        count, left = divmod(left, size)
-        if count:
-            parts.append(f"{count}{unit}")
-    return " ".join(parts[:2])
-
-
-# --------------------------------------------------------------------- cron --
-
-
-def _field(text: str, low: int, high: int, name: str) -> frozenset[int]:
-    """The values one cron field stands for."""
-    values: set[int] = set()
-    for part in text.split(","):
-        base, slash, step_text = part.partition("/")
-        try:
-            step = int(step_text) if slash else 1
-            if base == "*":
-                first, last = low, high
-            elif "-" in base:
-                first_text, _, last_text = base.partition("-")
-                first, last = int(first_text), int(last_text)
-            else:
-                first = int(base)
-                last = high if slash else first
-        except ValueError:
-            raise ScheduleError(f"the {name} field {text!r} is not a cron field") from None
-        if step < 1 or first > last or first < low or last > high:
-            raise ScheduleError(f"the {name} field {text!r} is outside {low}-{high}")
-        values.update(range(first, last + 1, step))
-    return frozenset(values)
-
-
-@dataclass(frozen=True)
-class Cron:
-    """A five-field cron expression, in local time."""
-
-    text: str
-    minutes: frozenset[int]
-    hours: frozenset[int]
-    days: frozenset[int]
-    months: frozenset[int]
-    weekdays: frozenset[int]
-    #: Whether the day-of-month and the day-of-week field name particular days.
-    #: When both do, a day that matches either one counts, as in cron.
-    by_day: bool
-    by_weekday: bool
-
-    @classmethod
-    def parse(cls, text: str) -> Cron:
-        fields = text.split()
-        if len(fields) != 5:
-            raise ScheduleError(
-                "a cron expression has five fields: minute hour day-of-month month day-of-week"
-            )
-        minute, hour, day, month, weekday = fields
-        return cls(
-            text=" ".join(fields),
-            minutes=_field(minute, 0, 59, "minute"),
-            hours=_field(hour, 0, 23, "hour"),
-            days=_field(day, 1, 31, "day-of-month"),
-            months=_field(month, 1, 12, "month"),
-            # 7 is Sunday too.
-            weekdays=frozenset(value % 7 for value in _field(weekday, 0, 7, "day-of-week")),
-            by_day=not day.startswith("*"),
-            by_weekday=not weekday.startswith("*"),
-        )
-
-    def _on_day(self, moment: datetime) -> bool:
-        day = moment.day in self.days
-        weekday = (moment.weekday() + 1) % 7 in self.weekdays  # cron counts from Sunday
-        if self.by_day and self.by_weekday:
-            return day or weekday
-        return day and weekday
-
-    def next_after(self, after: float) -> float | None:
-        """The first matching minute later than ``after``, or ``None`` when there is none."""
-        moment = datetime.fromtimestamp(after).replace(second=0, microsecond=0)
-        moment += timedelta(minutes=1)
-        limit = moment + timedelta(days=4 * 366)  # far enough for a 29 February
-        while moment < limit:
-            if moment.month not in self.months:
-                year, month = divmod(moment.month, 12)
-                moment = moment.replace(
-                    year=moment.year + year, month=month + 1, day=1, hour=0, minute=0
-                )
-            elif not self._on_day(moment):
-                moment = (moment + timedelta(days=1)).replace(hour=0, minute=0)
-            elif moment.hour not in self.hours:
-                moment = (moment + timedelta(hours=1)).replace(minute=0)
-            elif moment.minute not in self.minutes:
-                moment += timedelta(minutes=1)
-            else:
-                return moment.timestamp()
-        return None
-
-
-# ---------------------------------------------------------------- schedules --
+    pass
 
 
 @dataclass(eq=False)
@@ -320,6 +129,8 @@ class Wake:
 
 #: Tells the client a wake is waiting (``withdrawn=False``) or no longer is.
 Send = Callable[[Wake, bool], Awaitable[None]]
+
+
 #: Tells the person something: severity, title, detail.
 Say = Callable[[str, str, str], Awaitable[None]]
 
@@ -682,95 +493,3 @@ class Waker:
             timer.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await timer
-
-
-# -------------------------------------------------------------------- tools --
-
-
-def make_tools(waker: Waker, say: Say) -> list[Tool]:
-    """The tools the agent schedules with."""
-
-    async def continue_later(delay_seconds: int, reason: str) -> str:
-        """Pause this work and be started again after a delay, without the user typing anything.
-
-        Use it to wait for something that takes minutes and that no tool of yours waits
-        for: a deployment, a review, a job on another system. For a command you started,
-        prefer wait_shell; for a background subagent, task_output. In a self-paced /loop
-        this is how you choose when the next round runs: without it the loop ends.
-        After calling it, end your turn with a line on what you are waiting for.
-
-        Args:
-            delay_seconds: How long until you are started again (10 to 604800).
-            reason: What you are waiting for, in a few words. You are shown it when you
-                are started again.
-        """
-        try:
-            return waker.later(delay_seconds, reason)
-        except ScheduleError as exc:
-            return f"Error: {exc}."
-
-    async def schedule_create(
-        prompt: str, delay_seconds: int = 0, every_seconds: int = 0, cron: str = ""
-    ) -> str:
-        """Schedule a prompt that is sent to you later, as if the user had typed it.
-
-        Give exactly one of `delay_seconds` (once), `every_seconds` (again and again,
-        first after one interval) or `cron`. Use it when the user asks for something
-        to happen later or regularly: "check the build every ten minutes", "run the
-        tests at five". A schedule fires only while this session is open (a session
-        that is resumed takes it up again), and a repeating one ends after seven
-        days. Tell the user what you scheduled and
-        its id; they list schedules with /loop and end one with /loop stop <id>.
-
-        Args:
-            prompt: What you are to do when it comes due, written so that it makes
-                sense without this conversation fresh in mind.
-            delay_seconds: Send it once, after this many seconds (5 to 604800).
-            every_seconds: Send it every this many seconds (60 or more).
-            cron: Five fields in local time, minute hour day-of-month month
-                day-of-week: "0 9 * * 1-5" is 09:00 on weekdays, "*/15 * * * *" every
-                quarter of an hour.
-        """
-        chosen = (delay_seconds > 0) + (every_seconds > 0) + bool(cron.strip())
-        if chosen != 1:
-            return "Error: give exactly one of delay_seconds, every_seconds and cron."
-        try:
-            entry = waker.add(
-                prompt,
-                by=BY_AGENT,
-                every=float(every_seconds) if every_seconds > 0 else None,
-                cron=cron.strip(),
-                delay=float(delay_seconds) if delay_seconds > 0 else None,
-            )
-        except ScheduleError as exc:
-            return f"Error: {exc}."
-        when = spell(max(0.0, (entry.due or 0.0) - waker.now()))
-        await say(
-            "info", f"Scheduled {entry.id} ({entry.label})", render.one_line(entry.prompt, 120)
-        )
-        return f"Scheduled {entry.id} ({entry.label}); it first runs in {when}."
-
-    async def schedule_list() -> str:
-        """The prompts scheduled in this session: each one's id, timing and prompt."""
-        lines = waker.lines()
-        return "\n".join(lines) if lines else "Nothing is scheduled."
-
-    async def schedule_delete(schedule_id: str) -> str:
-        """End a schedule, so that it does not run again.
-
-        Args:
-            schedule_id: The id schedule_create or schedule_list gave (w1, w2, ...).
-        """
-        entry = waker.find(schedule_id)
-        if entry is None:
-            return f"Error: nothing is scheduled as {schedule_id!r}. schedule_list shows the ids."
-        await waker.remove(entry)
-        await say("info", f"Ended {entry.title}", "")
-        return f"Ended {entry.id}. It will not run again."
-
-    return [
-        tool(name="continue_later")(continue_later),
-        tool(name="schedule_create")(schedule_create),
-        tool(name="schedule_list", read_only=True)(schedule_list),
-        tool(name="schedule_delete")(schedule_delete),
-    ]

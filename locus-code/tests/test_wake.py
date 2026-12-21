@@ -395,7 +395,7 @@ async def test_the_list_says_when_each_schedule_runs_next(bench: Bench) -> None:
 async def test_the_timer_fires_by_itself_and_stops_with_the_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(wake, "MIN_DELAY_SECONDS", 0.05)
+    monkeypatch.setattr(wake.schedules, "MIN_DELAY_SECONDS", 0.05)
     sent: list[str] = []
 
     async def send(woke: wake.Wake, withdrawn: bool) -> None:

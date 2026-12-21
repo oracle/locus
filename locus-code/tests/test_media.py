@@ -171,8 +171,8 @@ def pauses(monkeypatch: pytest.MonkeyPatch) -> list[float]:
         taken.append(seconds)
         now[0] += seconds
 
-    monkeypatch.setattr(wire, "sleep", rest)
-    monkeypatch.setattr(wire, "clock", lambda: now[0])
+    monkeypatch.setattr(wire.calls, "sleep", rest)
+    monkeypatch.setattr(wire.calls, "clock", lambda: now[0])
     return taken
 
 
