@@ -350,3 +350,84 @@ def test_the_release_script_offers_the_download(tmp_path: Path) -> None:
     )
     assert helped.returncode == 0
     assert "--standalone" in helped.stdout
+
+
+def test_only_the_oci_services_in_use_stay(tmp_path: Path, standalone: ModuleType) -> None:
+    """The OCI SDK ships every service; the download keeps those the product names."""
+    site = tmp_path / "site-packages"
+    for service in ("generative_ai_inference", "object_storage", "identity", "database", "core"):
+        (site / "oci" / service / "models").mkdir(parents=True)
+        (site / "oci" / service / "__init__.py").write_text("", encoding="utf-8")
+    (site / "oci" / "auth").mkdir()
+    # The kept part of the SDK names a service in turn, and that one names another.
+    (site / "oci" / "auth" / "signers.py").write_text("import oci.identity\n", encoding="utf-8")
+    (site / "oci" / "identity" / "client.py").write_text("from oci.core import x\n", "utf-8")
+    (site / "oci" / "__init__.py").write_text("", encoding="utf-8")
+    (site / "locus").mkdir()
+    (site / "locus" / "provider.py").write_text(
+        "import oci\nclient = oci.generative_ai_inference.GenerativeAiInferenceClient\n",
+        encoding="utf-8",
+    )
+    (site / "locus_code").mkdir()
+    (site / "locus_code" / "store.py").write_text("from oci.object_storage import models\n")
+
+    kept = standalone.oci_services(site)
+
+    assert kept == {"generative_ai_inference", "object_storage", "identity", "core"}
+    assert not (site / "oci" / "database").exists()
+    assert (site / "oci" / "auth" / "signers.py").is_file()
+
+
+def test_a_download_without_the_oci_sdk_is_left_alone(
+    tmp_path: Path, standalone: ModuleType
+) -> None:
+    (tmp_path / "site-packages").mkdir()
+
+    assert standalone.oci_services(tmp_path / "site-packages") is None
+
+
+def test_the_packaging_tools_do_not_ship(tmp_path: Path, standalone: ModuleType) -> None:
+    python = tmp_path / "python"
+    site = python / "lib" / "python3.12" / "site-packages"
+    for name in ("pip", "pip-25.0.dist-info", "locus_code", "include-me"):
+        (site / name).mkdir(parents=True)
+    (python / "bin").mkdir()
+    (python / "include").mkdir()
+    (python / "lib" / "tcl9.0").mkdir()
+    (python / "lib" / "python3.12" / "ensurepip").mkdir()
+    (python / "lib" / "python3.12" / "lib-dynload").mkdir()
+    (python / "lib" / "python3.12" / "lib-dynload" / "_tkinter.so").write_bytes(b"")
+
+    standalone.prune(python)
+
+    assert sorted(path.name for path in site.iterdir()) == ["include-me", "locus_code"]
+    assert not (python / "include").exists()
+    assert not (python / "lib" / "tcl9.0").exists()
+    assert not (python / "lib" / "python3.12" / "ensurepip").exists()
+    assert list((python / "lib" / "python3.12" / "lib-dynload").iterdir()) == []
+
+
+def test_the_checksums_are_written_as_sha256sum_writes_them(
+    tmp_path: Path, standalone: ModuleType
+) -> None:
+    (tmp_path / "b.tar.gz").write_bytes(b"two")
+    (tmp_path / "a.whl").write_bytes(b"one")
+
+    listed = standalone.sums(tmp_path)
+
+    assert listed.read_text(encoding="utf-8").splitlines() == [
+        f"{hashlib.sha256(b'one').hexdigest()}  a.whl",
+        f"{hashlib.sha256(b'two').hexdigest()}  b.tar.gz",
+    ]
+
+
+def test_move_takes_the_files_out_of_the_download(tmp_path: Path, standalone: ModuleType) -> None:
+    """The one-line installer unpacks beside the place: its install is a rename."""
+    root = download(tmp_path, standalone)
+
+    done = install(root, tmp_path, "--move")
+
+    assert done.returncode == 0, done.stderr
+    assert not (root / "python").exists()
+    assert not (root / "node").exists()
+    assert (tmp_path / "app" / "standalone" / "python" / "bin" / "python3").is_file()

@@ -90,16 +90,43 @@ Status: pre-release, version 0.1.0.
 
 ## Requirements
 
-- macOS or Linux
-- Python 3.11 or later, and Node.js 22 or later for the interface. The
-  download with everything inside brings both.
+- macOS or Linux, on Apple silicon, Intel or ARM. On a Linux built on musl
+  (Alpine), install the wheel.
+- Nothing else for the one-command install: it brings its own Python and
+  Node.js. The other routes need Python 3.11 or later, and Node.js 22 or
+  later for the interface.
 - Credentials for a model provider
 
 ## Install
 
+```bash
+curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
+```
+
+That one command installs the `locus` command on macOS and Linux. The machine
+needs no Python and no Node.js, and nothing needs an administrator:
+
+- It fetches the release's download for the machine, about 90 MB, and checks
+  it against the release's checksums before anything from it runs.
+- It goes into `~/.local/share/locus-code`, about 350 MB, and the command into
+  `~/.local/bin/locus`.
+- Run it again to move to a newer release. `... | sh -s -- --uninstall`
+  removes it; your sessions, settings and sign-ins in `~/.locus` stay.
+- `... | sh -s -- --version <number>` installs a release by number, and
+  `--help` lists the rest.
+
+Then start it in a project:
+
+```bash
+cd your-project
+locus
+```
+
+### The files of a release
+
 Locus Code is one Python package that carries its terminal interface, a
 Node.js program. A release is files that hold that same package, and each
-gives you the `locus` command:
+gives you the `locus` command. The one command above installs the first:
 
 | File | Install it with | It needs |
 |---|---|---|
@@ -120,7 +147,9 @@ sh locus-code-<version>-macos-arm64/install.sh
 
 This one needs neither Python nor Node.js on the machine: both are inside, for
 one kind of machine each (`macos-arm64`, `macos-x64`, `linux-x64`,
-`linux-arm64`). It is the largest of the downloads for that reason.
+`linux-arm64`). It is the largest of the downloads for that reason, and it is
+kept to what a session runs on: of the OCI SDK, for one, only the services
+Locus Code uses are inside.
 
 - It goes into `~/.local/share/locus-code/standalone`, and the command into
   `~/.local/bin/locus`. Nothing needs an administrator.

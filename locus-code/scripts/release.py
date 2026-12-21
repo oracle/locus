@@ -98,7 +98,11 @@ def versions() -> dict[str, str]:
     """The version each part says it is."""
     package = (ROOT / "src" / "locus_code" / "__init__.py").read_text(encoding="utf-8")
     found = re.search(r'^__version__ = "([^"]+)"', package, re.MULTILINE)
+    one_line = (ROOT / "install.sh").read_text(encoding="utf-8")
+    named = re.search(r'^VERSION="([^"]+)"', one_line, re.MULTILINE)
     return {
+        # The release the one-line installer fetches.
+        "install.sh": named.group(1) if named else "",
         "src/locus_code/__init__.py": found.group(1) if found else "",
         "pyproject.toml": tomllib.loads((ROOT / "pyproject.toml").read_text())["project"][
             "version"

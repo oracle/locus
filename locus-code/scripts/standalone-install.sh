@@ -10,6 +10,7 @@
 #   sh install.sh                  install what lies next to this script
 #   sh install.sh --force          also over a `locus` this installer did not write
 #   sh install.sh --uninstall      remove what this script installed
+#   sh install.sh --move           take the files out of the download, not a copy of them
 #
 #   LOCUS_CODE_PREFIX   where Locus Code goes      (default ~/.local/share/locus-code)
 #   LOCUS_CODE_BIN      where the command goes     (default ~/.local/bin)
@@ -38,11 +39,13 @@ uninstall() {
 }
 
 FORCE=0
+MOVE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --force) FORCE=1; shift ;;
+    --move) MOVE=1; shift ;;
     --uninstall) uninstall; exit 0 ;;
-    -h|--help) sed -n '6,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '6,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fail "unknown option: $1 (see --help)" ;;
   esac
 done
@@ -78,9 +81,13 @@ say "Installing Locus Code into $PLACE"
 mkdir -p "$PREFIX" "$BIN"
 rm -rf "$PLACE.new"
 mkdir "$PLACE.new"
-# -p keeps the times of the files: the Python's compiled modules stay valid.
+# Moved when asked to: the one-line installer unpacks the download beside its
+# place, and a move is then a rename. Copied otherwise, and -p keeps the times
+# of the files, so that the Python's compiled modules stay valid.
 for part in bin python node licenses PLATFORM; do
-  [ -e "$HERE/$part" ] && cp -Rp "$HERE/$part" "$PLACE.new/"
+  [ -e "$HERE/$part" ] || continue
+  if [ "$MOVE" -eq 1 ]; then mv "$HERE/$part" "$PLACE.new/"
+  else cp -Rp "$HERE/$part" "$PLACE.new/"; fi
 done
 rm -rf "$PLACE"
 mv "$PLACE.new" "$PLACE"

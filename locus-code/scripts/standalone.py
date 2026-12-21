@@ -50,6 +50,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 LICENSE = ROOT.parent / "LICENSE.txt"
 INSTALLER = ROOT / "scripts" / "standalone-install.sh"
+ONE_LINE = ROOT / "install.sh"
 
 #: The Python the download carries.
 PYTHON = "3.12"
@@ -57,7 +58,15 @@ PYTHON = "3.12"
 NODE_LINE = "latest-v24.x"
 NODE_SITE = "https://nodejs.org/dist"
 #: Parts of the Python's standard library that no session uses.
-PRUNED = ("test", "idlelib", "turtledemo", "tkinter", "lib2to3")
+PRUNED = ("test", "idlelib", "turtledemo", "tkinter", "lib2to3", "ensurepip", "pydoc_data")
+# Beside the library: headers, manual pages, and the windowing toolkit tkinter would load.
+EXTRAS = ("include", "share", "lib/tcl*", "lib/tk*", "lib/itcl*", "lib/thread*", "lib/libtcl*")
+# Installed packages no session runs: the download is not installed into.
+UNUSED = ("pip", "setuptools", "wheel", "pkg_resources", "_distutils_hack")
+# The packages that use the OCI SDK. It ships a client for every OCI service,
+# most of its size; only the services these packages name stay in the download.
+OCI_USERS = ("locus", "locus_code")
+OCI_NAME = re.compile(r"\boci\.([a-z][a-z0-9_]*)")
 #: What the interface prints once a session is open.
 SESSION_OPEN = b"/help for commands"
 
@@ -187,11 +196,16 @@ def python_into(stage: Path, wheel: Path) -> None:
             "--python",
             str(python),
             "--break-system-packages",
-            "--compile-bytecode",
             str(wheel),
         ]
     )
     prune(stage / "python")
+    for library in (stage / "python" / "lib").glob("python3.*"):
+        oci = library / "site-packages" / "oci"
+        if oci.is_dir():
+            oci_loads(python, {path.name for path in oci.iterdir() if (path / "models").is_dir()})
+    drop_unused_library(stage / "python")
+    warm(python)
     library = next((stage / "python" / "lib").glob("python3.*"), None)
     license_file = library / "LICENSE.txt" if library is not None else None
     if license_file is not None and license_file.is_file():
@@ -205,9 +219,124 @@ def prune(python: Path) -> None:
         # A script names the folder it was installed in on its first line.
         if entry.is_file() and not entry.is_symlink() and entry.read_bytes()[:2] == b"#!":
             entry.unlink()
+    for pattern in EXTRAS:
+        for extra in python.glob(pattern):
+            if extra.is_dir() and not extra.is_symlink():
+                shutil.rmtree(extra, ignore_errors=True)
+            else:
+                extra.unlink(missing_ok=True)
     for library in (python / "lib").glob("python3.*"):
         for name in PRUNED:
             shutil.rmtree(library / name, ignore_errors=True)
+        for module in (library / "lib-dynload").glob("_tkinter*"):
+            module.unlink()
+        site = library / "site-packages"
+        for name in UNUSED:
+            shutil.rmtree(site / name, ignore_errors=True)
+            for record in site.glob(f"{name}-*.dist-info"):
+                shutil.rmtree(record, ignore_errors=True)
+        kept = oci_services(site)
+        if kept is not None:
+            say(f"  the OCI SDK keeps {len(kept)} services: {', '.join(sorted(kept))}")
+
+
+def drop_unused_library(python: Path) -> None:
+    """Remove the shared Python library when the interpreter runs without it.
+
+    The interpreter of a relocatable build carries the library inside itself;
+    the separate copy is for programs that embed Python. It goes only when the
+    interpreter, and the modules that load other libraries, start without it.
+    """
+    libraries = list((python / "lib").glob("libpython3*"))
+    if not libraries:
+        return
+    aside = python / "lib" / ".aside"
+    aside.mkdir()
+    for library in libraries:
+        library.rename(aside / library.name)
+    done = subprocess.run(
+        [str(python / "bin" / "python3"), "-c", "import ctypes, hashlib, sqlite3, ssl, zlib"],
+        check=False,
+        capture_output=True,
+        timeout=120,
+    )
+    if done.returncode != 0:
+        for library in libraries:
+            (aside / library.name).rename(library)
+    shutil.rmtree(aside)
+
+
+# What a first session imports, beyond what the command line itself does.
+WARMED = "anthropic, openai, oci, oci.generative_ai_inference, mcp, httpx, pydantic"
+
+
+def warm(python: Path) -> None:
+    """Start it once, so that the modules a start and a first session import ship compiled.
+
+    Nothing else is compiled ahead: the rest compiles the first time a session
+    uses it, which keeps the download to a fraction of the files.
+    """
+    with tempfile.TemporaryDirectory(prefix="locus-code-warm-") as home:
+        env = {
+            "HOME": home,
+            "PATH": "/usr/bin:/bin",
+            "LOCUS_CODE_HOME": f"{home}/.locus",
+            "LOCUS_CODE_TRUST": "1",
+        }
+        command = [str(python), "-m", "locus_code.command"]
+        lines = [
+            [*command, "--version"],
+            [*command, "doctor"],
+            [*command, "--help"],
+            [*command, "-p", "-m", "demo:coder", "hello"],
+            *([str(python), "-c", f"import {name}"] for name in WARMED.split(", ")),
+        ]
+        for line in lines:
+            subprocess.run(line, env=env, cwd=home, check=False, capture_output=True, timeout=300)
+
+
+def named_in(folders: list[Path]) -> set[str]:
+    """Every ``oci.<name>`` the Python files under ``folders`` mention."""
+    names: set[str] = set()
+    for folder in folders:
+        for source in folder.rglob("*.py") if folder.is_dir() else [folder]:
+            with contextlib.suppress(OSError, UnicodeDecodeError):
+                names.update(OCI_NAME.findall(source.read_text(encoding="utf-8")))
+    return names
+
+
+def oci_services(site: Path) -> set[str] | None:
+    """Remove the OCI services nothing here uses; the names of those that stay.
+
+    A service is a folder of the SDK with a ``models`` folder in it. What is
+    kept is what the packages in :data:`OCI_USERS` name, and what the kept
+    part of the SDK names in turn. None when the SDK is not installed.
+    """
+    oci = site / "oci"
+    if not oci.is_dir():
+        return None
+    services = {path.name for path in oci.iterdir() if (path / "models").is_dir()}
+    core = [path for path in oci.iterdir() if path.name not in services]
+    kept = named_in([site / name for name in OCI_USERS]) & services
+    while True:
+        more = named_in([*core, *(oci / name for name in kept)]) & services
+        if more <= kept:
+            break
+        kept |= more
+    for name in services - kept:
+        shutil.rmtree(oci / name)
+    return kept
+
+
+def oci_loads(python: Path, kept: set[str]) -> None:
+    """Every kept service still imports: one that names a removed one stops the build."""
+    names = ", ".join(repr(f"oci.{name}") for name in sorted(kept))
+    program = f"import importlib\nfor name in ['oci', {names}]:\n importlib.import_module(name)\n"
+    done = subprocess.run(
+        [str(python), "-c", program], check=False, capture_output=True, text=True, timeout=600
+    )
+    if done.returncode != 0:
+        raise Stop(f"the slimmed OCI SDK does not import: {done.stderr.strip()[-400:]}")
 
 
 def build(number: str, wheel: Path) -> Path:
@@ -374,3 +503,74 @@ def check(
     if code != 0 or command.exists() or app.exists():
         raise Stop(f"install.sh --uninstall left something behind: {said.strip()[-300:]}")
     say("    install.sh --uninstall   nothing left behind")
+    one_line(archive_path, number, scratch, env)
+
+
+def sums(folder: Path) -> Path:
+    """Write ``SHA256SUMS`` for the files of ``folder``, in the form ``sha256sum`` writes."""
+    lines = []
+    for path in sorted(folder.iterdir()):
+        if not path.is_file() or path.name == "SHA256SUMS":
+            continue
+        digest = hashlib.sha256()
+        with path.open("rb") as data:
+            for chunk in iter(lambda: data.read(1 << 20), b""):
+                digest.update(chunk)
+        lines.append(f"{digest.hexdigest()}  {path.name}\n")
+    listed = folder / "SHA256SUMS"
+    listed.write_text("".join(lines), encoding="utf-8")
+    return listed
+
+
+def one_line(archive_path: Path, number: str, scratch: Path, env: dict[str, str]) -> None:
+    """The one-line installer, against a release laid out in a folder of this machine."""
+    released = scratch / "released" / f"locus-code-v{number}"
+    released.mkdir(parents=True)
+    try:
+        os.link(archive_path, released / archive_path.name)
+    except OSError:
+        shutil.copy2(archive_path, released / archive_path.name)
+    sums(released)
+    app, bin_dir = scratch / "one-line-app", scratch / "one-line-bin"
+    env = {
+        **env,
+        "LOCUS_CODE_DOWNLOADS": (scratch / "released").as_uri(),
+        "LOCUS_CODE_PREFIX": str(app),
+        "LOCUS_CODE_BIN": str(bin_dir),
+    }
+    env.pop("LOCUS_CODE_VERSION", None)
+
+    def piped(*args: str) -> tuple[int, str]:
+        done = subprocess.run(
+            ["/bin/sh", "-s", "--", *args, "--version", number],
+            input=ONE_LINE.read_text(encoding="utf-8"),
+            cwd=scratch,
+            env=env,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=900,
+        )
+        return done.returncode, done.stdout + done.stderr
+
+    started = time.monotonic()
+    code, said = piped()
+    if code != 0:
+        raise Stop(f"the one-line installer failed ({code}): {said.strip()[-600:]}")
+    took = time.monotonic() - started
+    done = subprocess.run(
+        [str(bin_dir / "locus"), "--version"],
+        cwd=scratch,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    if done.returncode != 0 or f"Locus Code {number}" not in done.stdout:
+        raise Stop(f"what the one-line installer installed does not run: {done.stderr[-300:]}")
+    say(f"    curl ... | sh        installed in {took:.0f} s, and it runs")
+    code, said = piped("--uninstall")
+    if code != 0 or (bin_dir / "locus").exists() or app.exists():
+        raise Stop(f"the one-line installer's --uninstall left something: {said.strip()[-300:]}")
+    say("    ... | sh -s -- --uninstall   nothing left behind")

@@ -112,6 +112,7 @@ def test_every_part_names_the_same_version(release: ModuleType) -> None:
     said = release.versions()
 
     assert set(said) == {
+        "install.sh",
         "src/locus_code/__init__.py",
         "pyproject.toml",
         "client/package.json",

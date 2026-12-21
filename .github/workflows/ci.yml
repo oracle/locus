@@ -29,6 +29,44 @@ jobs:
     name: Client
     uses: ./.github/workflows/_client.yml
 
+  # The Locus Code download with its own Python and Node.js takes four
+  # machines, two of them Macs: it is built only for a pull request that
+  # changes Locus Code or the workflows that build it. A release builds it
+  # again from its tag (locus-code-release.yml).
+  download-changes:
+    name: Download / changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      # actions/checkout@v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Does this pull request change Locus Code?
+        id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          if git diff --name-only "$BASE_SHA...$HEAD_SHA" \
+            | grep -qE '^(locus-code/|\.github/workflows/(_download|locus-code-release)\.yml$)'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  download:
+    name: Download
+    needs: download-changes
+    if: needs.download-changes.outputs.changed == 'true'
+    uses: ./.github/workflows/_download.yml
+
   integration:
     name: Integration
     uses: ./.github/workflows/_integration.yml
