@@ -21,6 +21,7 @@ from typing import Any
 
 from locus_code.cli.base import COMMANDS, MIN_NODE, home_problem
 from locus_code.cli.doctor import _doctor
+from locus_code.cli.evals import _eval
 from locus_code.cli.node import client_path, engine_command, find_node, node_flags, node_version
 from locus_code.cli.parser import build_parser
 from locus_code.cli.sessions import _sessions
@@ -297,4 +298,6 @@ def _command(name: str, argv: list[str]) -> int:
         return _logout(argv)
     if name == "worktree":
         return _worktree(argv)
+    if name == "eval":
+        return _eval(argv)
     return _doctor(argv)

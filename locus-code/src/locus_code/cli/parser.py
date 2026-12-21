@@ -20,7 +20,8 @@ def build_parser() -> argparse.ArgumentParser:
             "Commands: 'locus-code login' signs in to a model provider and 'locus-code logout' "
             "removes a sign-in; 'locus-code acp' runs the engine on stdio for an editor; "
             "'locus-code sessions' lists saved sessions; 'locus-code worktree' lists and removes "
-            "the worktrees of sessions; 'locus-code doctor' checks the install."
+            "the worktrees of sessions; 'locus-code eval' runs it on a set of tasks and scores "
+            "the results; 'locus-code doctor' checks the install."
         ),
     )
     parser.add_argument("prompt", nargs="*", help="start with this prompt")

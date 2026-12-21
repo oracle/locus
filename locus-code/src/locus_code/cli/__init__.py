@@ -12,6 +12,7 @@
 ``locus-code acp``              the engine on stdio, for an editor to drive
 ``locus-code sessions``         the saved sessions of this directory
 ``locus-code doctor``           what is installed and what is missing
+``locus-code eval SUITE``       run it on a set of tasks and score the results
 ==============================  ==============================================
 
 The interface is a Node.js program shipped inside this package; this command

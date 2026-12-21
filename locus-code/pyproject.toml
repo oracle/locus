@@ -80,5 +80,8 @@ max-complexity = 25
 [tool.mypy]
 python_version = "3.11"
 packages = ["locus_code"]
+# The suites are case files: starting folders and the scripts that check a
+# session's work. They import what a session writes, which is not there yet.
+exclude = ["locus_code/suites/"]
 strict = true
 ignore_missing_imports = true

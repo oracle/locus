@@ -19,7 +19,7 @@ MODES = ("default", "accept-edits", "plan", "auto", "bypass")
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 
 
-COMMANDS = ("acp", "sessions", "doctor", "login", "logout", "worktree")
+COMMANDS = ("acp", "sessions", "doctor", "login", "logout", "worktree", "eval")
 
 
 def home_problem() -> str | None:

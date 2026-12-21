@@ -10,16 +10,18 @@ import asyncio
 import json
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from conftest import RecordingHost, say
 from locus_code.engine import models
 from locus_code.engine import prompt as prompt_mod
+from locus_code.engine import session as session_mod
 from locus_code.engine.session import Session, _tokens
 from locus_code.engine.settings import load_settings
 from locus_code.engine.store import SessionStore, list_sessions
-from locus_code.engine.views import PermissionReply
+from locus_code.engine.views import PermissionReply, TurnResult
 
 
 async def test_a_plain_answer_streams_as_one_message(session: Session, host: RecordingHost) -> None:
@@ -266,6 +268,114 @@ async def test_cancel_while_a_permission_is_pending_refuses_it(project: Path) ->
 
     assert result.stop_reason == "cancelled"
     assert not (project / "notes.txt").exists()
+    await session.close()
+
+
+async def test_a_stop_at_the_start_of_a_turn_ends_it_and_the_session_goes_on(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = RecordingHost()
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+    real = session._mark_turn
+    reached = asyncio.Event()
+
+    async def slow_mark(number: int, text: str) -> None:
+        # Writing the start of a turn takes a moment in a long session.
+        reached.set()
+        await asyncio.sleep(30)
+        await real(number, text)
+
+    monkeypatch.setattr(session, "_mark_turn", slow_mark)
+    turn = asyncio.create_task(session.prompt(say("hello")))
+    await asyncio.wait_for(reached.wait(), 10)
+
+    session.cancel()
+    result = await asyncio.wait_for(turn, 10)
+
+    # The turn ended as stopped: the request was not cancelled under the client.
+    assert result.stop_reason == "cancelled"
+    monkeypatch.setattr(session, "_mark_turn", real)
+    again = await session.prompt(say("hello"))
+    assert again.stop_reason == "end_turn", "no turn was left marked as running"
+    await session.close()
+
+
+async def test_the_cut_of_a_stop_does_not_reach_the_work_after_the_turn(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(session_mod.turns, "STOP_GRACE_SECONDS", 0.3)
+    host = RecordingHost()
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+    real = session._settle
+    settled: list[int] = []
+
+    async def slow_settle(turn: Any) -> None:
+        # Closing a turn outlasts the grace period of the stop that ended it.
+        await asyncio.sleep(0.8)
+        await real(turn)
+        settled.append(turn.number)
+
+    monkeypatch.setattr(session, "_settle", slow_settle)
+    turn = asyncio.create_task(session.prompt(say("slow")))
+    while not any(v.status == "in_progress" and v.tool == "bash" for v in host.tools.values()):
+        await asyncio.sleep(0.02)
+
+    session.cancel()
+    result = await asyncio.wait_for(turn, 10)
+
+    assert result.stop_reason == "cancelled"
+    assert settled == [1], "the turn was closed in full"
+    await session.close()
+
+
+async def test_the_cut_of_a_stop_does_not_reach_the_next_turn(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(session_mod.turns, "STOP_GRACE_SECONDS", 0.4)
+    host = RecordingHost()
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+    real = session._mark_turn
+
+    async def slow_mark(number: int, text: str) -> None:
+        if number > 1:
+            await asyncio.sleep(0.8)  # the next turn starts while the stop's timer runs
+        await real(number, text)
+
+    monkeypatch.setattr(session, "_mark_turn", slow_mark)
+
+    async def one_after_the_other() -> tuple[TurnResult, TurnResult]:
+        # One task sends both, as a script does: the message that waited goes at once.
+        stopped = await session.prompt(say("slow"))
+        return stopped, await session.prompt(say("hello"))
+
+    both = asyncio.create_task(one_after_the_other())
+    while not any(v.status == "in_progress" and v.tool == "bash" for v in host.tools.values()):
+        await asyncio.sleep(0.02)
+    session.cancel()
+    stopped, following = await asyncio.wait_for(both, 15)
+
+    assert stopped.stop_reason == "cancelled"
+    assert following.stop_reason == "end_turn", "the stop was for the turn before"
+    await session.close()
+
+
+async def test_a_turn_that_fails_as_it_starts_is_a_failed_turn_and_not_a_stuck_one(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = RecordingHost()
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+    real = session._record_start
+
+    async def broken(*args: Any) -> None:
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr(session, "_record_start", broken)
+    failed = await session.prompt(say("hello"))
+    assert failed.error and "the disk is full" in failed.error
+
+    monkeypatch.setattr(session, "_record_start", real)
+    again = await session.prompt(say("hello"))
+    assert again.stop_reason == "end_turn" and again.error is None
     await session.close()
 
 

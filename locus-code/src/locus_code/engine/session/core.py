@@ -145,6 +145,8 @@ class Session:
         self.meta = meta
         self.settings = settings
         self._stopped = asyncio.Event()
+        #: A stop cut the turn's task and nothing has answered for it yet.
+        self._cut = False
         self._raw_host = host
         self.host: Host = cast("Host", _Attended(host, self._stopped))
         self.tokens = Tokens(
@@ -357,6 +359,8 @@ class Session:
     ask_later = turns.ask_later
     _await_answer = turns._await_answer
     prompt = turns.prompt
+    _no_turn = turns._no_turn
+    _stopped_outside = turns._stopped_outside
     _unmanaged = turns._unmanaged
     wake = turns.wake
     _prompt = turns._prompt
