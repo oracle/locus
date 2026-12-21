@@ -885,7 +885,7 @@ async def test_the_agent_goes_on_when_background_work_ends(
 async def test_background_work_the_person_stopped_starts_nothing(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(background, "STOP_GRACE_SECONDS", 0.2)
+    monkeypatch.setattr(background.jobs, "STOP_GRACE_SECONDS", 0.2)
 
     def script(self: Any, request: Any, prompt: str, results: list[str], offered: set[str]) -> Any:
         if not is_main(self):

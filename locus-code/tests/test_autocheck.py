@@ -21,7 +21,13 @@ from typing import Any
 
 import httpx
 import pytest
-from locus.decision import LETTERS, DecisionError, LogprobDecider, answer_from_logprobs
+from locus.decision import (
+    ADMIT_FIELD,
+    LETTERS,
+    DecisionError,
+    LogprobDecider,
+    answer_from_logprobs,
+)
 from locus.decision import Decision as Answers
 
 from conftest import RecordingHost, say
@@ -308,7 +314,7 @@ def test_the_answers_are_weighed() -> None:
 
     async def both() -> tuple[Answers, Answers]:
         return (
-            await decider.decide("x", [autocheck.ADMIT_FIELD]),
+            await decider.decide("x", [ADMIT_FIELD]),
             await decider.decide("x", [autocheck.ASKED]),
         )
 
@@ -345,7 +351,7 @@ async def test_a_letter_is_read_from_what_the_model_wrote(reply: str, label: str
         asked.append((system, user))
         return reply
 
-    out = await autocheck.LetterDecider("small", ask).decide("the input", [autocheck.ADMIT_FIELD])
+    out = await autocheck.LetterDecider("small", ask).decide("the input", [ADMIT_FIELD])
 
     answer = out["admit"]
     assert str(getattr(answer.label, "value", answer.label)) == label
@@ -362,7 +368,7 @@ async def test_a_reply_that_names_no_listed_answer_is_an_error_not_a_guess(reply
         return reply
 
     with pytest.raises(DecisionError):
-        await autocheck.LetterDecider("small", ask).decide("x", [autocheck.ADMIT_FIELD])
+        await autocheck.LetterDecider("small", ask).decide("x", [ADMIT_FIELD])
 
 
 # ------------------------------------------------------------------ looking --
@@ -704,7 +710,7 @@ async def test_the_sdk_decider_is_signed_and_counted_on_its_way_out() -> None:
     wire = autocheck._Wire(tally, Signing(), httpx.MockTransport(serve))
     decider = LogprobDecider("https://genai.test/openai/v1", "small-llama", transport=wire)
 
-    out = await decider.decide("the input", [autocheck.ADMIT_FIELD])
+    out = await decider.decide("the input", [ADMIT_FIELD])
     await decider.aclose()
 
     assert str(getattr(out["admit"].label, "value", out["admit"].label)) == "require_human"
@@ -734,7 +740,7 @@ async def test_a_sign_in_that_expired_is_refreshed_and_the_request_sent_once_mor
     wire = autocheck._Wire(autocheck.Tally(), Refreshing(), httpx.MockTransport(serve))
     decider = LogprobDecider("https://genai.test/openai/v1", "small-llama", transport=wire)
 
-    out = await decider.decide("x", [autocheck.ADMIT_FIELD])
+    out = await decider.decide("x", [ADMIT_FIELD])
     await decider.aclose()
 
     assert sent == ["old", "new"]
@@ -841,8 +847,8 @@ def call(tool: str, **args: Any) -> list[dict[str, Any]]:
 def looking(monkeypatch: pytest.MonkeyPatch) -> Scripted:
     """Sessions made in the test have a check whose model is this scripted one."""
     decider = Scripted()
-    monkeypatch.setattr(autocheck, "candidates", lambda *_: [SMALL])
-    monkeypatch.setattr(autocheck, "build", lambda *_: decider)
+    monkeypatch.setattr(autocheck.reviewer, "candidates", lambda *_: [SMALL])
+    monkeypatch.setattr(autocheck.reviewer, "build", lambda *_: decider)
     return decider
 
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import stat
 import threading
 from collections.abc import Iterator
@@ -320,7 +321,7 @@ def accepting(monkeypatch: pytest.MonkeyPatch, *good: str, models_: tuple[str, .
         tried.append((api, base_url, key))
         return login.Checked(True, "", models_) if key in good else login.Checked(False, "no")
 
-    monkeypatch.setattr(login, "check", check)
+    monkeypatch.setattr(login.key, "check", check)
     return tried
 
 
@@ -417,7 +418,7 @@ async def test_an_endpoint_is_connected_with_a_url_and_a_key(endpoint: Endpoint)
 async def test_an_endpoint_without_a_key_and_one_that_speaks_the_anthropic_api(
     endpoint: Endpoint, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(login, "check", lambda *args: login.Checked(True, "", ("m1",)))
+    monkeypatch.setattr(login.key, "check", lambda *args: login.Checked(True, "", ("m1",)))
 
     local = await login.login(
         Scripted("OpenAI-compatible", "No key", "local", "m1"), url="http://localhost:11434/v1"
@@ -446,7 +447,7 @@ async def test_a_key_is_not_sent_unprotected_without_being_asked(
 async def test_a_key_that_could_not_be_tried_is_stored_only_on_request(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(login, "check", lambda *args: login.Checked(None, "no network"))
+    monkeypatch.setattr(login.key, "check", lambda *args: login.Checked(None, "no network"))
 
     left = await login.login(Scripted(KEY, "Cancel"), provider="anthropic")
     kept_prompter = Scripted(KEY, "Store it")
@@ -488,7 +489,7 @@ async def test_oracle_cloud_is_connected_with_a_profile_and_the_browser_sign_in(
         encoding="utf-8",
     )
     monkeypatch.setenv("OCI_CONFIG_FILE", str(config))
-    monkeypatch.setattr(login.shutil, "which", lambda name: "/usr/bin/oci")
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/oci")
     opened: list[tuple[str, str]] = []
 
     async def expired(profile: str) -> bool:
@@ -498,8 +499,8 @@ async def test_oracle_cloud_is_connected_with_a_profile_and_the_browser_sign_in(
         opened.append((profile, region))
         return True, ""
 
-    monkeypatch.setattr(login, "oci_session_valid", expired)
-    monkeypatch.setattr(login, "oci_sign_in", sign_in)
+    monkeypatch.setattr(login.oci, "oci_session_valid", expired)
+    monkeypatch.setattr(login.oci, "oci_sign_in", sign_in)
     prompter = Scripted("WORK", "us-chicago-1", "The tenancy", "openai.gpt-4.1")
 
     outcome = await login.login(prompter, provider="codex")
@@ -527,7 +528,7 @@ async def test_oracle_cloud_is_connected_with_a_profile_and_the_browser_sign_in(
 
 
 async def test_oracle_cloud_says_what_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(login.shutil, "which", lambda name: None)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
 
     outcome = await login.login(Scripted(), provider="oci")
 

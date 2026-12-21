@@ -19,6 +19,7 @@ from locus_code import cli
 from locus_code.engine import acp_agent, media, models, websearch
 from locus_code.engine import settings as settings_mod
 from locus_code.engine.demo_model import DemoModel
+from locus_code.engine.media_wire import MediaError
 from locus_code.engine.session import Session
 from locus_code.engine.settings import load_settings
 
@@ -297,7 +298,7 @@ def test_who_makes_a_picture_is_held_to_the_list() -> None:
     assert [route.name for route in media.choices("image", None, key_for)] == ["openai"]
 
     key_for.allowed = lambda model: model.startswith("oci:")  # type: ignore[attr-defined]
-    with pytest.raises(media.MediaError, match="your administrator allows"):
+    with pytest.raises(MediaError, match="your administrator allows"):
         media.choices("image", None, key_for)
 
 

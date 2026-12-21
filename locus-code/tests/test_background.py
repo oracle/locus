@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from locus.agent.subagent import Subagent
 from locus.testing import text, tool_call
 
 from conftest import RecordingHost, say
@@ -163,7 +164,7 @@ async def test_a_run_nobody_attends_waits_for_every_subagent(
 async def test_a_background_subagent_is_stopped_by_name(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(background, "STOP_GRACE_SECONDS", 0.2)
+    monkeypatch.setattr(background.jobs, "STOP_GRACE_SECONDS", 0.2)
 
     def script(self: Any, request: Any, prompt: str, results: list[str], offered: set[str]) -> Any:
         if not is_main(self):
@@ -260,7 +261,7 @@ async def test_a_message_that_comes_after_the_last_step_is_a_turn_of_its_own(
 
     monkeypatch.setattr(DemoModel, "_script", script)
     session = await Session.create(cwd=project, host=StayingHost(), model="demo:coder")
-    send = background.Subagent.send
+    send = Subagent.send
 
     async def slow(self: Any, prompt: str, **more: Any) -> Any:
         # The first answer is held until the message is in the inbox: it then
@@ -269,7 +270,7 @@ async def test_a_message_that_comes_after_the_last_step_is_a_turn_of_its_own(
             await release.wait()
         return await send(self, prompt, **more)
 
-    monkeypatch.setattr(background.Subagent, "send", slow)
+    monkeypatch.setattr(Subagent, "send", slow)
     await session.prompt(say("count in the background"))
     (job,) = session.jobs.all()
 

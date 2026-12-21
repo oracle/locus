@@ -259,13 +259,13 @@ def test_a_kind_that_is_not_set_goes_to_the_first_provider_signed_in_that_makes_
 
 
 def test_a_setting_that_names_a_provider_not_signed_in_says_so() -> None:
-    with pytest.raises(media.MediaError, match=r"names gemini, which is not signed in.*/login"):
+    with pytest.raises(wire.MediaError, match=r"names gemini, which is not signed in.*/login"):
         media.choose(media.IMAGE, {"image": "gemini"}, signed(openai=""))
 
 
 def test_another_endpoint_needs_a_model_and_speaks_the_standard_paths() -> None:
     held = signed(studio=LOCAL)
-    with pytest.raises(media.MediaError, match=r'names studio and no model.*"studio:<model>"'):
+    with pytest.raises(wire.MediaError, match=r'names studio and no model.*"studio:<model>"'):
         media.choose(media.IMAGE, {"image": "studio"}, held)
     route = media.choose(media.IMAGE, {"image": "studio:sd-xl"}, held)
     assert route is not None
@@ -277,7 +277,7 @@ def test_another_endpoint_needs_a_model_and_speaks_the_standard_paths() -> None:
     )
     speech = media.choose(media.SPEECH, {"speech": "studio:kokoro"}, held)
     assert speech is not None and speech.way == wire.SPEECH
-    with pytest.raises(media.MediaError, match="studio does not make video here"):
+    with pytest.raises(wire.MediaError, match="studio does not make video here"):
         media.choose(media.VIDEO, {"video": "studio:clips"}, held)
     # And it is never picked for a kind that is not set.
     assert media.choose(media.IMAGE, None, held) is None
@@ -289,7 +289,7 @@ def test_a_sign_in_under_another_name_is_known_by_its_address() -> None:
     assert (route.name, route.who, route.way) == ("work", "OpenAI", wire.OPENAI_IMAGES)
     assert route.model == media.PROVIDERS["openai"].offers[media.IMAGE].model
     # A name of the table that points somewhere else is that other endpoint.
-    with pytest.raises(media.MediaError, match="names openai and no model"):
+    with pytest.raises(wire.MediaError, match="names openai and no model"):
         media.choose(
             media.IMAGE, {"image": "openai"}, signed(openai="https://proxy.example.org/v1")
         )
@@ -320,7 +320,7 @@ def test_a_signer_takes_the_place_of_a_key() -> None:
     )
     assert route.auth is signer
     # Signed in under its name with no address, there is nowhere to send a request.
-    with pytest.raises(media.MediaError, match="oci has no address"):
+    with pytest.raises(wire.MediaError, match="oci has no address"):
         media.choose(media.IMAGE, {"image": "oci"}, signed(oci=""))
 
 
@@ -1360,7 +1360,7 @@ async def test_a_reference_has_to_be_a_picture_that_can_be_read(
     assert await with_references(*(f"p{n}.png" for n in range(5))) == (
         "Error: at most 4 reference pictures can be sent."
     )
-    monkeypatch.setattr(media, "MAX_REFERENCE_BYTES", 16)
+    monkeypatch.setattr(media.files, "MAX_REFERENCE_BYTES", 16)
     assert await with_references("p0.png") == "Error: the reference picture p0.png is over 0 MB."
     assert net.seen == [] and "generated" not in files(project)
 
@@ -1517,9 +1517,9 @@ def test_what_speech_is_saved_as(mime: str, data: bytes, ending: str) -> None:
 def test_sound_without_a_type_or_a_header_is_not_guessed_at() -> None:
     route = media.choose(media.SPEECH, None, signed(openrouter=""))
     assert route is not None
-    with pytest.raises(media.MediaError, match="something that is not a media file where speech"):
+    with pytest.raises(wire.MediaError, match="something that is not a media file where speech"):
         media.finish(media.SPEECH, wire.Made(samples(), "application/octet-stream"), route)
-    with pytest.raises(media.MediaError, match="a PNG picture where a video was asked for"):
+    with pytest.raises(wire.MediaError, match="a PNG picture where a video was asked for"):
         media.finish(media.VIDEO, wire.Made(png(), "video/mp4"), route)
 
 
@@ -1693,7 +1693,7 @@ def test_a_provider_that_cannot_be_used_is_passed_over_for_one_that_can() -> Non
     # Oracle Cloud signed in with no address has nowhere to send a request.
     found = media.choices(media.IMAGE, None, signed(oci="", openai="", openrouter=""))
     assert [route.name for route in found] == ["openai", "openrouter"]
-    with pytest.raises(media.MediaError, match="oci has no address"):
+    with pytest.raises(wire.MediaError, match="oci has no address"):
         media.choices(media.IMAGE, None, signed(oci=""))
     assert media.choices(media.VIDEO, None, signed(openai="")) == []
     named = media.choices(media.IMAGE, {"image": "openrouter"}, signed(openai="", openrouter=""))

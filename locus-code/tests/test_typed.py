@@ -302,7 +302,7 @@ async def test_a_client_that_answers_anything_else_typed_nothing(answer: Any) ->
 async def test_a_client_that_does_not_answer_does_not_hold_the_turn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(acp_agent, "TYPED_SECONDS", 0.05)
+    monkeypatch.setattr(acp_agent.host, "TYPED_SECONDS", 0.05)
 
     assert await asyncio.wait_for(acp_host(Conn(hangs=True)).typed(), 5) == []
 
