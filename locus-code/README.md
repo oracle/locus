@@ -150,8 +150,12 @@ pipx install ./locus_code-<version>-py3-none-any.whl
 
 The package installs two commands, `locus` and `locus-code`. The Locus SDK,
 which it depends on, installs a `locus` of its own, and an installer keeps one
-of the two: `pipx` and `pip` keep Locus Code's, `uv` may keep either. The
-installer and the npm package above do not have this question, and
+of the two. Either one starts Locus Code: the SDK's command hands every line
+that is not one of its own subcommands to Locus Code.
+
+An SDK release from before that hand-over keeps such a line to itself. With
+one of those, `pipx` and `pip` keep Locus Code's `locus` and `uv` may keep
+either. The installer and the npm package above do not have this question, and
 `locus-code` starts Locus Code on every route.
 
 ### From a source checkout

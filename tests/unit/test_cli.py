@@ -11,17 +11,25 @@ refund happens once; then the exported audit trail verifies from a public key.
 
 from __future__ import annotations
 
+import importlib.machinery
 import json
 import textwrap
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
+import locus.cli as cli_module
 from locus.cli import EXIT_PAUSED, load_agent, main
 
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+@pytest.fixture(autouse=True)
+def _no_coding_agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests are of the SDK's own command, whatever else the environment has installed."""
+    monkeypatch.setattr(cli_module, "_coding_agent", lambda: None)
 
 
 _SIMPLE_APP = """
@@ -293,6 +301,102 @@ def test_serve_hands_the_agent_to_the_server(
 
 
 def test_version_is_printed(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--version"])
+    assert exit_info.value.code == 0
+    assert capsys.readouterr().out.startswith("locus-sdk ")
+
+
+# --------------------------------------------- the command shared with Locus Code --
+
+
+def _installed(monkeypatch: pytest.MonkeyPatch, code: int | None = 0) -> list[list[str]]:
+    """Locus Code is installed: its entry point records the lines it is given."""
+    given: list[list[str]] = []
+
+    def entry(line: list[str]) -> int | None:
+        given.append(line)
+        return code
+
+    monkeypatch.setattr(cli_module, "_coding_agent", lambda: entry)
+    return given
+
+
+def test_without_locus_code_a_bare_command_is_a_usage_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main([])
+    assert exit_info.value.code == 2
+    assert "usage: locus" in capsys.readouterr().err
+
+
+def test_with_locus_code_a_line_that_is_no_subcommand_starts_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    given = _installed(monkeypatch)
+    lines = [[], ["fix the failing test"], ["-p", "what is here"], ["--version"], ["code", "eval"]]
+    for line in lines:
+        assert main(line) == 0
+    assert given == lines
+
+
+def test_with_locus_code_the_subcommands_stay_with_the_sdk(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    given = _installed(monkeypatch)
+    app = tmp_path / "app.py"
+    app.write_text(_SIMPLE_APP)
+    assert main(["run", f"{app}:make", "say hello"]) == 0
+    assert "hello from the agent" in capsys.readouterr().out
+    with pytest.raises(SystemExit) as exit_info:
+        main(["eval", "--help"])
+    assert exit_info.value.code == 0
+    assert given == []
+
+
+def test_the_exit_status_of_locus_code_is_the_command_s(monkeypatch: pytest.MonkeyPatch) -> None:
+    _installed(monkeypatch, code=7)
+    assert main([]) == 7
+    _installed(monkeypatch, code=None)
+    assert main([]) == 0
+
+
+def test_locus_code_is_found_by_its_entry_point(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+    import types
+
+    monkeypatch.undo()  # the real lookup, not the fixture's
+    package = types.ModuleType("locus_code")
+    package.__path__ = []  # type: ignore[attr-defined]
+    package.__spec__ = importlib.machinery.ModuleSpec("locus_code", None, is_package=True)
+    command = types.ModuleType("locus_code.cli")
+    command.__spec__ = importlib.machinery.ModuleSpec("locus_code.cli", None)
+    monkeypatch.setitem(sys.modules, "locus_code", package)
+    monkeypatch.setitem(sys.modules, "locus_code.cli", command)
+
+    # An install from before the command was shared has no entry point for it.
+    assert cli_module._coding_agent() is None
+    command.locus = "not a function"  # type: ignore[attr-defined]
+    assert cli_module._coding_agent() is None
+
+    def entry(line: list[str]) -> int:
+        return 0
+
+    command.locus = entry  # type: ignore[attr-defined]
+    assert cli_module._coding_agent() is entry
+
+
+def test_a_broken_install_of_locus_code_leaves_the_sdk_command_working(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.undo()
+
+    def broken(name: str) -> None:
+        raise ImportError(f"{name} is half installed")
+
+    monkeypatch.setattr(cli_module.importlib.util, "find_spec", broken)
+    assert cli_module._coding_agent() is None
     with pytest.raises(SystemExit) as exit_info:
         main(["--version"])
     assert exit_info.value.code == 0

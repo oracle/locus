@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Sequence
+    from collections.abc import AsyncIterator, Callable, Sequence
 
     from locus.agent import Agent
 
@@ -485,6 +485,11 @@ def _cmd_eval_trend(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     """The argument parser for ``locus``."""
+    return _parser()[0]
+
+
+def _parser() -> tuple[argparse.ArgumentParser, frozenset[str]]:
+    """The argument parser for ``locus``, and the names of its subcommands."""
     from locus import __version__  # noqa: PLC0415
 
     parser = argparse.ArgumentParser(
@@ -726,7 +731,7 @@ def build_parser() -> argparse.ArgumentParser:
     from locus.deploy.cli import add_deploy_command  # noqa: PLC0415
 
     add_deploy_command(commands)
-    return parser
+    return parser, frozenset(commands.choices)
 
 
 def _add_gate_arguments(parser: argparse.ArgumentParser) -> None:
@@ -754,10 +759,36 @@ def _split_codex_args(argv: list[str]) -> tuple[list[str], list[str]]:
     return argv, []
 
 
+def _coding_agent() -> Callable[[list[str]], int | None] | None:
+    """The entry point of Locus Code, when that package is installed.
+
+    Locus Code (the ``locus-code`` package) is the coding agent for the terminal
+    built on this SDK. It answers to the same ``locus`` command.
+    """
+    try:
+        if importlib.util.find_spec("locus_code") is None:
+            return None
+        entry = getattr(importlib.import_module("locus_code.cli"), "locus", None)
+    except Exception:  # noqa: BLE001 — a broken install of it does not take this command down
+        return None
+    return entry if callable(entry) else None
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """Entry point for the ``locus`` command."""
-    parser = build_parser()
-    own, codex_args = _split_codex_args(list(sys.argv[1:] if argv is None else argv))
+    """Entry point for the ``locus`` command.
+
+    With Locus Code installed, a line that does not start with one of this
+    command's subcommands (no argument, an option, a prompt) is Locus Code's:
+    ``locus`` alone starts it. Lines that start with a subcommand stay here,
+    and without Locus Code every line does.
+    """
+    line = list(sys.argv[1:] if argv is None else argv)
+    parser, own_commands = _parser()
+    if not line or line[0] not in own_commands:
+        coding_agent = _coding_agent()
+        if coding_agent is not None:
+            return int(coding_agent(line) or 0)
+    own, codex_args = _split_codex_args(line)
     args = parser.parse_args(own)
     if codex_args:
         args.codex_args = codex_args
