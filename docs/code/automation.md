@@ -4,8 +4,9 @@ description: "Run Locus Code without the interface in a script or a pipeline, sc
 
 # Scripts, scoring and editors
 
-Running without the interface, scoring Locus Code on a set of tasks, and
-driving the engine from an editor.
+This page is for work nobody attends: a run from a script or a pipeline
+such as GitHub Actions, a score for Locus Code on a set of tasks, and the
+engine driven from an editor.
 
 ## Without the interface
 
@@ -18,6 +19,17 @@ locus -p "fix the failing test" --mode auto --output-format json
 - A run without the interface cannot ask. A call that would need approval is
   refused and the agent is told so. Choose `--mode accept-edits` or
   `--mode auto`, or add `allow` rules, for work that changes things.
+- In a checkout that was never trusted, which is where a pipeline starts, the
+  project's own `allow` rules, model, hooks and MCP servers are held back,
+  and a run with `-p` does not say so. Put the rules in
+  `~/.locus/settings.json` on the runner, or set `LOCUS_CODE_TRUST=1` for a
+  checkout whose settings you have reviewed. See
+  [Trust](permissions.md#trust).
+- Piped input is added after the prompt argument when it starts to arrive
+  within three seconds. A producer that takes longer is not waited for, and
+  the run goes on with the prompt alone. For slow input, redirect a file
+  (`locus -p "review this" < diff.txt`), or leave the argument out and put
+  the whole prompt on standard input, which is read to its end.
 - The answer goes to standard output. In the text format, each tool call is
   noted on standard error as it ends; `--quiet` leaves the notes out.
 - `-c` takes up the most recent session of the folder and `-r <id>` a named
@@ -25,10 +37,17 @@ locus -p "fix the failing test" --mode auto --output-format json
 
 | Exit status | Meaning |
 |---|---|
-| `0` | the run ended with an answer |
+| `0` | the run ended without an error. This includes a run in which calls were refused, and one that stopped at the step, time or cost limit or ran out of context |
 | `1` | the run failed: an error, an answer that does not match the schema, or a goal that was not met |
-| `2` | nothing ran: no model is connected, or `-r` names a session that does not exist |
+| `2` | nothing ran: the command line was refused, no model is connected or the named model cannot be used, or `-r` names a session that does not exist |
 | `130` | the run was interrupted |
+
+A script that needs the work done, and not only an answer, checks more than
+the exit status:
+
+- `stopReason` in the result object is `end_turn`.
+- In the `stream-json` format, no `tool` event ended with the `status`
+  `failed` and the `summary` `Needs approval` or `Denied`.
 
 ### The result object
 
@@ -45,7 +64,7 @@ locus -p "fix the failing test" --mode auto --output-format json
 | Key | Meaning |
 |---|---|
 | `result` | the agent's answer, as text |
-| `stopReason` | why the turn ended: `end_turn`, `cancelled`, `max_turn_requests` at the step limit, `max_tokens` when the conversation no longer fits the model |
+| `stopReason` | why the turn ended: `end_turn`, `cancelled`, `max_turn_requests` at the step, time or cost limit, `max_tokens` when the conversation no longer fits the model |
 | `isError`, `error` | whether the run failed, and with what |
 | `sessionId` | the session, to go on with `-r` |
 | `model` | the model the run was on |
@@ -116,13 +135,24 @@ locus code eval ./evals --baseline report.json --min-pass-rate 0.9
 
 For each case:
 
-1. A new folder is made and the case's starting files are copied into it.
-2. A session works on the case's prompt there, with nobody attending.
-3. The case's check files are copied in and its check commands run.
-4. The folder and the session's records are removed.
+1. A new folder is made in the system's temporary folder, the case's
+   starting files are copied into it, and it is made a git repository where
+   git is installed.
+2. The case's `setup` commands run there.
+3. A session works on the case's prompt there, with nobody attending.
+4. The case's check files are copied in and its check commands run.
+5. The folder and the session's records are removed.
 
 The session never sees the check files, so it cannot write its answer to fit
 them.
+
+- The session reads your `~/.locus/settings.json` and the administrator's
+  file, as any session does. To compare two setups, change those between
+  runs.
+- A `.locus/settings.json` among a case's starting files is in a folder that
+  is not trusted: its `deny` and `ask` rules apply and the rest is held back,
+  unless the run is started with `LOCUS_CODE_TRUST=1`.
+- An `AGENTS.md` among the starting files is read.
 
 ### A suite
 
@@ -216,8 +246,8 @@ A command finds two interpreters in its environment:
 ## In an editor
 
 `locus acp` runs the engine on standard input and output for a client
-that speaks the Agent Client Protocol. [protocol.md](protocol.md) is
-the contract.
+that speaks the Agent Client Protocol. [The protocol](protocol.md) is the
+contract.
 
 An editor that takes an agent by its command line is given these:
 

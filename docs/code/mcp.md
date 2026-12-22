@@ -44,7 +44,15 @@ session starts, and `/status` lists their tools.
 - A relative path in `command` or `args` is read from the folder `locus` was
   started in. Start it in the project, or write the path in full.
 - Keep a token out of a file the team shares: put the server with its header
-  in `.locus/settings.local.json` or in `~/.locus/settings.json`.
+  in `.locus/settings.local.json` or in `~/.locus/settings.json`. The first is
+  held back until you trust the folder, like the shared file. The second
+  never is.
+- When `command` is `npx`, `bunx`, `pnpx`, `uvx` or `pipx`, the package's
+  name, and its version when the arguments pin one, are first looked up in the
+  public OSV database at `api.osv.dev` for known malware. A package with such
+  an advisory is not started, and the server is reported with
+  `MCP launch blocked`. A lookup that fails does not hold the server back.
+  `LOCUS_MCP_SKIP_OSV=1` in the environment turns the lookup off.
 
 ## Where servers are set
 
@@ -55,9 +63,14 @@ session starts, and `/status` lists their tools.
 | `.locus/settings.local.json` | you, in this project |
 | the administrator's settings file | everybody on the machine |
 
-A server named in two files is taken from the later one in this list. A
-project's servers are held back until the folder is trusted with `/trust`:
-a server is a program that runs on your machine.
+A server named in two files is taken from the later one in this list.
+
+- The project is the folder `locus` is started in. Its `.locus/` folder is
+  read from that folder only, not from the folders above it. In a repository,
+  start `locus` at the top, where `.locus/` is.
+- A project's servers, in either of its two files, are held back until the
+  folder is trusted with `/trust`: a server is a program that runs on your
+  machine. The session says so when it starts.
 
 ## Tools
 
@@ -120,5 +133,6 @@ the session goes on without its tools.
 |---|---|
 | `mcpServers.<name>: could not connect` | run the `command` by hand in the same folder; the message ends with what the program printed |
 | `mcpServers.<name>: needs a "command" or a "url"` | the entry has neither key |
-| The server's tools are missing and nothing is reported | the folder is not trusted, so the project's servers are held back; `/trust` |
+| `This folder's settings are partly held back` when the session starts, and the server's tools are missing | the folder is not trusted, so the servers of the project's two files are held back; review the files, then `/trust` |
+| `mcpServers.<name>: could not connect: MCP launch blocked` | the package the server is started from has a malware advisory in the OSV database; the message names it. Do not start it |
 | A tool asks in every session | allow it by its full name in a settings file; "don't ask again" holds for one session |

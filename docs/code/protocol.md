@@ -2,7 +2,7 @@
 description: "The Agent Client Protocol as Locus Code speaks it: what the TypeScript client and the Python engine say to each other, for an editor or another client."
 ---
 
-# The wire between the client and the engine
+# The protocol between the client and the engine
 
 Locus Code is two processes. The **engine** is Python: the agent loop, the
 tools, the workspace, permissions, sessions. The **client** is TypeScript: the
@@ -58,7 +58,7 @@ The engine answers with `protocolVersion: 1`, `agentInfo`
 | `session/new` | `cwd`, `mcpServers: []` | `sessionId`, `modes`, `configOptions`, `_meta.locus` (the status object, below) |
 | `session/load` | `sessionId`, `cwd`, `mcpServers: []` | `modes`, `configOptions`, `_meta.locus`; the engine first replays the conversation as `session/update` notifications |
 | `session/resume` | `sessionId`, `cwd` | as `session/load`, with no replay |
-| `session/list` | `cwd` (optional) | `sessions: [{sessionId, cwd, title, updatedAt, _meta.locus: {model, turns}}]`, newest first, only sessions with at least one turn |
+| `session/list` | `cwd` (optional), `cursor` (optional) | `sessions: [{sessionId, cwd, title, updatedAt, _meta.locus: {model, turns}}]`, newest first, only sessions with at least one turn, at most 200 at a time. `nextCursor` is set when there are more, and is sent back as `cursor` |
 | `session/close` | `sessionId` | `{}`, or `_meta.locus.farewell`: lines for the terminal once the interface is gone (a worktree that is kept, and how to go back to it) |
 | `session/set_mode` | `sessionId`, `modeId` | `{}`; a `current_mode_update` follows |
 | `session/set_config_option` | `sessionId`, `configId`, `value` | `configOptions`; a `config_option_update` follows |
@@ -69,8 +69,18 @@ The engine answers with `protocolVersion: 1`, `agentInfo`
 session these replace the configured defaults. A saved session keeps its own
 model and mode unless the request names others.
 
-A request that names a model the engine cannot use is answered with
-`-32602` and a message that says what is missing.
+### Errors
+
+| Code | When | Where the text is |
+|---|---|---|
+| `-32602` | a request names a session the engine does not hold, a model it cannot use, a mode that is not offered, an option or a value that is not known, or a `cwd` that is not a folder | `error.data.message`; `error.message` is only `Invalid params` |
+| `-32002` | `session/load` or `session/resume` names a session that is not saved | `error.data.uri`, as `session:<id>` |
+| `-32600` | `session/prompt` for a session whose turn is still running | `error.data.message` |
+| `-32601` | an extension request that is not known | `error.data.method` |
+
+For a model the engine cannot use, the message says what is missing.
+
+### Choices
 
 `configOptions` holds up to two choices, each a select:
 
@@ -79,6 +89,9 @@ A request that names a model the engine cannot use is answered with
 | `model` | `model` | the models the machine can use |
 | `effort` | `thought_level` | the levels the current model takes, and `default` |
 
+Each entry of `options` is `{value, name, description}`. For `model`, `value`
+is a model string such as `oci:openai.gpt-4.1`.
+
 `effort` is absent on a model without the setting, and is sent again with
 every change of model. Its current value is the level in force, or `default`
 where no level is sent. Setting it to `default` forgets the choice. After a
@@ -86,9 +99,11 @@ change the engine says what now holds in a `notice`. A value that is not a
 level, and a change where the administrator set the level, are answered with
 `-32602`.
 
-After the response to `session/new`, `session/load` or `session/resume` the
+Around the response to `session/new`, `session/load` or `session/resume` the
 engine sends `available_commands_update` and one notice for each settings
-problem.
+problem. They can arrive before the response. For `session/new` they then
+carry a `sessionId` the client has not been given yet: keep them, and do not
+drop an update because its session is not known.
 
 **Modes** (`modes.availableModes`, ids are stable):
 
@@ -96,21 +111,18 @@ problem.
 |---|---|---|
 | `default` | Ask before changes | reads run; edits and commands ask |
 | `accept-edits` | Accept edits | reads and file edits run; commands ask |
-| `plan` | Plan | reads and read-only commands run; nothing is changed |
-| `auto` | Auto | everything runs except what a deny rule, an ask rule or the never-allow floor stops |
-| `bypass` | Bypass permissions | nothing asks first; the never-allow floor, deny and ask rules and hooks still apply |
+| `plan` | Plan | reads and read-only commands run; file changes and other commands are refused; fetches and MCP tools ask |
+| `auto` | Auto | everything runs except what a deny rule, an ask rule, the never-run list or the check on automatic mode holds |
+| `bypass` | Bypass permissions | nothing asks first; the never-run list, deny and ask rules and hooks still apply |
 
 `bypass` is in `availableModes` only when the person turned it on: with the
 launch flag, or in their own settings file. `session/set_mode` to it puts an
 acceptance question to the person the first time, and is refused when the
 mode is not offered.
 
-A rule from the settings is honoured in every mode: `deny` refuses, `ask`
-asks, `allow` runs.
-
-**Config options**: one select option, `id: "model"`, `category: "model"`;
-`options` are `{value, name, description}` with `value` a model string such as
-`oci:openai.gpt-4.1`.
+A `deny` rule refuses and an `ask` rule asks in every mode. An `allow` rule
+runs the call without a question, except in `plan` mode: a file change or a
+command that is not read-only is refused there whatever the rules say.
 
 ## A turn
 
@@ -220,17 +232,21 @@ When a call needs a decision the engine sends the request
 
 ```json
 {"sessionId": "...",
- "toolCall": {"toolCallId": "...", "title": "Bash(npm test)", "kind": "execute",
-              "rawInput": {"command": "npm test"},
+ "toolCall": {"toolCallId": "...", "title": "Bash(npm test)", "kind": "execute", "status": "pending",
+              "rawInput": {"command": "npm test"}, "locations": [],
               "content": [{"type": "content", "content": {"type": "text", "text": "npm test"}}],
-              "_meta": {"locus": {"tool": "bash", "reason": "runs a command", "rule": "Bash(npm test)"}}},
+              "_meta": {"locus": {"tool": "bash", "reason": "runs a command", "rule": "Bash(npm test:*)"}}},
  "options": [
    {"optionId": "allow_once", "kind": "allow_once", "name": "Yes"},
-   {"optionId": "allow_always", "kind": "allow_always", "name": "Yes, and don't ask again for npm test"},
+   {"optionId": "allow_always", "kind": "allow_always", "name": "Yes, and don't ask again for npm test commands in this session"},
    {"optionId": "reject_once", "kind": "reject_once", "name": "No, and tell the agent what to do instead"}]}
 ```
 
-For a file change, `content` holds the `diff` entries of what would be written.
+- `_meta.locus.reason` says why the call is asked for.
+- `_meta.locus.rule` is the `allow` rule that `allow_always` adds for the
+  session. It is absent where that option adds no rule.
+- For a file change, `allow_always` accepts edits for the rest of the
+  session, and `content` holds the `diff` entries of what would be written.
 
 The client answers `{"outcome": {"outcome": "selected", "optionId": "..."}}`,
 or `{"outcome": {"outcome": "cancelled"}}`.
@@ -264,14 +280,14 @@ Requests the **client** sends (all take `sessionId`):
 | `_locus/files` | `query`, `limit` | `{"files": ["rel/path", ...]}` for `@` completion, best match first |
 | `_locus/shell` | `command` | `{"exitCode", "output", "timedOut"}`; the `!` prefix: runs in the workspace on the person's behalf and is added to the conversation |
 | `_locus/compact` | `instructions?` | `{"before", "after", "compacted"}`: token counts, and whether a summary replaced the conversation. When it is too short to gain from one, `compacted` is `false`, the counts are equal and `reason` says why |
-| `_locus/audit` | | `{"records": [...], "verified": true, "path": "/abs/audit.jsonl"}`: the session's permission decisions as an array of records, and whether the chain is intact |
+| `_locus/audit` | | `{"records": [...], "verified": true, "path": "/abs/audit.jsonl"}`: the session's permission decisions as an array of records, and whether the chain is intact. `damaged` is added when there are logs that were set aside: their names |
 
 The status object:
 
 ```json
 {"model": "oci:openai.gpt-4.1", "mode": "default", "cwd": "/abs", "branch": "main",
  "worktree": null, "goal": null,
- "workspace": "host shell", "sandbox": null,
+ "workspace": "your machine, in the project directory", "sandbox": null,
  "contextUsed": 1234, "contextSize": 1047576,
  "vision": true,
  "costUsd": 0.0123, "tokens": {"input": 0, "output": 0, "cached": 0, "total": 0},
@@ -308,9 +324,9 @@ and why, resting, or on with the model that looks and what it has looked
 at. A client shows it while the mode is `auto`.
 
 `answerCheck` is a line for a person about the check of an answer against
-what the tools returned: off and why, resting, or on with the model that
-checks, how many answers it has checked and flagged, and what a finding
-leads to. A client shows it in every mode.
+what the tools returned. It reads off and why, resting, or on. When on, it
+names the model that checks, how many answers it has checked and flagged,
+and what a finding leads to. A client shows it in every mode.
 
 `signedIn` lists the model providers the machine can reach. `source` says
 how: `stored` (a sign-in made with `/login`), `environment` (a key in the

@@ -2,7 +2,7 @@
 description: "Every slash command of Locus Code, by what it is for: sessions, models, permissions, memory, subagents and review, plus how to add commands of your own."
 ---
 
-# Commands
+# Slash commands
 
 Type `/` in the prompt to open the list of commands. Keep typing to narrow
 it, move with the arrow keys, and press Enter to run the one that is marked.
@@ -70,8 +70,8 @@ it, move with the arrow keys, and press Enter to run the one that is marked.
 | `/workflow [<name> [arguments]]` | run a saved workflow; without a name, list them |
 | `/workflow save <name> <what it does>` | write a workflow from the conversation |
 | `/goal <condition>` | work until a check says the condition is met. `/goal` shows it, `/goal clear` drops it |
-| `/loop [interval] <prompt>` | run a prompt again and again: every interval, or at the agent's own pace. `/loop` lists what is scheduled, `/loop stop [id]` ends it |
-| `/tasks` | what runs in the background. `/tasks stop [id]` ends one, `/tasks tell <id> <message>` sends a background subagent a message |
+| `/loop [interval] <prompt>` | run a prompt again and again: every interval, or at the agent's own pace. `/loop` lists what is scheduled, `/loop stop <id>` ends one, `/loop stop` ends all |
+| `/tasks` | what runs in the background: subagents and commands. `/tasks stop <id>` ends one background subagent, and `/tasks stop` ends every one. `/tasks tell <id> <message>` sends a background subagent a message. A background command is ended by the agent: ask it to stop the command |
 | `/worktree` | where the session is working. `/worktree enter [name]` moves it into a git worktree of its own, `/worktree exit [keep \| remove \| discard]` moves it back |
 | `/artifacts` | what this session produced: files to take away, the findings of a review, the sources of a piece of research |
 
@@ -89,8 +89,19 @@ names. A few depend on where the session runs:
 | `/loop` | the interface can start a turn for the agent, and `"wake"` is not turned off |
 
 A scheduled prompt can run a command, as in `/loop 1h /workflow nightly-check`.
-Commands that only make sense with a person there, such as `/login`, are
-refused in a scheduled prompt.
+The commands that need a person there are refused in a scheduled prompt:
+`/artifacts`, `/effort`, `/export`, `/fork`, `/goal`, `/login`, `/logout`,
+`/loop`, `/memory`, `/rename`, `/rewind`, `/sandbox`, `/tasks` and `/trust`.
+
+The interface answers these itself, so they work only when typed in it:
+`/audit`, `/clear`, `/new`, `/copy`, `/cost`, `/exit`, `/quit`, `/help`,
+`/mode`, `/model`, `/resume` and `/status`. In a scheduled prompt or a run
+with `-p` they are answered with `Unknown command`.
+
+With `-p`, a command that is a prompt (`/review`, a command of your own, a
+skill) runs as it does in the interface. A command that only reports, such
+as `/sandbox` or `/memory`, answers with a notice: the `stream-json` format
+carries it, and the text format does not print it.
 
 ## Commands of your own
 
@@ -119,10 +130,21 @@ Saved as `.locus/commands/changelog.md`, it runs as `/changelog 2.4.0`.
 - The front matter is optional. `description` is the line shown in the list;
   without it the first line of the prompt is shown. `argument-hint` is shown
   after the name.
-- The name is the file name without `.md`: letters, digits, `-` and `_`.
+- The name is the file name without `.md`: letters, digits, `-` and `_`,
+  starting with a letter or a digit.
 - A project's command wins over yours of the same name, and either replaces
   a built-in command that is a prompt: `/init`, `/review`, `/swarm`,
-  `/remember`, `/learn` and `/autofix-pr`.
+  `/remember`, `/learn` and `/autofix-pr`. No file replaces another built-in
+  command, such as `/status` or `/export`.
+
+### When a command does not show up
+
+| Check | Why |
+|---|---|
+| The file's name | a name with a space, a dot or another character, or one that starts with `-` or `_`, is left out without a message |
+| The file's content | a file with no prompt under the front matter is left out |
+| A built-in command of the same name | a file named after a command that is not a prompt, such as `status.md`, is never run |
+| The folder | `.locus/commands/` in the folder the session was started in, or `~/.locus/commands/` |
 
 ### A command or a skill
 
