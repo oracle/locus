@@ -16,13 +16,13 @@ policy.
   subcommands (`locus run`, `locus serve`, `locus eval`, ...) is the SDK's, as
   before. Every other line (no argument, an option, a prompt) starts Locus
   Code. Without Locus Code installed, nothing changes.
-- **Locus Code has a section of its own on the documentation site.** A new
-  tab, Locus Code, holds its documentation: a step-by-step quickstart,
-  installing it, building agents on the SDK, and the guides that were in
-  `locus-code/docs/` (models, working with the agent, tools, the interface,
-  permissions, settings, automation, the protocol). The home page opens with
-  Locus Code and a recording of a session that plays once, and the README
-  files carry the install lines.
+- **Locus Code has pages of its own on the documentation site.** Under
+  `code/`: a step-by-step quickstart, installing it, building agents on the
+  SDK, and the guides that were in `locus-code/docs/` (models, working with
+  the agent, tools, the interface, permissions, settings, automation, the
+  protocol). The pages are reached by their address and from the README
+  files, which carry the install lines; their tab is kept off the tab row
+  (`extra.hidden_tabs` in `mkdocs.yml`), so the site opens as it did.
 - **Locus Code installs through npm and pipx by one line each.** Next to the
   one-command installer, the pages give an `npm install -g` and a
   `pipx install` line that name the release's files by their address.
