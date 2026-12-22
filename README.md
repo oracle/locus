@@ -60,8 +60,13 @@ cd your-project && locus
 ```
 
 Locus Code is a coding agent built on the SDK. One command installs it on macOS and Linux; the
-download brings its own Python and Node.js. It also installs with npm and pipx:
-[every route](https://locusagents.ai/code/install/).
+download brings its own Python and Node.js. On Windows the command is for PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.ps1 | iex
+```
+
+It also installs with npm and pipx: [every route](https://locusagents.ai/code/install/).
 
 - **It codes with you.** It reads a codebase, edits files, runs commands, and asks before it
   changes anything: a file change shows its diff, a command shows its line.

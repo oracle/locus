@@ -40,6 +40,12 @@ macOS and Linux, recommended:
 curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
 ```
 
+Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.ps1 | iex
+```
+
 With npm:
 
 ```bash
@@ -59,20 +65,27 @@ cd your-project
 locus
 ```
 
-With the first command the machine needs no Python and no Node.js, and
+With the first two commands the machine needs no Python and no Node.js, and
 nothing needs an administrator: the download brings both. npm needs Node.js
 22 or later, and Python 3.11 or later or uv; pipx needs Python 3.11 or later.
 
-- **Checked before it runs.** The download, about 90 MB, is compared with the
-  release's checksums. One that does not match is not installed.
-- **Under your home folder.** The program goes into
-  `~/.local/share/locus-code`, about 350 MB, and the command into
-  `~/.local/bin/locus`.
+- **Checked before it runs.** The download is compared with the release's
+  checksums. One that does not match is not installed.
+- **Under your home folder.** On macOS and Linux the program goes into
+  `~/.local/share/locus-code` and the command into `~/.local/bin/locus`. On
+  Windows both go under `%LOCALAPPDATA%\Programs\locus-code`, and its `bin`
+  folder is put on your `PATH`.
 - **Update:** run the same command again.
 - **Remove:** `... | sh -s -- --uninstall`. Your sessions, settings and
   sign-ins in `~/.locus` stay.
 - **A release by number:** `... | sh -s -- --version <number>`. `--help`
   lists the rest.
+- **On Windows** the options are `-Uninstall`, `-Version <number>` and
+  `-Help`, given to the script run as a block:
+  [Install](https://locusagents.ai/code/install/#update-pin-uninstall) has
+  the line.
+- **Commands on Windows** run in Git Bash where Git for Windows is
+  installed, and in PowerShell where it is not.
 
 Each route in detail, and a plain installer for a machine that has Python:
 [other ways to install](#other-ways-to-install).
@@ -298,7 +311,9 @@ locus doctor
 
 ## Limits in this version
 
-- Windows is not supported.
+- On Windows there is no sandbox for shell commands: the permission rules
+  and the questions are what a command passes. The download is built for
+  x64; Windows 11 on ARM runs it, Windows 10 on ARM does not.
 - A picture is sent as it is: one over 5 MB is refused, not made smaller.
 - "Don't ask again" answers last for the session; write a rule in the
   settings to keep one.

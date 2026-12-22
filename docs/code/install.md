@@ -1,16 +1,25 @@
 ---
-description: "Install Locus Code with one command on macOS and Linux. The download brings its own Python and Node.js, checks its checksum, and needs no administrator."
+description: "Install Locus Code with one command on macOS, Linux and Windows. The download brings its own Python and Node.js, is checked, and needs no administrator."
 ---
 
 # Install Locus Code
 
-One command installs the `locus` command on macOS and Linux. npm and pipx
-install the same program on a machine that already has Node.js and Python:
+One command installs the `locus` command on macOS, Linux and Windows. npm and
+pipx install the same program on a machine that already has Node.js and
+Python:
 
-=== "Native install (recommended)"
+=== "macOS, Linux"
 
     ```bash
     curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
+    ```
+
+=== "Windows"
+
+    In PowerShell:
+
+    ```powershell
+    irm https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.ps1 | iex
     ```
 
 === "npm"
@@ -32,25 +41,31 @@ cd your-project
 locus
 ```
 
-With the native install the machine needs no Python and no Node.js, and
+With the one command the machine needs no Python and no Node.js, and
 nothing needs an administrator. The download brings both, for the kind of
 machine it runs on. The rest of this page takes each route in turn.
 
-## What the native install does
+## What the one command does
 
-1. It finds the kind of machine: macOS or Linux, on Apple silicon, Intel or ARM.
-2. It fetches the release's download for that machine, about 90 MB.
+1. It finds the kind of machine: macOS, Linux or Windows, on Apple silicon,
+   Intel or ARM.
+2. It fetches the release's download for that machine.
 3. It checks the download against the release's checksums before anything
    from it runs. A download that does not match is not installed.
-4. It puts Locus Code into `~/.local/share/locus-code`, about 350 MB, and the
-   command into `~/.local/bin/locus`.
+4. It puts Locus Code and the command under your home folder:
 
-When `~/.local/bin` is not on your `PATH`, the installer says so and prints
-the line that adds it.
+| System | Locus Code goes into | The command |
+|---|---|---|
+| macOS, Linux | `~/.local/share/locus-code` | `~/.local/bin/locus` |
+| Windows | `%LOCALAPPDATA%\Programs\locus-code` | `locus.cmd` in its `bin` folder |
+
+On macOS and Linux, when `~/.local/bin` is not on your `PATH`, the installer
+says so and prints the line that adds it. On Windows the installer puts the
+`bin` folder on your `PATH`, for the window it ran in and for every new one.
 
 ## Update, pin, uninstall
 
-Options go after `sh -s --`:
+On macOS and Linux, options go after `sh -s --`:
 
 | You want to | Run |
 |---|---|
@@ -60,15 +75,32 @@ Options go after `sh -s --`:
 | Remove Locus Code | <code>... &#124; sh -s -- --uninstall</code> |
 | See every option | <code>... &#124; sh -s -- --help</code> |
 
+In PowerShell a line that ends in `| iex` takes no options. To move to a
+newer release, run the same command again. For the rest, run the script as a
+block and put the option after it:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.ps1))) -Uninstall
+```
+
+| You want to | Put after the block |
+|---|---|
+| Install one release by number | `-Version <number>` |
+| Replace a `locus` that this installer did not write | `-Force` |
+| Remove Locus Code | `-Uninstall` |
+| See every option | `-Help` |
+
 Uninstalling removes the program and the command. Your sessions, settings and
-sign-ins in `~/.locus` stay.
+sign-ins in `~/.locus` stay. On Windows, close the sessions of Locus Code
+first: the installer does not replace or remove a copy that is running.
 
 | Variable | Effect |
 |---|---|
-| `LOCUS_CODE_VERSION` | the same as `--version` |
-| `LOCUS_CODE_PREFIX` | where Locus Code goes, in place of `~/.local/share/locus-code` |
-| `LOCUS_CODE_BIN` | where the command goes, in place of `~/.local/bin` |
+| `LOCUS_CODE_VERSION` | the same as `--version` and `-Version` |
+| `LOCUS_CODE_PREFIX` | where Locus Code goes, in place of the folder above |
+| `LOCUS_CODE_BIN` | where the command goes, in place of the folder above |
 | `LOCUS_CODE_DOWNLOADS` | where the releases are fetched from, for a mirror of the downloads |
+| `LOCUS_CODE_NO_MODIFY_PATH` | in PowerShell, `1` leaves your `PATH` and your PowerShell profile as they are |
 
 ## Check the install
 
@@ -88,17 +120,39 @@ sign-ins. A line that is not `ok` says what is missing.
 | macOS | Apple silicon, Intel | the one command |
 | Linux (glibc) | x64, ARM | the one command |
 | Linux on musl, such as Alpine | x64, ARM | the Python package, below |
-| Windows | | not supported in this version |
+| Windows 10 and 11 | x64 | the one command, in PowerShell |
+| Windows 11 on ARM | ARM, which runs the x64 download | the one command, in PowerShell |
+
+## On Windows
+
+`locus` starts from PowerShell, from Windows PowerShell 5.1, from the Command
+Prompt and from Windows Terminal. Three things are particular to Windows:
+
+- **The shell the agent's commands run in.** With
+  [Git for Windows](https://gitforwindows.org) on the machine it is Git Bash.
+  Without it, it is PowerShell, so a Windows machine with nothing added still
+  runs commands. [The shell commands run in](permissions.md#the-shell-commands-run-in)
+  has the rule and how to choose.
+- **The sandbox.** The [sandbox for shell commands](permissions.md#sandbox-for-shell-commands)
+  is for macOS and Linux. On Windows the permission rules and the questions
+  are what stand between a command and the machine.
+- **Long paths.** Windows stops at paths of 260 characters. The installer
+  checks that Locus Code fits in its folder and says so when it does not;
+  `LOCUS_CODE_PREFIX` names a shorter one.
+
+In PowerShell 7 on macOS and Linux the PowerShell command installs what the
+`curl` command installs, and puts `locus` on the `PATH` of PowerShell.
 
 ## Other ways to install
 
-A release carries the same program in four files. The one command installs
-the first. The others are for a machine that already has Python, or a team
+A release carries the same program in five kinds of file. The one command
+installs the first, or the second on Windows. The others are for a machine that already has Python, or a team
 that installs through npm or pipx.
 
 | File of a release | Install it with | It needs |
 |---|---|---|
 | `locus-code-<version>-<platform>.tar.gz` | `sh install.sh`, after unpacking | nothing: it carries its own Python and Node.js |
+| `locus-code-<version>-windows-x64.zip` | `install.cmd`, after unpacking | nothing: it carries its own Python and Node.js |
 | `locus-code-<version>-installer.tar.gz` | `sh install.sh`, after unpacking | Python 3.11 or later, or [uv](https://docs.astral.sh/uv/) |
 | `locus-code-<version>.tgz` | `npm install -g` | Node.js 22 or later, and Python 3.11 or later or uv |
 | `locus_code-<version>-py3-none-any.whl` | `pipx install` | Python 3.11 or later |
@@ -118,7 +172,9 @@ sh locus-code-<version>-macos-arm64/install.sh
 ```
 
 This is the file the one command fetches, for one kind of machine each:
-`macos-arm64`, `macos-x64`, `linux-x64`, `linux-arm64`.
+`macos-arm64`, `macos-x64`, `linux-x64`, `linux-arm64`. On Windows it is
+`locus-code-<version>-windows-x64.zip`: unpack it and run the `install.cmd`
+inside.
 
 - `LOCUS_CODE_PREFIX`, `LOCUS_CODE_BIN`, `--force` and `--uninstall` work as
   above.

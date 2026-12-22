@@ -44,13 +44,22 @@ macOS and Linux · Open source (<span class="locus-nowrap">UPL-1.0</span>) · Bu
 
 <div class="locus-get" markdown>
 
-=== "curl"
+=== "macOS, Linux"
 
     ```bash
     curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
     ```
 
     Recommended. The download brings its own Python and Node.js.
+    { .locus-get__note }
+
+=== "Windows"
+
+    ```powershell
+    irm https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.ps1 | iex
+    ```
+
+    In PowerShell. The download brings its own Python and Node.js.
     { .locus-get__note }
 
 === "npm"
