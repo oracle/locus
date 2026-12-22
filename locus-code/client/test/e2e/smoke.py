@@ -26,6 +26,7 @@ The exit status is 0 when every check passed.
 from __future__ import annotations
 
 import argparse
+import faulthandler
 import json
 import os
 import re
@@ -123,6 +124,11 @@ def subtract(a, b):
 """
 
 
+#: The seconds one run is given, by engine. The runs of the mock engine take
+#: about ten; a model answers the real one, in its own time.
+FLOW_LIMIT = {"mock": 180, "real": 1800}
+
+
 class Stop(Exception):
     """A step could not go on; the run is closed and reported."""
 
@@ -157,6 +163,15 @@ def descendants(pid: int) -> list[int]:
 if WINDOWS:
     command_of = host.command_of
     descendants = host.descendants
+
+
+#: A pause. On Windows it is not ``time.sleep``, and the console driver says why: ``conpty.nap``.
+nap = host.nap
+
+
+def named(pids: list[int]) -> list[str]:
+    """Each process with the program it runs: what a failed check has to say."""
+    return [f"{pid} ({command_of(pid).strip() or 'no name'})" for pid in pids]
 
 
 def dragged(path: Path) -> str:
@@ -377,8 +392,8 @@ class Run:
         self.check(code == expected_code, f"exit status {expected_code}, got {code}")
         deadline = time.monotonic() + 4
         while time.monotonic() < deadline and any(alive(pid) for pid in engine_tree):
-            time.sleep(0.1)
-        left = [pid for pid in engine_tree if alive(pid)]
+            nap(0.1)
+        left = named([pid for pid in engine_tree if alive(pid)])
         self.check(not left, f"no engine process remains, still running: {left}")
         if not WINDOWS:
             # A console keeps its modes where only a program in it can read them:
@@ -773,8 +788,8 @@ def mock_window_flow(run: Run) -> None:
     run.check(code == HUNG_UP, f"the client leaves with exit status {HUNG_UP}, got {code}")
     deadline = time.monotonic() + 4
     while time.monotonic() < deadline and any(alive(pid) for pid in engine_tree):
-        time.sleep(0.1)
-    left = [pid for pid in engine_tree if alive(pid)]
+        nap(0.1)
+    left = named([pid for pid in engine_tree if alive(pid)])
     run.check(not left, f"no engine process remains, still running: {left}")
 
 
@@ -844,7 +859,7 @@ def windows_shell_flow(run: Run) -> None:
     term.send(CTRL_C)
     wait_for_shell(run, seen, "the shell prompt comes back after the client exits", 15)
     run.check(not alive(client), "the client process is gone")
-    left = [pid for pid in engine_tree if alive(pid)]
+    left = named([pid for pid in engine_tree if alive(pid)])
     run.check(not left, f"no engine process remains, still running: {left}")
     run.check(term.screen.cursor_visible, "the cursor is visible again")
     run.check(not term.screen.bracketed_paste, "bracketed paste is switched off")
@@ -1222,7 +1237,7 @@ def real_flow(run: Run) -> None:
     run.idle()
     run.see("Interrupted", "transcript")
     run.frame("after interrupt")
-    time.sleep(0.3)
+    nap(0.3)
     sleepers = [pid for pid in descendants(term.process.pid) if "sleep 30" in command_of(pid)]
     run.check(
         not sleepers, f"the interrupted command is not running any more, still there: {sleepers}"
@@ -1546,6 +1561,9 @@ def main() -> int:
         # Windows takes them only when they are written as UTF-8.
         for stream in (sys.stdout, sys.stderr):
             stream.reconfigure(encoding="utf-8", errors="replace")
+    # Each line is written when it is printed: a run that is ended from
+    # outside, or by the limit below, has still said how far it got.
+    sys.stdout.reconfigure(line_buffering=True)
 
     global CLI
     if args.cli:
@@ -1581,6 +1599,10 @@ def main() -> int:
     for columns, rows, colour, suffix, flow, argv, extra in plan:
         label = f"{args.engine}{suffix} {columns}x{rows}{' colour' if colour else ''}"
         started = time.monotonic()
+        # A run that stops moving says where it stands and ends with a failure:
+        # no wait in it is longer than a part of this, so only a run that is
+        # stuck outside its own waits gets here.
+        faulthandler.dump_traceback_later(FLOW_LIMIT[args.engine], exit=True)
         run = Run(
             label,
             columns,
@@ -1606,6 +1628,7 @@ def main() -> int:
         state = "ok" if not run.failures else f"{len(run.failures)} FAILED"
         print(f"{label}: {run.passed} checks passed, {state} ({time.monotonic() - started:.1f}s)")
 
+    faulthandler.cancel_dump_traceback_later()
     for failure in failures:
         print(f"FAIL {failure}")
     shown_sizes = ", ".join(f"{c}x{r}" for c, r in sizes)

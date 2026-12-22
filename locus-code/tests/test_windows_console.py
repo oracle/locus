@@ -376,7 +376,7 @@ def test_a_session_started_by_the_launcher_answers_in_a_console(home: Path, proj
         code = term.wait()
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline and any(conpty.alive(pid) for pid in below):
-            time.sleep(0.1)
+            conpty.nap(0.1)
         left = [conpty.command_of(pid) for pid in below if conpty.alive(pid)]
     finally:
         term.close()
