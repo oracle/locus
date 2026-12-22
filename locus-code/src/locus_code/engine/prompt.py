@@ -263,7 +263,13 @@ reference, and reads a page;
 - the SDK's own source, under `source/` of that skill, for a signature or a default: \
 skill_file(skill_name="locus", path="source", pattern="def gate_tool").
 Where the documentation and the installed source disagree, the source wins. Say which of \
-them an answer came from."""
+them an answer came from.
+An agent, a team or a workflow you build for the user calls a real model: the one the \
+project is set up for, or the one the user names. The scripted models of `locus.testing` \
+(ScriptedModel, FunctionModel and the like) belong in tests only: do not put one in the \
+program the user asked for, and do not write into the code an answer the agent is meant to \
+reach. If no model can be reached, say so and stop there: a program that only looks like \
+it reasons is not what was asked for."""
 
 INTERRUPTED_CHARS = 2_000
 

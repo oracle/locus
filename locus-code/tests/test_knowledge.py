@@ -67,6 +67,21 @@ def test_text_that_names_locus_is_recognised() -> None:
     assert not knowledge.about_locus("refocus the allocus")
 
 
+def test_what_is_built_for_the_user_calls_a_real_model() -> None:
+    """The note on Locus keeps the SDK's scripted test models out of what the user asked for."""
+    from locus_code.engine import prompt
+
+    class Skill:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+    note = prompt.skills_note([Skill("locus")])
+    assert "calls a real model" in note
+    assert "`locus.testing`" in note and "belong in tests only" in note
+    assert "an answer the agent is meant to" in note
+    assert "locus.testing" not in prompt.skills_note([Skill("other")])
+
+
 def test_a_project_that_depends_on_the_sdk_is_recognised(project: Path) -> None:
     assert not knowledge.project_uses_locus(project)
     (project / "pyproject.toml").write_text('[project]\ndependencies = ["locus-sdk[oci]>=6"]\n')
