@@ -133,9 +133,9 @@ A model is named `provider:model`. The first of these that is set decides:
    `OPENAI_API_KEY`, then `ANTHROPIC_API_KEY`
 
 "The settings" on this page are `~/.locus/settings.json`, for every
-project, and `.locus/settings.json` in a project. A project's file is read
-for `model`, `models`, `providers` and `prices` once
-[the folder is trusted](permissions.md#trust).
+project, and `.locus/settings.json` or `.locus/settings.local.json` in a
+project. A project's files are read for `model`, `models`, `providers` and
+`prices` once [the folder is trusted](permissions.md#trust).
 
 An Oracle Cloud configuration file alone starts nothing: it can hold several
 profiles, and none of them says which region serves the models.

@@ -67,8 +67,9 @@ file wins over yours of the same name. `/team` and `/workflow` list what is
 saved. `/team save <name> <what it is for>` and `/workflow save <name> <what
 it does>` have the agent write one from the conversation.
 
-A team or a workflow is named in lower-case letters, digits and hyphens, 64
-characters at most: `review-files`, not `review_files`. A file named
+A team or a workflow is named in lower-case letters, digits and hyphens,
+starting with a letter or a digit, 64 characters at most: `review-files`,
+not `review_files`. A file named
 otherwise is not offered, and `/team` or `/workflow` lists it with the
 reason.
 

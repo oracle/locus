@@ -374,7 +374,7 @@ Where a stored key is kept, and what never sees it, is under
 | `An endpoint is named by its OCID, which starts with ocid1.generativeaiendpoint.` | something else was pasted at the endpoint question | copy the OCID from the endpoint's page in Oracle Cloud |
 | `The provider did not accept the API key in ...` | the key in that environment variable is wrong | correct it, or unset it and sign in |
 | `signing in asks questions and needs a terminal` | `locus login` ran in a script | pass the key with `--key-stdin` |
-| `nothing was stored, because this could not be asked without a terminal` | a sign-in in a script lacks an answer; the message quotes the question | give it with `--model`, `--name` or `--api` |
+| `nothing was stored, because this could not be asked without a terminal` | a sign-in in a script lacks an answer; the message quotes the question | give it with `--model` or `--name`. When the question is whether to store a key that could not be tried, add `--no-check`. An `http://` address that is not on this machine cannot be stored from a script |
 
 On Oracle Cloud, a sign-in can work and the first message still be refused.
 The usual causes are a model that the chosen region does not serve, and a

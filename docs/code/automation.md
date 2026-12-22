@@ -47,7 +47,10 @@ the exit status:
 
 - `stopReason` in the result object is `end_turn`.
 - In the `stream-json` format, no `tool` event ended with the `status`
-  `failed` and the `summary` `Needs approval` or `Denied`.
+  `failed` and a `summary` of `Needs approval`, `Denied`, `Plan mode` or
+  `Refused`.
+- No `tool` event has a `summary` that starts with
+  `Refused by a PreToolUse hook`: a call a hook refused ends as `completed`.
 
 ### The result object
 

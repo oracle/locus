@@ -96,7 +96,8 @@ The commands that need a person there are refused in a scheduled prompt:
 The interface answers these itself, so they work only when typed in it:
 `/audit`, `/clear`, `/new`, `/copy`, `/cost`, `/exit`, `/quit`, `/help`,
 `/mode`, `/model`, `/resume` and `/status`. In a scheduled prompt or a run
-with `-p` they are answered with `Unknown command`.
+with `-p` they are answered with `Unknown command`, unless a command file
+has that name.
 
 With `-p`, a command that is a prompt (`/review`, a command of your own, a
 skill) runs as it does in the interface. A command that only reports, such
@@ -134,8 +135,11 @@ Saved as `.locus/commands/changelog.md`, it runs as `/changelog 2.4.0`.
   starting with a letter or a digit.
 - A project's command wins over yours of the same name, and either replaces
   a built-in command that is a prompt: `/init`, `/review`, `/swarm`,
-  `/remember`, `/learn` and `/autofix-pr`. No file replaces another built-in
-  command, such as `/status` or `/export`.
+  `/remember`, `/learn` and `/autofix-pr`.
+- No file replaces a command the engine answers itself, such as `/export`.
+- A file named after a command the interface answers itself, such as
+  `/status`, is not run in the interface. In a run with `-p` or a scheduled
+  prompt, where the interface is not there, the file is what runs.
 
 ### When a command does not show up
 
@@ -143,7 +147,7 @@ Saved as `.locus/commands/changelog.md`, it runs as `/changelog 2.4.0`.
 |---|---|
 | The file's name | a name with a space, a dot or another character, or one that starts with `-` or `_`, is left out without a message |
 | The file's content | a file with no prompt under the front matter is left out |
-| A built-in command of the same name | a file named after a command that is not a prompt, such as `status.md`, is never run |
+| A built-in command of the same name | a file named after a built-in command that is not a prompt, such as `status.md` or `export.md`, is not run in the interface |
 | The folder | `.locus/commands/` in the folder the session was started in, or `~/.locus/commands/` |
 
 ### A command or a skill

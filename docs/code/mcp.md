@@ -47,12 +47,15 @@ session starts, and `/status` lists their tools.
   in `.locus/settings.local.json` or in `~/.locus/settings.json`. The first is
   held back until you trust the folder, like the shared file. The second
   never is.
-- When `command` is `npx`, `bunx`, `pnpx`, `uvx` or `pipx`, the package's
-  name, and its version when the arguments pin one, are first looked up in the
-  public OSV database at `api.osv.dev` for known malware. A package with such
-  an advisory is not started, and the server is reported with
+- When `command` is `npx`, `bunx`, `pnpx` or `uvx`, the package's name, and
+  its version when the arguments pin one, are first looked up in the public
+  OSV database at `api.osv.dev` for known malware. A package with such an
+  advisory is not started, and the server is reported with
   `MCP launch blocked`. A lookup that fails does not hold the server back.
   `LOCUS_MCP_SKIP_OSV=1` in the environment turns the lookup off.
+- With `pipx`, the first word after the command is what is looked up. With
+  `pipx run <package>` that word is `run`, so the package itself is not
+  checked.
 
 ## Where servers are set
 

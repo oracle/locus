@@ -71,7 +71,7 @@ See [One command, shared with the SDK](install.md#one-command-shared-with-the-sd
 
 | Status | Meaning |
 |---|---|
-| `0` | the run ended with an answer. A call that was refused for want of approval does not change the status |
+| `0` | the run ended without an error: also when calls were refused, or when it stopped at a step, time or cost limit |
 | `1` | the run failed |
 | `2` | nothing ran: no model is connected, an option is wrong, or `-r` names no saved session |
 | `130` | the run was interrupted |

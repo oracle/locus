@@ -42,8 +42,9 @@ it has the last word:
 In a folder that is not in a git repository, the files of that folder are
 read. `/status` lists the instruction files of the session.
 
-The files are read when a session starts. After you edit one, start a new
-session; `locus --continue` keeps the conversation.
+The files are read when a session starts, and again when the model is
+changed or the folder is trusted. After you edit one, start a new session to
+be sure; `locus --continue` keeps the conversation.
 
 ### Write one
 

@@ -63,8 +63,9 @@ through `list_agents`, and picks one when it starts a subagent.
 - The project is the folder `locus` is started in. Its `.locus/` folder is
   read from that folder only, not from the folders above it. In a repository,
   start `locus` at the top, where `.locus/` is.
-- A session reads the types when it starts. After you add or change a file,
-  start a new session; `locus --continue` keeps the conversation.
+- A session reads the types when it starts, and again when the model is
+  changed or the folder is trusted. After you add or change a file, start a
+  new session to be sure; `locus --continue` keeps the conversation.
 - To check, ask the agent which subagent types it has.
 
 ### Front matter

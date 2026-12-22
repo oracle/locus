@@ -74,7 +74,7 @@ model and mode unless the request names others.
 | Code | When | Where the text is |
 |---|---|---|
 | `-32602` | a request names a session the engine does not hold, a model it cannot use, a mode that is not offered, an option or a value that is not known, or a `cwd` that is not a folder | `error.data.message`; `error.message` is only `Invalid params` |
-| `-32002` | `session/load` or `session/resume` names a session that is not saved | `error.data.uri`, as `session:<id>` |
+| `-32002` | `session/load` or `session/resume` names a session that is not saved | `error.data.uri`, as `session:<id>`; only `session` when the id is not in the form of an id |
 | `-32600` | `session/prompt` for a session whose turn is still running | `error.data.message` |
 | `-32601` | an extension request that is not known | `error.data.method` |
 
@@ -120,9 +120,10 @@ launch flag, or in their own settings file. `session/set_mode` to it puts an
 acceptance question to the person the first time, and is refused when the
 mode is not offered.
 
-A `deny` rule refuses and an `ask` rule asks in every mode. An `allow` rule
-runs the call without a question, except in `plan` mode: a file change or a
-command that is not read-only is refused there whatever the rules say.
+A `deny` rule refuses in every mode. An `ask` rule asks, and an `allow` rule
+runs the call without a question. `plan` mode is the exception to both: a
+file change or a command that is not read-only is refused there whatever the
+rules say.
 
 ## A turn
 

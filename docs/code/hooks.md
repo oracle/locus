@@ -113,7 +113,7 @@ Every hook gets a JSON object on standard input with these fields:
 
 | Field | Value |
 |---|---|
-| `session_id` | the id of the session. For the task a subagent is handed and for the calls it makes, the id of that task, which starts with `task_` |
+| `session_id` | the id of the session. For the calls a subagent makes, the id of its task, which starts with `task_`. The `UserPromptSubmit` for the task a subagent is handed carries the session's id |
 | `cwd` | the project folder |
 | `hook_event_name` | the event |
 | `permission_mode` | the mode the session is in: `default`, `accept-edits`, `plan`, `auto` or `bypass` |

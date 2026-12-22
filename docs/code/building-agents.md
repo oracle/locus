@@ -19,6 +19,10 @@ You need:
   the sign-in that `locus login` stored. For OCI Generative AI, set
   `OCI_PROFILE` and `OCI_REGION`, as in
   [Without the questions](connect.md#without-the-questions).
+- for a program on an OpenAI or an Anthropic key, one more step. An
+  `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` in your shell is not passed to the
+  commands the agent runs. Name it under `env` in the settings, or run the
+  program yourself.
 
 Without the sign-in the program stops with
 `ValueError: OCIChatCompletionsModel: specify exactly one auth mode`.
