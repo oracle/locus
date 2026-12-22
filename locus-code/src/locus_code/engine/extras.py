@@ -262,6 +262,10 @@ async def connect_mcp(
     for name, spec in settings.mcp_servers.items():
         prefix = f"mcp__{name}__"
         asked: list[str] = []
+        unusable = mcpservers.needs_rename(name, spec)
+        if unusable:
+            problems.append(f"mcpServers.{name}: {unusable}")
+            continue
         try:
             oauth = None
             if mcpservers.wants_browser(spec):

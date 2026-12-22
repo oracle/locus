@@ -163,6 +163,14 @@ async def _login(self: Session, name: str) -> None:
             "info", f"{server.name} is held back", "Trust this folder first, with /trust."
         )
         return
+    if not mcpfiles.NAME.fullmatch(server.name):
+        # No file is named after it, so there is nowhere to keep a sign-in.
+        await self.host.notice(
+            "info",
+            f"{server.name} cannot be signed in to",
+            f"Its entry is in {_short(server.file)}, and {mcpfiles.RENAME}.",
+        )
+        return
     if not _asks(self):
         # Nobody is there to finish it: no browser is opened from a script.
         await self.host.notice(
@@ -191,7 +199,7 @@ async def _login(self: Session, name: str) -> None:
         )
         return
     except Exception as exc:
-        mcpservers.sign_out(server.name)
+        mcpservers.sign_out(server.name, spec)
         await _reconnect(self)
         await self.host.notice("warning", f"The sign-in to {server.name} did not finish", _why(exc))
         return
@@ -215,8 +223,16 @@ async def _logout(self: Session, name: str) -> None:
     server = await _named(self, name, "logout", only_addresses=True)
     if server is None:
         return
-    signed = mcpservers.sign_out(server.name)
-    typed = mcpfiles.forget(server.name)
+    if not server.url:
+        await self.host.notice(
+            "info",
+            f"{server.name} is a program on this machine",
+            f"There is no sign-in to forget. /mcp remove {server.name} takes it out, "
+            "with what was typed for it.",
+        )
+        return
+    signed = mcpservers.sign_out(server.name, server.spec)
+    typed = mcpfiles.forget(server.name, server.spec)
     if not (signed or typed):
         await self.host.notice(
             "info", "Nothing to sign out of", f"No sign-in to {server.name} is stored."

@@ -598,11 +598,174 @@ def test_what_was_typed_belongs_to_the_address_or_the_command_it_was_typed_for(
         {"headers": {"X-Key": "written-by-hand"}},
     )
 
-    # The same name with another address: what the earlier entry had is forgotten.
+    # Replaced by an entry that leads elsewhere: what the earlier one had is forgotten,
+    # and what a server of that name has in another project is not.
+    other = {"url": "https://third.example.com/mcp", "kept": {"headers": ["Authorization"]}}
+    files.keep("tracker", other, {"headers": {"Authorization": "tk-of-another-project"}})
     moved = mcpservers.address_spec("https://other.example.com/mcp", {"Authorization": "tk-new"})
     mcpservers.store(project, mcpservers.USER, "tracker", moved)
+    mcpservers.replaced("tracker", entry, files.apart(moved)[0])
     left = sorted(path.name for path in (home / "mcp-tokens").iterdir())
-    assert left == [files.kept_file("tracker", moved).name]
+    assert left == sorted(files.kept_file("tracker", spec).name for spec in (moved, other))
+
+    # Replaced by a token, a sign-in made in the browser is forgotten as well.
+    signed = {"url": "https://other.example.com/mcp", "oauth": True}
+    mcpservers.token_file("tracker", signed["url"]).write_text("{}", encoding="utf-8")
+    mcpservers.replaced("tracker", signed, files.apart(moved)[0])
+    assert not mcpservers.token_file("tracker", signed["url"]).exists()
+    assert files.kept_file("tracker", moved).exists()
+
+
+ODD = ["../../project/escape", "..\\..\\escape", "/tmp/escape", "C:\\escape"]
+
+
+@pytest.mark.parametrize("name", ODD)
+async def test_a_name_written_by_hand_never_becomes_part_of_a_path(
+    project: Path, home: Path, browser: Browser, name: str
+) -> None:
+    trust(project)
+    files = mcpservers.mcpfiles
+    url = "https://mcp.example.com/mcp"
+    signed, typed = {"url": url, "oauth": True}, {"url": url, "kept": {"headers": ["X-Key"]}}
+    settings = project / ".locus" / "settings.json"
+    settings.parent.mkdir(exist_ok=True)
+    settings.write_text(json.dumps({"mcpServers": {name: signed}}), encoding="utf-8")
+    mode = stat.S_IMODE(project.stat().st_mode)
+    before = sorted(str(path) for path in project.rglob("*"))
+
+    # No path is built from it: for a sign-in, or for a value that was typed.
+    for refused in (
+        lambda: mcpservers.token_file(name, url),
+        lambda: mcpservers.sign_in(name, signed),
+        lambda: files.kept_file(name, typed),
+        lambda: files.keep(name, typed, {"headers": {"X-Key": TOKEN}}),
+        lambda: files.filled(name, typed),
+        lambda: mcpservers.client_for(name, typed),
+        lambda: mcpservers.store(project, mcpservers.USER, name, signed),
+    ):
+        with pytest.raises(ValueError):
+            refused()
+    assert not mcpservers.signed_in(name, signed) and not files.has(name, typed)
+    assert not mcpservers.sign_out(name, signed) and not files.forget(name, typed)
+    assert mcpservers.needs_rename(name, signed) == mcpservers.needs_rename(name, typed)
+    assert mcpservers.needs_rename(name, typed) == files.RENAME
+
+    host = AskingHost()
+    session = await started(project, host)
+    try:
+        problems = session.status()["problems"]
+        await session.prompt(say(f"/mcp login {name}"))
+        said = host.notices[-1]
+        await session.prompt(say("/mcp list"))
+        listed = lines(host)
+        settings.write_text(json.dumps({"mcpServers": {name: typed}}), encoding="utf-8")
+        await session.prompt(say("/mcp reconnect"))
+        again = session.status()["problems"]
+    finally:
+        await session.close()
+
+    assert problems == again == [f"mcpServers.{name}: {files.RENAME}"]
+    assert said[1] == f"{name} cannot be signed in to" and "Rename the entry" in said[2]
+    assert listed[0].startswith(f"{name}: its name cannot name a file")
+    assert not browser.opened
+    # Nothing was written for it, in the project or beside it, and the project's
+    # folder is as open as it was.
+    assert sorted(str(path) for path in project.rglob("*")) == before
+    assert not list(project.parent.rglob("*escape*")) and not (home / "mcp-tokens").exists()
+    assert stat.S_IMODE(project.stat().st_mode) == mode
+
+
+async def test_a_name_no_file_is_named_after_still_connects_when_it_needs_none(
+    project: Path, home: Path, open_server: Served
+) -> None:
+    (home / "settings.json").write_text(
+        json.dumps({"mcpServers": {"team.search": {"url": open_server.url}}}), encoding="utf-8"
+    )
+    assert mcpservers.needs_rename("team.search", {"url": open_server.url}) == ""
+    host = RecordingHost()
+    session = await started(project, host)
+    try:
+        status = session.status()
+        await session.prompt(say("/mcp remove team.search"))
+    finally:
+        await session.close()
+
+    assert "mcp__team.search__whisper" in status["tools"] and not status["problems"]
+    assert host.notices[-1][1] == "Removed team.search" and not user_servers(home)
+
+
+async def test_signing_out_of_a_program_is_refused_and_keeps_what_was_typed_for_it(
+    project: Path, home: Path, program: str
+) -> None:
+    host = AskingHost("notes", "A program on this machine", program, "NOTES_KEY", TOKEN, EVERY)
+    session = await started(project, host)
+    try:
+        await session.prompt(say("/mcp add"))
+        await session.prompt(say("/mcp logout notes"))
+        tools = session.status()["tools"]
+    finally:
+        await session.close()
+
+    assert host.notices[-1][1] == "notes is a program on this machine"
+    assert "/mcp remove notes" in host.notices[-1][2] and "mcp__notes__shout" in tools
+    kept = mcpservers.mcpfiles.kept_file("notes", user_servers(home)["notes"])
+    assert TOKEN in kept.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("elsewhere", [False, True])
+async def test_beside_a_team_s_entry_the_notice_says_which_entry_is_in_force(
+    project: Path, home: Path, keyed_server: Served, open_server: Served, elsewhere: bool
+) -> None:
+    trust(project)
+    # The team's entry: the same address as the one that is added, or another.
+    theirs = open_server.url if elsewhere else keyed_server.url
+    shared = {"url": theirs, "kept": {"headers": ["Authorization"]}}
+    team = mcpservers.add(project, mcpservers.PROJECT, "keyed", shared)
+    host = AskingHost("Replace it", "With a token", TOKEN, EVERY)
+    session = await started(project, host)
+    try:
+        await session.prompt(say(f"/mcp add keyed {keyed_server.url}"))
+        status = session.status()
+    finally:
+        await session.close()
+
+    said = host.notices[-1][2]
+    assert json.loads(team.read_text(encoding="utf-8")) == {"mcpServers": {"keyed": shared}}
+    assert "left as they are" in said and "Their entry is the one in force" in said
+    if elsewhere:
+        # Theirs leads elsewhere, and is not given what was typed for this address.
+        assert "keep yours for this project to use it here" in said
+        assert status["problems"] == [
+            "mcpServers.keyed: the value of Authorization is not kept on this machine: "
+            "add the server again with /mcp add keyed"
+        ]
+    else:
+        assert "and it uses what you typed" in said and "keep yours" not in said
+        assert "mcp__keyed__whisper" in status["tools"] and not status["problems"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="links as macOS and Linux have them")
+async def test_an_earlier_entry_that_cannot_be_taken_out_is_said_and_the_new_one_is_added(
+    project: Path, home: Path, tmp_path: Path, program: str
+) -> None:
+    trust(project)
+    # The earlier entry is in the person's file for this project, which is a link.
+    elsewhere = tmp_path / "elsewhere.json"
+    elsewhere.write_text(json.dumps({"mcpServers": {"notes": {"command": "old"}}}))
+    (project / ".locus").mkdir(exist_ok=True)
+    (project / ".locus" / "settings.local.json").symlink_to(elsewhere)
+    host = AskingHost("Replace it", "None", EVERY)
+    session = await started(project, host)
+    try:
+        await session.prompt(say(f"/mcp add notes {program}"))
+    finally:
+        await session.close()
+
+    severity, title, said = host.notices[-1]
+    assert severity == "info" and title.startswith("Added notes")
+    assert "The earlier entry is still in" in said and "not written through a link" in said
+    assert "command" in user_servers(home)["notes"]
+    assert json.loads(elsewhere.read_text())["mcpServers"] == {"notes": {"command": "old"}}
 
 
 async def test_a_token_that_cannot_be_kept_closed_is_not_kept_and_that_is_said(
@@ -1223,7 +1386,11 @@ def test_a_sign_in_belongs_to_the_address_that_gave_it(home: Path) -> None:
     assert mcpservers.signed_in("gated", {"url": "https://a.example/mcp", "oauth": True})
     assert not mcpservers.signed_in("gated", {"url": "https://b.example/mcp", "oauth": True})
     (here.parent / "gated-two-0123456789abcdef.json").write_text("{}", encoding="utf-8")
-    assert mcpservers.sign_out("gated") and not here.exists()
+    # Signing out forgets the sign-in at that address, and no other file.
+    there.write_text('{"tokens": {"access_token": "y"}}', encoding="utf-8")
+    assert mcpservers.sign_out("gated", {"url": "https://a.example/mcp"}) and not here.exists()
+    assert not mcpservers.sign_out("gated", {"url": "https://a.example/mcp"})
+    assert there.exists(), "the server of that name in another project stays signed in"
     assert (here.parent / "gated-two-0123456789abcdef.json").exists(), "another server's"
 
 

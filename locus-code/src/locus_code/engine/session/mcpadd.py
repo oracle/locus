@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from locus_code.engine import mcpfiles, mcpservers
 from locus_code.engine.login import Option
-from locus_code.engine.mcpservers import LOCAL, MANAGED, PROJECT, USER
+from locus_code.engine.mcpservers import LOCAL, MANAGED, PROJECT, USER, Server
 from locus_code.engine.session.common import _HostPrompter, _many, _short
 from locus_code.engine.session.mcpstate import (
     Stopped,
@@ -218,6 +218,38 @@ async def _place(self: Session, ask: _HostPrompter, spec: dict[str, Any]) -> str
     return picked if picked in [option.value for option in options] else None
 
 
+def _moved(earlier: Server, place: str, name: str, entry: dict[str, Any]) -> list[str]:
+    """Take the earlier entry of that name out of its file, and forget what only it had."""
+    if earlier.place not in (place, MANAGED):
+        try:
+            mcpservers.remove(earlier, forget=False)
+        except ValueError as exc:
+            # The new entry is written: this one is left where it is, and said.
+            return [f"The earlier entry is still in {_short(earlier.file)}: {exc}"]
+    mcpservers.replaced(name, earlier.spec, entry)
+    return []
+
+
+def _beside(earlier: Server, place: str, entry: dict[str, Any]) -> list[str]:
+    """What is said when the settings a team shares name the server as well."""
+    said = [
+        "The settings the team shares name a server of that name as well, and were "
+        "left as they are."
+    ]
+    if place != USER:
+        return said  # the person's entry for this project is the one in force
+    same = mcpfiles.leads_to(earlier.spec) == mcpfiles.leads_to(entry)
+    if same and mcpfiles.named(earlier.spec) == mcpfiles.named(entry):
+        uses = ", and it uses what you typed." if mcpfiles.named(entry) else "."
+        said.append("Their entry is the one in force in this project" + uses)
+    else:
+        said.append(
+            "Their entry is the one in force in this project: keep yours for this "
+            "project to use it here."
+        )
+    return said
+
+
 async def _stored(
     self: Session, name: str, spec: dict[str, Any], place: str, tools: list[str] | None
 ) -> None:
@@ -226,30 +258,22 @@ async def _stored(
     What was typed for the server is not in the entry: it is kept apart.
     """
     earlier = mcpservers.get(self.cwd, name, trusted=self.settings.trusted)
-    # The file a team shares is changed only when the server is kept in it.
-    shared = earlier is not None and earlier.place == PROJECT and place != PROJECT
     try:
         path = mcpservers.store(self.cwd, place, name, spec)
-        if earlier is not None and not shared and earlier.place not in (place, MANAGED):
-            mcpservers.remove(earlier, forget=False)
     except ValueError as exc:
         await self.host.notice("warning", f"{name} was not added", str(exc))
         return
+    entry = mcpfiles.apart(spec)[0]
+    said = [f"Kept in {_short(path)}."]
+    if mcpfiles.named(entry):
+        said.append("What you typed for it is kept apart, in the Locus Code home folder.")
+    if earlier is not None and earlier.place == PROJECT and place != PROJECT:
+        # The file a team shares is changed only when the server is kept in it.
+        said.extend(_beside(earlier, place, entry))
+    elif earlier is not None:
+        said.extend(_moved(earlier, place, name, entry))
     await _reconnect(self)
     held = place in (PROJECT, LOCAL) and not self.settings.trusted
-    said = [f"Kept in {_short(path)}."]
-    if mcpfiles.named(mcpfiles.apart(spec)[0]):
-        said.append("What you typed for it is kept apart, in the Locus Code home folder.")
-    if shared:
-        said.append(
-            "The settings the team shares name a server of that name as well, and were "
-            "left as they are."
-        )
-        if place == USER:
-            said.append(
-                "Their entry is the one in force in this project: keep yours for this "
-                "project to use it here."
-            )
     if held:
         said.append("This folder is not trusted, so the server is held back until /trust.")
     elif tools:
@@ -338,13 +362,13 @@ async def _add(self: Session, rest: str) -> None:
         tools = await _tried(self, ask, name, spec)
         if tools is None:
             if mcpservers.wants_browser(spec):
-                mcpservers.sign_out(name)
+                mcpservers.sign_out(name, spec)
             await _left(self)
             return
     place = await _place(self, ask, spec)
     if place is None:
         if mcpservers.wants_browser(spec):
-            mcpservers.sign_out(name)
+            mcpservers.sign_out(name, spec)
         await _left(self)
         return
     await _stored(self, name, spec, place, tools)

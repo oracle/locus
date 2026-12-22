@@ -40,10 +40,10 @@ from urllib.parse import urlparse
 from locus_code import __version__
 from locus_code.engine import mcpfiles
 from locus_code.engine import settings as settings_mod
+from locus_code.engine.mcpfiles import NAME as NAME
 from locus_code.engine.mcpfiles import TOKENS as TOKENS
 from locus_code.engine.mcpfiles import tokens_dir as tokens_dir
 
-NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
 #: An environment variable's name, as a program is given it.
 VARIABLE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -98,7 +98,7 @@ class Server:
 
 def valid_name(name: str) -> str | None:
     """Why ``name`` cannot name a server, or ``None`` when it can."""
-    if NAME.match(name):
+    if NAME.fullmatch(name):
         return None
     return (
         "A server's name starts with a letter and has only letters, digits, - and _ "
@@ -198,6 +198,9 @@ def store(cwd: Path, place: str, name: str, spec: dict[str, Any]) -> Path:
     ``spec`` holds what was typed for it. None of that goes into the settings
     file: the entry names it, and it is kept beside the sign-ins.
     """
+    problem = valid_name(name)
+    if problem:
+        raise ValueError(problem)
     entry, values = mcpfiles.apart(spec)
     if place != MANAGED:
         # Before anything is kept: a file that cannot take the entry.
@@ -206,14 +209,21 @@ def store(cwd: Path, place: str, name: str, spec: dict[str, Any]) -> Path:
         mcpfiles.target(path, own=place == USER)
     kept = mcpfiles.keep(name, entry, values)
     try:
-        written = add(cwd, place, name, entry)
+        return add(cwd, place, name, entry)
     except ValueError:
         if kept is not None:
             with contextlib.suppress(OSError):
                 kept.unlink()
         raise
-    mcpfiles.forget(name, but=kept)  # what an earlier entry of that name had
-    return written
+
+
+def replaced(name: str, earlier: dict[str, Any], entry: dict[str, Any]) -> None:
+    """Forget what the ``earlier`` entry of the server ``name`` had and ``entry`` does not use."""
+    same = mcpfiles.leads_to(earlier) == mcpfiles.leads_to(entry)
+    if not (same and mcpfiles.named(entry)):
+        mcpfiles.forget(name, earlier)
+    if not (same and wants_browser(entry)):
+        sign_out(name, earlier)
 
 
 def remove(server: Server, *, forget: bool = True) -> None:
@@ -234,8 +244,8 @@ def remove(server: Server, *, forget: bool = True) -> None:
             del data["mcpServers"]
         mcpfiles.write_settings(server.file, data, own=server.place == USER)
     if forget:
-        sign_out(server.name)
-        mcpfiles.forget(server.name)
+        sign_out(server.name, server.spec)
+        mcpfiles.forget(server.name, server.spec)
 
 
 # ------------------------------------------------------- what a person typed --
@@ -402,9 +412,21 @@ def token_file(name: str, url: str) -> Path:
 
     The address is part of the name: a sign-in is for the server that gave
     it, and an entry whose address was changed starts without one.
+    ``ValueError`` for a name no file is named after.
     """
     digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
-    return tokens_dir() / f"{name}-{digest}.json"
+    return tokens_dir() / f"{mcpfiles.checked(name)}-{digest}.json"
+
+
+def needs_rename(name: str, spec: dict[str, Any]) -> str:
+    """Why the entry cannot hold what it asks for, or ``""`` when it can.
+
+    An entry written by hand can have any name. One that asks for a sign-in
+    in the browser, or names a value kept apart, needs a file of its own.
+    """
+    if NAME.fullmatch(name) or not (wants_browser(spec) or mcpfiles.named(spec)):
+        return ""
+    return mcpfiles.RENAME
 
 
 def signed_in(name: str, spec: dict[str, Any]) -> bool:
@@ -416,15 +438,17 @@ def signed_in(name: str, spec: dict[str, Any]) -> bool:
     return isinstance(data, dict) and isinstance(data.get("tokens"), dict)
 
 
-def sign_out(name: str) -> bool:
-    """Forget every stored sign-in of the server ``name``. Whether there was one."""
-    found = False
-    for path in tokens_dir().glob(f"{name}-*.json"):
-        if re.fullmatch(rf"{re.escape(name)}-[0-9a-f]{{16}}\.json", path.name):
-            with contextlib.suppress(OSError):
-                path.unlink()
-                found = True
-    return found
+def sign_out(name: str, spec: dict[str, Any]) -> bool:
+    """Forget the stored sign-in of the server ``name`` at its address. Whether there was one.
+
+    That file and no other: a server of the same name in another project,
+    at another address, stays signed in.
+    """
+    try:
+        token_file(name, str(spec.get("url") or "")).unlink()
+    except (OSError, ValueError):
+        return False
+    return True
 
 
 def holds_sign_in(target: Path) -> bool:

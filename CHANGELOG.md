@@ -159,7 +159,9 @@ policy.
   and the server's entry names them under `kept`. They belong to the
   address or the command they were typed for, `/mcp logout` and
   `/mcp remove` forget them, and a file that cannot be closed to the
-  other accounts of the machine is not written.
+  other accounts of the machine is not written. A server's name written
+  into a settings file by hand never becomes part of a path: one that no
+  file can be named after is reported, with what to rename it to.
 - **The Locus Code pages say which API an OCI model is reached on.** The
   models page lists the three APIs of OCI Generative AI, which models go
   to which and what stays the same on all three; the page on connecting a

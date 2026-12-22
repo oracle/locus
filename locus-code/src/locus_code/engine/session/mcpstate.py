@@ -133,7 +133,7 @@ async def _connected(self: Session, name: str, spec: dict[str, Any]) -> list[str
     if mcpservers.wants_browser(spec):
         # A sign-in starts from nothing: the answer comes back to an address
         # of this run, and an earlier registration names another.
-        mcpservers.sign_out(name)
+        mcpservers.sign_out(name, spec)
         oauth = mcpservers.sign_in(name, spec, show=_shower(self, name))
     work = asyncio.ensure_future(mcpservers.tools_of(name, spec, oauth=oauth))
     self._own_wait = work
@@ -141,7 +141,7 @@ async def _connected(self: Session, name: str, spec: dict[str, Any]) -> list[str
         return await work
     except asyncio.CancelledError:
         if oauth is not None:
-            mcpservers.sign_out(name)
+            mcpservers.sign_out(name, spec)
         task = asyncio.current_task()
         if work.cancelled() and not (task is not None and task.cancelling()):
             raise Stopped(name) from None  # Esc stopped this wait, and nothing else
@@ -149,7 +149,7 @@ async def _connected(self: Session, name: str, spec: dict[str, Any]) -> list[str
         raise
     except Exception:
         if oauth is not None:
-            mcpservers.sign_out(name)  # left unfinished: nothing half-made is kept
+            mcpservers.sign_out(name, spec)  # left unfinished: nothing half-made is kept
         raise
     finally:
         self._own_wait = None

@@ -25,7 +25,6 @@ lands where the link says.
 from __future__ import annotations
 
 import contextlib
-import glob
 import hashlib
 import json
 import os
@@ -44,10 +43,37 @@ from locus_code.engine.settings import home
 TOKENS = "mcp-tokens"
 #: The parts of an entry that can hold a value a person typed.
 PARTS = ("headers", "env")
+#: A server's name as ``/mcp add`` takes it. Only such a name becomes part of a file's name.
+NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,31}")
+#: What is said of an entry, written by hand, whose name is not such a name.
+RENAME = (
+    "its name cannot name a file, so the server cannot hold a sign-in or a value that "
+    "was typed for it. Rename the entry: a letter first, then letters, digits, - and _ "
+    "(32 at most)"
+)
 
 
 def tokens_dir() -> Path:
     return home() / TOKENS
+
+
+def checked(name: str) -> str:
+    """``name``, when a file can be named after it. ``ValueError`` otherwise.
+
+    A name in a settings file is whatever was written there, by a person or
+    by a repository. No path is ever built from one that could lead out of
+    the folder: ``../..``, a separator of either kind, a drive.
+    """
+    if not NAME.fullmatch(name):
+        raise ValueError(RENAME)
+    return name
+
+
+def leads_to(spec: dict[str, Any]) -> str:
+    """What the entry leads to: its command line, or its address."""
+    if spec.get("command"):
+        return "\0".join([str(spec["command"]), *[str(a) for a in spec.get("args") or []]])
+    return str(spec.get("url") or "")
 
 
 # ------------------------------------------------------- a settings file --
@@ -185,13 +211,10 @@ def kept_file(name: str, spec: dict[str, Any]) -> Path:
 
     The address or the command line is part of the name: an entry that
     leads elsewhere has another file, and so starts with nothing.
+    ``ValueError`` for a name no file is named after.
     """
-    if spec.get("command"):
-        leads_to = "\0".join([str(spec["command"]), *[str(a) for a in spec.get("args") or []]])
-    else:
-        leads_to = str(spec.get("url") or "")
-    digest = hashlib.sha256(leads_to.encode("utf-8")).hexdigest()[:16]
-    return tokens_dir() / f"{name}-{digest}.kept.json"
+    digest = hashlib.sha256(leads_to(spec).encode("utf-8")).hexdigest()[:16]
+    return tokens_dir() / f"{checked(name)}-{digest}.kept.json"
 
 
 def keep(name: str, entry: dict[str, Any], values: dict[str, dict[str, str]]) -> Path | None:
@@ -235,6 +258,7 @@ def filled(name: str, spec: dict[str, Any]) -> dict[str, Any]:
     wanted = named(spec)
     if not wanted:
         return spec
+    checked(name)
     kept = _kept(name, spec)
     full = dict(spec)
     for part, names in wanted.items():
@@ -262,15 +286,14 @@ def has(name: str, spec: dict[str, Any]) -> bool:
     return True
 
 
-def forget(name: str, *, but: Path | None = None) -> bool:
-    """Forget what was typed for the server ``name``, except the file ``but``. Whether any was."""
-    found = False
-    for path in tokens_dir().glob(f"{glob.escape(name)}-*.kept.json"):
-        if path == but or not re.fullmatch(
-            rf"{re.escape(name)}-[0-9a-f]{{16}}\.kept\.json", path.name
-        ):
-            continue
-        with contextlib.suppress(OSError):
-            path.unlink()
-            found = True
-    return found
+def forget(name: str, spec: dict[str, Any]) -> bool:
+    """Forget what was typed for the server ``name`` as ``spec`` reaches it. Whether any was.
+
+    That file and no other: a server of the same name in another project,
+    at another address, keeps what was typed for it.
+    """
+    try:
+        kept_file(name, spec).unlink()
+    except (OSError, ValueError):
+        return False
+    return True

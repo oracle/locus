@@ -116,6 +116,11 @@ of a variable a program needs.
   teammate who was not asked for it sees that it is not kept on their
   machine, runs `/mcp add <name> <address>`, and keeps the server for
   themselves in this project. The file the team shares is left as it is.
+  Kept for themselves in every project instead, the team's entry stays the
+  one in force in this project, and uses what they typed when it leads to
+  the same address.
+- A program has no sign-in to forget, so `/mcp logout` is not for one:
+  `/mcp remove <name>` takes it out, with what was typed for it.
 
 A value you write into a settings file by hand is used as it is written, and
 is yours to guard: the agent can read that file, and a project's file can be
@@ -129,7 +134,7 @@ committed.
 | `/mcp list` | the same list, without the choice |
 | `/mcp add [name] [address or command]` | adds a server |
 | `/mcp login <name>` | signs in to a server in the browser |
-| `/mcp logout <name>` | forgets that sign-in, or the token you pasted for the server |
+| `/mcp logout <name>` | forgets that sign-in, or the token and header values you typed for a server at an address |
 | `/mcp tools <name>` | lists the tools of a server |
 | `/mcp reconnect` | reads the settings again and connects every server |
 | `/mcp remove <name>` | takes a server out of the settings file it is in, and forgets its sign-in |
@@ -289,6 +294,7 @@ the session goes on without its tools.
 | `mcpServers.<name>: needs a sign-in in the browser` | no sign-in is stored for the server, or the stored one can no longer be renewed: `/mcp login <name>` |
 | `mcpServers.<name>: needs a "command" or a "url"` | the entry has neither key |
 | `mcpServers.<name>: the value of ... is not kept on this machine` | the entry names a value that `/mcp add` kept on another machine, or its address or command was changed since: `/mcp add <name>` asks for it again |
+| `mcpServers.<name>: its name cannot name a file` | the entry was written by hand with a name `/mcp add` would not take, and it asks for a sign-in in the browser or names a value under `kept`: rename it, with a letter first, then letters, digits, `-` and `_` |
 | `... is a link, or is reached through one` at `/mcp add` or `/mcp remove` | the project's settings file, or its `.locus` folder, is a link: keep the server in your own settings, or put a file in the link's place |
 | `This folder's settings are partly held back` when the session starts, and the server's tools are missing | the folder is not trusted, so the servers of the project's two files are held back; review the files, then `/trust` |
 | `mcpServers.<name>: could not connect: MCP launch blocked` | the package the server is started from has a malware advisory in the OSV database; the message names it. Do not start it |
