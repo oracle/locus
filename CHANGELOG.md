@@ -71,6 +71,13 @@ policy.
   a sign-in (Esc in a dialog, an empty line where there is none) returns to
   the list of providers, where it used to end the first run. Its sentences
   fold between words at the terminal's edge.
+- **Locus Code has a pipeline of its own.** A change to `locus-code/` is
+  checked by the `Locus Code` workflow: the client, the engine and the
+  downloads. The SDK's workflow no longer builds Locus Code, and its unit
+  matrix, integration tests, notebooks and image do not run for a pull
+  request that changes only Locus Code, its pages or the changelog. A
+  release of Locus Code checks the tagged commit, and the tag against the
+  version in the tree, before it attaches anything.
 
 ### Fixed
 

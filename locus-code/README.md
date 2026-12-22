@@ -341,6 +341,17 @@ The engine keeps the same sizes. `tests/test_limits.py` fails when a file has
 more than 500 lines of code or a function more than 100, and ruff checks a
 complexity of 25 (`pyproject.toml`).
 
+On GitHub, Locus Code has a pipeline of its own, apart from the SDK's:
+
+| Workflow | Runs for | What it does |
+|---|---|---|
+| `Locus Code` (`locus-code.yml`) | a pull request or a push to `main` that changes this folder, its pages under `docs/code/`, or the SDK source the engine runs on | the client's checks and end-to-end run, the engine's lint, type check and tests, and for a pull request the download on four kinds of machine |
+| `Locus Code release` (`locus-code-release.yml`) | a published release tagged `locus-code-v<version>` | checks the tag against the version in the tree, runs the same checks on the tagged commit, builds the downloads and attaches them with their checksums |
+
+A pull request that changes only Locus Code does not run the SDK's unit
+matrix, integration tests, notebooks or image (`scripts/ci_changes.py`
+decides).
+
 `python scripts/release.py --check` builds the release files into `dist/`,
 installs each in a scratch folder and runs it. With `--standalone` it also
 builds the download with everything inside, for the machine it runs on, and

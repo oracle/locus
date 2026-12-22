@@ -1,10 +1,13 @@
 name: Locus Code release
 
+# The delivery half of Locus Code's pipeline (locus-code.yml is the other).
+#
 # A release of Locus Code is a GitHub release whose tag is
-# ``locus-code-v<version>``. Publishing one builds the downloads from the
-# tagged commit, on each kind of machine, and attaches them to the release
-# with their checksums. The one-line installer (locus-code/install.sh)
-# fetches them from there.
+# ``locus-code-v<version>``. Publishing one checks the tagged commit the way
+# a pull request is checked (the client, the engine), builds the downloads
+# from it on each kind of machine, and attaches them to the release with
+# their checksums. The one-line installer (locus-code/install.sh) fetches
+# them from there. Nothing is attached unless every one of those passed.
 #
 # The SDK's own releases (tags ``v<version>``) are the Release workflow's.
 
@@ -22,16 +25,60 @@ permissions:
   contents: read
 
 jobs:
+  # First, and in seconds: the tag has to name the version the tagged tree
+  # says it is. Four machines then build files named after that version.
+  version:
+    name: Version
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'locus-code-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      # actions/checkout@v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+      - name: The tag names the version in the tree
+        run: |
+          set -eu
+          case "$TAG" in
+            locus-code-v*) version="${TAG#locus-code-v}" ;;
+            *) echo "::error::$TAG is not a Locus Code release (locus-code-v<version>)"; exit 1 ;;
+          esac
+          tree="$(python3 locus-code/scripts/release.py --version)"
+          if [ "$tree" != "$version" ]; then
+            echo "::error::The tag says $version and the tree at that tag says $tree"
+            exit 1
+          fi
+          echo "Locus Code $version"
+
+  client:
+    name: Client
+    needs: version
+    uses: ./.github/workflows/_client.yml
+    with:
+      ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+  engine:
+    name: Engine
+    needs: version
+    uses: ./.github/workflows/_engine.yml
+    with:
+      ref: ${{ github.event.release.tag_name || inputs.tag }}
+
   download:
     name: Download
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'locus-code-v')
+    needs: version
     uses: ./.github/workflows/_download.yml
     with:
       ref: ${{ github.event.release.tag_name || inputs.tag }}
 
   attach:
     name: Attach the downloads to the release
-    needs: download
+    needs: [client, engine, download]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -23,6 +23,7 @@ two things people install from are that wheel with a way to put it in place:
     python scripts/release.py            build all three into dist/
     python scripts/release.py --check    then install each in a scratch folder and run it
     python scripts/release.py --check --skip-build    try what dist/ already holds
+    python scripts/release.py --version  print the version of this tree, and stop
 
 ``--standalone`` adds a fourth, for the machine the build runs on: a download
 that carries a Python and a Node.js of its own, so the machine it is installed
@@ -330,9 +331,16 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="also the download with a Python and a Node.js of its own, for this machine",
     )
+    parser.add_argument(
+        "--version", action="store_true", help="print the version of this tree, and stop"
+    )
     args = parser.parse_args(argv)
     try:
         number = version()
+        if args.version:
+            # The bare number: a release's workflow compares it with the tag.
+            print(number)
+            return 0
         say(f"Locus Code {number}")
         if not args.skip_build:
             DIST.mkdir(exist_ok=True)

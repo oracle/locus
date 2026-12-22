@@ -138,6 +138,21 @@ def test_parts_that_disagree_on_the_version_stop_the_build(
         release.version()
 
 
+def test_the_version_is_printed_alone_for_a_release_to_compare_with_its_tag(
+    release: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert release.main(["--version"]) == 0
+    assert capsys.readouterr().out == f"{release.version()}\n", "the number and nothing else"
+
+    # Parts that disagree are said, and the release's first job stops on the exit status.
+    monkeypatch.setattr(
+        release, "versions", lambda: {"pyproject.toml": "0.1.0", "npm/package.json": "0.2.0"}
+    )
+    assert release.main(["--version"]) == 1
+    said = capsys.readouterr()
+    assert said.out == "" and "do not agree" in said.err
+
+
 def test_the_npm_package_installs_locus_and_is_not_published_by_accident() -> None:
     package = json.loads((ROOT / "npm" / "package.json").read_text(encoding="utf-8"))
 
