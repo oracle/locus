@@ -351,10 +351,19 @@ is somebody else's.
     own `locus` first on the `PATH` while it is active.
 
     - **With `locus-sdk` 6.11.2 or later in it,** that `locus` passes every
-      line that is not one of its subcommands to Locus Code, wherever Locus
-      Code is installed. `locus` goes on working as before.
+      line that is not one of its subcommands to Locus Code, which it finds
+      as the `locus-code` command on the `PATH`. `locus` goes on working as
+      before.
     - **With an earlier `locus-sdk` in it,** `locus` answers with the SDK's
       usage. Type `locus-code`, or upgrade `locus-sdk` in that environment.
+    - **With no `locus-code` on the `PATH`,** `locus` answers with the SDK's
+      usage whatever the version. Put the folder that holds `locus-code` on
+      the `PATH`: the one-line installer prints the line to add.
+
+    `locus --version` is passed on as well. It prints Locus Code's version
+    and, in brackets, the SDK that Locus Code's own engine runs on, which
+    need not be the environment's. `pip show locus-sdk` prints the
+    environment's.
 
 ## From a source checkout
 
