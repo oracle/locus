@@ -61,6 +61,7 @@ from locus_code.engine.session import (
     forking,
     lifecycle,
     loops,
+    mcpturn,
     media_made,
     overview,
     rewinding,
@@ -505,3 +506,6 @@ class Session:
     _login_turn = signin._login_turn
     _logout_turn = signin._logout_turn
     _trust_turn = signin._trust_turn
+
+    # The MCP servers, listed, added, signed in to and removed: ``mcpturn``
+    _mcp_turn = mcpturn._mcp_turn

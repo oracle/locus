@@ -1,0 +1,828 @@
+# Copyright (c) 2026 Oracle and/or its affiliates.
+# Licensed under the Universal Permissive License v1.0 as shown at
+# https://oss.oracle.com/licenses/upl/
+
+"""``/mcp``: servers listed, added, signed in to in the browser and removed.
+
+The servers are real ones on this machine. A program is started over its
+standard input and output. An address is an MCP server over HTTP behind a
+gate that lets every request through, asks for one fixed token, or asks for
+a sign-in: the gate then also plays the authorization server, so discovery,
+registration, the browser's visit, the callback to this machine and the
+exchange for tokens all travel as they would with a real one. The browser is
+the only part that is stood in for: it follows the address it is given.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import secrets
+import shlex
+import socket
+import stat
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import webbrowser
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlencode
+
+import pytest
+
+from conftest import RecordingHost, say
+from locus_code.engine import mcpservers
+from locus_code.engine.session import Session
+from locus_code.engine.settings import trust
+from locus_code.engine.views import Question
+
+uvicorn = pytest.importorskip("uvicorn")
+pytest.importorskip("mcp")
+
+PROGRAM = '''
+try:
+    from mcp.server.mcpserver import MCPServer as Server
+except ImportError:  # the 1.x name
+    from mcp.server.fastmcp import FastMCP as Server
+
+server = Server("notes")
+
+
+@server.tool()
+def shout(text: str) -> str:
+    """Return the text in capitals."""
+    return text.upper()
+
+
+server.run()
+'''
+
+TOKEN = "tk-" + "0123456789abcdef" * 2
+
+
+# ------------------------------------------------------------ the servers --
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def _mcp_app(port: int) -> Any:
+    try:
+        from mcp.server.mcpserver import MCPServer
+
+        server: Any = MCPServer("gated")
+    except ImportError:  # mcp 1.x
+        from mcp.server.fastmcp import FastMCP
+
+        server = FastMCP("gated", host="127.0.0.1", port=port)
+
+    @server.tool()
+    def whisper(text: str) -> str:
+        """Return the text in lower case."""
+        return text.lower()
+
+    return server.streamable_http_app()
+
+
+class Authority:
+    """A made-up authorization server: registers clients, gives codes and tokens, checks PKCE."""
+
+    def __init__(self, origin: str) -> None:
+        self.origin = origin
+        self.issuer = f"{origin}/auth"
+        self.clients: dict[str, dict[str, Any]] = {}
+        self.codes: dict[str, dict[str, str]] = {}
+        self.access: set[str] = set()
+        self.refresh: set[str] = set()
+        self.visits = 0
+
+    def resource(self) -> dict[str, Any]:
+        return {"resource": f"{self.origin}/mcp", "authorization_servers": [self.issuer]}
+
+    def metadata(self) -> dict[str, Any]:
+        return {
+            "issuer": self.issuer,
+            "authorization_endpoint": f"{self.issuer}/authorize",
+            "token_endpoint": f"{self.issuer}/token",
+            "registration_endpoint": f"{self.issuer}/register",
+            "response_types_supported": ["code"],
+            "grant_types_supported": ["authorization_code", "refresh_token"],
+            "code_challenge_methods_supported": ["S256"],
+            "token_endpoint_auth_methods_supported": ["none"],
+        }
+
+    def register(self, body: dict[str, Any]) -> dict[str, Any]:
+        client_id = f"client-{len(self.clients) + 1}"
+        self.clients[client_id] = {
+            "client_id": client_id,
+            "redirect_uris": body["redirect_uris"],
+            "token_endpoint_auth_method": "none",
+            "grant_types": body.get("grant_types", ["authorization_code"]),
+            "response_types": ["code"],
+            "client_name": body.get("client_name"),
+        }
+        return self.clients[client_id]
+
+    def authorize(self, query: dict[str, str]) -> str:
+        """The person approves: where the browser is sent back to."""
+        self.visits += 1
+        assert query["client_id"] in self.clients
+        assert query["redirect_uri"] in self.clients[query["client_id"]]["redirect_uris"]
+        assert query["code_challenge_method"] == "S256"
+        code = secrets.token_urlsafe(16)
+        self.codes[code] = query
+        back = {"code": code, **({"state": query["state"]} if "state" in query else {})}
+        return f"{query['redirect_uri']}?{urlencode(back)}"
+
+    def token(self, form: dict[str, str]) -> tuple[int, dict[str, Any]]:
+        if form.get("grant_type") == "authorization_code":
+            pending = self.codes.pop(form.get("code", ""), None)
+            digest = hashlib.sha256(form.get("code_verifier", "").encode()).digest()
+            challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+            if pending is None or challenge != pending["code_challenge"]:
+                return 400, {"error": "invalid_grant"}
+        elif form.get("grant_type") == "refresh_token":
+            if form.get("refresh_token") not in self.refresh:
+                return 400, {"error": "invalid_grant"}
+            self.refresh.discard(form["refresh_token"])
+        else:
+            return 400, {"error": "unsupported_grant_type"}
+        access, renew = f"at-{secrets.token_urlsafe(18)}", f"rt-{secrets.token_urlsafe(18)}"
+        self.access.add(access)
+        self.refresh.add(renew)
+        return 200, {
+            "access_token": access,
+            "token_type": "Bearer",
+            "expires_in": 3600,
+            "refresh_token": renew,
+        }
+
+    def forget_everybody(self) -> None:
+        """Every sign-in it gave is withdrawn: nothing stored renews any more."""
+        self.access.clear()
+        self.refresh.clear()
+
+
+async def _body(receive: Any) -> bytes:
+    body = b""
+    while True:
+        message = await receive()
+        body += message.get("body", b"")
+        if not message.get("more_body"):
+            return body
+
+
+async def _answer(send: Any, status: int, payload: Any, *headers: tuple[bytes, bytes]) -> None:
+    data = json.dumps(payload).encode()
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(data)).encode()),
+                *headers,
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": data})
+
+
+class Gate:
+    """The MCP app behind a door: ``open``, one fixed ``token``, or a ``sign-in``."""
+
+    def __init__(self, app: Any, how: str, authority: Authority) -> None:
+        self.app, self.how, self.authority = app, how, authority
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http" or self.how == "open":
+            await self.app(scope, receive, send)
+            return
+        path, authority = scope["path"], self.authority
+        headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+        if self.how == "token":
+            if headers.get("authorization") == f"Bearer {TOKEN}":
+                await self.app(scope, receive, send)
+            else:
+                await _answer(send, 401, {"error": "unauthorized"})
+            return
+        if path == "/.well-known/oauth-protected-resource/mcp":
+            await _answer(send, 200, authority.resource())
+        elif path == "/.well-known/oauth-authorization-server/auth":
+            await _answer(send, 200, authority.metadata())
+        elif path.startswith("/.well-known/"):
+            await _answer(send, 404, {"error": "not_found"})
+        elif path == "/auth/register":
+            await _answer(send, 201, authority.register(json.loads(await _body(receive) or b"{}")))
+        elif path == "/auth/authorize":
+            query = {k: v[0] for k, v in parse_qs(scope["query_string"].decode()).items()}
+            back = authority.authorize(query)
+            await _answer(send, 302, {}, (b"location", back.encode()))
+        elif path == "/auth/token":
+            form = {k: v[0] for k, v in parse_qs((await _body(receive)).decode()).items()}
+            await _answer(send, *authority.token(form))
+        elif headers.get("authorization", "").removeprefix("Bearer ") in authority.access:
+            await self.app(scope, receive, send)
+        else:
+            where = f"{authority.origin}/.well-known/oauth-protected-resource/mcp"
+            challenge = f'Bearer resource_metadata="{where}"'.encode()
+            await _answer(send, 401, {"error": "unauthorized"}, (b"www-authenticate", challenge))
+
+
+class Served:
+    """One MCP server over HTTP on this machine, on a thread of its own."""
+
+    def __init__(self, how: str) -> None:
+        self.port = _free_port()
+        self.origin = f"http://127.0.0.1:{self.port}"
+        self.url = f"{self.origin}/mcp"
+        self.authority = Authority(self.origin)
+        config = uvicorn.Config(
+            Gate(_mcp_app(self.port), how, self.authority),
+            host="127.0.0.1",
+            port=self.port,
+            log_level="critical",
+            lifespan="on",
+            timeout_graceful_shutdown=0,
+        )
+        self._server = uvicorn.Server(config)
+        self._thread = threading.Thread(target=self._server.run, daemon=True)
+        self._thread.start()
+        deadline = time.monotonic() + 10
+        while not self._server.started:
+            assert time.monotonic() < deadline, "the MCP server did not start"
+            time.sleep(0.02)
+
+    def stop(self) -> None:
+        self._server.should_exit = True
+        self._server.force_exit = True
+        self._thread.join(timeout=10)
+
+
+def _served(how: str) -> Iterator[Served]:
+    server = Served(how)
+    try:
+        yield server
+    finally:
+        server.stop()
+
+
+@pytest.fixture(scope="module")
+def open_server() -> Iterator[Served]:
+    yield from _served("open")
+
+
+@pytest.fixture(scope="module")
+def keyed_server() -> Iterator[Served]:
+    yield from _served("token")
+
+
+@pytest.fixture
+def gated_server() -> Iterator[Served]:
+    yield from _served("sign-in")
+
+
+# ------------------------------------------------------- the person's side --
+
+
+class AskingHost(RecordingHost):
+    """A host that answers questions in order and can hide what is typed."""
+
+    can_secret = True
+
+    def __init__(self, *answers: str | None) -> None:
+        super().__init__()
+        self.script = list(answers)
+
+    async def ask(self, tool_call_id: str, questions: list[Question]) -> list[str] | None:
+        self.questions.append(questions)
+        answer = self.script.pop(0)
+        return None if answer is None else [answer]
+
+    def asked(self) -> list[Question]:
+        return [questions[0] for questions in self.questions]
+
+    def said(self) -> str:
+        return json.dumps(self.notices)
+
+
+class Unattended(RecordingHost):
+    """A host with nobody at it: a script, or ``locus -p``."""
+
+    can_ask = False
+
+
+class Browser:
+    """Stands in for the browser: follows the address it is given, as a person approving would."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.opened: list[str] = []
+        monkeypatch.setattr(webbrowser, "open", self.open)
+
+    def open(self, url: str) -> bool:
+        self.opened.append(url)
+
+        class Stay(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+                return None
+
+        try:
+            urllib.request.build_opener(Stay).open(url, timeout=10)
+        except urllib.error.HTTPError as sent_back:
+            # Back to this machine, where the session waits for the answer.
+            with urllib.request.urlopen(sent_back.headers["Location"], timeout=10) as landed:
+                landed.read()
+        return True
+
+
+@pytest.fixture
+def browser(monkeypatch: pytest.MonkeyPatch) -> Browser:
+    return Browser(monkeypatch)
+
+
+@pytest.fixture
+def program(tmp_path: Path) -> str:
+    """The command line of an MCP server that is a program, as a person would type it."""
+    script = tmp_path / "notes_server.py"
+    script.write_text(PROGRAM, encoding="utf-8")
+    words = [sys.executable, str(script)]
+    return " ".join(f'"{word}"' for word in words) if os.name == "nt" else shlex.join(words)
+
+
+def user_servers(home: Path) -> dict[str, Any]:
+    return json.loads((home / "settings.json").read_text(encoding="utf-8")).get("mcpServers", {})
+
+
+async def started(project: Path, host: RecordingHost) -> Session:
+    return await Session.create(cwd=project, host=host, model="demo:coder")
+
+
+def lines(host: RecordingHost) -> list[str]:
+    """The last list of servers the host was shown, a line each."""
+    return next(d for _, title, d in reversed(host.notices) if title == "MCP servers").split("\n")
+
+
+EVERY = "For you, in every project"
+
+
+# ------------------------------------------------------------------ adding --
+
+
+async def test_mcp_adds_a_program_tries_it_and_its_tools_join_the_session(
+    project: Path, home: Path, program: str
+) -> None:
+    host = AskingHost("notes", "A program on this machine", program, "None", EVERY)
+    session = await started(project, host)
+    try:
+        assert "mcp" in {c.name for c in session.command_infos()}
+        await session.prompt(say("/mcp add"))
+        tools = session.status()["tools"]
+        await session.prompt(say("/mcp list"))
+    finally:
+        await session.close()
+
+    assert [q.header for q in host.asked()] == [
+        "Name",
+        "Server",
+        "Command",
+        "Environment",
+        "Kept in",
+    ]
+    assert "mcp__notes__shout" in tools, "the server's tools are the session's at once"
+    assert user_servers(home)["notes"]["args"][-1].endswith("notes_server.py")
+    added = next(n for n in host.notices if n[1].startswith("Added notes"))
+    assert added[1] == "Added notes: 1 tool" and "settings.json" in added[2]
+    assert lines(host)[0].startswith("notes: connected, 1 tool · ")
+    assert lines(host)[0].endswith("your settings")
+
+
+async def test_what_a_program_needs_is_asked_for_hidden_and_kept_out_of_a_shared_file(
+    project: Path, home: Path, program: str
+) -> None:
+    trust(project)
+    host = AskingHost(
+        "notes", "A program on this machine", program, "NOTES_DIR NOTES_KEY", "./notes", TOKEN,
+        "For you, in this project",
+    )  # fmt: skip
+    session = await started(project, host)
+    try:
+        await session.prompt(say("/mcp add"))
+    finally:
+        await session.close()
+
+    asked = host.asked()
+    assert [q.secret for q in asked] == [False, False, False, False, True, True, False]
+    assert [q.header for q in asked[4:6]] == ["NOTES_DIR", "NOTES_KEY"]
+    offered = [option["label"] for option in asked[-1].options]
+    assert offered == [EVERY, "For you, in this project"], "no token in a file the team shares"
+    kept = json.loads((project / ".locus" / "settings.local.json").read_text(encoding="utf-8"))
+    assert kept["mcpServers"]["notes"]["env"] == {"NOTES_DIR": "./notes", "NOTES_KEY": TOKEN}
+    assert TOKEN not in host.said() and not (home / "settings.json").exists()
+
+
+async def test_an_address_that_answers_is_added_without_another_question(
+    project: Path, home: Path, open_server: Served
+) -> None:
+    host = AskingHost("open", "An address", open_server.url, EVERY)
+    session = await started(project, host)
+    try:
+        await session.prompt(say("/mcp add"))
+        tools = session.status()["tools"]
+    finally:
+        await session.close()
+
+    assert [q.header for q in host.asked()] == ["Name", "Server", "URL", "Kept in"]
+    assert user_servers(home) == {"open": {"url": open_server.url}}
+    assert "mcp__open__whisper" in tools
+    assert len(host.asked()[-1].options) == 3, "nothing secret in it: the team's file is offered"
+
+
+async def test_a_name_and_an_address_on_the_line_are_not_asked_for_again(
+    project: Path, home: Path, open_server: Served
+) -> None:
+    host = AskingHost(EVERY)
+    session = await started(project, host)
+    try:
+        await session.prompt(say(f"/mcp add open {open_server.url}"))
+    finally:
+        await session.close()
+
+    assert [q.header for q in host.asked()] == ["Kept in"]
+    assert user_servers(home) == {"open": {"url": open_server.url}}
+
+
+async def test_an_address_that_wants_a_token_is_sent_the_one_that_is_pasted(
+    project: Path, home: Path, keyed_server: Served
+) -> None:
+    host = AskingHost("keyed", "An address", keyed_server.url, "With a token", TOKEN, EVERY)
+    session = await started(project, host)
+    try:
+        await session.prompt(say("/mcp add"))
+        tools = session.status()["tools"]
+    finally:
+        await session.close()
+
+    asked = host.asked()
+    assert [q.header for q in asked] == ["Name", "Server", "URL", "Sign-in", "Token", "Kept in"]
+    assert asked[4].secret and not asked[3].secret
+    assert user_servers(home)["keyed"]["headers"] == {"Authorization": f"Bearer {TOKEN}"}
+    assert "mcp__keyed__whisper" in tools
+    assert TOKEN not in host.said() and TOKEN not in json.dumps([q.as_dict() for q in asked])
+
+
+async def test_adding_can_be_left_at_any_question_and_nothing_is_stored(
+    project: Path, home: Path, keyed_server: Served
+) -> None:
+    host = AskingHost(
+        None,
+        "notes", None,
+        "keyed", "An address", keyed_server.url, None,
+        "keyed", "An address", keyed_server.url, "With a token", "a-wrong-token-000000", "Cancel",
+    )  # fmt: skip
+    session = await started(project, host)
+    try:
+        for _ in range(4):
+            await session.prompt(say("/mcp add"))
+    finally:
+        await session.close()
+
+    assert [title for _, title, _ in host.notices] == ["Nothing was changed"] * 4
+    assert not (home / "settings.json").exists()
+    assert "could not be connected" in host.asked()[-1].question
+
+
+async def test_a_name_that_is_taken_is_replaced_only_on_request(
+    project: Path, home: Path, program: str, open_server: Served
+) -> None:
+    mcpservers.add(project, mcpservers.USER, "notes", {"url": open_server.url})
+    host = AskingHost(
+        "not a name", "notes", "Cancel",
+        "notes", "Replace it", "A program on this machine", program, "None", EVERY,
+    )  # fmt: skip
+    session = await started(project, host)
+    try:
+        await session.prompt(say("/mcp add"))
+        kept = user_servers(home)
+        await session.prompt(say("/mcp add"))
+    finally:
+        await session.close()
+
+    assert host.notices[0][:2] == ("warning", mcpservers.valid_name("not a name"))
+    assert kept == {"notes": {"url": open_server.url}}
+    assert "command" in user_servers(home)["notes"] and "url" not in user_servers(home)["notes"]
+
+
+# ------------------------------------------------ a sign-in in the browser --
+
+
+async def test_an_address_that_asks_for_a_sign_in_is_signed_in_to_in_the_browser(
+    project: Path, home: Path, gated_server: Served, browser: Browser
+) -> None:
+    host = AskingHost("gated", "An address", gated_server.url, "In the browser", EVERY)
+    session = await started(project, host)
+    try:
+        await session.prompt(say("/mcp add"))
+        tools = session.status()["tools"]
+    finally:
+        await session.close()
+
+    assert [q.header for q in host.asked()] == ["Name", "Server", "URL", "Sign-in", "Kept in"]
+    assert user_servers(home) == {"gated": {"url": gated_server.url, "oauth": True}}
+    assert "mcp__gated__whisper" in tools
+    # The person was told where to sign in, and the browser went there once.
+    told = next(n for n in host.notices if n[1] == "Sign in to gated in the browser")
+    assert len(browser.opened) == 1 and browser.opened[0] in told[2]
+    assert browser.opened[0].startswith(f"{gated_server.origin}/auth/authorize?")
+    (client,) = gated_server.authority.clients.values()
+    assert client["client_name"] == "Locus Code"
+    assert client["redirect_uris"][0].startswith("http://127.0.0.1:")
+    # What came back is kept for its owner only, and is in no message.
+    (kept,) = (home / "mcp-tokens").glob("gated-*.json")
+    held = json.loads(kept.read_text(encoding="utf-8"))["tokens"]
+    assert held["access_token"] in gated_server.authority.access
+    if os.name == "posix":
+        assert stat.S_IMODE(kept.stat().st_mode) == 0o600
+    assert held["access_token"] not in host.said() and held["refresh_token"] not in host.said()
+
+
+async def test_a_session_uses_the_stored_sign_in_and_never_opens_a_browser_by_itself(
+    project: Path, home: Path, gated_server: Served, browser: Browser
+) -> None:
+    first = AskingHost("gated", "An address", gated_server.url, "In the browser", EVERY)
+    session = await started(project, first)
+    try:
+        await session.prompt(say("/mcp add"))
+    finally:
+        await session.close()
+    assert len(browser.opened) == 1
+
+    # The next session connects with what was stored.
+    host = AskingHost()
+    session = await started(project, host)
+    try:
+        again = session.status()
+    finally:
+        await session.close()
+    assert "mcp__gated__whisper" in again["tools"] and not again["problems"]
+    assert len(browser.opened) == 1 and gated_server.authority.visits == 1
+
+    # The server withdraws the sign-in: the session says so, and waits to be asked.
+    gated_server.authority.forget_everybody()
+    session = await started(project, host)
+    try:
+        waiting = session.status()
+        await session.prompt(say("/mcp list"))
+        listed = lines(host)
+        await session.prompt(say("/mcp login gated"))
+        back = session.status()
+    finally:
+        await session.close()
+    assert waiting["problems"] == [mcpservers.needs_sign_in("gated")]
+    assert "mcp__gated__whisper" not in waiting["tools"]
+    assert listed[0].startswith("gated: needs a sign-in in the browser: /mcp login gated · ")
+    assert len(browser.opened) == 2, "only /mcp login opened it again"
+    assert "mcp__gated__whisper" in back["tools"] and not back["problems"]
+    assert host.notices[-1][1] == "Signed in to gated: 1 tool"
+
+
+async def test_signing_out_forgets_the_sign_in_and_login_adds_it_to_an_entry_without_one(
+    project: Path, home: Path, gated_server: Served, browser: Browser
+) -> None:
+    # Written by hand, without the line that says how it is signed in to.
+    mcpservers.add(project, mcpservers.USER, "gated", {"url": gated_server.url})
+    host = AskingHost()
+    session = await started(project, host)
+    try:
+        before = session.status()
+        await session.prompt(say("/mcp login gated"))
+        tools = session.status()["tools"]
+        await session.prompt(say("/mcp logout gated"))
+        after = session.status()
+        await session.prompt(say("/mcp logout gated"))
+    finally:
+        await session.close()
+
+    assert any("could not connect" in problem for problem in before["problems"])
+    assert "mcp__gated__whisper" in tools
+    assert user_servers(home)["gated"] == {"url": gated_server.url, "oauth": True}
+    assert not list((home / "mcp-tokens").glob("*.json"))
+    assert after["problems"] == [mcpservers.needs_sign_in("gated")]
+    assert "mcp__gated__whisper" not in after["tools"]
+    assert host.notices[-1][1] == "Nothing to sign out of"
+
+
+async def test_a_sign_in_that_is_not_finished_stores_nothing(
+    project: Path, home: Path, gated_server: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(webbrowser, "open", lambda url: False)  # nobody approves
+    monkeypatch.setattr(mcpservers, "SIGN_IN_SECONDS", 0.5)
+    host = AskingHost("gated", "An address", gated_server.url, "In the browser", "Cancel")
+    session = await started(project, host)
+    try:
+        await session.prompt(say("/mcp add"))
+    finally:
+        await session.close()
+
+    assert host.notices[-1][1] == "Nothing was changed"
+    assert not (home / "settings.json").exists()
+    assert not list((home / "mcp-tokens").glob("*.json"))
+
+
+async def test_with_nobody_there_a_server_is_added_from_one_line_and_no_browser_opens(
+    project: Path, home: Path, program: str, gated_server: Served, browser: Browser
+) -> None:
+    host = Unattended()
+    session = await started(project, host)
+    try:
+        await session.prompt(say("/mcp add"))
+        await session.prompt(say(f"/mcp add notes {program}"))
+        await session.prompt(say(f"/mcp add gated {gated_server.url}"))
+        status = session.status()
+        await session.prompt(say("/mcp login gated"))
+        await session.prompt(say("/mcp"))
+    finally:
+        await session.close()
+
+    assert host.notices[0][1] == "Say what to add"
+    assert set(user_servers(home)) == {"notes", "gated"}
+    assert user_servers(home)["gated"] == {"url": gated_server.url, "oauth": True}
+    assert "mcp__notes__shout" in status["tools"]
+    assert status["problems"] == [mcpservers.needs_sign_in("gated")]
+    assert host.notices[-2][1] == "Sign in from the interface"
+    assert [line.partition(":")[0] for line in lines(host)] == ["gated", "notes"]
+    assert not browser.opened and not host.questions and not gated_server.authority.clients
+
+
+# ------------------------------------------------ listing, and taking out --
+
+
+async def test_mcp_alone_offers_the_servers_and_what_can_be_done_with_one(
+    project: Path, home: Path, program: str
+) -> None:
+    mcpservers.add(project, mcpservers.USER, "notes", mcpservers.program_spec(shlex.split(program)))
+    host = AskingHost("notes", "Show its tools", "notes", "Remove", None)
+    session = await started(project, host)
+    try:
+        await session.prompt(say("/mcp"))
+        await session.prompt(say("/mcp"))
+        tools = session.status()["tools"]
+        await session.prompt(say("/mcp"))
+    finally:
+        await session.close()
+
+    first, actions = host.asked()[0], host.asked()[1]
+    assert [o["label"] for o in first.options] == ["notes", "Add a server"]
+    assert first.options[0]["description"].startswith("connected, 1 tool · ")
+    assert [o["label"] for o in actions.options] == ["Show its tools", "Reconnect", "Remove"]
+    assert ("info", "notes: 1 tool", "mcp__notes__shout") in host.notices
+    assert host.notices[-1][1] == "Removed notes" and "mcp__notes__shout" not in tools
+    assert user_servers(home) == {}
+    assert host.asked()[-1].question == "No MCP server is set yet."
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the program's command line is written for a shell")
+async def test_a_project_s_server_is_held_back_until_the_folder_is_trusted(
+    project: Path, program: str
+) -> None:
+    mcpservers.add(
+        project, mcpservers.PROJECT, "notes", mcpservers.program_spec(shlex.split(program))
+    )
+    host = AskingHost()
+    session = await started(project, host)
+    try:
+        await session.prompt(say("/mcp list"))
+        held = lines(host)
+        await session.prompt(say("/trust"))
+        await session.prompt(say("/mcp list"))
+        await session.prompt(say("/mcp tools notes"))
+        await session.prompt(say("/mcp nonsense"))
+    finally:
+        await session.close()
+
+    assert held == [
+        "notes: held back until this folder is trusted: /trust · "
+        f"{program} · the project's settings"
+    ]
+    assert lines(host)[0].startswith("notes: connected, 1 tool · ")
+    assert host.notices[-2] == ("info", "notes: 1 tool", "mcp__notes__shout")
+    assert host.notices[-1][:2] == ("info", "/mcp") and "/mcp add" in host.notices[-1][2]
+
+
+# --------------------------------------------------------- what is on disk --
+
+
+def test_the_entry_in_force_is_the_one_of_the_last_file_that_is_not_held_back(
+    project: Path, home: Path
+) -> None:
+    mcpservers.add(project, mcpservers.USER, "one", {"url": "https://user.example/mcp"})
+    mcpservers.add(project, mcpservers.PROJECT, "one", {"url": "https://project.example/mcp"})
+    mcpservers.add(project, mcpservers.LOCAL, "two", {"command": "two"})
+
+    held = {s.name: s for s in mcpservers.listed(project, trusted=False)}
+    assert (held["one"].place, held["one"].held) == (mcpservers.USER, False)
+    assert (held["two"].place, held["two"].held) == (mcpservers.LOCAL, True)
+    trusted = {s.name: s for s in mcpservers.listed(project, trusted=True)}
+    assert trusted["one"].url == "https://project.example/mcp" and not trusted["two"].held
+
+    mcpservers.remove(trusted["one"])
+    left = json.loads((project / ".locus" / "settings.json").read_text(encoding="utf-8"))
+    assert "mcpServers" not in left
+    assert mcpservers.get(project, "one", trusted=True).place == mcpservers.USER  # type: ignore[union-attr]
+
+
+def test_a_settings_file_that_cannot_be_read_is_never_written_over(
+    project: Path, home: Path
+) -> None:
+    (home / "settings.json").write_text('{"model": "demo:coder", ', encoding="utf-8")
+    with pytest.raises(ValueError, match="not valid JSON"):
+        mcpservers.add(project, mcpservers.USER, "notes", {"command": "notes"})
+    assert (home / "settings.json").read_text(encoding="utf-8") == '{"model": "demo:coder", '
+
+    (home / "settings.json").write_text('{"model": "demo:coder"}', encoding="utf-8")
+    mcpservers.add(project, mcpservers.USER, "notes", {"command": "notes"})
+    kept = json.loads((home / "settings.json").read_text(encoding="utf-8"))
+    assert kept == {"model": "demo:coder", "mcpServers": {"notes": {"command": "notes"}}}
+    with pytest.raises(ValueError, match="starts with a letter"):
+        mcpservers.add(project, mcpservers.USER, "9 lives", {"command": "notes"})
+
+
+def test_an_address_is_asked_how_it_is_reached(
+    open_server: Served, keyed_server: Served, gated_server: Served
+) -> None:
+    assert mcpservers.probe(open_server.url) == (mcpservers.OPEN, "")
+    assert mcpservers.probe(keyed_server.url) == (mcpservers.SIGN_IN, "")
+    assert mcpservers.probe(gated_server.url) == (mcpservers.SIGN_IN, "")
+    wrong = mcpservers.probe(keyed_server.url, {"Authorization": "Bearer no"})
+    assert wrong[0] == mcpservers.REFUSED and "did not accept" in wrong[1]
+    right = mcpservers.probe(keyed_server.url, {"Authorization": f"Bearer {TOKEN}"})
+    assert right == (mcpservers.OPEN, "")
+    nowhere = mcpservers.probe(f"http://127.0.0.1:{_free_port()}/mcp")
+    assert nowhere[0] == mcpservers.UNREACHABLE and "could not be reached" in nowhere[1]
+    other = mcpservers.probe(f"{open_server.origin}/elsewhere")
+    assert other[0] == mcpservers.UNREACHABLE and "answered 404" in other[1]
+
+
+def test_an_address_is_written_in_full_and_without_a_token_in_it() -> None:
+    assert mcpservers.normal_url(" https://mcp.example.com/mcp ") == (
+        "https://mcp.example.com/mcp",
+        "",
+    )
+    assert "in full" in mcpservers.normal_url("mcp.example.com/mcp")[1]
+    assert "Leave the token out" in mcpservers.normal_url("https://me:tk@mcp.example.com/mcp")[1]
+    assert mcpservers.is_local("http://localhost:8000/mcp")
+    assert not mcpservers.is_local("http://mcp.example.com/mcp")
+
+
+def test_an_entry_can_name_what_the_sign_in_asks_for(home: Path) -> None:
+    plain = {"url": "https://a.example/mcp", "oauth": True}
+    scoped = {"url": "https://a.example/mcp", "oauth": {"scopes": "read write"}}
+    assert mcpservers.wants_browser(plain) and mcpservers.wants_browser(scoped)
+    assert not mcpservers.wants_browser({"url": "https://a.example/mcp"})
+    assert not mcpservers.wants_browser({"command": "notes", "oauth": True})
+    assert mcpservers.sign_in("a", plain).scopes is None
+    made = mcpservers.sign_in("a", scoped)
+    assert (made.scopes, made.client_name) == ("read write", "Locus Code")
+    assert made.store.path == mcpservers.token_file("a", "https://a.example/mcp")
+
+
+def test_a_sign_in_belongs_to_the_address_that_gave_it(home: Path) -> None:
+    here = mcpservers.token_file("gated", "https://a.example/mcp")
+    there = mcpservers.token_file("gated", "https://b.example/mcp")
+    assert here != there and here.parent == home / "mcp-tokens"
+    here.parent.mkdir()
+    here.write_text('{"tokens": {"access_token": "x"}}', encoding="utf-8")
+    assert mcpservers.signed_in("gated", {"url": "https://a.example/mcp", "oauth": True})
+    assert not mcpservers.signed_in("gated", {"url": "https://b.example/mcp", "oauth": True})
+    (here.parent / "gated-two-0123456789abcdef.json").write_text("{}", encoding="utf-8")
+    assert mcpservers.sign_out("gated") and not here.exists()
+    assert (here.parent / "gated-two-0123456789abcdef.json").exists(), "another server's"
+
+
+async def test_the_agent_s_file_tools_are_refused_on_the_stored_sign_ins(
+    project: Path, home: Path
+) -> None:
+    kept = mcpservers.token_file("gated", "https://a.example/mcp")
+    kept.parent.mkdir()
+    kept.write_text('{"tokens": {"access_token": "at-kept-apart"}}', encoding="utf-8")
+    assert mcpservers.holds_sign_in(kept) and mcpservers.holds_sign_in(kept.parent)
+    assert not mcpservers.holds_sign_in(home / "settings.json")
+    host = RecordingHost()
+    session = await Session.create(cwd=project, host=host, model="demo:coder", mode="auto")
+    try:
+        asked = json.dumps({"tool": "read", "args": {"path": str(kept)}})
+        await session.prompt(say(f"json {asked}"))
+        refused = host.by_tool("read")[-1]
+    finally:
+        await session.close()
+
+    assert refused.is_error and refused.summary == "Refused"
+    assert "at-kept-apart" not in str(host.tools) and "at-kept-apart" not in host.text

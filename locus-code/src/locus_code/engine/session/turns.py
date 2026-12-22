@@ -291,6 +291,8 @@ async def _own_command(self: Session, name: str, arguments: str, text: str) -> T
         return await self._login_turn(arguments)
     if name == "logout":
         return await self._logout_turn(arguments)
+    if name == "mcp":
+        return await self._mcp_turn(arguments)
     return None
 
 
