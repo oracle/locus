@@ -91,7 +91,7 @@ file that is not valid JSON is reported and left out.
 | Key | Value | Effect |
 |---|---|---|
 | `hooks` | an object by event | programs run at lifecycle events. See [Hooks](hooks.md) |
-| `mcpServers` | an object by server name | the MCP servers to connect. See [MCP servers](mcp.md) |
+| `mcpServers` | an object by server name | the MCP servers to connect: a `command` or a `url` each, and `"oauth": true` for one that is signed in to in the browser. `/mcp add` writes the entry, and keeps a token you type out of the file. See [MCP servers](mcp.md) |
 | `env` | an object of strings | environment variables for the commands the agent runs and for hooks |
 | `toolSearch` | `true`, `false` or `{"above": 12}` | when MCP tools are loaded on demand instead of all at once. See [Many tools](mcp.md#many-tools) |
 

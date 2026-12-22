@@ -73,6 +73,7 @@ async def test_new_session_describes_modes_model_and_status(wire: Wire, project:
         "locus",
         "login",
         "logout",
+        "mcp",
         "memory",
         "remember",
         "rename",

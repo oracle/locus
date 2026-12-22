@@ -213,6 +213,7 @@ def test_the_layout_of_a_project(place: Place) -> None:
     assert place.project / ".locus" in layout.pinned
     assert place.person / ".ssh" in layout.unreadable
     assert place.locus / "credentials.json" in layout.unreadable
+    assert place.locus / "mcp-tokens" in layout.unreadable
     assert place.locus in layout.never
     assert place.person / ".zshrc" in layout.never
 
@@ -238,6 +239,7 @@ def test_what_the_layout_says_about_a_path(place: Place) -> None:
     )
     assert layout.blocks_read(place.person / ".ssh" / "id_made_up")
     assert layout.blocks_read(place.locus / "credentials.json")
+    assert layout.blocks_read(place.locus / "mcp-tokens" / "tracker-0123456789abcdef.json")
     assert not layout.blocks_read(place.project / "README.md")
 
 
@@ -1494,6 +1496,19 @@ def test_real_a_made_up_credential_is_not_read(place: Place) -> None:
     # The rest of the home folder is read.
     (place.person / "notes.txt").write_text("plain notes\n", encoding="utf-8")
     assert inside(place, f"cat {place.person}/notes.txt") == (0, "plain notes\n")
+
+
+@real
+def test_real_a_stored_sign_in_to_an_mcp_server_is_not_read(place: Place) -> None:
+    tokens = place.locus / "mcp-tokens"
+    tokens.mkdir(parents=True, exist_ok=True)
+    kept = tokens / "tracker-0123456789abcdef.json"
+    kept.write_text('{"tokens": "a made-up sign-in"}\n', encoding="utf-8")
+    for command in (f"cat {kept}", f"cp {kept} copy.json", f"cat {tokens}/*.json"):
+        code, output = inside(place, command)
+        assert code != 0, command
+        assert "a made-up sign-in" not in output
+    assert not (place.project / "copy.json").exists()
     # A folder the settings close, and a file they open again.
     (place.person / ".ssh" / "known_hosts").write_text("a made-up host\n", encoding="utf-8")
     raw = {"enabled": True, "denyRead": ["~/notes.txt"], "allowRead": ["~/.ssh/known_hosts"]}

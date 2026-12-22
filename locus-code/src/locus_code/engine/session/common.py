@@ -57,6 +57,7 @@ _PERSON_ONLY = frozenset(
         "login",
         "logout",
         "loop",
+        "mcp",
         "memory",
         "rename",
         "rewind",

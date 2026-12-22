@@ -15,7 +15,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from locus_code.engine import netproxy, shellguard
+from locus_code.engine import mcpservers, netproxy, shellguard
 from locus_code.engine.sandbox.base import (
     DENY_READ,
     GIT_PROTECTED,
@@ -253,6 +253,8 @@ class Policy:
 
         unreadable = [self.user_home / name for name in DENY_READ]
         unreadable.append(self.home / "credentials.json")
+        # The sign-ins to MCP servers: for the engine, not for a command.
+        unreadable.append(self.home / mcpservers.TOKENS)
         unreadable += [self._path(text, root) for text in self.deny_read]
         unreadable = [_real(path) for path in unreadable]
         readable = [self._path(text, root) for text in self.allow_read]
