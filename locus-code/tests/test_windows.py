@@ -605,6 +605,23 @@ def with_real_bash(
     return api, seen
 
 
+def emptied(group: int, within: float = 5.0) -> bool:
+    """Whether the process group ``group`` is empty within ``within`` seconds.
+
+    Not asked once, at once: a member that was killed counts until its parent
+    has collected it, and what a killed shell had started is collected by the
+    machine's first process, a moment later.
+    """
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        try:
+            KILLPG(group, 0)
+        except OSError:
+            return True
+        time.sleep(0.01)
+    return False
+
+
 def waited_on(workspace: Workspace, command: str) -> tuple[threading.Thread, list[Any]]:
     """Run ``command`` as the agent's tool does, and return once it is running."""
     results: list[Any] = []
@@ -666,8 +683,7 @@ def test_esc_stops_a_command_and_what_it_started_where_there_are_no_signals(
     assert child.poll() is not None
     assert not mark.exists()
     assert b"finished" not in results[0].output
-    with pytest.raises(OSError):
-        KILLPG(child.pid, 0)
+    assert emptied(child.pid), "nothing of the group is left"
 
 
 @needs_bash
