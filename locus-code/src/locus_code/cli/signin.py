@@ -219,6 +219,7 @@ def _login_parser() -> argparse.ArgumentParser:
             "           locus login anthropic  an API key\n"
             "           locus login openrouter\n"
             "           locus login oci        the Oracle Cloud sign-in\n"
+            "           locus login dedicated  an endpoint of a Dedicated AI Cluster\n"
             "           locus login --url https://gateway.example.com/v1 --name gateway\n"
             "           locus login --status   what is signed in"
         ),
@@ -228,7 +229,7 @@ def _login_parser() -> argparse.ArgumentParser:
         "provider",
         nargs="?",
         default="",
-        help="anthropic, openai, openrouter, oci, custom, or another provider by name",
+        help="anthropic, openai, openrouter, oci, oci-dedicated, custom, or another by name",
     )
     parser.add_argument("--url", default="", help="the address of an endpoint of your own")
     parser.add_argument(

@@ -89,6 +89,8 @@ other use of the network.
   wider web.
 - `"webSearch": {"model": "oci:openai.gpt-4.1"}` names the model that
   searches; `"webSearch": false` turns the tool off.
+- A session on a [Dedicated AI Cluster](models.md#dedicated-ai-clusters)
+  searches only with a model named this way.
 
 ## Browser
 

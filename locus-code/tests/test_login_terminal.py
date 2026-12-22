@@ -92,9 +92,9 @@ def test_login_asks_in_dialogs_and_leaves_the_answers_on_the_terminal(
 
     said = capsys.readouterr()
     menu, key = asked.asks
-    assert (menu.title, menu.secret, len(menu.choices)) == ("Sign in", False, 5)
+    assert (menu.title, menu.secret, len(menu.choices)) == ("Sign in", False, 6)
     assert menu.question.startswith("Which provider do you want to connect?")
-    assert (menu.choices[1].label, menu.choices[1].value) == ("Anthropic", "anthropic")
+    assert (menu.choices[2].label, menu.choices[2].value) == ("Anthropic", "anthropic")
     assert (key.title, key.secret, key.choices) == ("API key", True, ())
     # What was chosen is named as the menu named it; the key is counted, never written.
     assert said.out.splitlines()[:5] == [
@@ -468,7 +468,7 @@ def test_a_terminal_that_is_closed_ends_the_sign_in(home: Path) -> None:
 def test_a_terminal_that_cannot_draw_gets_the_numbered_lines(home: Path) -> None:
     term = Terminal(["login", "--all"], home, columns=38)
     try:
-        term.expect("  2. Anthropic")
+        term.expect("  3. Anthropic")
         term.expect("A number, or type another. Leave empty to cancel.")
         term.send("\n")
         code = term.wait()

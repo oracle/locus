@@ -13,10 +13,12 @@ from locus_code.engine.connections import (
     API_ANTHROPIC,
     API_OPENAI,
     CUSTOM,
+    HOW_DEDICATED,
     HOW_OCI,
     Connection,
 )
 from locus_code.engine.login.base import CANCELLED, KEY_TRIES, Option, Outcome, Prompter
+from locus_code.engine.login.dedicated import _login_dedicated
 from locus_code.engine.login.key import _login_key
 from locus_code.engine.login.oci import _login_oci
 
@@ -25,7 +27,7 @@ def menu(stored: dict[str, Connection] | None = None, *, every: bool = False) ->
     """The providers offered: the usual ones, or with ``every`` all of them."""
     held = connections.load() if stored is None else stored
     catalog = connections.providers()
-    shown = catalog if every else catalog[:5]
+    shown = catalog if every else catalog[: connections.USUAL]
     return [
         Option(
             spec.label,
@@ -80,6 +82,8 @@ async def login(
     try:
         if spec.how == HOW_OCI:
             return await _login_oci(prompter, model=model)
+        if spec.how == HOW_DEDICATED:
+            return await _login_dedicated(prompter, model=model)
         return await _login_key(
             prompter, spec, name=name, url=url, api=api, model=model, key=key, verify=verify
         )

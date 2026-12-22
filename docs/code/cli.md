@@ -66,16 +66,17 @@ one of the SDK's subcommands is the SDK's, and everything else is Locus Code.
 locus login                 # choose a provider from a menu
 locus login anthropic       # an API key for one provider
 locus login oci             # the Oracle Cloud sign-in
+locus login dedicated       # an endpoint of a Dedicated AI Cluster
 locus login --status        # what is signed in, and how
 ```
 
 | Option | What it does |
 |---|---|
-| `provider` | `anthropic`, `openai`, `openrouter`, `oci`, `custom`, or another provider by name |
+| `provider` | `anthropic`, `openai`, `openrouter`, `oci`, `oci-dedicated` (or `dedicated`), `custom`, or another provider by name |
 | `--url <address>` | the address of an endpoint of your own: a gateway, a proxy, a local server |
 | `--api <openai\|anthropic>` | the API that endpoint speaks; asked for when left out |
 | `--name <name>` | what to call the connection; its models are written `name:model` |
-| `--model <model>` | the model sessions on it start with |
+| `--model <model>` | the model sessions on it start with; for a Dedicated AI Cluster, the endpoint's name or OCID |
 | `--key-stdin` | read the API key from standard input, for a script |
 | `--no-check` | store the key without trying it first |
 | `--status` | show what is signed in, and stop |

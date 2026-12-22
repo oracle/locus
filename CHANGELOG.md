@@ -36,6 +36,17 @@ policy.
   apply it to the request, and the skills are in the `/` menu under their
   own names. A skill written by hand is offered from the next message on,
   and a folder that does not load is reported when the session starts.
+- **Locus Code signs in to a Dedicated AI Cluster.** `locus login dedicated`,
+  the second row of the sign-in menu and `/login dedicated` connect the
+  endpoints of a Dedicated AI Cluster of OCI Generative AI with the Oracle
+  Cloud profile the shared models use. The endpoints the profile can see are
+  listed with the model each serves, so an OCID is pasted only for one that
+  is not listed: its region is read from the OCID and its compartment from
+  the endpoint. A model is written `oci-dedicated:<endpoint>`. On an endpoint
+  no effort level and no picture is sent, no cost is shown, and the check on
+  automatic mode and the check of the answer are asked of the session's own
+  model. The OCI Generative AI row of the menu no longer names model
+  families.
 - **Reference pages for Locus Code.** The Locus Code tab gains a page for
   each thing a person extends or looks up: skills, subagents, hooks, MCP
   servers, instructions and memory, common tasks, the `locus` command line,
