@@ -11,10 +11,12 @@ installed where the run happens (``pip install pywinpty``), not shipped.
 
 Two things differ from a pty, and both are what a person's terminal sees too:
 
-* the bytes read here are the console's drawing of the screen, not the bytes
-  the program wrote (the console keeps the screen and repaints it);
+* the bytes read here went through the console: a recent one passes on what
+  the program wrote, an older one keeps the screen and writes its own
+  drawing of it;
 * a key written here is turned into a key event by the console, and Node
-  turns the event back into the bytes the client reads.
+  turns the event back into the bytes the client reads. The Esc key is the
+  one that cannot be written as its byte: see ``_ESC_KEY``.
 
 ``LOCUS_E2E_CONSOLE=winpty`` runs the program in a console of the older kind
 (a hidden console window, read by the winpty agent) in place of ConPTY.
@@ -39,6 +41,13 @@ _QUERY_LIMITED = 0x1000
 _SNAPSHOT_PROCESSES = 0x00000002
 #: Programs the console starts for itself; they are not what the client started.
 _OF_THE_CONSOLE = ("conhost.exe", "openconsole.exe", "winpty-agent.exe")
+#: The console asks its terminal to send keys as records, and takes the request back.
+_KEY_RECORDS_ON = "\x1b[?9001h"
+_KEY_RECORDS_OFF = "\x1b[?9001l"
+#: The Esc key as a terminal then sends it: one record for the key going down
+#: and one for it coming up. A bare ESC byte is held back by the console until
+#: the next input shows whether it began a sequence.
+_ESC_KEY = "\x1b[27;1;27;1;0;1_\x1b[27;1;27;0;0;1_"
 
 
 class _Entry(ctypes.Structure):
@@ -129,6 +138,7 @@ class _Process:
 
     def __init__(self, pty: Any) -> None:
         self._pty = pty
+        self._handle: Any = None
         self.pid = int(pty.pid)
         self.returncode: int | None = None
 
@@ -136,16 +146,22 @@ class _Process:
         if self.returncode is not None:
             return self.returncode
         if self._pty is None:
-            # The console was closed under it: only whether it still runs can be told.
-            if not alive(self.pid):
-                self.returncode = -1
+            self.returncode = self._ended()
         elif not self._pty.isalive():
             code = self._pty.get_exitstatus()
             self.returncode = 0 if code is None else int(code)
         return self.returncode
 
+    def _ended(self) -> int | None:
+        """The exit status read from the process itself, once the console is let go of."""
+        code = wintypes.DWORD()
+        if not self._handle or not _kernel().GetExitCodeProcess(self._handle, ctypes.byref(code)):
+            return None if alive(self.pid) else -1
+        return None if code.value == _STILL_ACTIVE else int(code.value)
+
     def detach(self) -> None:
-        """Let go of the console, so that it can be closed."""
+        """Let go of the console, so that it can be closed; how the process ends is still read."""
+        self._handle = _kernel().OpenProcess(_QUERY_LIMITED, False, self.pid)
         self._pty = None
 
     def wait(self, timeout: float = 5.0) -> int | None:
@@ -185,6 +201,8 @@ class Terminal:
         self.closed = False
         #: What the console asked this side, as a terminal is asked: counted, for the report.
         self.asked: list[str] = []
+        #: Whether the console asked for keys as records (win32-input-mode).
+        self.key_records = False
 
     # Reading ---------------------------------------------------------------------
 
@@ -207,6 +225,8 @@ class Terminal:
         if "\x1b[c" in text or "\x1b[0c" in text:
             self.asked.append("device attributes")
             self.send("\x1b[?61c")
+        if _KEY_RECORDS_ON in text or _KEY_RECORDS_OFF in text:
+            self.key_records = text.rfind(_KEY_RECORDS_ON) > text.rfind(_KEY_RECORDS_OFF)
 
     def pump(self, seconds: float) -> None:
         """Reads output for up to ``seconds``."""
@@ -257,6 +277,8 @@ class Terminal:
     # Writing ---------------------------------------------------------------------
 
     def send(self, data: str) -> None:
+        if data == "\x1b" and self.key_records:
+            data = _ESC_KEY
         if self.pty is not None:
             with contextlib.suppress(Exception):
                 self.pty.write(data)
@@ -295,7 +317,7 @@ class Terminal:
         if self.closed:
             return
         self.closed = True
-        if self.pty is not None and self.process.poll() is None:
+        if self.process.poll() is None:
             taskkill = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32")
             subprocess.run(
                 [os.path.join(taskkill, "taskkill.exe"), "/T", "/F", "/PID", str(self.process.pid)],
