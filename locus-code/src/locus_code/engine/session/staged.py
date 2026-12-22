@@ -65,6 +65,18 @@ def _workflows(self: Session) -> tuple[dict[str, workflows_mod.Workflow], int]:
     return workflows_mod.saved(self.cwd, trusted=self.settings.trusted)
 
 
+def _note_held_workflows(self: Session) -> None:
+    """Count this folder's held-back workflows among what ``/trust`` puts in force.
+
+    Without the note, a folder whose settings hold nothing back is told there
+    is nothing to trust, and the workflows it has never run.
+    """
+    _, held = self._workflows()
+    note = f".locus/workflows: {held} saved workflow(s)"
+    if held and note not in self.settings.withheld:
+        self.settings.withheld.append(note)
+
+
 def _workflow_tool(self: Session, reach: list[Any]) -> Tool:
     """``run_workflow``: a saved program, run the way ``run_code`` runs one."""
     confined = self.sandbox is not None
