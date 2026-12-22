@@ -44,6 +44,7 @@ nav:
   - Overview: overview.md
   - Quickstart: quickstart.md
   - Install: install.md
+  - Connect a model: connect.md
   - Signing in, models and cost: models.md
   - Common tasks: workflows.md
 - Guides:

@@ -32,6 +32,12 @@ policy.
   the page's address and stops on a path that names no page
   (`hooks/sister_site.py`). `LOCUS_SDK_SITE` and `LOCUS_CODE_SITE` move the
   two addresses for a preview.
+- **A page takes each way to connect a model step by step.** "Connect a
+  model" on the Locus Code site goes through Oracle Cloud (OCI Generative
+  AI), Anthropic, OpenAI, the other hosted providers, a model server on the
+  machine and a gateway: what you need, each question of the sign-in, the
+  environment variables that do the same in a pipeline, how to check, switch
+  and sign out, and what each refusal means.
 - **The Locus Code pages cover what the program does.** New on the pages:
   the commands that never run, the grammar of permission rules, the fields
   of the audit log, where the file tools reach, the OCI sign-in step by

@@ -281,6 +281,149 @@ def test_every_provider_a_sign_in_takes_is_on_the_models_page(name: str) -> None
     )
 
 
+# --------------------------------------------------- connecting a model --
+
+
+def _own_providers() -> dict[str, dict[str, str]]:
+    """The providers the engine describes itself: name to the words it gives each."""
+    found: dict[str, dict[str, str]] = {}
+    for node in ast.walk(_tree(ENGINE / "engine" / "connections.py")):
+        if not (isinstance(node, ast.Call) and _called(node) == "Provider"):
+            continue
+        words = {
+            word.arg: str(word.value.value)
+            for word in node.keywords
+            if word.arg and isinstance(word.value, ast.Constant)
+        }
+        if "id" in words:
+            found[words["id"]] = words
+    return found
+
+
+def _on_this_machine(address: str | None) -> bool:
+    return bool(address) and "//localhost" in str(address)
+
+
+def _connected_by_name() -> list[str]:
+    """Every provider with a name of its own: the engine's and the SDK's, without the usual words."""
+    reserved = set(_strings(_assigned(ENGINE / "engine" / "connections.py", "RESERVED")))
+    sdk = [entry.prefix for entry in COMPATIBLE_PROVIDERS if entry.prefix not in reserved]
+    return sorted({*_own_providers(), *sdk})
+
+
+def _hosted_keys() -> list[tuple[str, str]]:
+    """``(name, variable)`` of each hosted provider a key connects."""
+    sdk = [
+        (entry.prefix, entry.env_key)
+        for entry in COMPATIBLE_PROVIDERS
+        if entry.requires_key and entry.base_url and not _on_this_machine(entry.base_url)
+    ]
+    own = [
+        (name, words["key_env"]) for name, words in _own_providers().items() if "key_env" in words
+    ]
+    return sorted({*sdk, *own})
+
+
+def _local_servers() -> list[tuple[str, str]]:
+    """``(name, address)`` of each model server expected on this machine without a key."""
+    return sorted(
+        (entry.prefix, str(entry.base_url).rstrip("/"))
+        for entry in COMPATIBLE_PROVIDERS
+        if not entry.requires_key and _on_this_machine(entry.base_url)
+    )
+
+
+def _start_models() -> list[str]:
+    """``provider:model`` a sign-in with a key starts on, where the engine names one."""
+    return sorted(
+        f"{name}:{words['default_model']}"
+        for name, words in _own_providers().items()
+        if words.get("default_model") and words.get("key_env")
+    )
+
+
+#: What the connect page quotes from the sign-in, each inside one string of the source.
+_SIGN_IN_WORDS = (
+    "Nothing is sent anywhere until you choose.",
+    "Connected OCI Generative AI with the profile",
+    "OCI did not accept the sign-in: the session has expired, or the credentials are",
+    "did not accept that key. Try again.",
+    "The key could not be tried:",
+    "could not be reached",
+    "to a request for its model list",
+    "Neither was found.",
+    "The Oracle Cloud sign-in did not finish",
+    "A compartment is named by its OCID, which starts with ocid1.",
+    "The provider did not accept the API key in",
+    "signing in asks questions and needs a terminal",
+    "from the environment",
+    "key ending",
+    "New browser sign-in",
+    "The tenancy",
+    "No key",
+    "OpenAI-compatible",
+)
+
+
+def _sign_in_source() -> str:
+    files = [
+        *sorted((ENGINE / "engine" / "login").glob("*.py")),
+        ENGINE / "engine" / "connections.py",
+        ENGINE / "engine" / "models.py",
+        *sorted((ENGINE / "cli").glob("*.py")),
+    ]
+    return "\n".join(path.read_text(encoding="utf-8") for path in files)
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def test_the_source_still_describes_its_providers_where_this_test_looks() -> None:
+    assert {"oci", "anthropic", "openai"} <= set(_own_providers())
+    assert ("openrouter", "OPENROUTER_API_KEY") in _hosted_keys()
+    assert ("anthropic", "ANTHROPIC_API_KEY") in _hosted_keys()
+    assert ("ollama", "http://localhost:11434/v1") in _local_servers()
+    assert "anthropic:claude-opus-5-5" in _start_models()
+
+
+@pytest.mark.parametrize("name", _connected_by_name())
+def test_every_provider_is_on_the_connect_page(name: str) -> None:
+    page = _page("connect.md")
+    assert f"`{name}`" in page or f"locus login {name}" in page, (
+        f"`locus login {name}` connects a provider; say how in docs/code/connect.md"
+    )
+
+
+@pytest.mark.parametrize(("name", "variable"), _hosted_keys())
+def test_the_connect_page_names_the_variable_of_a_hosted_provider(name: str, variable: str) -> None:
+    assert f"`{variable}`" in _page("connect.md") or f"export {variable}=" in _page("connect.md"), (
+        f"a key for {name} can come from {variable}; say so in docs/code/connect.md"
+    )
+
+
+@pytest.mark.parametrize(("name", "address"), _local_servers())
+def test_the_connect_page_gives_the_address_of_a_local_server(name: str, address: str) -> None:
+    assert f"`{address}`" in _page("connect.md"), (
+        f"`locus login {name}` expects the server at {address}; say so in docs/code/connect.md"
+    )
+
+
+@pytest.mark.parametrize("model", _start_models())
+def test_the_connect_page_names_the_model_a_sign_in_starts_on(model: str) -> None:
+    assert model in _page("connect.md"), (
+        f"a sign-in with a key starts sessions on {model}; say so in docs/code/connect.md"
+    )
+
+
+@pytest.mark.parametrize("words", _SIGN_IN_WORDS)
+def test_the_connect_page_quotes_the_sign_in_as_the_source_words_it(words: str) -> None:
+    assert words in _flat(_page("connect.md")), f"docs/code/connect.md no longer says {words!r}"
+    assert words in _sign_in_source(), (
+        f"the sign-in no longer says {words!r}: read the source and correct docs/code/connect.md"
+    )
+
+
 # ---------------------------------------------------------------------- keys
 
 
