@@ -2,6 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -133,6 +134,50 @@ def test_a_file_missing_at_the_release_stays_on_main(tmp_path) -> None:
     assert (
         build_metadata.pin_sdk_links(f"[x]({SDK_MAIN})", "2.16.0", tmp_path) == f"[x]({SDK_MAIN})"
     )
+
+
+def _git(repo, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=docs", "-c", "user.email=docs@example.com"]
+        + ["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args],
+        check=True,
+        capture_output=True,
+    )
+
+
+def test_a_path_added_to_main_after_the_release_stays_on_main(tmp_path) -> None:
+    """The site is built from main: a file on disk may not be in the release's tag."""
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/old.py").write_text("")
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "the release")
+    _git(tmp_path, "tag", "v2.16.0")
+    (tmp_path / "added").mkdir()
+    (tmp_path / "added/new.py").write_text("")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "after the release")
+    repo = "https://github.com/oracle/locus"
+
+    def pin(link: str) -> str:
+        return build_metadata.pin_sdk_links(link, "2.16.0", tmp_path)
+
+    assert pin(f"{repo}/blob/main/src/old.py") == f"{repo}/blob/v2.16.0/src/old.py"
+    assert pin(f"{repo}/tree/main/src") == f"{repo}/tree/v2.16.0/src"
+    assert pin(f"{repo}/blob/main/added/new.py") == f"{repo}/blob/main/added/new.py"
+    assert pin(f"{repo}/tree/main/added") == f"{repo}/tree/main/added"
+
+
+def test_a_link_into_locus_code_is_never_pinned_to_an_sdk_release(tmp_path) -> None:
+    """Locus Code has releases of its own; an SDK tag is not one of them."""
+    (tmp_path / "locus-code").mkdir()
+    (tmp_path / "locus-code/README.md").write_text("")
+    for link in (
+        "https://github.com/oracle/locus/tree/main/locus-code",
+        "https://github.com/oracle/locus/blob/main/locus-code/README.md",
+    ):
+        assert build_metadata.pin_sdk_links(link, "2.16.0", tmp_path) == link
+        assert build_metadata.pin_sdk_links(link, "2.16.0", None) == link
 
 
 def test_links_pin_without_a_checkout_to_check_against() -> None:
