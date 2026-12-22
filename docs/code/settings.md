@@ -25,7 +25,14 @@ How the files combine:
 - Hooks, MCP servers, provider settings, environment variables and prices
   are tables that each file adds to.
 - A feature's options, such as `memory` or `sandbox`, are merged key by key.
-- A setting the administrator's file names is read from that file alone.
+- A single setting or a feature that the administrator's file names, such as
+  `sandbox` or `memory`, is read from that file alone, with all of its
+  options. Your own value for it is not used.
+- The administrator's rules, hooks, MCP servers, environment variables,
+  provider settings and prices are added to everybody's.
+- `model` and `defaultMode` in the administrator's file say where a session
+  starts. [Settings an administrator enforces](permissions.md#settings-an-administrator-enforces)
+  says how they are held.
 
 A project's two files travel with a repository. Until you trust the folder
 with `/trust`, they can only make the agent more careful: their `deny` and
@@ -48,7 +55,7 @@ file that is not valid JSON is reported and left out.
     "deny": ["Read(.env)"]
   },
   "env": {"NODE_ENV": "test"},
-  "sandbox": {"network": {"allow": ["pypi.org", "registry.npmjs.org"]}},
+  "sandbox": {"enabled": true, "network": {"allow": ["pypi.org", "registry.npmjs.org"]}},
   "memory": {"every": 6}
 }
 ```
@@ -74,7 +81,7 @@ file that is not valid JSON is reported and left out.
 | `permissions.deny` | a list of rules | calls that are refused, in every mode |
 | `permissions.allowBypass` | `true` | offers the bypass-permissions mode. Read from your own `~/.locus/settings.json` only |
 | `permissions.disableBypass` | `true` | the bypass-permissions mode cannot be chosen. Any file may say so |
-| `sandbox` | `true`, `false` or an object | the [sandbox for shell commands](permissions.md#sandbox-for-shell-commands): `network`, `local`, `allowWrite`, `denyRead`, `allowRead`, `excluded`, `allowUnsandboxed`, `autoAllow` |
+| `sandbox` | `true`, `false` or an object | the [sandbox for shell commands](permissions.md#sandbox-for-shell-commands). `true` turns it on as it comes. An object sets options, and turns it on only with `"enabled": true` among them: `enabled`, `network`, `local`, `allowWrite`, `denyRead`, `allowRead`, `excluded`, `allowUnsandboxed`, `autoAllow` |
 | `autoMode` | `false` or an object | the [check on automatic mode](permissions.md#the-check-on-automatic-mode): `model`, `rules`, `holdAt`, `timeout` |
 
 [Rules](permissions.md#rules) shows the rule grammar.
@@ -91,29 +98,30 @@ file that is not valid JSON is reported and left out.
 ## Features
 
 Each of these takes `false` to turn the feature off, or an object of
-options.
+options. `"docs": false` is the exception: the lookup stays, and keeps to the
+guide shipped with the SDK.
 
-| Key | Options | Feature |
+| Key | Options, with the value when left out | Feature |
 |---|---|---|
-| `memory` | `extract`, `every`, `model` | the [notes kept between sessions](memory.md#notes-between-sessions) |
-| `webSearch` | `model` | [web search](tools.md#web-search) |
-| `browser` | `connect`, `headless`, `allowedDomains` | the [browser tools](tools.md#browser) |
-| `docs` | `online`, `url` | the lookup of the [Locus documentation](tools.md#knowledge-of-locus); `{"online": false}` keeps to the guide shipped with the SDK |
-| `advisor` | `model` | the [second opinion](tools.md#a-second-opinion) from another model |
-| `lsp` | an object by language, each with `command` | the [language servers](tools.md#code-intelligence) |
-| `media` | `image`, `speech`, `video` | [pictures, speech and video made for you](tools.md#pictures-speech-and-video-made-for-you) |
-| `programs` | `timeout`, `workflowTimeout`, `unconfined` | [programs that call tools](working.md#programs-that-call-tools) and saved workflows |
-| `wake` | `background` | turns nobody typed: [loops, schedules](working.md#loops-and-scheduled-prompts) and going on when background work ends |
-| `goal` | `model`, `checks` | [`/goal`](working.md#goals) |
-| `answerCheck` | `mode`, `model`, `timeout` | the [check of an answer](working.md#a-check-of-the-answer) against what the tools returned |
+| `memory` | `extract`: `true` or `false` (`true`). `every`: turns between two looks, 1 to 100 (`6`). `model`: `"provider:model"` (the session's model) | the [notes kept between sessions](memory.md#notes-between-sessions) |
+| `webSearch` | `model`: `"provider:model"` (chosen by the session's provider) | [web search](tools.md#web-search) |
+| `browser` | `connect`: the address of a browser that is running (none). `headless`: `true` or `false` (`true`). `allowedDomains`: a list of hosts (none) | the [browser tools](tools.md#browser) |
+| `docs` | `online`: `true` or `false` (`true`). `url`: the address of the site (`https://locusagents.ai/`) | the lookup of the [Locus documentation](tools.md#knowledge-of-locus) |
+| `advisor` | `model`: `"provider:model"` (none: the tool is offered only when one is named) | the [second opinion](tools.md#a-second-opinion) from another model |
+| `lsp` | an object by language (`python`, `typescript`, `go`, `rust`, `c`), each `{"command": [...]}` or `false` (the usual server found on the `PATH`) | the [language servers](tools.md#code-intelligence) |
+| `media` | `image`, `speech`, `video`: who makes each kind | [pictures, speech and video made for you](tools.md#pictures-speech-and-video-made-for-you) |
+| `programs` | `timeout`: seconds, at most 3600 (`600`). `workflowTimeout`: seconds, at most 3600 (`3600`). `unconfined`: `true` or `false` (`false`) | [programs that call tools](working.md#programs-that-call-tools) and saved workflows |
+| `wake` | `background`: `true` or `false` (`true`) | turns nobody typed: [loops, schedules](working.md#loops-and-scheduled-prompts) and going on when background work ends |
+| `goal` | `model`: `"provider:model"` (the session's model). `checks`: 1 to 50 (`10`) | [`/goal`](working.md#goals) |
+| `answerCheck` | `mode`: `"notice"` or `"revise"` (`"notice"`). `model`: `"provider:model"`. `timeout`: seconds, 2 to 60 (`12`) | the [check of an answer](working.md#a-check-of-the-answer) against what the tools returned |
 
 ## Keys only the administrator's file can set
 
-| Key | Effect |
-|---|---|
-| `allowedModels` | the only models a session may use |
-| `permissions.managedRulesOnly` | only the administrator's `allow` rules count |
-| `permissions.disableModes` | modes nobody can choose |
+| Key | Value | Effect |
+|---|---|---|
+| `allowedModels` | a list of `"provider:model"` patterns with `*`, or a provider's name for all of its models | the only models a session may use |
+| `permissions.managedRulesOnly` | `true` | only the administrator's `allow` rules count, and a "don't ask again" answer is not offered |
+| `permissions.disableModes` | a list of `"accept-edits"`, `"plan"`, `"auto"`, `"bypass"` | modes nobody can choose |
 
 One of these in any other file is reported and not used. See
 [Settings an administrator enforces](permissions.md#settings-an-administrator-enforces).
@@ -132,7 +140,7 @@ One of these in any other file is reported and not used. See
 | `LOCUS_CODE_POWERSHELL` | the full path of the PowerShell to use, when it is not on `PATH` |
 | `LOCUS_CODE_GIT_BASH` | on Windows, the full path of the `bash.exe` of Git for Windows, when it is not where its installer puts it |
 | `LOCUS_CODE_COMMAND` | set by Locus Code itself: it hands a command to the shell in this variable, and the shell removes it before the command runs. Setting it does nothing |
-| `LOCUS_CODE_LOG` | log level on standard error: `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+| `LOCUS_CODE_LOG` | the level of the engine's log: `DEBUG`, `INFO`, `WARNING` or `ERROR`. With `-p` the log goes to standard error, at `ERROR` when unset. In the interface it is kept only with `--debug`, at `WARNING` when unset. See [Debug logs](troubleshooting.md#debug-logs) |
 | `LOCUS_CODE_EDIT_TOOLS` | the editing tools the model is given: `replace`, `patch` or `both` |
 | `LOCUS_CODE_OFFLINE` | `1` keeps the Locus documentation to the guide shipped with the SDK |
 | `LOCUS_CODE_NO_SANDBOX` | `1` leaves programs that call tools without their sandbox, so `run_code` is offered only with `"programs": {"unconfined": true}` |
@@ -156,11 +164,16 @@ write patches well get both sets, the others get the replace set.
 | Variable | Effect |
 |---|---|
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and the other providers' key variables | a key in the environment is used in place of the stored sign-in for the same provider |
-| `OCI_PROFILE`, `LOCUS_OCI_PROFILE` | the Oracle Cloud profile to use; with one set, a session can start on OCI Generative AI without a stored sign-in |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` | not passed on to the commands the agent runs; `env` in the settings passes one on purpose |
+| `OCI_PROFILE`, `LOCUS_OCI_PROFILE` | the Oracle Cloud profile to use; with one set, a session can start on OCI Generative AI without a stored sign-in. `LOCUS_OCI_PROFILE` is read first |
+| `OCI_REGION`, `LOCUS_OCI_REGION` | the region that serves the models. `LOCUS_OCI_REGION` is read first |
+| `OCI_COMPARTMENT_ID` | the compartment the calls are made in; without it, the profile's tenancy |
+| `OCI_AUTH_TYPE` | `security_token` for a profile that signs in through the browser; `api_key` when unset |
+| `OCI_CONFIG_FILE` | the OCI configuration file `locus login oci` reads, in place of `~/.oci/config` |
 
 ### Installing
 
 The installer's variables (`LOCUS_CODE_VERSION`, `LOCUS_CODE_PREFIX`,
-`LOCUS_CODE_BIN`, `LOCUS_CODE_DOWNLOADS`) and the npm package's
-(`LOCUS_CODE_PYTHON`, `LOCUS_CODE_ENGINE`) are on the [Install](install.md)
-page.
+`LOCUS_CODE_BIN`, `LOCUS_CODE_DOWNLOADS`, `LOCUS_CODE_NO_MODIFY_PATH`,
+`LOCUS_CODE_INSTALL_SH`) and the npm package's (`LOCUS_CODE_PYTHON`,
+`LOCUS_CODE_ENGINE`) are on the [Install](install.md) page.

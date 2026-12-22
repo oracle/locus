@@ -49,7 +49,8 @@ locus
 
 With the one command the machine needs no Python and no Node.js, and
 nothing needs an administrator. The download brings both, for the kind of
-machine it runs on.
+machine it runs on. The requirements of npm and pipx, a Python version and
+a Node.js version, are under [Other ways to install](#other-ways-to-install).
 
 ## Choose your system
 
@@ -85,7 +86,8 @@ curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/instal
 | [Sandbox for shell commands](permissions.md#sandbox-for-shell-commands) | the system sandbox of macOS |
 
 When `~/.local/bin` is not on your `PATH`, the installer says so and prints
-the line that adds it.
+the line that adds it for your shell. Run that line, then open a new
+terminal.
 
 A download made with a browser can be held back by the system the first time
 it runs. One fetched with `curl`, as above, is not.
@@ -109,7 +111,8 @@ curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/instal
 | [Sandbox for shell commands](permissions.md#sandbox-for-shell-commands) | bubblewrap (`bwrap`), where it is installed |
 
 When `~/.local/bin` is not on your `PATH`, the installer says so and prints
-the line that adds it.
+the line that adds it for your shell. Run that line, then open a new
+terminal.
 
 On a system built on musl, such as Alpine, install
 [the Python package](#with-pipx): the download is built for glibc.
@@ -167,8 +170,8 @@ command installs, and puts `locus` on the `PATH` of PowerShell.
 
 ## Update, pin, uninstall
 
-Locus Code does not look for a newer release by itself: on every route, a
-newer one is installed when you run the install again.
+Locus Code does not look for a newer release by itself. To upgrade, on
+every route, run the install again.
 
 === "macOS, Linux"
 
@@ -176,7 +179,7 @@ newer one is installed when you run the install again.
 
     | You want to | Run |
     |---|---|
-    | Move to a newer release | the same command again |
+    | Upgrade to a newer release | the same command again |
     | Install one release by number | <code>... &#124; sh -s -- --version &lt;number&gt;</code> |
     | Replace a `locus` that this installer did not write | <code>... &#124; sh -s -- --force</code> |
     | Remove Locus Code | <code>... &#124; sh -s -- --uninstall</code> |
@@ -184,7 +187,7 @@ newer one is installed when you run the install again.
 
 === "Windows"
 
-    A line that ends in `| iex` takes no options. To move to a newer
+    A line that ends in `| iex` takes no options. To upgrade to a newer
     release, run the same command again. For the rest, run the script as a
     block and put the option after it:
 
@@ -223,7 +226,17 @@ locus doctor
 
 `locus doctor` lists what Locus Code runs on: its Python, the Locus SDK, its
 Node.js, the terminal client, the settings files it read, the model and the
-sign-ins. A line that is not `ok` says what is missing.
+sign-ins. Each line starts with a mark:
+
+| Mark | Meaning |
+|---|---|
+| `ok` | it is there |
+| `--` | it is not there and is not needed, such as a settings file you have not written |
+| `FAIL` | a session needs it; the line says what is missing |
+
+Before a model is connected, the `model` line reads `FAIL` and the check ends
+with `Something is missing`. That is expected at this point:
+[Connect a model](connect.md) is the next step.
 
 ## Other ways to install
 
@@ -284,7 +297,7 @@ in about a minute. Later runs start at once.
 | You want to | Run |
 |---|---|
 | Move to a newer release | `npm install -g` with the newer release's file; its first run sets up that version's engine |
-| Remove Locus Code | `npm uninstall -g locus-code`, then `rm -rf ~/.locus/engine` for the engine it set up |
+| Remove Locus Code | `npm uninstall -g locus-code`, then remove the engine it set up: `rm -rf ~/.locus/engine`, or in PowerShell `Remove-Item -Recurse -Force "$HOME\.locus\engine"` |
 
 The rest of `~/.locus` holds your sessions, settings and sign-ins: remove the
 whole folder only when you want those gone too.
@@ -346,6 +359,8 @@ python -m venv .venv
 cd client
 npm install
 npm run bundle:py        # builds the client into the Python package
+cd ..
+.venv/bin/locus-code     # starts what was built
 ```
 
 `python scripts/release.py --check` builds the release files into `dist/`,

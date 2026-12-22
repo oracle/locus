@@ -72,6 +72,10 @@ It prints the version of Locus Code and of the Locus SDK under it.
 [Install](install.md) has every route step by step, with updating, pinning
 and removing.
 
+If the shell does not find `locus`, the folder the installer put it in is not
+on your `PATH`. Run the line the installer printed, then open a new terminal.
+[Troubleshooting](troubleshooting.md#starting) has the other cases.
+
 ## Step 2: Start your first session
 
 Locus Code works in the folder it is started in. Start it in a project:
@@ -89,8 +93,10 @@ stored until a sign-in works.
 | You have | Choose |
 |---|---|
 | An Oracle Cloud profile in `~/.oci/config` | OCI Generative AI |
-| An API key of a hosted provider | that provider |
-| A gateway, a proxy or a local server | an endpoint: its URL and a key |
+| An endpoint of a Dedicated AI Cluster in Oracle Cloud | OCI Dedicated AI Cluster |
+| An API key of Anthropic, OpenAI or OpenRouter | that provider |
+| An API key of another provider | the provider's name, typed: it is not in the menu |
+| A gateway, a proxy or a local server | Another endpoint: its URL and a key |
 
 After that, `locus` opens the interface directly, with a banner that names
 the model, the permission mode and the folder. `/login` adds another sign-in
@@ -151,7 +157,7 @@ Shift+Tab moves between the permission modes:
 
 | Mode | What it means |
 |---|---|
-| Ask before changes | the default: file changes and commands are asked for |
+| Ask before changes | the default: file changes are asked for, and so are commands that do more than read |
 | Accept edits | file changes run; commands are still asked for |
 | Plan | nothing changes until you approve the plan |
 | Auto | nothing is asked; a second look holds what a person would want to see first |
@@ -167,6 +173,16 @@ the SDK from the SDK's own guide and source, then runs it:
 Build a Locus agent in agent.py with an order-status lookup tool on
 oci:openai.gpt-5.5, then run it: where is order A-1042?
 ```
+
+This step needs two things the earlier ones did not:
+
+- **A Python environment with `locus-sdk` in the project.** With
+  `locus-sdk` 6.11.2 or later in the environment, `locus` goes on starting
+  Locus Code. With an earlier one, type `locus-code`.
+- **The model's sign-in in the environment of your shell.** The agent that is
+  written runs as a program of its own, and does not use the sign-in that
+  `locus login` stored. [One request, one agent](building-agents.md#one-request-one-agent)
+  says what to set.
 
 [Building agents on the SDK](building-agents.md) shows the file that request
 produces and what to ask for next: guardrails, several agents, memory, an
@@ -192,9 +208,10 @@ create a new branch called feature/quickstart
 show me the last 5 commits
 ```
 
-Each Git command is shown before it runs and waits for your answer, like any
-other command. `locus -w` starts a session in a git worktree of its own, on
-its own branch.
+A Git command that changes something is shown before it runs and waits for
+your answer, like any other command. One that only reads, such as
+`git status` or `git log`, runs without a question. `locus -w` starts a
+session in a git worktree of its own, on its own branch.
 
 ## Step 7: Fix a bug or add a feature
 
@@ -282,7 +299,7 @@ conversation and the files to before a turn.
   administrator's settings, the audit log.
 - [Scripts, scoring and editors](automation.md): Locus Code in a pipeline,
   with JSON answers.
-- [Commands](commands.md): every `/` command, and how to add your own.
+- [Slash commands](commands.md): every `/` command, and how to add your own.
 - [Skills](skills.md): teach it a procedure it loads when a task calls for
   it.
 

@@ -4,8 +4,9 @@ description: "What the Locus Code agent can reach: code intelligence, a second o
 
 # What the agent can reach
 
-Code intelligence, a second opinion, tools on demand, the web, a browser,
-memory and media.
+This page covers what the agent has beyond files and the shell: code
+intelligence, a second opinion, tools on demand, the web, a browser, memory
+and media.
 
 ## Code intelligence
 
@@ -22,7 +23,8 @@ the type checker's diagnostics for a file.
 | C, C++ | `clangd` |
 
 A server is started on first use and kept for the session. Starting one asks
-first, in every mode but auto, because a server runs on the project.
+first, except in automatic and bypass mode, because a server runs on the
+project.
 
 ```json
 {"lsp": {"python": {"command": ["pylsp"]}}}
@@ -97,12 +99,18 @@ other use of the network.
 ## Browser
 
 `web_fetch` reads a public page. For a page behind a sign-in, an internal
-site or a page drawn by scripts, the agent drives a browser. The tools need
-Playwright:
+site or a page drawn by scripts, the agent drives a browser.
 
-```bash
-pip install "locus-code[browser]"
-```
+The tools are offered when Playwright is in the Python the engine runs on.
+`locus doctor` names that Python on its `python` line: it is `<python>` in
+the table. A session started after Playwright was added has the tools.
+
+| Installed with | Add Playwright |
+|---|---|
+| pipx | `pipx inject locus-code playwright` |
+| npm | `uv pip install --python <python> playwright` where uv set the engine up, `<python> -m pip install playwright` otherwise. Each version of Locus Code sets up an engine of its own, so add it again after an upgrade |
+| A source checkout | `.venv/bin/pip install playwright` |
+| The one command | not available: the download brings a Python of its own, with no package installer. Install with pipx or npm to use the browser tools |
 
 | Tool | What it does |
 |---|---|
@@ -120,8 +128,8 @@ Which browser is the `browser` setting's to say:
   (`--remote-debugging-port=9222`). The agent works in a tab of its own
   there, signed in to whatever you are signed in to.
 - Without `connect` the session starts a Chromium of its own, signed in to
-  nothing. `playwright install chromium` puts it on the machine, and
-  `{"headless": false}` shows its window.
+  nothing. `<python> -m playwright install chromium` puts it on the machine,
+  and `{"headless": false}` shows its window.
 - `{"allowedDomains": ["example.com"]}` keeps the pages to those hosts, and
   `"browser": false` turns the tools off.
 
@@ -158,11 +166,12 @@ message. `/model` marks the models that see pictures with `vision`.
 A model is shown a picture scaled to fit, and small print is lost on the
 way. With `zoom_image` the agent looks closer: it names a region of a
 picture file and is sent that region at its full size. The tool is offered
-where ImageMagick is installed, and on macOS without it.
+where ImageMagick is installed. On macOS it is offered without ImageMagick
+too.
 
-A model without it is not sent a picture, and Locus Code says so. Switching
-to such a model takes the pictures sent earlier out of the conversation,
-because a request that carries one would be refused.
+A model that does not see pictures is not sent one, and Locus Code says so.
+Switching to such a model takes the pictures sent earlier out of the
+conversation, because a request that carries one would be refused.
 
 ## Pictures, speech and video made for you
 

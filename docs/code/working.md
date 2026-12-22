@@ -4,7 +4,8 @@ description: "Working with Locus Code: background work, subagents, programs that
 
 # Working with the agent
 
-Work that goes on in the background, programs and saved workflows, questions,
+This page covers how the agent works beyond one question and one answer:
+work in the background, programs and saved workflows, the questions it asks,
 loops, goals, the check of an answer and going back.
 
 ## Background work
@@ -15,9 +16,9 @@ The agent does not have to wait for what takes long.
 |---|---|
 | A subagent in the background | the agent starts it and goes on; its report arrives when it is done |
 | A message to a subagent | `/tasks tell <id> <message>`, or the agent's own `task_send`. A subagent that is working reads it with its next step; one that has finished starts again with it |
-| A subagent in a worktree of its own | the agent asks for it when a subagent changes files while other work goes on in the same project (see [Sessions](interface.md#sessions)) |
+| A subagent in a worktree of its own | the agent asks for it when a subagent changes files while other work goes on in the same project (see [a subagent in a worktree of its own](interface.md#a-subagent-in-a-worktree-of-its-own)) |
 | A command in the background | started with `bash`, read with `bash_output`, awaited with `wait_shell` until it exits or prints a line that matters |
-| What is running | `/tasks` lists it; `/tasks stop [id]` ends one, `/tasks stop all` ends all |
+| What is running | `/tasks` lists background subagents and commands. `/tasks stop <id>` ends one subagent; `/tasks stop`, with no id or with `all`, ends every running subagent. A background command is ended by the agent, with `kill_shell`: ask it to |
 
 Esc stops the turn you are watching. Background subagents keep running until
 they finish, `/tasks stop` ends them, or the session closes. A run without
@@ -66,6 +67,11 @@ file wins over yours of the same name. `/team` and `/workflow` list what is
 saved. `/team save <name> <what it is for>` and `/workflow save <name> <what
 it does>` have the agent write one from the conversation.
 
+A team or a workflow is named in lower-case letters, digits and hyphens, 64
+characters at most: `review-files`, not `review_files`. A file named
+otherwise is not offered, and `/team` or `/workflow` lists it with the
+reason.
+
 A team file names its members in a front matter block; the playbook follows.
 
 ```markdown
@@ -93,13 +99,18 @@ says what it does. On top of that it has:
 |---|---|
 | `args` | the text given when the workflow is run; empty when none was |
 | `tools.call("read", path="README.md")` | run any tool the workflow reaches, and get its result as text |
-| `sh(command)` | run a command and get what it printed; an error when the command fails |
+| `sh(command)` | run a command and get what it printed, an empty text when it printed nothing; an error when the command fails |
 | `agent(prompt, kind="general", label="", isolation="")` | run one subagent and get its report |
-| `parallel(job, job, ...)` | run several subagents at the same time; a job is a prompt, or a `dict` with `prompt` and optionally `kind`, `label` and `isolation` |
+| `parallel(job, job, ...)` | run several subagents at the same time and get their reports in the order of the jobs; a job is a prompt, or a `dict` with `prompt` and optionally `kind`, `label` and `isolation` |
 | `result` | set it to what the workflow hands back |
 
 `isolation="worktree"` gives a subagent
 [a worktree of its own](interface.md#a-subagent-in-a-worktree-of-its-own).
+
+Six subagents at most work in the background at once. A job of `parallel`
+beyond that starts when an earlier one of its jobs has finished. When other
+background subagents of the session hold every place, the job is refused, and
+the refusal comes back as its report.
 
 ```python
 """Review each changed file with a subagent of its own.
@@ -108,7 +119,7 @@ Arguments: the branch to compare with (default: main).
 """
 paths = sh(f"git diff --name-only {args.strip() or 'main'}").split()
 reports = parallel(*[dict(prompt=f"Review {path} for bugs.", kind="explore") for path in paths])
-result = "\n\n".join(reports)
+result = "\n\n".join(reports) or "No file differs from the branch."
 ```
 
 - A workflow runs in the same sandbox as a program, and every call it makes
@@ -171,7 +182,7 @@ report of finished background work for your next message.
 A turn ends when the agent thinks it is done. A goal is a condition you name
 once, and the agent goes on until a check says it holds:
 
-```
+```text
 /goal every test in tests/ passes and ruff reports nothing
 ```
 
@@ -205,7 +216,7 @@ tests pass, the file is written, the command printed this. When the turn used
 tools, the answer is put next to what those tools returned, and a notice under
 the answer says where the two do not agree:
 
-```
+```text
 Check this answer: the tool results show otherwise
 The results show otherwise:
   "all 14 tests pass" → The last test run ended with 2 failed.

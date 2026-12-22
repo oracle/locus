@@ -4,8 +4,10 @@ description: "Locus Code signs in to OCI Generative AI, a hosted provider or an 
 
 # Signing in, models and cost
 
-Connecting a model provider, choosing a model and how hard it thinks, and what
-a session costs.
+This page is the reference for connecting a model provider, choosing a
+model, setting how hard it thinks and reading what a session costs. For a
+first sign-in, [Connect a model](connect.md) takes each provider step by
+step.
 
 ## Sign in
 
@@ -15,7 +17,6 @@ locus login
 
 Choose a provider, then connect it the way that provider works. Several
 sign-ins are kept side by side, and `/model` moves a session between them.
-[Connect a model](connect.md) takes each provider step by step.
 
 Each question is a dialog: the arrow keys move, Enter chooses and Esc
 leaves without storing anything. [The keys](cli.md#locus-login) are the ones
@@ -70,9 +71,9 @@ printf '%s' "$KEY" | locus login --url https://gateway.example.com/v1 \
 (`~/.oci/config`, or the file `OCI_CONFIG_FILE` names) and asks four things:
 
 1. **The profile.** Up to five of the file's profiles are offered, each
-   marked `browser sign-in` or `API key`. With the OCI command line
-   installed, "New browser sign-in" makes a profile: you name it and choose
-   the region your account is in.
+   marked `browser sign-in` or `API key`, and another is typed by its name.
+   With the OCI command line installed, "New browser sign-in" makes a
+   profile: you name it and choose the region your account is in.
 2. **The region that serves the models.** `us-chicago-1` comes first, since
    most Generative AI models are there.
 3. **The compartment** the models are used in: paste its OCID, or take the
@@ -103,15 +104,21 @@ What to expect:
 | `ollama`, `lmstudio`, `vllm`, `llamacpp` | a model server on this machine, at the port it usually has | no key |
 | `custom` | any other endpoint | its address and, where it asks for one, a key |
 
-- A provider's label works as well as its name, and so do a few usual
-  words: `claude` for `anthropic`, `gpt` and `chatgpt` for `openai`, `grok`
-  for `xai`, `codex`, `oracle` and `genai` for `oci`, `dedicated`, `dac` and
-  `cluster` for `oci-dedicated`, and `url`, `endpoint`, `gateway` and `other`
-  for `custom`.
+- A provider's label works as well as its name, and so do the usual words
+  in the table below.
 - A server at another address or port is connected as an endpoint:
   `locus login --url http://localhost:9000/v1 --name local`.
 - `/model` offers the first eight models an endpoint listed when it was
   connected. Any other is reached by its id: `/model local:<id>`.
+
+| Also accepted | For |
+|---|---|
+| `claude` | `anthropic` |
+| `gpt`, `chatgpt` | `openai` |
+| `grok` | `xai` |
+| `codex`, `oracle`, `genai` | `oci` |
+| `dedicated`, `dac`, `cluster` | `oci-dedicated` |
+| `url`, `endpoint`, `gateway`, `other` | `custom` |
 
 ## Models
 
@@ -119,11 +126,16 @@ A model is named `provider:model`. The first of these that is set decides:
 
 1. `--model`
 2. the `LOCUS_CODE_MODEL` environment variable
-3. `model` in the settings
+3. `model` in a [settings file](settings.md#settings-files)
 4. the provider signed in to last with `locus login`
 5. what the settings or the environment name: `providers.oci` in the
    settings, then `OCI_PROFILE` (or `LOCUS_OCI_PROFILE`), then
    `OPENAI_API_KEY`, then `ANTHROPIC_API_KEY`
+
+"The settings" on this page are `~/.locus/settings.json`, for every
+project, and `.locus/settings.json` in a project. A project's file is read
+for `model`, `models`, `providers` and `prices` once
+[the folder is trusted](permissions.md#trust).
 
 An Oracle Cloud configuration file alone starts nothing: it can hold several
 profiles, and none of them says which region serves the models.
@@ -139,9 +151,8 @@ For OCI Generative AI the engine reads the standard OCI configuration.
 | `OCI_REGION` | the region that serves the model |
 | `OCI_COMPARTMENT_ID` | the compartment the calls are made in |
 
-Some OCI models are served on the responses endpoint only: the Codex family,
-the `-pro` models and the GPT-5.6 and GPT-6 families. The engine reaches them
-there without a setting.
+Some models on OCI Generative AI are served on the responses endpoint only.
+The engine reaches them there without a setting.
 
 Claude models need a sign-in (`locus login anthropic`) or a key in the
 environment:
@@ -171,6 +182,10 @@ The same values can live in the settings, with a list of models for the
   }
 }
 ```
+
+The model ids are examples.
+[The models Oracle serves](https://docs.oracle.com/en-us/iaas/Content/generative-ai/pretrained-models.htm)
+differ by region, and an account reaches the ones its policies allow.
 
 ### Without a model
 

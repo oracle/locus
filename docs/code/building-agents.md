@@ -11,7 +11,9 @@ for an agent and it writes one on the SDK, then runs it.
 
 You need:
 
-- an empty project whose Python environment has `locus-sdk`
+- an empty project whose Python environment has `locus-sdk`. With
+  `locus-sdk` 6.11.2 or later in the environment, `locus` goes on starting
+  Locus Code. With an earlier one, type `locus-code`.
 - the model's sign-in in the environment of the shell that starts `locus`.
   The agent that is written runs as a program of its own, and does not use
   the sign-in that `locus login` stored. For OCI Generative AI, set
