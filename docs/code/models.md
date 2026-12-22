@@ -139,9 +139,9 @@ For OCI Generative AI the engine reads the standard OCI configuration.
 | `OCI_REGION` | the region that serves the model |
 | `OCI_COMPARTMENT_ID` | the compartment the calls are made in |
 
-Some OCI models are served on the responses endpoint only: the Codex family,
-the `-pro` models and the GPT-5.6 and GPT-6 families. The engine reaches them
-there without a setting.
+OCI Generative AI serves its models on three APIs. The engine picks the one
+a model answers on, without a setting:
+[the API an OCI model is reached on](#the-api-an-oci-model-is-reached-on).
 
 Claude models need a sign-in (`locus login anthropic`) or a key in the
 environment:
@@ -171,6 +171,39 @@ The same values can live in the settings, with a list of models for the
   }
 }
 ```
+
+### The API an OCI model is reached on
+
+OCI Generative AI serves its models on three APIs. The engine picks one from
+the model's id each time it sets a model up, so every model a session uses
+follows the same rule.
+
+| The model | The API | Why |
+|---|---|---|
+| an id that starts `cohere.`, or the endpoint of a [Dedicated AI Cluster](#dedicated-ai-clusters) | the Generative AI chat API, called through the OCI SDK | OCI serves these on its own chat API only |
+| the Codex family, the `-pro` models, and the GPT-5.6 and GPT-6 families | the Responses API, `/openai/v1/responses` | the Chat Completions API does not serve them, or refuses tools while they reason |
+| every other model | the Chat Completions API, `/openai/v1/chat/completions` | it is where OCI serves the rest |
+
+What is the same on all three:
+
+- **The sign-in.** One `locus login oci` reaches them all, with the same
+  profile, region and compartment.
+- **The model string.** `oci:<model id>` is all that is written. No setting
+  names an API.
+- **The conversation.** The session keeps it and sends it with each request.
+  On the Responses API, OCI is asked not to store it.
+- **The tools.** They run on your machine, under the same
+  [permissions](permissions.md).
+
+Two things to know:
+
+- A session on an endpoint of a cluster sends no effort level and no
+  picture. [Dedicated AI Clusters](#dedicated-ai-clusters) has the full list.
+- [Web search](tools.md#web-search) with an OCI model goes through the
+  Responses API, whichever API the session's own model is on.
+
+The Python SDK calls the three its transports. Its page on
+[OCI GenAI models](../how-to/oci-models.md) shows each one in code.
 
 ### Without a model
 

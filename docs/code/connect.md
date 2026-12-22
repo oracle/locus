@@ -122,6 +122,15 @@ locus
 The same values can live in the settings file, under
 [`providers.oci`](models.md#models).
 
+### The API behind a model
+
+OCI Generative AI serves its models on three APIs: the Chat Completions API,
+the Responses API and its own chat API. You choose none of them. Locus Code
+reads the model's id and uses the API that model answers on, with the same
+sign-in for all three.
+[The API an OCI model is reached on](models.md#the-api-an-oci-model-is-reached-on)
+has the rule.
+
 ## A Dedicated AI Cluster
 
 A Dedicated AI Cluster of OCI Generative AI hosts a model for your tenancy,
