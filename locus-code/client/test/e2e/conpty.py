@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import functools
 import os
 import shutil
 import subprocess
@@ -67,6 +68,7 @@ class _Entry(ctypes.Structure):
     )
 
 
+@functools.cache
 def _kernel() -> Any:
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
     kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
@@ -76,8 +78,38 @@ def _kernel() -> Any:
     kernel.OpenProcess.restype = wintypes.HANDLE
     kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
     kernel.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    kernel.GetProcessTimes.argtypes = (
+        wintypes.HANDLE,
+        ctypes.POINTER(wintypes.FILETIME),
+        ctypes.POINTER(wintypes.FILETIME),
+        ctypes.POINTER(wintypes.FILETIME),
+        ctypes.POINTER(wintypes.FILETIME),
+    )
     kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.Sleep.restype = None
+    kernel.Sleep.argtypes = (wintypes.DWORD,)
     return kernel
+
+
+#: How long the thread pywinpty leaves behind goes on waiting once the program
+#: of a closed console has ended (its ``READER_DRAIN_IDLE_GRACE``, and a margin).
+_LEFT_BEHIND = 0.3
+
+
+def nap(seconds: float) -> None:
+    """Waits ``seconds`` on no timer of this process: use it here, not ``time.sleep``.
+
+    ``time.sleep`` waits on a timer made for the call, which answers once and
+    to one waiter. pywinpty 3.1.2 (winpty-rs 1.0.8) keeps a thread per console
+    that, once the program has ended, waits for a moment on a handle the
+    console's teardown may have closed by then. Windows gives the number of a
+    closed handle to the next one made, and a sleep makes one each time: the
+    thread then waits on the timer of a sleep, takes its one answer, and the
+    sleep never ends. It happens when a console is let go with its program
+    still running (``close_window``), and was seen as a run that stood still
+    in the first wait after it. ``Sleep`` waits on no handle.
+    """
+    _kernel().Sleep(max(1, round(seconds * 1000)))
 
 
 def processes() -> dict[int, tuple[int, str]]:
@@ -97,6 +129,39 @@ def processes() -> dict[int, tuple[int, str]]:
     return found
 
 
+def started(pid: int) -> int | None:
+    """When ``pid`` was started, as Windows counts time; None when it cannot be asked."""
+    kernel = _kernel()
+    handle = kernel.OpenProcess(_QUERY_LIMITED, False, pid)
+    if not handle:
+        return None
+    try:
+        created, ended, in_kernel, in_user = (wintypes.FILETIME() for _ in range(4))
+        answered = kernel.GetProcessTimes(
+            handle,
+            ctypes.byref(created),
+            ctypes.byref(ended),
+            ctypes.byref(in_kernel),
+            ctypes.byref(in_user),
+        )
+        if not answered:
+            return None
+        return (int(created.dwHighDateTime) << 32) | int(created.dwLowDateTime)
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _child_of(child: int, parent: int) -> bool:
+    """Whether ``child``, which names ``parent`` as its parent, was started by it.
+
+    Windows keeps the number of a parent that has ended and gives the number
+    to a later process: a process older than the one that now has its
+    parent's number was started by an earlier holder of that number.
+    """
+    born, parent_born = started(child), started(parent)
+    return born is None or parent_born is None or born >= parent_born
+
+
 def descendants(pid: int) -> list[int]:
     """Every process below ``pid``, children first, without the console's own."""
     table = processes()
@@ -107,7 +172,10 @@ def descendants(pid: int) -> list[int]:
         kids = [
             child
             for child, (above, name) in table.items()
-            if above == parent and child != parent and name.lower() not in _OF_THE_CONSOLE
+            if above == parent
+            and child != parent
+            and name.lower() not in _OF_THE_CONSOLE
+            and _child_of(child, parent)
         ]
         found.extend(kid for kid in kids if kid not in found)
         queue.extend(kids)
@@ -167,7 +235,7 @@ class _Process:
     def wait(self, timeout: float = 5.0) -> int | None:
         deadline = time.monotonic() + timeout
         while self.poll() is None and time.monotonic() < deadline:
-            time.sleep(0.05)
+            nap(0.05)
         return self.returncode
 
 
@@ -199,6 +267,8 @@ class Terminal:
         self.pty.spawn(program, cmdline=rest, cwd=cwd or os.getcwd(), env=block)
         self.process = _Process(self.pty)
         self.closed = False
+        #: Whether the console was closed with its program still running.
+        self.left_running = False
         #: What the console asked this side, as a terminal is asked: counted, for the report.
         self.asked: list[str] = []
         #: Whether the console asked for keys as records (win32-input-mode).
@@ -229,7 +299,11 @@ class Terminal:
             self.key_records = text.rfind(_KEY_RECORDS_ON) > text.rfind(_KEY_RECORDS_OFF)
 
     def pump(self, seconds: float) -> None:
-        """Reads output for up to ``seconds``."""
+        """Reads output for up to ``seconds``, however much of it there is.
+
+        The time is looked at after every read: a console that never goes
+        quiet must not keep a wait from ending.
+        """
         deadline = time.monotonic() + seconds
         while True:
             text = self._read()
@@ -237,10 +311,10 @@ class Terminal:
                 self.raw += text
                 self.screen.feed(text)
                 self._answer(text)
-                continue
             if time.monotonic() >= deadline:
                 return
-            time.sleep(0.01)
+            if not text:
+                nap(0.01)
 
     def wait_for(self, needle: str, timeout: float = 10.0, where: str = "screen") -> bool:
         """Waits until ``needle`` is on the screen (or in the transcript)."""
@@ -310,6 +384,7 @@ class Terminal:
 
     def close_window(self) -> None:
         """What closing the terminal window does: the console goes, and says so to its programs."""
+        self.left_running = self.process.poll() is None
         self.process.detach()
         self.pty = None
 
@@ -317,6 +392,9 @@ class Terminal:
         if self.closed:
             return
         self.closed = True
+        if self.left_running and self.process.wait(5) is not None:
+            # What runs next may sleep the ordinary way: see ``nap``.
+            nap(_LEFT_BEHIND)
         if self.process.poll() is None:
             taskkill = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32")
             subprocess.run(

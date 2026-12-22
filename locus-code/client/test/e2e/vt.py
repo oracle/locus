@@ -367,6 +367,11 @@ class Terminal:
                 os.close(fd)
 
 
+#: A pause, under the name the Windows driver gives its own, which is not
+#: ``time.sleep``: see ``conpty.nap``.
+nap = time.sleep
+
+
 def alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
