@@ -207,7 +207,7 @@ class Run:
 
 
 def files(project: Path) -> list[str]:
-    return sorted(str(p.relative_to(project)) for p in project.rglob("*") if p.is_file())
+    return sorted(p.relative_to(project).as_posix() for p in project.rglob("*") if p.is_file())
 
 
 def picture_answer(data: bytes | None = None, **more: Any) -> Answer:

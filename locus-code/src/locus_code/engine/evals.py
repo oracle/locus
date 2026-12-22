@@ -51,6 +51,7 @@ import logging
 import os
 import shutil
 import signal
+import stat
 import sys
 import tempfile
 import time
@@ -372,6 +373,25 @@ def _python_for(folder: Path) -> str:
     return sys.executable
 
 
+def discard(folder: Path) -> None:
+    """Remove ``folder`` and all in it. What cannot be removed is left, and nothing is said.
+
+    git keeps what it stores in files that may not be written, and Windows
+    does not delete such a file until it may be: the folder of a case stayed
+    behind there.
+    """
+
+    def writable(remove: Callable[..., Any], path: str, _: object) -> None:
+        with contextlib.suppress(OSError):
+            os.chmod(path, stat.S_IWRITE)
+            remove(path)
+
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(folder, onexc=writable)
+    else:
+        shutil.rmtree(folder, onerror=writable)
+
+
 async def _in_sh(
     command: str, folder: Path, env: dict[str, str], timeout: float
 ) -> tuple[bytes, int | None, bool]:
@@ -565,7 +585,7 @@ class SessionTarget:
             else:
                 _forget(run.records)
                 run.records = None
-                shutil.rmtree(folder, ignore_errors=True)
+                discard(folder)
             self.runs.append(run)
             self._tell(name, run)
         return run

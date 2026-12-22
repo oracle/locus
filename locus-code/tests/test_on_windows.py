@@ -205,15 +205,16 @@ def test_a_background_command_is_typed_into_and_stopped_with_what_it_started(
 #: A process spoken to on its standard input, as the engine is: one thread waits there,
 #: and then a program is started without an input of its own.
 WAITS_ON_ITS_INPUT = """
-import subprocess, sys, threading, time
+import os, subprocess, threading, time
 from locus_code.engine import winstdin
 
-threading.Thread(target=sys.stdin.buffer.readline, daemon=True).start()
+threading.Thread(target=os.read, args=(0, 1), daemon=True).start()
 time.sleep(0.5)
 print("withheld", winstdin.withhold(), flush=True)
 done = subprocess.run(["git", "--version"], capture_output=True, timeout=60)
 print("git", done.returncode, flush=True)
 print("again", winstdin.withhold(), flush=True)
+os._exit(0)  # the thread is still waiting: nothing is tidied up around it
 """
 
 
