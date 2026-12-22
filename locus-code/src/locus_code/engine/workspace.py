@@ -30,7 +30,7 @@ from locus.harness import SKIP_DIRS, JobError, JobStatus, LocalBackend
 from locus.harness.backend import ExecResult, ExecUnsupportedError
 from locus.harness.local import Shell
 
-from locus_code.engine import winproc
+from locus_code.engine import powershell, shells, winproc
 from locus_code.engine.instructions import GIT
 from locus_code.engine.sandbox import Sandbox, SandboxError, Wrapped
 from locus_code.engine.winpaths import on_windows
@@ -112,7 +112,15 @@ class Workspace(LocalBackend):
     #: The sandbox commands run in, when the session has one.
     box: Sandbox | None = None
 
-    def __init__(self, root: Path, *, env: Mapping[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        root: Path,
+        *,
+        env: Mapping[str, str] | None = None,
+        shell: shells.Choice | None = None,
+    ) -> None:
+        #: The shell commands run in, and so the language a command is read as.
+        self.shell = shell if shell is not None else shells.choose()
         super().__init__(
             root,
             env=env,
@@ -157,29 +165,86 @@ class Workspace(LocalBackend):
         rules than the safety check did, and keeps the command on the client's
         console. :mod:`~locus_code.engine.winproc` starts it in Git Bash.
         """
+        if self.shell.language == shells.POWERSHELL:
+            return self._spawn_powershell(
+                command, cwd=cwd, env=env, stdin=stdin, foreground=foreground, on_output=on_output
+            )
         if not on_windows():
             return super()._spawn(
                 command, cwd=cwd, env=env, stdin=stdin, foreground=foreground, on_output=on_output
             )
-        base = os.environ if self._base_env is None else self._base_env
         proc, job = winproc.start(
-            command,
-            cwd=self._path(cwd) if cwd else self._root,
-            env={**base, **self._env, **(env or {})},
-            stdin=stdin,
+            command, cwd=self._workdir(cwd), env=self._merged(env), stdin=stdin
         )
-        shell = _JobShell(
+        return self._tracked(_JobShell, command, proc, foreground, on_output, job=job)
+
+    def _workdir(self, cwd: str | None) -> str | Path:
+        return self._path(cwd) if cwd else self._root
+
+    def _merged(self, env: Mapping[str, str] | None) -> dict[str, str]:
+        base = os.environ if self._base_env is None else self._base_env
+        return {**base, **self._env, **(env or {})}
+
+    def _tracked(
+        self,
+        kind: type[Shell],
+        command: str,
+        proc: subprocess.Popen[bytes],
+        foreground: bool,
+        on_output: Callable[[bytes], None] | None,
+        **more: Any,
+    ) -> Shell:
+        """The record of a started command, with the thread that reads what it prints."""
+        shell = kind(
             id=f"sh{next(self._ids)}",
             command=command,
             proc=proc,
             foreground=foreground,
             on_output=on_output,
-            job=job,
+            **more,
         )
         shell._reader = threading.Thread(
             target=shell.drain, name=f"locus-harness-{shell.id}", daemon=True
         )
         return shell
+
+    def _spawn_powershell(
+        self,
+        command: str,
+        *,
+        cwd: str | None,
+        env: Mapping[str, str] | None,
+        stdin: bool,
+        foreground: bool,
+        on_output: Callable[[bytes], None] | None,
+    ) -> Shell:
+        """Start ``command`` in PowerShell, on whichever system this is."""
+        found = self.shell.found
+        if found is None:
+            raise winproc.CommandNotStarted(powershell.NOT_FOUND)
+        if len(command) > powershell.MAX_COMMAND:
+            raise winproc.CommandNotStarted(powershell.TOO_LONG)
+        argv = powershell.argv(found)
+        merged = powershell.environment(self._merged(env), command, found)
+        if on_windows():
+            proc, job = winproc.start_program(argv, cwd=self._workdir(cwd), env=merged, stdin=stdin)
+            return self._tracked(_JobShell, command, proc, foreground, on_output, job=job)
+        try:
+            proc = subprocess.Popen(
+                argv,
+                cwd=self._workdir(cwd),
+                env=merged,
+                stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                # Its own process group, so a stop ends what it started.
+                start_new_session=True,
+            )
+        except OSError as exc:
+            raise winproc.CommandNotStarted(
+                f"No command was run: PowerShell ({found.program}) could not be started: {exc}"
+            ) from exc
+        return self._tracked(Shell, command, proc, foreground, on_output)
 
     def _stop(self) -> None:
         if on_windows():
@@ -225,6 +290,11 @@ class Workspace(LocalBackend):
         call = CALL.get()
         if box is None or (call is not None and call.outside):
             return command, env
+        if box.on and self.shell.language == shells.POWERSHELL:
+            raise ExecUnsupportedError(
+                "Nothing was run: the sandbox is on, and it does not confine commands that "
+                'run in PowerShell. Turn the sandbox off, or set "shell" to "bash".'
+            )
         try:
             wrapped = box.wrap(command, self._root, cwd=Path(self._path(cwd)) if cwd else None)
         except SandboxError as exc:
@@ -459,4 +529,8 @@ def _score(needle: str, path: str) -> float | None:
 def describe(backend: Any) -> str:
     """How the workspace is named to the person."""
     label = getattr(getattr(backend, "capabilities", None), "label", "") or "workspace"
+    shell = getattr(backend, "shell", None)
+    if shell is not None and (shell.language == shells.POWERSHELL or on_windows()):
+        # Named where it is not the `sh` every command line is written for.
+        return f"{label}, in {shell.label}"
     return str(label)

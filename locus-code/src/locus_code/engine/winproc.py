@@ -75,10 +75,11 @@ RUN_FROM_ENVIRONMENT = (
 TASKKILL_SECONDS = 10.0
 
 NO_GIT_BASH = (
-    "No command was run. On Windows, Locus Code runs commands in Git Bash, and no Git Bash "
-    "was found on this machine. Install Git for Windows (https://gitforwindows.org) and "
-    f"start Locus Code again, or set {GIT_BASH_VARIABLE} to the full path of its bash.exe. "
-    "The file tools work without it. Tell the user; do not try another way to run commands."
+    "No command was run. Commands are set to run in Git Bash, and no Git Bash was found on "
+    "this machine. Install Git for Windows (https://gitforwindows.org) and start Locus Code "
+    f"again, set {GIT_BASH_VARIABLE} to the full path of its bash.exe, or run commands in "
+    'PowerShell with "shell": "powershell" in the settings. The file tools work without it. '
+    "Tell the user; do not try another way to run commands."
 )
 
 
@@ -462,21 +463,20 @@ def _new_job() -> Job | None:
 
 
 def _shell(
-    bash: str,
-    command: str,
+    argv: list[str],
     *,
     cwd: str | os.PathLike[str],
     env: Mapping[str, str],
     stdin: bool,
     suspended: bool,
 ) -> subprocess.Popen[bytes]:
-    """Start the shell with ``command`` in its environment and one pipe for all it prints."""
+    """Start the shell ``argv`` with one pipe for all it prints."""
     flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
     try:
         return _popen(
-            [bash, "-c", RUN_FROM_ENVIRONMENT],
+            argv,
             cwd=cwd,
-            env={**env, COMMAND_VARIABLE: command},
+            env=dict(env),
             stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -484,7 +484,7 @@ def _shell(
         )
     except OSError as exc:
         raise CommandNotStarted(
-            f"No command was run: Git Bash ({bash}) could not be started: {exc}"
+            f"No command was run: the shell ({argv[0]}) could not be started: {exc}"
         ) from exc
 
 
@@ -500,15 +500,26 @@ def start(
     Raises:
         CommandNotStarted: There is no Git Bash, or the shell did not start.
     """
+    argv = [git_bash(), "-c", RUN_FROM_ENVIRONMENT]
+    return start_program(argv, cwd=cwd, env={**env, COMMAND_VARIABLE: command}, stdin=stdin)
+
+
+def start_program(
+    argv: list[str], *, cwd: str | os.PathLike[str], env: Mapping[str, str], stdin: bool
+) -> tuple[subprocess.Popen[bytes], Job | None]:
+    """Start the shell ``argv``, which finds its command in ``env``, inside a job.
+
+    Raises:
+        CommandNotStarted: The shell did not start.
+    """
     global _resume_refused
-    bash = git_bash()
     _sweep()
     job = _new_job()
     if job is None:
-        return _shell(bash, command, cwd=cwd, env=env, stdin=stdin, suspended=False), None
+        return _shell(argv, cwd=cwd, env=env, stdin=stdin, suspended=False), None
     try:
         # Suspended, so that it is in the job before it runs.
-        proc = _shell(bash, command, cwd=cwd, env=env, stdin=stdin, suspended=True)
+        proc = _shell(argv, cwd=cwd, env=env, stdin=stdin, suspended=True)
     except CommandNotStarted:
         job.drop()
         raise
@@ -520,7 +531,7 @@ def start(
         _resume_refused = True
         _discard(proc)
         job.drop()
-    return _shell(bash, command, cwd=cwd, env=env, stdin=stdin, suspended=False), None
+    return _shell(argv, cwd=cwd, env=env, stdin=stdin, suspended=False), None
 
 
 def _released(proc: subprocess.Popen[bytes], job: Job) -> Job | None:

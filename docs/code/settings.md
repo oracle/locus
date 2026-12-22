@@ -60,6 +60,7 @@ file that is not valid JSON is reported and left out.
 | `model` | `"provider:model"` | the model a session starts on. `--model` and `LOCUS_CODE_MODEL` come first. See [Models](models.md#models) |
 | `models` | a list of `"provider:model"` | more models offered by `/model`, besides the one in use |
 | `defaultMode` | `"default"`, `"accept-edits"`, `"plan"`, `"auto"` | the [permission mode](permissions.md#modes) a session starts in. `"bypass"` counts only in your own `~/.locus/settings.json` |
+| `shell` | `"bash"`, `"powershell"` | the shell the agent's commands run in, when it is not the system's usual one. See [The shell commands run in](permissions.md#the-shell-commands-run-in) |
 | `providers` | an object by provider prefix | arguments for a provider's models, such as `{"oci": {"profile": "...", "region": "...", "compartment_id": "..."}}`. They come before a stored sign-in |
 | `prices` | an object by model | what a model costs in USD per million tokens, where the list price is unknown or is not what you pay: `{"oci:openai.gpt-5.5": {"input": 1.25, "output": 10}}`, with `cacheRead` and `cacheWrite` when known. See [Cost](models.md#cost) |
 | `reasoning` | an object | `{"effort": "low" \| "medium" \| "high" \| "xhigh" \| "max" \| "default"}` is how hard the model thinks; `{"show": false}` does not ask for the reasoning; `{"carry": false}` does not send a step's reasoning back with the next step. See [Reasoning](models.md#reasoning) |
@@ -127,6 +128,10 @@ One of these in any other file is reported and not used. See
 | `LOCUS_CODE_EFFORT` | the effort level to start at when `--effort` is not given |
 | `LOCUS_CODE_HOME` | where settings and sessions are kept, instead of `~/.locus` |
 | `LOCUS_CODE_TRUST` | `1` trusts the folder for this run, without recording it |
+| `LOCUS_CODE_SHELL` | `bash` or `powershell`: the shell the agent's commands run in, for this start. It comes before `"shell"` in the settings |
+| `LOCUS_CODE_POWERSHELL` | the full path of the PowerShell to use, when it is not on `PATH` |
+| `LOCUS_CODE_GIT_BASH` | on Windows, the full path of the `bash.exe` of Git for Windows, when it is not where its installer puts it |
+| `LOCUS_CODE_COMMAND` | set by Locus Code itself: it hands a command to the shell in this variable, and the shell removes it before the command runs. Setting it does nothing |
 | `LOCUS_CODE_LOG` | log level on standard error: `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 | `LOCUS_CODE_EDIT_TOOLS` | the editing tools the model is given: `replace`, `patch` or `both` |
 | `LOCUS_CODE_OFFLINE` | `1` keeps the Locus documentation to the guide shipped with the SDK |

@@ -125,6 +125,46 @@ project's files cannot turn it on.
   sandbox.
 - The agent cannot switch to this mode itself.
 
+## The shell commands run in
+
+The agent's commands run in one shell for the whole session. The permission
+check reads each command in the language of that shell.
+
+| System | The shell, when you choose nothing |
+|---|---|
+| macOS, Linux | `sh` |
+| Windows with Git for Windows | Git Bash |
+| Windows without it | PowerShell 7 where it is installed, otherwise Windows PowerShell 5.1 |
+
+`"shell": "powershell"` or `"shell": "bash"` in the settings chooses the
+shell on any system, and `LOCUS_CODE_SHELL` chooses it for one start.
+`/status` names the shell where it is not `sh`.
+
+Where PowerShell runs the commands:
+
+- **Reads run without a question.** A command that only reads does, when it
+  is written plainly: `Get-ChildItem -Recurse`,
+  `Get-Content a.txt | Select-String x`, `git status`.
+- **A path on another machine is asked for.** Reading `\\host\share\a.txt`
+  signs you in to that machine, so it is not treated as a read.
+- **The rest is asked for.** So is a line with parentheses, braces,
+  brackets, a backtick, the call operator `&`, a variable being set, or a
+  character outside ASCII: the check does not vouch for what it cannot
+  follow.
+- **Rules keep their name.** A rule is still written `Bash(...)`, and a
+  command is known under every name it goes by: `Bash(rm:*)` in `deny`
+  covers `Remove-Item`, `del` and `ri` as well.
+- **The never-run list holds.** `Remove-Item -Recurse`, a download piped
+  into `Invoke-Expression`, and the commands that format a disk or stop the
+  machine are refused, as `rm -rf` is in `sh`.
+- **Your PowerShell, without your profile.** No profile is loaded, so a
+  command runs the same on every machine. The execution policy is yours: a
+  script your own PowerShell refuses is refused here too.
+
+The [sandbox](#sandbox-for-shell-commands) confines commands that run in
+`sh`. With the sandbox on and PowerShell as the shell, a command is not run
+and says so.
+
 ## Sandbox for shell commands
 
 With the sandbox on, the system confines every command the agent runs. It is

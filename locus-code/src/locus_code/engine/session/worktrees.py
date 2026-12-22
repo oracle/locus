@@ -124,7 +124,7 @@ def _isolated_make(self: Session) -> background.Isolated:
     depend on the folder (the web, the docs, MCP servers) are the session's.
     """
     made = worktree_mod.create(self.cwd, f"agent-{uuid.uuid4().hex[:6]}")
-    backend = Workspace(made.path, env=self.settings.env)
+    backend = Workspace(made.path, env=self.settings.env, shell=self.backend.shell)
     backend.box = self.shellbox
     gate = self.gate.follower(
         made.path, rules_from_settings(self.settings.permissions, made.path, [])

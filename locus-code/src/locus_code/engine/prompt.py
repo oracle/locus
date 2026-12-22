@@ -19,6 +19,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from locus_code.engine import shells
 from locus_code.engine.instructions import Instruction
 from locus_code.engine.winpaths import bash_path, on_windows
 
@@ -469,8 +470,60 @@ def windows_notes(cwd: Path) -> list[str]:
     ]
 
 
+#: Put in front of the description of the ``bash`` tool where PowerShell runs the commands.
+POWERSHELL_TOOL_NOTE = (
+    "On this machine this tool runs the command in {label}, not in a POSIX shell: write "
+    "PowerShell. What follows describes the tool otherwise."
+)
+
+
+def name_the_shell(tools: list[Any], shell: shells.Choice) -> None:
+    """Say on the command tool itself which shell it runs, where that is PowerShell.
+
+    A model reads the description of a tool at every call and the notes on
+    the environment once: one named ``bash`` is otherwise written bash for.
+    """
+    if shell.language != shells.POWERSHELL:
+        return
+    for item in tools:
+        if getattr(item, "name", "") == "bash":
+            note = POWERSHELL_TOOL_NOTE.format(label=shell.label)
+            item.description = f"{note}\n\n{getattr(item, 'description', '') or ''}".strip()
+
+
+def powershell_notes(shell: shells.Choice) -> list[str]:
+    """What a model has to know where PowerShell runs the commands."""
+    notes = [
+        f"- Shell: the bash tool runs commands in {shell.label}, not in a POSIX shell. Write "
+        "PowerShell: `Get-ChildItem`, `Get-Content`, `Select-String`, `Remove-Item`, "
+        "`$env:NAME`, statements joined by `;`. No profile is loaded, so only what "
+        "PowerShell and the system have by themselves is there.",
+        "- A command that only reads (`Get-ChildItem`, `Get-Content`, `git status`) runs "
+        "without a question when it is written plainly: no parentheses, braces, brackets "
+        "or backticks, and no variable set. For reading and searching files, the file tools "
+        "are quicker than a command.",
+    ]
+    if shell.found is not None and not shell.found.modern:
+        notes.append(
+            "- This is Windows PowerShell 5.1: it has no `&&` and no `||`. Join statements "
+            "with `;` and test `$?` or `$LASTEXITCODE` where one depends on another."
+        )
+    if on_windows():
+        notes.append(
+            "- Paths: Windows paths as they are, in the file tools and in a command "
+            "(`C:\\proj\\a.py`). Quote a path that has a space in it."
+        )
+    return notes
+
+
 def environment_block(
-    *, cwd: Path, model: str, branch: str | None, is_git: bool, workspace_label: str
+    *,
+    cwd: Path,
+    model: str,
+    branch: str | None,
+    is_git: bool,
+    workspace_label: str,
+    shell: shells.Choice | None = None,
 ) -> str:
     lines = [
         "# Environment",
@@ -482,7 +535,9 @@ def environment_block(
         f"- Model: {model}",
         f"- Commands run in: {workspace_label}",
     ]
-    if on_windows():
+    if shell is not None and shell.language == shells.POWERSHELL:
+        lines += powershell_notes(shell)
+    elif on_windows():
         lines += windows_notes(cwd)
     return "\n".join(lines)
 
@@ -495,6 +550,7 @@ def system_prompt(
     is_git: bool,
     workspace_label: str,
     harness_fragment: str,
+    shell: shells.Choice | None = None,
     instructions: list[Instruction],
     extra: str = "",
 ) -> str:
@@ -502,7 +558,12 @@ def system_prompt(
     parts = [
         CORE.rstrip(),
         environment_block(
-            cwd=cwd, model=model, branch=branch, is_git=is_git, workspace_label=workspace_label
+            cwd=cwd,
+            model=model,
+            branch=branch,
+            is_git=is_git,
+            workspace_label=workspace_label,
+            shell=shell,
         ),
     ]
     if harness_fragment.strip():

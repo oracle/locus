@@ -38,7 +38,8 @@ def decide(self: PermissionGate, call: Pending) -> Decision:
     if "exec:never" in call.tags:
         why = ", ".join(call.reasons) or "it is on the never-run list"
         return Decision("deny", f"this command is never run ({why})", by="floor")
-    reading = _read(str(call.arguments.get("command", ""))) if call.tool == "bash" else None
+    command = str(call.arguments.get("command", ""))
+    reading = _read(command, self.language) if call.tool == "bash" else None
     match = self._match(self._views, call) if reading is None else self._bash_limit(reading)
     if match is not None and match.outcome == "deny":
         return Decision("deny", "a permission rule denies it", _rule_text(match), by="rule")
