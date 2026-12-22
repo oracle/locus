@@ -588,6 +588,11 @@ html {
   height: auto;
   background: #111318;
 }
+/* While the recording plays as an animated image, in a browser that starts
+   no video by itself, the image stands where the video is. */
+.md-typeset figure.locus-term[data-picture] video {
+  display: none;
+}
 .md-typeset figure.locus-term figcaption {
   max-width: none;
   margin: 0;

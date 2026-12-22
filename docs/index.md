@@ -31,6 +31,7 @@ Built inside Oracle Â· Open source (<span class="locus-nowrap">UPL-1.0</span>) Â
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus</b></div>
 <video class="locus-term__screen" autoplay muted playsinline preload="metadata"
+       data-animated="img/locus-code-animated.webp"
        poster="img/locus-code-poster.png" width="1240" height="892"
        aria-label="A terminal session: Locus Code is installed with one command, started with the locus command, asked to build an agent with an order-status lookup tool, writes the file after asking, runs it and reports the answer.">
 <source src="img/locus-code.webm" type="video/webm">

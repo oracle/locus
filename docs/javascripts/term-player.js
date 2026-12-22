@@ -7,15 +7,21 @@
 //
 // Around that: a Pause / Play button in the window bar that becomes Replay
 // at the end, a button over the picture (Replay on the last frame, Play
-// where the recording could not start by itself), and a thin line that
+// where the recording is not started for the person), and a thin line that
 // shows how far the recording is.
 //
-// It does not start by itself where the system asks for reduced motion, or
-// where the browser refuses to start a video before the person has done
-// something on the page. In the second case it starts with the first click,
-// tap or key press anywhere on the page. A recording scrolled out of view is
-// paused and picks up when it comes back, unless a person paused it or it
-// has finished. Re-runs on Material's instant-navigation page changes.
+// Some browsers are set to start no video by themselves. There the same
+// recording plays as an animated image (the video's data-animated address):
+// once, then the poster, which is the last frame. It has Stop in place of
+// Pause; Play and Replay are a person's click, which a browser accepts, so
+// they use the video. Where no animated image is given, the poster stays up
+// with Play over it and the first click, tap or key press on the page starts
+// the video.
+//
+// Where the system asks for reduced motion nothing starts by itself. A
+// recording scrolled out of view is paused and picks up when it comes back,
+// unless a person paused it or it has finished. Re-runs on Material's
+// instant-navigation page changes.
 
 (function () {
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -29,6 +35,7 @@
     figure.dataset.player = "1";
     video.loop = false;
     video.autoplay = false; // this script decides when it starts
+    video.muted = true;
 
     const button = document.createElement("button");
     button.type = "button";
@@ -48,83 +55,180 @@
     progress.appendChild(line);
     video.insertAdjacentElement("afterend", progress);
 
-    let byPerson = false; // paused by the person, not by scrolling away
-    let refused = false; // the browser would not start it without a gesture
+    const animated = video.dataset.animated; // the recording as an animated image
+    let byPerson = false; // paused or stopped by the person, not by scrolling away
+    let refused = false; // the browser would not start the video without a gesture
     let inView = !("IntersectionObserver" in window);
+    let picture = null; // the animated image, while it stands in for the video
+    let pictureFile = null; // its bytes, fetched once
+    let pictureAsk = 0; // tells a start that was called off from the current one
+    let pictureOver = false; // the animated image has played to its end
+    let began = 0;
+    let clock = 0;
 
-    const say = {
-      ended: "Play the recording again",
-      paused: "Play the recording",
-      playing: "Pause the recording",
-    };
-
+    function state() {
+      if (picture) return "playing";
+      if (video.ended || pictureOver) return "ended";
+      return video.paused ? "paused" : "playing";
+    }
     function show() {
-      const state = video.ended ? "ended" : video.paused ? "paused" : "playing";
-      figure.dataset.state = state;
-      if (state === "playing") {
-        refused = false;
-        delete figure.dataset.held;
-      }
-      button.textContent = { ended: "Replay", paused: "Play", playing: "Pause" }[state];
-      button.setAttribute("aria-label", say[state]);
-      again.textContent = state === "ended" ? "Replay" : "Play";
-      again.setAttribute("aria-label", state === "ended" ? say.ended : say.paused);
+      const now = state();
+      figure.dataset.state = now;
+      if (now === "playing") delete figure.dataset.held;
+      const stop = now === "playing" && picture;
+      button.textContent = stop ? "Stop" : { ended: "Replay", paused: "Play", playing: "Pause" }[now];
+      button.setAttribute(
+        "aria-label",
+        stop
+          ? "Stop the recording"
+          : { ended: "Play the recording again", paused: "Play the recording", playing: "Pause the recording" }[now]
+      );
+      again.textContent = now === "ended" ? "Replay" : "Play";
+      again.setAttribute("aria-label", now === "ended" ? "Play the recording again" : "Play the recording");
+      if (now === "ended") line.style.width = "100%";
     }
     // The poster stays up with a Play button over it.
     function hold() {
       figure.dataset.held = "1";
       show();
     }
+
+    function stopPicture() {
+      pictureAsk += 1;
+      cancelAnimationFrame(clock);
+      if (!picture) return;
+      const address = picture.src;
+      picture.remove();
+      picture = null;
+      delete figure.dataset.picture;
+      URL.revokeObjectURL(address);
+    }
+    function followPicture() {
+      if (!picture) return;
+      const length = video.duration || 0;
+      const at = (performance.now() - began) / 1000;
+      if (length) line.style.width = Math.min(100, (100 * at) / length) + "%";
+      // The recording ends on a frame that stands for some seconds. The
+      // poster is that frame, so the change a second early cannot be seen.
+      if (length && at >= length - 1) {
+        stopPicture();
+        pictureOver = true;
+        show();
+        return;
+      }
+      clock = requestAnimationFrame(followPicture);
+    }
+    function startPicture() {
+      if (!animated || picture) return false;
+      const ask = (pictureAsk += 1);
+      const ready = pictureFile
+        ? Promise.resolve(pictureFile)
+        : fetch(animated).then(function (answer) {
+            if (!answer.ok) throw new Error("no animated image");
+            return answer.blob();
+          });
+      ready
+        .then(function (file) {
+          pictureFile = file;
+          if (ask !== pictureAsk) return;
+          const image = new Image();
+          image.className = "locus-term__screen";
+          image.alt = "";
+          image.width = video.width;
+          image.height = video.height;
+          image.addEventListener("load", function () {
+            if (ask !== pictureAsk) {
+              URL.revokeObjectURL(image.src);
+              return;
+            }
+            picture = image;
+            figure.dataset.picture = "1";
+            video.insertAdjacentElement("beforebegin", image);
+            began = performance.now();
+            show();
+            followPicture();
+          });
+          image.addEventListener("error", function () {
+            URL.revokeObjectURL(image.src);
+            if (ask === pictureAsk) hold();
+          });
+          // A new address each time: an image seen before would rest on its
+          // last frame and never play again.
+          image.src = URL.createObjectURL(file);
+        })
+        .catch(function () {
+          if (ask === pictureAsk) hold();
+        });
+      return true;
+    }
+
     function play() {
       const started = video.play();
       if (!started || typeof started.catch !== "function") return;
       started.catch(function (error) {
-        if (error && error.name === "NotAllowedError") {
-          refused = true;
-          hold();
-        } else {
+        if (!error || error.name !== "NotAllowedError") {
           show();
+          return;
         }
+        refused = true;
+        if (!startPicture()) hold();
       });
     }
-    function replay() {
+    // A person's click: the browser accepts it, so the video itself plays.
+    function playForPerson(fromStart) {
+      stopPicture();
       byPerson = false;
-      video.currentTime = 0;
+      refused = false;
+      pictureOver = false;
+      if (fromStart) video.currentTime = 0;
       play();
     }
     // Plays while a person can see it, pauses while they cannot.
     function sync() {
-      if (byPerson || refused || video.ended) return;
-      if (document.visibilityState !== "hidden" && inView) play();
+      const seen = document.visibilityState !== "hidden" && inView;
+      if (!seen && refused && !pictureOver && !byPerson) {
+        // An animated image cannot be paused: the refusal is forgotten, and
+        // the recording is tried again from the top when it is seen again.
+        stopPicture();
+        refused = false;
+        line.style.width = "0";
+        show();
+        return;
+      }
+      if (byPerson || refused || pictureOver || video.ended) return;
+      if (seen) play();
       else video.pause();
     }
 
     button.addEventListener("click", function () {
-      if (video.ended) {
-        replay();
-      } else if (video.paused) {
-        byPerson = false;
-        refused = false;
-        play();
+      const now = state();
+      if (picture) {
+        stopPicture();
+        byPerson = true;
+        line.style.width = "0";
+        hold();
+      } else if (now === "ended") {
+        playForPerson(true);
+      } else if (now === "paused") {
+        playForPerson(false);
       } else {
         byPerson = true;
         video.pause();
       }
     });
     again.addEventListener("click", function () {
-      if (video.ended) {
-        replay();
-      } else {
-        byPerson = false;
-        refused = false;
-        play();
-      }
+      playForPerson(state() === "ended");
     });
-    video.addEventListener("play", show);
+    video.addEventListener("play", function () {
+      stopPicture();
+      refused = false;
+      pictureOver = false;
+      show();
+    });
     video.addEventListener("pause", show);
     video.addEventListener("ended", show);
     video.addEventListener("timeupdate", function () {
-      if (video.duration) line.style.width = (100 * video.currentTime) / video.duration + "%";
+      if (video.duration && !picture) line.style.width = (100 * video.currentTime) / video.duration + "%";
     });
 
     // Whatever the autoplay attribute began before this script ran is put
@@ -147,7 +251,7 @@
           });
         },
         { threshold: 0.25 }
-      ).observe(video);
+      ).observe(figure);
     } else {
       sync();
     }
@@ -155,9 +259,11 @@
     return {
       figure: figure,
       sync: sync,
-      // A click or a key press on the page lifts the browser's refusal.
+      // Where the poster is held because the browser refused, a click or a
+      // key press on the page lifts the refusal.
       gesture: function (event) {
-        if (!refused || figure.contains(event.target)) return;
+        if (!refused || picture || pictureOver || byPerson || figure.contains(event.target)) return;
+        stopPicture();
         refused = false;
         sync();
       },
