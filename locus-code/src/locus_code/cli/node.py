@@ -45,6 +45,23 @@ def node_version(node: str) -> tuple[int, int] | None:
         return None
 
 
+#: The first release of each line of Node.js that reads a Windows console as it
+#: is typed in. An earlier one hands Shift+Tab over as Tab, drops the marks
+#: around a paste, and leaves the console's modes changed when it ends.
+KEEPS_KEYS_ON_WINDOWS = {22: 17, 24: 2}
+
+
+def keeps_keys(version: tuple[int, int] | None) -> bool:
+    """Whether a Node.js of this version reads the keys of a Windows console right."""
+    if version is None:
+        return True  # it does not say: not refused on a guess
+    major, minor = version
+    if major > max(KEEPS_KEYS_ON_WINDOWS):
+        return True
+    first = KEEPS_KEYS_ON_WINDOWS.get(major)
+    return first is not None and minor >= first
+
+
 def find_node() -> tuple[str | None, int | None]:
     """The ``node`` to use and its major version, or ``(None, None)``."""
     node = os.environ.get("LOCUS_CODE_NODE") or shutil.which("node")
@@ -77,6 +94,16 @@ def interface() -> tuple[str, str]:
         return "", (
             f"locus: {node} is Node.js {major}; version {MIN_NODE} or newer is needed.\n"
             "  Install a newer one from https://nodejs.org, or set LOCUS_CODE_NODE to its binary."
+        )
+    version = node_version(node)
+    if sys.platform == "win32" and not keeps_keys(version):
+        return "", (
+            f"locus: {node} is Node.js {'.'.join(map(str, version or ()))}, which loses keys in "
+            "a Windows console:\n"
+            "  Shift+Tab and a paste do not arrive, and the console is left changed.\n"
+            "  Install Node.js 22.17 or newer, or 24.2 or newer, from https://nodejs.org,\n"
+            "  or set LOCUS_CODE_NODE to its binary.\n"
+            '  Without it you can still run one prompt:  locus -p "..."'
         )
     return node, ""
 

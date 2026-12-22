@@ -459,6 +459,48 @@ def test_a_first_run_that_ends_signed_in_starts_the_interface(
     assert cli.main([]) == 0 and len(started) == 1
 
 
+@pytest.mark.parametrize(
+    ("version", "kept"),
+    [
+        ((22, 0), False),
+        ((22, 16), False),
+        ((22, 17), True),
+        ((22, 24), True),
+        ((23, 11), False),
+        ((24, 0), False),
+        ((24, 2), True),
+        ((25, 0), True),
+        (None, True),
+    ],
+)
+def test_a_node_that_loses_keys_in_a_windows_console_is_told_apart(
+    version: tuple[int, int] | None, kept: bool
+) -> None:
+    from locus_code.cli import node
+
+    assert node.keeps_keys(version) is kept
+
+
+def test_on_windows_a_node_that_loses_keys_does_not_start_the_interface(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from locus_code.cli import node
+
+    client = tmp_path / "cli.js"
+    client.write_text("")
+    monkeypatch.setenv("LOCUS_CODE_CLIENT", str(client))
+    monkeypatch.setattr(node, "find_node", lambda: ("node", 22))
+    monkeypatch.setattr(node, "node_version", lambda _: (22, 12))
+    # Elsewhere the terminal hands the keys over itself.
+    monkeypatch.setattr(node.sys, "platform", "darwin")
+    assert node.interface() == ("node", "")
+    monkeypatch.setattr(node.sys, "platform", "win32")
+    found, why = node.interface()
+    assert found == "" and "Node.js 22.12" in why and "22.17" in why and "locus -p" in why
+    monkeypatch.setattr(node, "node_version", lambda _: (22, 17))
+    assert node.interface() == ("node", "")
+
+
 def test_the_debugger_signal_is_turned_off_where_node_can() -> None:
     assert cli.node_flags(None) == []
     assert cli.node_flags((22, 13)) == []

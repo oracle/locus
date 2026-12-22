@@ -289,7 +289,7 @@ def test_a_console_window_that_is_closed_ends_the_sign_in(home: Path) -> None:
 def test_a_console_too_narrow_for_the_dialog_gets_the_numbered_lines(home: Path) -> None:
     term = Console(["login", "--all"], home, columns=38)
     try:
-        term.hear("  2. Anthropic")
+        term.hear("  3. Anthropic")
         term.hear("Leave empty to cancel.")
         term.send(ENTER)
         code = term.wait()
