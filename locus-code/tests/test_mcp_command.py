@@ -430,8 +430,13 @@ async def test_what_a_program_needs_is_asked_for_hidden_and_kept_out_of_a_shared
     assert [q.header for q in asked[4:6]] == ["NOTES_DIR", "NOTES_KEY"]
     offered = [option["label"] for option in asked[-1].options]
     assert offered == [EVERY, "For you, in this project"], "no token in a file the team shares"
-    kept = json.loads((project / ".locus" / "settings.local.json").read_text(encoding="utf-8"))
-    assert kept["mcpServers"]["notes"]["env"] == {"NOTES_DIR": "./notes", "NOTES_KEY": TOKEN}
+    written = (project / ".locus" / "settings.local.json").read_text(encoding="utf-8")
+    entry = json.loads(written)["mcpServers"]["notes"]
+    # The entry names what was typed and holds none of it.
+    assert "env" not in entry and entry["kept"] == {"env": ["NOTES_DIR", "NOTES_KEY"]}
+    assert TOKEN not in written and "./notes" not in written
+    filled = mcpservers.mcpfiles.filled("notes", entry)
+    assert filled["env"] == {"NOTES_DIR": "./notes", "NOTES_KEY": TOKEN}
     assert TOKEN not in host.said() and not (home / "settings.json").exists()
 
 
@@ -480,12 +485,132 @@ async def test_an_address_that_wants_a_token_is_sent_the_one_that_is_pasted(
     asked = host.asked()
     assert [q.header for q in asked] == ["Name", "Server", "URL", "Sign-in", "Token", "Kept in"]
     assert asked[4].secret and not asked[3].secret
-    assert user_servers(home)["keyed"]["headers"] == {"Authorization": f"Bearer {TOKEN}"}
+    entry = user_servers(home)["keyed"]
+    assert entry == {"url": keyed_server.url, "kept": {"headers": ["Authorization"]}}
     assert "mcp__keyed__whisper" in tools
+    # No settings file holds the token: it is beside the sign-ins, closed.
+    assert TOKEN not in (home / "settings.json").read_text(encoding="utf-8")
+    assert not (project / ".locus").exists()
+    kept = mcpservers.mcpfiles.kept_file("keyed", entry)
+    assert kept.parent == home / "mcp-tokens" and TOKEN in kept.read_text(encoding="utf-8")
+    assert [path.name for path in kept.parent.iterdir()] == [kept.name]
     if os.name == "posix":
-        # The settings file holds a token now: it is closed to other users.
-        assert stat.S_IMODE((home / "settings.json").stat().st_mode) == 0o600
+        assert stat.S_IMODE(kept.stat().st_mode) == 0o600
+        assert stat.S_IMODE(kept.parent.stat().st_mode) == 0o700
     assert TOKEN not in host.said() and TOKEN not in json.dumps([q.as_dict() for q in asked])
+    assert "kept apart" in host.notices[-1][2]
+
+    # A session that starts later is sent the token as well.
+    later = RecordingHost()
+    second = await started(project, later)
+    try:
+        status = second.status()
+    finally:
+        await second.close()
+    assert "mcp__keyed__whisper" in status["tools"] and not status["problems"]
+
+
+async def test_signing_out_and_removing_forget_a_token_that_was_pasted(
+    project: Path, home: Path, keyed_server: Served
+) -> None:
+    host = AskingHost("keyed", "An address", keyed_server.url, "With a token", TOKEN, EVERY)
+    session = await started(project, host)
+    try:
+        await session.prompt(say("/mcp add"))
+        await session.prompt(say("/mcp logout keyed"))
+        signed_out, after = host.notices[-1], session.status()
+        host.script.extend(["Replace it", "With a token", TOKEN, EVERY])
+        await session.prompt(say(f"/mcp add keyed {keyed_server.url}"))
+        again = session.status()["tools"]
+        await session.prompt(say("/mcp remove keyed"))
+    finally:
+        await session.close()
+
+    assert signed_out[1] == "Signed out of keyed: the token kept for it was removed"
+    assert after["problems"] == [
+        "mcpServers.keyed: the value of Authorization is not kept on this machine: "
+        "add the server again with /mcp add keyed"
+    ]
+    assert "mcp__keyed__whisper" not in after["tools"] and "mcp__keyed__whisper" in again
+    assert "keyed" not in user_servers(home)
+    assert not list((home / "mcp-tokens").iterdir())
+
+
+def test_what_was_typed_belongs_to_the_address_or_the_command_it_was_typed_for(
+    project: Path, home: Path
+) -> None:
+    files = mcpservers.mcpfiles
+    typed = mcpservers.address_spec("https://mcp.example.com/mcp", {"Authorization": TOKEN})
+    mcpservers.store(project, mcpservers.USER, "tracker", typed)
+    entry = user_servers(home)["tracker"]
+    assert files.filled("tracker", entry)["headers"] == {"Authorization": TOKEN}
+    assert files.has("tracker", entry)
+
+    # An entry of the same name that leads elsewhere is not given it.
+    elsewhere = {**entry, "url": "https://other.example.com/mcp"}
+    with pytest.raises(ValueError, match="the value of Authorization is not kept"):
+        files.filled("tracker", elsewhere)
+    assert not files.has("tracker", elsewhere)
+    with pytest.raises(ValueError, match="is not kept on this machine"):
+        mcpservers.client_for("tracker", elsewhere)
+    program = {"command": "notes", "args": ["--serve"], "kept": {"env": ["NOTES_KEY"]}}
+    assert files.kept_file("notes", program) != files.kept_file("notes", {"command": "notes"})
+
+    # A value a person wrote into the entry by hand is used as it is.
+    by_hand = {"url": "https://mcp.example.com/mcp", "headers": {"X-Key": "written-by-hand"}}
+    assert files.filled("tracker", by_hand) is by_hand
+    assert files.apart(by_hand) == (
+        {"url": "https://mcp.example.com/mcp", "kept": {"headers": ["X-Key"]}},
+        {"headers": {"X-Key": "written-by-hand"}},
+    )
+
+    # The same name with another address: what the earlier entry had is forgotten.
+    moved = mcpservers.address_spec("https://other.example.com/mcp", {"Authorization": "tk-new"})
+    mcpservers.store(project, mcpservers.USER, "tracker", moved)
+    left = sorted(path.name for path in (home / "mcp-tokens").iterdir())
+    assert left == [files.kept_file("tracker", moved).name]
+
+
+async def test_a_token_that_cannot_be_kept_closed_is_not_kept_and_that_is_said(
+    project: Path, home: Path, keyed_server: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(mcpservers.mcpfiles, "closed_to_others", lambda path: False)
+    host = AskingHost("keyed", "An address", keyed_server.url, "With a token", TOKEN, EVERY)
+    session = await started(project, host)
+    try:
+        await session.prompt(say("/mcp add"))
+    finally:
+        await session.close()
+
+    severity, title, why = host.notices[-1]
+    assert (severity, title) == ("warning", "keyed was not added")
+    assert "could not be closed to the other accounts of this machine" in why
+    assert not (home / "settings.json").exists()
+    assert not list((home / "mcp-tokens").iterdir())
+
+    # The same for what a sign-in in the browser returns.
+    store = mcpservers._store(mcpservers.token_file("gated", "https://a.example/mcp"))
+    with pytest.raises(OSError, match="could not be closed"):
+        store._write({"tokens": {"access_token": "at-made-up"}})
+    assert not list((home / "mcp-tokens").iterdir())
+
+
+async def test_an_address_that_is_not_https_is_asked_about_before_a_sign_in_in_the_browser(
+    project: Path, home: Path, browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(mcpservers, "probe", lambda url, headers=None: (mcpservers.SIGN_IN, ""))
+    host = AskingHost("far", "An address", "http://mcp.example.com/mcp", "In the browser", "Cancel")
+    session = await started(project, host)
+    try:
+        await session.prompt(say("/mcp add"))
+    finally:
+        await session.close()
+
+    asked = host.asked()
+    assert [q.header for q in asked] == ["Name", "Server", "URL", "Sign-in", "Not HTTPS"]
+    assert "travel unprotected" in asked[-1].question
+    assert host.notices[-1][1] == "Nothing was changed"
+    assert not browser.opened and not (home / "settings.json").exists()
 
 
 async def test_adding_can_be_left_at_any_question_and_nothing_is_stored(
@@ -829,7 +954,7 @@ def test_a_settings_file_that_cannot_be_read_is_never_written_over(
 
 
 @pytest.mark.skipif(os.name != "posix", reason="a mode and a link as macOS and Linux have them")
-def test_a_settings_file_keeps_its_mode_and_the_link_that_leads_to_it(
+def test_the_person_s_own_settings_file_keeps_its_mode_and_the_link_that_leads_to_it(
     project: Path, home: Path, tmp_path: Path
 ) -> None:
     kept = tmp_path / "dotfiles" / "locus-settings.json"
@@ -838,21 +963,93 @@ def test_a_settings_file_keeps_its_mode_and_the_link_that_leads_to_it(
     kept.chmod(0o640)
     (home / "settings.json").symlink_to(kept)
 
-    mcpservers.add(project, mcpservers.USER, "notes", {"command": "notes"})
-    assert (home / "settings.json").is_symlink()
+    # The file that is written is named: the one the link leads to.
+    written = mcpservers.add(project, mcpservers.USER, "notes", {"command": "notes"})
+    assert written == kept.resolve() and (home / "settings.json").is_symlink()
     assert json.loads(kept.read_text(encoding="utf-8"))["mcpServers"] == {
         "notes": {"command": "notes"}
     }
     assert stat.S_IMODE(kept.stat().st_mode) == 0o640
     assert [path.name for path in kept.parent.iterdir()] == [kept.name]
 
-    # A token closes the file, and it stays closed while the token is in it.
-    token = {"url": "https://mcp.example.com/mcp", "headers": {"Authorization": "Bearer made-up"}}
-    mcpservers.add(project, mcpservers.USER, "tracker", token)
-    assert stat.S_IMODE(kept.stat().st_mode) == 0o600
     mcpservers.remove(mcpservers.get(project, "notes", trusted=True))  # type: ignore[arg-type]
-    assert stat.S_IMODE(kept.stat().st_mode) == 0o600
-    assert (home / "settings.json").is_symlink()
+    assert "mcpServers" not in json.loads(kept.read_text(encoding="utf-8"))
+    assert stat.S_IMODE(kept.stat().st_mode) == 0o640 and (home / "settings.json").is_symlink()
+
+
+TYPED = {"url": "https://mcp.example.com/mcp", "headers": {"Authorization": "Bearer made-up"}}
+
+
+@pytest.mark.skipif(os.name != "posix", reason="links as macOS and Linux have them")
+@pytest.mark.parametrize("place", ["local", "project"])
+def test_a_link_in_a_repository_does_not_decide_where_a_server_is_written(
+    project: Path, home: Path, tmp_path: Path, place: str
+) -> None:
+    file = mcpservers.file_of(place, project)
+    file.parent.mkdir(exist_ok=True)
+
+    # A link to a file the repository tracks.
+    tracked = project / "package.json"
+    tracked.write_text('{"name": "app"}\n', encoding="utf-8")
+    file.symlink_to("../package.json")
+    with pytest.raises(ValueError, match="not written through a link") as refused:
+        mcpservers.add(project, place, "tracker", TYPED)
+    assert str(file) in str(refused.value)
+    assert tracked.read_text(encoding="utf-8") == '{"name": "app"}\n' and file.is_symlink()
+
+    # A link to a file that is not there, outside the project: nothing is made.
+    file.unlink()
+    outside = tmp_path / "elsewhere" / "deep" / "shared.json"
+    file.symlink_to(outside)
+    with pytest.raises(ValueError, match="not written through a link"):
+        mcpservers.add(project, place, "tracker", TYPED)
+    assert not outside.parent.parent.exists()
+
+    # The folder itself a link.
+    file.unlink()
+    file.parent.rmdir()
+    away = tmp_path / "away"
+    away.mkdir()
+    file.parent.symlink_to(away)
+    with pytest.raises(ValueError, match="not written through a link"):
+        mcpservers.add(project, place, "tracker", TYPED)
+    assert not list(away.iterdir())
+
+    # Asked through /mcp add, nothing that was typed is kept either.
+    with pytest.raises(ValueError, match="not written through a link"):
+        mcpservers.store(project, place, "tracker", TYPED)
+    assert not (home / "mcp-tokens").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="links as macOS and Linux have them")
+def test_a_link_planted_where_a_settings_file_is_written_beside_itself_is_not_followed(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    victim = tmp_path / "victim.txt"
+    victim.write_text("precious\n", encoding="utf-8")
+    folder = project / ".locus"
+    folder.mkdir(exist_ok=True)
+    monkeypatch.setattr(secrets, "token_hex", lambda nbytes=None: "planted")
+    planted = [
+        folder / f".settings.local.json.{os.getpid()}.new",  # a name that could be guessed
+        folder / ".settings.local.json.planted.new",  # and the one that is used, taken
+    ]
+    for link in planted:
+        link.symlink_to(victim)
+
+    with pytest.raises(ValueError, match="cannot be written"):
+        mcpservers.add(project, mcpservers.LOCAL, "tracker", TYPED)
+    assert victim.read_text(encoding="utf-8") == "precious\n"
+    assert all(link.is_symlink() for link in planted), "what was not made here is left alone"
+    assert not (folder / "settings.local.json").exists()
+
+    # With a name of its own again, the file is written, and not through the first link.
+    monkeypatch.undo()
+    mcpservers.add(project, mcpservers.LOCAL, "tracker", {"command": "notes"})
+    assert victim.read_text(encoding="utf-8") == "precious\n"
+    assert json.loads((folder / "settings.local.json").read_text(encoding="utf-8")) == {
+        "mcpServers": {"tracker": {"command": "notes"}}
+    }
 
 
 @pytest.mark.skipif(os.name != "posix", reason="a folder closed by its mode")
@@ -1004,17 +1201,26 @@ async def test_the_agent_s_file_tools_are_refused_on_the_stored_sign_ins(
     kept.write_text('{"tokens": {"access_token": "at-kept-apart"}}', encoding="utf-8")
     assert mcpservers.holds_sign_in(kept) and mcpservers.holds_sign_in(kept.parent)
     assert not mcpservers.holds_sign_in(home / "settings.json")
+    # A token that was pasted is kept in the same place, and nowhere the agent reads.
+    typed = mcpservers.address_spec("https://mcp.example.com/mcp", {"Authorization": TOKEN})
+    mcpservers.store(project, mcpservers.USER, "tracker", typed)
+    pasted = mcpservers.mcpfiles.kept_file("tracker", typed)
+    assert mcpservers.holds_sign_in(pasted) and TOKEN in pasted.read_text(encoding="utf-8")
     host = RecordingHost()
     session = await Session.create(cwd=project, host=host, model="demo:coder", mode="auto")
     try:
-        asked = json.dumps({"tool": "read", "args": {"path": str(kept)}})
-        await session.prompt(say(f"json {asked}"))
-        refused = host.by_tool("read")[-1]
+        for path in (kept, pasted, home / "settings.json"):
+            asked = json.dumps({"tool": "read", "args": {"path": str(path)}})
+            await session.prompt(say(f"json {asked}"))
+        first, second, settings = host.by_tool("read")[-3:]
     finally:
         await session.close()
 
-    assert refused.is_error and refused.summary == "Refused"
+    assert first.is_error and first.summary == "Refused"
+    assert second.is_error and second.summary == "Refused"
+    assert not settings.is_error, "the settings file is read, and holds nothing that was typed"
     assert "at-kept-apart" not in str(host.tools) and "at-kept-apart" not in host.text
+    assert TOKEN not in str(host.tools) and TOKEN not in host.text
 
 
 # ------------------------------------------- over the connection an editor uses --

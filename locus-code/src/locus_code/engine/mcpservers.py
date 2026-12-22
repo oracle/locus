@@ -14,6 +14,10 @@ entry then carries ``"oauth": true``, and what the sign-in returns is kept in
 the Locus Code home folder, one file a server, readable by its owner only. A
 session never opens a browser by itself: it uses what was stored, renews it
 without a person, and says when a sign-in is needed.
+
+What a person types for a server at a question that does not show it (a
+token, a header's value, a variable's value) is never written into a settings
+file: ``mcpfiles`` keeps it beside the sign-ins, and the entry names it.
 """
 
 from __future__ import annotations
@@ -25,8 +29,6 @@ import json
 import os
 import re
 import shlex
-import stat
-import sys
 import urllib.error
 import urllib.request
 from collections.abc import Awaitable, Callable
@@ -36,9 +38,10 @@ from typing import Any
 from urllib.parse import urlparse
 
 from locus_code import __version__
+from locus_code.engine import mcpfiles
 from locus_code.engine import settings as settings_mod
-from locus_code.engine import winacl
-from locus_code.engine.settings import home
+from locus_code.engine.mcpfiles import TOKENS as TOKENS
+from locus_code.engine.mcpfiles import tokens_dir as tokens_dir
 
 NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
 #: An environment variable's name, as a program is given it.
@@ -50,8 +53,6 @@ PROJECT = "project"
 LOCAL = "local"
 MANAGED = "managed"
 
-#: The folder, in the Locus Code home, where sign-ins to servers are kept.
-TOKENS = "mcp-tokens"
 #: How long a sign-in in the browser is waited for.
 SIGN_IN_SECONDS = 300.0
 #: How long an address is given to answer a first request.
@@ -169,47 +170,13 @@ def _document(path: Path) -> dict[str, Any]:
     return data
 
 
-def _closed(data: dict[str, Any]) -> bool:
-    """Whether the settings in ``data`` hold a server's token or a variable's value."""
-    servers = data.get("mcpServers")
-    if not isinstance(servers, dict):
-        return False
-    return any(isinstance(spec, dict) and holds_secret(spec) for spec in servers.values())
-
-
-def _keep(path: Path, data: dict[str, Any]) -> None:
-    """Write a settings file whole: beside it, then moved into place.
-
-    A link is followed, so the file it points to is the one written, and a
-    file keeps the mode it had. One that holds a server's token is closed to
-    other users before the token is written into it. ``ValueError`` when the
-    file cannot be written.
-    """
-    real = Path(os.path.realpath(path))
-    closed = _closed(data)
-    temporary = real.with_name(f".{real.name}.{os.getpid()}.new")
-    try:
-        real.parent.mkdir(parents=True, exist_ok=True)
-        mode = stat.S_IMODE(real.stat().st_mode) if real.exists() else None
-        # Created with the mode a new file gets, or closed from the start.
-        handle = os.open(
-            temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600 if closed else 0o666
-        )
-        if closed and sys.platform == "win32":
-            winacl.owner_only(temporary)
-        with os.fdopen(handle, "w", encoding="utf-8") as out:
-            out.write(json.dumps(data, indent=2) + "\n")
-        if os.name == "posix" and (closed or mode is not None):
-            os.chmod(temporary, 0o600 if closed or mode is None else mode)
-        os.replace(temporary, real)
-    except OSError as exc:
-        with contextlib.suppress(OSError):
-            os.unlink(temporary)
-        raise ValueError(f"{path} cannot be written: {exc.strerror or exc}") from exc
-
-
 def add(cwd: Path, place: str, name: str, spec: dict[str, Any]) -> Path:
-    """Write the server ``name`` into the settings file of ``place``. Returns the file."""
+    """Write the entry ``spec`` of the server ``name`` into the settings file of ``place``.
+
+    Returns the file that was written: the one a link leads to, for the
+    person's own file. ``ValueError`` when the entry cannot be written, and
+    for a project's file that is a link.
+    """
     problem = valid_name(name)
     if problem:
         raise ValueError(problem)
@@ -222,14 +189,38 @@ def add(cwd: Path, place: str, name: str, spec: dict[str, Any]) -> Path:
         servers = {}
     servers[name] = spec
     data["mcpServers"] = servers
-    _keep(path, data)
-    return path
+    return mcpfiles.write_settings(path, data, own=place == USER)
+
+
+def store(cwd: Path, place: str, name: str, spec: dict[str, Any]) -> Path:
+    """Add the server ``name`` as a person gave it. Returns the settings file written.
+
+    ``spec`` holds what was typed for it. None of that goes into the settings
+    file: the entry names it, and it is kept beside the sign-ins.
+    """
+    entry, values = mcpfiles.apart(spec)
+    if place != MANAGED:
+        # Before anything is kept: a file that cannot take the entry.
+        path = file_of(place, cwd)
+        _document(path)
+        mcpfiles.target(path, own=place == USER)
+    kept = mcpfiles.keep(name, entry, values)
+    try:
+        written = add(cwd, place, name, entry)
+    except ValueError:
+        if kept is not None:
+            with contextlib.suppress(OSError):
+                kept.unlink()
+        raise
+    mcpfiles.forget(name, but=kept)  # what an earlier entry of that name had
+    return written
 
 
 def remove(server: Server, *, forget: bool = True) -> None:
-    """Take ``server`` out of the file its entry is in, and forget its sign-in.
+    """Take ``server`` out of the file its entry is in, and forget what is kept for it.
 
-    ``forget=False`` keeps the sign-in: the entry is being moved to another file.
+    ``forget=False`` keeps its sign-in and what was typed for it: the entry
+    is being moved to another file.
     """
     if server.place == MANAGED:
         raise ValueError(
@@ -241,9 +232,10 @@ def remove(server: Server, *, forget: bool = True) -> None:
         del servers[server.name]
         if not servers:
             del data["mcpServers"]
-        _keep(server.file, data)
+        mcpfiles.write_settings(server.file, data, own=server.place == USER)
     if forget:
         sign_out(server.name)
+        mcpfiles.forget(server.name)
 
 
 # ------------------------------------------------------- what a person typed --
@@ -302,8 +294,11 @@ def address_spec(
 
 
 def holds_secret(spec: dict[str, Any]) -> bool:
-    """Whether the entry carries a value that should not be in a file a team shares."""
-    return bool(spec.get("headers")) or bool(spec.get("env"))
+    """Whether the server has a token, a header's value or a variable's value of its own.
+
+    Such a server is one person's, so it is not offered the file a team shares.
+    """
+    return bool(spec.get("headers")) or bool(spec.get("env")) or bool(mcpfiles.named(spec))
 
 
 # ------------------------------------------------------- a first look at an address --
@@ -402,10 +397,6 @@ def wants_browser(spec: dict[str, Any]) -> bool:
     return bool(spec.get("url")) and not spec.get("command") and bool(spec.get("oauth"))
 
 
-def tokens_dir() -> Path:
-    return home() / TOKENS
-
-
 def token_file(name: str, url: str) -> Path:
     """Where the sign-in to the server ``name`` at ``url`` is kept.
 
@@ -459,12 +450,14 @@ def _store(path: Path) -> Any:
     from locus.integrations.mcp_auth import FileTokenStore
 
     class Kept(FileTokenStore):
-        """The SDK's token file, closed to other users on Windows as well."""
+        """The SDK's token file, closed to other accounts before the sign-in is in it.
+
+        On Windows as well. A file that cannot be closed is not written:
+        ``OSError``, and the sign-in stops there.
+        """
 
         def _write(self, data: dict[str, Any]) -> None:
-            super()._write(data)
-            if sys.platform == "win32":
-                winacl.owner_only(self.path)
+            mcpfiles.private(self.path, json.dumps(data))
 
     return Kept(path)
 
@@ -509,11 +502,14 @@ def client_for(
 ) -> Any:
     """The SDK's client for the server ``name``, not yet connected.
 
+    What is kept apart for the entry is put in here, and nowhere before.
     ``ImportError`` when the MCP client is not installed, ``ValueError`` when
-    the entry has neither a command nor an address.
+    the entry has neither a command nor an address, or names a value that is
+    not kept on this machine.
     """
     from locus.integrations import MCPClient
 
+    spec = mcpfiles.filled(name, spec)
     prefix = f"mcp__{name}__"
     more: dict[str, Any] = {} if wait is None else {"connect_timeout": wait}
     if spec.get("command"):

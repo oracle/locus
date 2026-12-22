@@ -19,7 +19,7 @@ import contextlib
 import re
 from typing import TYPE_CHECKING, Any
 
-from locus_code.engine import mcpservers
+from locus_code.engine import mcpfiles, mcpservers
 from locus_code.engine.login import Option
 from locus_code.engine.mcpservers import LOCAL, MANAGED, PROJECT, USER
 from locus_code.engine.session.common import _HostPrompter, _many, _short
@@ -114,9 +114,8 @@ async def _signed(self: Session, ask: _HostPrompter, url: str) -> dict[str, Any]
         if how in ("browser", "token", "header"):
             break
         await ask.say("Choose one of the three.", problem=True)
-    if how == "browser":
-        return mcpservers.address_spec(url, browser=True)
     if url.startswith("http://") and not mcpservers.is_local(url):
+        # Whichever way: a token, and what a sign-in returns, are sent to it.
         go_on = await ask.choose(
             f"{url} is not HTTPS: what you send would travel unprotected. Use it anyway?",
             [Option("Cancel", "Store nothing", "no"), Option("Use it anyway", "", "yes")],
@@ -124,6 +123,8 @@ async def _signed(self: Session, ask: _HostPrompter, url: str) -> dict[str, Any]
         )
         if go_on != "yes":
             return None
+    if how == "browser":
+        return mcpservers.address_spec(url, browser=True)
     head = "Authorization"
     if how == "header":
         typed = await ask.text("The header's name, for example X-API-Key", header="Header")
@@ -208,7 +209,7 @@ async def _place(self: Session, ask: _HostPrompter, spec: dict[str, Any]) -> str
         Option("For you, in this project", ".locus/settings.local.json", LOCAL),
     ]
     if not mcpservers.holds_secret(spec):
-        # A token does not go into a file the team shares.
+        # A server with a token of the person's own is theirs, not the team's.
         options.append(
             Option("For the project, shared with the team", ".locus/settings.json", PROJECT)
         )
@@ -219,11 +220,14 @@ async def _place(self: Session, ask: _HostPrompter, spec: dict[str, Any]) -> str
 async def _stored(
     self: Session, name: str, spec: dict[str, Any], place: str, tools: list[str] | None
 ) -> None:
-    """Write the entry, connect the servers again and say what happened."""
+    """Write the entry, connect the servers again and say what happened.
+
+    What was typed for the server is not in the entry: it is kept apart.
+    """
     earlier = mcpservers.get(self.cwd, name, trusted=self.settings.trusted)
     try:
-        path = mcpservers.add(self.cwd, place, name, spec)
-        if earlier is not None and earlier.file != path and earlier.place != MANAGED:
+        path = mcpservers.store(self.cwd, place, name, spec)
+        if earlier is not None and earlier.place not in (place, MANAGED):
             mcpservers.remove(earlier, forget=False)
     except ValueError as exc:
         await self.host.notice("warning", f"{name} was not added", str(exc))
@@ -231,6 +235,8 @@ async def _stored(
     await _reconnect(self)
     held = place in (PROJECT, LOCAL) and not self.settings.trusted
     said = [f"Kept in {_short(path)}."]
+    if mcpfiles.named(mcpfiles.apart(spec)[0]):
+        said.append("What you typed for it is kept apart, in the Locus Code home folder.")
     if held:
         said.append("This folder is not trusted, so the server is held back until /trust.")
     elif tools:

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from locus_code.engine import mcpservers
+from locus_code.engine import mcpfiles, mcpservers
 from locus_code.engine.login import Option
 from locus_code.engine.mcpservers import MANAGED, Server
 from locus_code.engine.session.common import _HostPrompter, _many, _short
@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 
 USAGE = (
     "/mcp lists the servers. /mcp add [name] adds one, /mcp login <name> signs in to one "
-    "in the browser, /mcp logout <name> forgets that sign-in, /mcp tools <name> lists "
+    "in the browser, /mcp logout <name> forgets its sign-in or token, /mcp tools <name> lists "
     "its tools, /mcp reconnect connects them all again, /mcp remove <name> removes one."
 )
 
@@ -84,6 +84,8 @@ async def _act(self: Session, ask: _HostPrompter, server: Server) -> None:
         options.append(Option("Sign in", "In the browser, as the server asks", "login"))
     if server.browser and mcpservers.signed_in(server.name, server.spec):
         options.append(Option("Sign out", "Forget the stored sign-in", "logout"))
+    elif server.url and mcpfiles.has(server.name, server.spec):
+        options.append(Option("Sign out", "Forget the token that is kept for it", "logout"))
     options.append(Option("Reconnect", "Connect the servers again", "reconnect"))
     if server.place != MANAGED:
         options.append(Option("Remove", f"Take it out of {_KEPT[server.place]}", "remove"))
@@ -213,17 +215,26 @@ async def _logout(self: Session, name: str) -> None:
     server = await _named(self, name, "logout", only_addresses=True)
     if server is None:
         return
-    if not mcpservers.sign_out(server.name):
+    signed = mcpservers.sign_out(server.name)
+    typed = mcpfiles.forget(server.name)
+    if not (signed or typed):
         await self.host.notice(
             "info", "Nothing to sign out of", f"No sign-in to {server.name} is stored."
         )
         return
     await _reconnect(self)
-    await self.host.notice(
-        "info",
-        f"Signed out of {server.name}: its stored sign-in was removed",
-        f"/mcp login {server.name} signs in again.",
-    )
+    if signed:
+        await self.host.notice(
+            "info",
+            f"Signed out of {server.name}: its stored sign-in was removed",
+            f"/mcp login {server.name} signs in again.",
+        )
+    else:
+        await self.host.notice(
+            "info",
+            f"Signed out of {server.name}: the token kept for it was removed",
+            f"/mcp add {server.name} {server.url} asks for it again.",
+        )
 
 
 async def _remove(self: Session, name: str) -> None:
