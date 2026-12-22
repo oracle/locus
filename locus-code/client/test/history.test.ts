@@ -3,7 +3,7 @@
 // https://oss.oracle.com/licenses/upl/
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { debugLogPath, historyPath, productHome } from "../src/engine";
@@ -106,10 +106,20 @@ describe("where the product keeps its files", () => {
     expect(productHome({})).toMatch(/\.locus$/);
     expect(productHome({ LOCUS_CODE_HOME: "" })).toMatch(/\.locus$/);
     expect(productHome({ LOCUS_CODE_HOME: "/tmp/elsewhere" })).toBe("/tmp/elsewhere");
+    // The parts are joined the way this system writes a path.
     expect(debugLogPath(42, { LOCUS_CODE_HOME: "/tmp/elsewhere" })).toBe(
-      "/tmp/elsewhere/logs/client-42.log",
+      join("/tmp/elsewhere", "logs", "client-42.log"),
     );
-    expect(debugLogPath(42, {})).toMatch(/\.locus\/logs\/client-42\.log$/);
-    expect(historyPath({ LOCUS_CODE_HOME: "/tmp/elsewhere" })).toBe("/tmp/elsewhere/history.jsonl");
+    expect(debugLogPath(42, {})).toBe(join(homedir(), ".locus", "logs", "client-42.log"));
+    expect(historyPath({ LOCUS_CODE_HOME: "/tmp/elsewhere" })).toBe(
+      join("/tmp/elsewhere", "history.jsonl"),
+    );
+  });
+
+  it("reads ~ in LOCUS_CODE_HOME as the home folder, with either slash", () => {
+    expect(productHome({ LOCUS_CODE_HOME: "~" })).toBe(homedir());
+    expect(productHome({ LOCUS_CODE_HOME: "~/elsewhere" })).toBe(join(homedir(), "elsewhere"));
+    expect(productHome({ LOCUS_CODE_HOME: "~\\elsewhere" })).toBe(join(homedir(), "elsewhere"));
+    expect(productHome({ LOCUS_CODE_HOME: "~elsewhere" })).toBe("~elsewhere");
   });
 });

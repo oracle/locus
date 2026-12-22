@@ -173,6 +173,7 @@ def test_a_connection_is_stored_in_a_file_only_its_owner_can_read(home: Path) ->
     assert not list(home.glob(".credentials-*")), "nothing is left beside the file"
 
 
+@pytest.mark.skipif(os.name != "posix", reason="a file has no mode to open or close on Windows")
 def test_a_store_others_could_read_is_closed_when_it_is_loaded(home: Path) -> None:
     connections.save(Connection("anthropic", "anthropic", api_key=KEY))
     file = home / "credentials.json"
@@ -1037,7 +1038,9 @@ def test_the_terminal_folds_its_sentences_between_words(
 def test_the_store_is_named_from_the_home_folder() -> None:
     from locus_code.cli.signin import _place
 
-    assert _place(Path.home() / ".locus" / "credentials.json") == "~/.locus/credentials.json"
+    # With the slash of the system: ~/.locus/credentials.json, ~\.locus\credentials.json.
+    kept = Path(".locus") / "credentials.json"
+    assert _place(Path.home() / kept) == f"~{os.sep}{kept}"
     elsewhere = Path("/somewhere/else/credentials.json")
     assert _place(elsewhere) == str(elsewhere)
 

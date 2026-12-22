@@ -135,7 +135,8 @@ export function productHome(env: Record<string, string | undefined> = process.en
   const override = env["LOCUS_CODE_HOME"];
   if (!override) return join(homedir(), ".locus");
   if (override === "~") return homedir();
-  return override.startsWith("~/") ? join(homedir(), override.slice(2)) : override;
+  // `~\x` is how the same folder is written on Windows.
+  return /^~[\\/]/.test(override) ? join(homedir(), override.slice(2)) : override;
 }
 
 /** The `--debug` log of this client process: `<home>/logs/client-<pid>.log`. */

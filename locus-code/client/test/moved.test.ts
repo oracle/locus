@@ -2,6 +2,8 @@
 // Licensed under the Universal Permissive License v1.0 as shown at
 // https://oss.oracle.com/licenses/upl/
 
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { EngineConnection, PromptOutcome } from "../src/acp/connection";
 import { Controller } from "../src/app/controller";
@@ -92,7 +94,11 @@ describe("a session that moves to another folder", () => {
     await settle();
 
     const link = f.prompts[0]!.find((block) => block.type === "resource_link");
-    expect(link?.uri).toBe("file:///work/.locus/worktrees/side/src/calc.py");
+    // On Windows the folder is on the drive the test runs on: file:///D:/work/...
+    expect(link?.uri).toBe(pathToFileURL(resolve("/work/.locus/worktrees/side/src/calc.py")).href);
+    expect(link?.uri).toMatch(
+      /^file:\/\/\/(?:[A-Za-z]:\/)?work\/\.locus\/worktrees\/side\/src\/calc\.py$/,
+    );
   });
 
   it("forgets the files of the folder it left", async () => {

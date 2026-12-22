@@ -387,6 +387,9 @@ def test_the_welcome_draws_the_mark_where_the_terminal_can(
     monkeypatch.delenv("LC_ALL", raising=False)
     monkeypatch.delenv("LC_CTYPE", raising=False)
     monkeypatch.setenv("NO_COLOR", "1")
+    # On Windows it is the terminal naming itself that decides, not the locale.
+    for name in mark.NAMED_ON_WINDOWS:
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("TERM", "xterm-256color")
     monkeypatch.setattr(firstrun.shutil, "get_terminal_size", lambda: os.terminal_size((100, 30)))
 
@@ -400,6 +403,7 @@ def test_the_welcome_draws_the_mark_where_the_terminal_can(
     assert "Welcome to Locus Code" in narrow and mark.ROWS[2][0] not in narrow
 
     monkeypatch.setenv("LANG", "C")
+    monkeypatch.delenv("TERM")
     monkeypatch.setattr(firstrun.shutil, "get_terminal_size", lambda: os.terminal_size((100, 30)))
     cli._welcome()
     assert mark.ROWS[2][0] not in capsys.readouterr().out
