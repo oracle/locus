@@ -10,6 +10,43 @@ policy.
 
 ### Added
 
+- **`/mcp` in Locus Code.** `/mcp` lists the MCP servers of a session and
+  where each one stands. `/mcp add` asks for a name and then for a command
+  line or an address, tries the server and stores it, and its tools join
+  the session at once. A server that asks for a sign-in is signed in to in
+  the browser (OAuth 2.1, with the answer coming back to this machine),
+  with a token or with a header. `/mcp login`, `/mcp logout`, `/mcp tools`,
+  `/mcp reconnect` and `/mcp remove` do the rest. A settings file is written
+  whole and keeps its mode. A project's settings file is never written
+  through a link, and your own is, with the file it leads to named.
+- **A sign-in to an MCP server is kept apart, and no session opens a
+  browser on its own.** `"oauth": true` in a server's entry marks a server
+  signed in to in the browser. What the sign-in returns is kept under
+  `mcp-tokens` in the Locus Code home, readable by you alone, refused to
+  the agent's file tools and closed to its commands in the sandbox. A
+  server with no usable sign-in is reported with the command that signs
+  in, at the start of a session and with `-p`.
+  Esc stops the wait for the browser and keeps nothing half-made.
+  An address whose first answer is lost on the way, as can happen on
+  Windows with a server that answers and closes at once, is asked again.
+- **What you type for an MCP server is never written into a settings
+  file.** A token, the value of a header and the value of a variable a
+  program needs are kept under `mcp-tokens` as well, one file a server,
+  and the server's entry names them under `kept`. They belong to the
+  address or the command they were typed for, `/mcp logout` and
+  `/mcp remove` forget them, and a file that cannot be closed to the
+  other accounts of the machine is not written. A server's name written
+  into a settings file by hand never becomes part of a path: one that no
+  file can be named after is reported, with what to rename it to.
+- **The Locus Code pages say which API an OCI model is reached on.** The
+  models page lists the three APIs of OCI Generative AI, which models go
+  to which and what stays the same on all three; the page on connecting a
+  model points to it.
+
+## [6.11.2] - 2026-12-22
+
+### Added
+
 - **`locus` alone starts Locus Code, where it is installed.** Locus Code, the
   coding agent for the terminal built on the SDK (`locus-code/`), answers to
   the same `locus` command. A line that starts with one of the SDK's
@@ -134,38 +171,6 @@ policy.
   environment variable, a hook event or a tool is missing from its
   reference page. A new CI job runs the engine's lint, type check and
   tests, which no job ran before.
-- **`/mcp` in Locus Code.** `/mcp` lists the MCP servers of a session and
-  where each one stands. `/mcp add` asks for a name and then for a command
-  line or an address, tries the server and stores it, and its tools join
-  the session at once. A server that asks for a sign-in is signed in to in
-  the browser (OAuth 2.1, with the answer coming back to this machine),
-  with a token or with a header. `/mcp login`, `/mcp logout`, `/mcp tools`,
-  `/mcp reconnect` and `/mcp remove` do the rest. A settings file is written
-  whole and keeps its mode. A project's settings file is never written
-  through a link, and your own is, with the file it leads to named.
-- **A sign-in to an MCP server is kept apart, and no session opens a
-  browser on its own.** `"oauth": true` in a server's entry marks a server
-  signed in to in the browser. What the sign-in returns is kept under
-  `mcp-tokens` in the Locus Code home, readable by you alone, refused to
-  the agent's file tools and closed to its commands in the sandbox. A
-  server with no usable sign-in is reported with the command that signs
-  in, at the start of a session and with `-p`.
-  Esc stops the wait for the browser and keeps nothing half-made.
-  An address whose first answer is lost on the way, as can happen on
-  Windows with a server that answers and closes at once, is asked again.
-- **What you type for an MCP server is never written into a settings
-  file.** A token, the value of a header and the value of a variable a
-  program needs are kept under `mcp-tokens` as well, one file a server,
-  and the server's entry names them under `kept`. They belong to the
-  address or the command they were typed for, `/mcp logout` and
-  `/mcp remove` forget them, and a file that cannot be closed to the
-  other accounts of the machine is not written. A server's name written
-  into a settings file by hand never becomes part of a path: one that no
-  file can be named after is reported, with what to rename it to.
-- **The Locus Code pages say which API an OCI model is reached on.** The
-  models page lists the three APIs of OCI Generative AI, which models go
-  to which and what stays the same on all three; the page on connecting a
-  model points to it.
 
 ### Changed
 
