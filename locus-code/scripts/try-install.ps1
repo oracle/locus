@@ -121,6 +121,14 @@ try {
         }
     }
     Say "  locus doctor           Python and Node.js are the download's own"
+    # The second name: the Locus SDK's `locus` starts Locus Code through it.
+    $also = (Get-Command locus-code -ErrorAction SilentlyContinue).Source
+    if ($also -ine (Join-Path $Bin "locus-code.cmd")) { Stop "``locus-code`` is not found in this PowerShell after the install: $also" }
+    $said = (locus-code --version | Out-String)
+    if ($LASTEXITCODE -ne 0 -or $said -notmatch "Locus Code \d") { Stop "``locus-code --version`` said ($LASTEXITCODE): $said" }
+    $said = (locus-code -p "read README.md" -m demo:coder | Out-String)
+    if ($LASTEXITCODE -ne 0 -or $said -notmatch "README\.md") { Stop "a session through ``locus-code`` failed ($LASTEXITCODE): $said" }
+    Say "  locus-code             the same program, under the name that is only its own"
     # What it says about the option it does not know is not shown.
     $ErrorActionPreference = "SilentlyContinue"
     locus --no-such-option 2>$null | Out-Null
@@ -166,6 +174,7 @@ if ($after[0] -cne $before[0] -or $after[1] -ne $before[1]) {
 }
 if (($env:Path -split ";") -contains $Bin) { Stop "the PATH of this PowerShell still names $Bin." }
 if (Get-Command locus -ErrorAction SilentlyContinue) { Stop "``locus`` is still found after -Uninstall." }
+if (Get-Command locus-code -ErrorAction SilentlyContinue) { Stop "``locus-code`` is still found after -Uninstall." }
 Say "  -Uninstall             nothing left behind, and the PATH of the person is as it was"
 
 Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue

@@ -11,13 +11,21 @@ to be one the person's shell reads: zsh, the default on macOS, never reads
 from __future__ import annotations
 
 import importlib.util
-import os
+import platform
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
+# The installers tried here are shell scripts for macOS and Linux; Windows has
+# install.ps1, which puts the folder on the PATH itself.
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="the shell installers are for macOS and Linux"
+)
+
+MACOS = platform.system() == "Darwin"
 ROOT = Path(__file__).resolve().parents[1]
 STANDALONE = ROOT / "scripts" / "standalone-install.sh"
 PLAIN = ROOT / "scripts" / "install.sh"
@@ -41,9 +49,9 @@ def _program(path: Path, text: str) -> None:
 
 
 def _here() -> str:
-    system = {"Darwin": "macos", "Linux": "linux"}[os.uname().sysname]
+    system = {"Darwin": "macos", "Linux": "linux"}[platform.system()]
     machine = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "x64", "amd64": "x64"}
-    return f"{system}-{machine[os.uname().machine.lower()]}"
+    return f"{system}-{machine[platform.machine().lower()]}"
 
 
 @pytest.fixture
@@ -111,11 +119,11 @@ def test_bash_gets_the_file_its_terminal_reads(download: Path, tmp_path: Path) -
     """A terminal on Linux starts bash with ~/.bashrc; on macOS it is a login shell."""
     said = _install(download, tmp_path, SHELL="/bin/bash")
 
-    expected = "~/.profile" if os.uname().sysname == "Darwin" else "~/.bashrc"
+    expected = "~/.profile" if MACOS else "~/.bashrc"
     assert _advice(said).endswith(f">> {expected}")
 
 
-@pytest.mark.skipif(os.uname().sysname != "Darwin", reason="the login-shell files of macOS")
+@pytest.mark.skipif(not MACOS, reason="the login-shell files of macOS")
 def test_bash_on_macos_keeps_to_a_bash_profile_that_exists(download: Path, tmp_path: Path) -> None:
     """bash reads ~/.bash_profile when there is one, and then never ~/.profile."""
     (tmp_path / "home").mkdir(exist_ok=True)

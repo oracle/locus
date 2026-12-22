@@ -200,7 +200,12 @@ def build_npm(number: str, wheel: Path) -> Path:
         raise Stop(f"npm pack did not write {packed.name}")
     with tarfile.open(packed) as archive:
         names = set(archive.getnames())
-    for needed in ("package/bin/locus.js", f"package/engine/{wheel.name}", "package/LICENSE.txt"):
+    for needed in (
+        "package/bin/locus.js",
+        "package/bin/locus-code.js",
+        f"package/engine/{wheel.name}",
+        "package/LICENSE.txt",
+    ):
         if needed not in names:
             raise Stop(f"{packed.name} lacks {needed}")
     return packed

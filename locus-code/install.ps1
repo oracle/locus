@@ -194,12 +194,13 @@
         if ((Test-Path -LiteralPath $Place) -and (Test-InUse $Place)) {
             Fail "Locus Code is running from $(Shown $Place).`n  Close its sessions, then run this again. Nothing was removed."
         }
-        if (Test-Path -LiteralPath $Command) {
-            if (Test-Ours $Command) {
-                Remove-Item -LiteralPath $Command -Force
-                Say "Removed $(Shown $Command)"
+        foreach ($file in $Command, $Also) {
+            if (-not (Test-Path -LiteralPath $file)) { continue }
+            if (Test-Ours $file) {
+                Remove-Item -LiteralPath $file -Force
+                Say "Removed $(Shown $file)"
             } else {
-                Say "Left $(Shown $Command) alone: this installer did not write it."
+                Say "Left $(Shown $file) alone: this installer did not write it."
             }
         }
         if (Test-Path -LiteralPath $Place) {
@@ -515,6 +516,7 @@
         if (-not $Bin) { $Bin = Join-Path $Prefix "bin" }
         $Bin = Full $Bin
         $Command = Join-Path $Bin "locus.cmd"
+        $Also = Join-Path $Bin "locus-code.cmd"
         $Place = Join-Path $Prefix "standalone"
         $KeepPath = $env:LOCUS_CODE_NO_MODIFY_PATH -eq "1"
         $InSession = $true

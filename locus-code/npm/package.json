@@ -6,7 +6,8 @@
   "license": "UPL-1.0",
   "type": "module",
   "bin": {
-    "locus": "bin/locus.js"
+    "locus": "bin/locus.js",
+    "locus-code": "bin/locus-code.js"
   },
   "files": [
     "bin/",
