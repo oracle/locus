@@ -19,8 +19,8 @@ two things people install from are that wheel with a way to put it in place:
 =====================================  =====================================
 
 It runs on Windows too. ``install.sh`` is a shell script, so there the wheel
-is installed with ``uv`` in its place, and ``--standalone`` builds the Windows
-download, whose installers are PowerShell.
+is installed with ``uv tool install`` in its place, and ``--standalone`` builds
+the Windows download, whose installers are PowerShell.
 
 ::
 
@@ -289,21 +289,24 @@ def check_installer(bundle: Path, number: str, scratch: Path) -> None:
 
 
 def check_wheel_installs(wheel: Path, number: str, scratch: Path) -> None:
-    """On Windows, in the place of ``install.sh``: the wheel in an environment of its own."""
-    say(f"Trying {wheel.name}, installed with uv")
+    """On Windows, in the place of ``install.sh``: the wheel, installed as a tool with uv.
+
+    A tool gets the commands of the package that was asked for. The Locus SDK
+    names a ``locus`` too, and in one environment the two would share the name.
+    """
+    say(f"Trying {wheel.name}, installed with `uv tool install`")
     home = scratch / "wheel-home"
     home.mkdir()
-    env = clean_env(home)
-    venv = scratch / "venv"
-    python = venv / "Scripts" / "python.exe"
-    for command in (
-        ["uv", "venv", "--quiet", "--python", sys.executable, str(venv)],
-        ["uv", "pip", "install", "--quiet", "--python", str(python), str(wheel)],
-    ):
-        code, said = output(command, cwd=scratch, env=env)
-        if code != 0:
-            raise Stop(f"{' '.join(command[:3])} failed ({code}): {said.strip()[-600:]}")
-    try_command(venv / "Scripts" / "locus.exe", number, home, env)
+    commands = scratch / "tool-bin"
+    env = clean_env(home, UV_TOOL_DIR=str(scratch / "tools"), UV_TOOL_BIN_DIR=str(commands))
+    code, said = output(
+        ["uv", "tool", "install", "--quiet", "--python", sys.executable, str(wheel)],
+        cwd=scratch,
+        env=env,
+    )
+    if code != 0:
+        raise Stop(f"uv tool install failed ({code}): {said.strip()[-600:]}")
+    try_command(commands / "locus.exe", number, home, env)
 
 
 def check_npm(packed: Path, number: str, scratch: Path) -> None:
