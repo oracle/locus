@@ -97,7 +97,9 @@ async def test_what_a_command_prints_is_shown_before_it_ends(
     while_running = [s for s in host.shown if s[1] == "in_progress" and s[2]]
     assert while_running, "nothing was shown while the command ran"
     assert all("first" in (shown or "") for _, _, _, shown in while_running)
-    assert not any("second" in (shown or "") for _, _, _, shown in while_running)
+    # Shown before the command ended: at least once without the line that came
+    # last. A tick can also fall between that line and the end of the command.
+    assert any("second" not in (shown or "") for _, _, _, shown in while_running)
     call, status, is_live, shown = host.shown[-1]
     assert (call, status, is_live) == ("b1", "completed", False)
     assert shown == "first\nsecond", "the result replaces what was shown so far"
