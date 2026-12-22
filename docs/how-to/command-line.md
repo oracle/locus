@@ -27,7 +27,8 @@ locus serve app.py:agent --port 8000
 
 [Locus Code](https://github.com/oracle/locus/tree/main/locus-code), the coding
 agent for the terminal built on the SDK, answers to the same `locus` command
-once it is installed:
+once it is installed: in the same Python environment, or anywhere else on the
+machine, where its own installer puts a `locus-code` command on the `PATH`.
 
 | You type | What runs |
 |---|---|
@@ -37,6 +38,11 @@ once it is installed:
 
 Without Locus Code installed, `locus` is the SDK's command alone, and a line
 that names no command is a usage error.
+
+In a project's environment that holds the SDK and not Locus Code, `locus`
+looks for the `locus-code` command and starts it with the line as typed.
+Only that name is looked for: a mistyped subcommand is still a usage error
+where Locus Code is not installed.
 
 ## Exit codes
 

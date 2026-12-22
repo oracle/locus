@@ -211,6 +211,12 @@ jobs:
             echo "::error::the session did not read the file it was asked to read"
             exit 1
           fi
+          # The second name, which the Locus SDK's `locus` starts Locus Code through.
+          said="$(person locus-code --version)"
+          case "$said" in
+            *"Locus Code $version"*) ;;
+            *) echo "::error::locus-code --version does not name $version"; exit 1 ;;
+          esac
 
       # try-install.ps1 runs install.ps1 as `irm ... | iex` does, starts
       # `locus` from cmd and from both PowerShells, and uninstalls.

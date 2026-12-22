@@ -323,17 +323,25 @@ of the two. `locus-code` starts Locus Code on every route.
 | `locus run`, `locus serve`, `locus mcp` and the SDK's other commands | the Locus SDK |
 | `locus eval` | the Locus SDK's evaluation command |
 | `locus code eval` | Locus Code's own: [scoring it on a set of tasks](automation.md#scoring-it-on-a-set-of-tasks) |
+| `locus-code ...` | Locus Code, whatever follows |
 
 `locus code ...` always means Locus Code, whatever follows. `locus --help`
 lists both sets.
 
+Every way of installing Locus Code also installs `locus-code`: the same
+program under a name that is only its own. It is what to type where `locus`
+is somebody else's.
+
 !!! note "Inside a Python environment that has the SDK"
 
     A project's virtual environment that installs `locus-sdk` puts the SDK's
-    own `locus` first on the `PATH` while it is active. An SDK release that
-    has the hand-over passes every line that is not one of its subcommands
-    to Locus Code. With an earlier release, call the installed command by
-    its path: `~/.local/bin/locus`.
+    own `locus` first on the `PATH` while it is active.
+
+    - **With `locus-sdk` 6.11.2 or later in it,** that `locus` passes every
+      line that is not one of its subcommands to Locus Code, wherever Locus
+      Code is installed. `locus` goes on working as before.
+    - **With an earlier `locus-sdk` in it,** `locus` answers with the SDK's
+      usage. Type `locus-code`, or upgrade `locus-sdk` in that environment.
 
 ## From a source checkout
 
