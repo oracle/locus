@@ -28,13 +28,13 @@ less than half a second. A list that takes longer is left out.
 |---|---|
 | Enter | send; while a turn runs the message waits, and the agent reads it at its next step |
 | Up, on an empty prompt | take the last waiting message back |
-| Shift+Enter | new line |
+| Shift+Enter | new line; in a Windows console, Alt+Enter or Ctrl+J |
 | Esc | interrupt the running turn, or close a menu |
 | Shift+Tab | cycle the permission modes |
 | Tab, on an empty prompt | put the example shown in grey into the prompt, to edit or send |
 | Ctrl+O | show tool output, diffs and thinking in full |
 | Ctrl+C | clear the input; twice on an empty input quits |
-| Ctrl+Z | suspend; `fg` in the shell brings the session back |
+| Ctrl+Z | suspend; `fg` in the shell brings the session back. Windows has no suspend: the key says so and the session stays |
 | Ctrl+V | paste a picture from the clipboard; Alt+V where the terminal keeps Ctrl+V |
 | PgUp, PgDn | scroll a long change in an approval dialog |
 | `@` | mention a file; a name with spaces is written `@"my file.md"` |

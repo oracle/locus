@@ -68,6 +68,7 @@ mode, the tools, the skills, and every problem found when it started.
 | What you see | What to do |
 |---|---|
 | Shift+Enter does not start a new line | use Alt+Enter, Ctrl+J, or a backslash followed by Enter |
+| On Windows, the prompt and the marks show as boxes or question marks | the classic console window draws with a font that lacks those characters. Start Locus Code in Windows Terminal, which Windows 11 opens by default |
 | Colours are hard to read | `LOCUS_CODE_THEME=light` or `dark` when the terminal's background is guessed wrong; `NO_COLOR=1` turns colour off |
 | Ctrl+V does not paste a picture | the terminal keeps Ctrl+V for itself: use Alt+V, or drag the file into the terminal |
 | The model is not sent a picture | the model cannot see pictures. `/model` marks the ones that can with `vision` |
