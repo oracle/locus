@@ -32,6 +32,7 @@ from locus_code.engine.permissions.rulesets import (
     _strictest,
     _Views,
 )
+from locus_code.engine.winpaths import odd_name, on_windows
 
 if TYPE_CHECKING:
     from locus_code.engine.permissions.core import PermissionGate
@@ -219,6 +220,18 @@ def _unsafe_target(self: PermissionGate, call: Pending) -> Decision | None:
             continue
         target = Path(path).expanduser()
         full = str(target if target.is_absolute() else self.cwd / target)
+        odd = odd_name(full) if on_windows() else None
+        if odd:
+            return Decision(
+                "deny",
+                f"{path} is {odd}",
+                by="guard",
+                say=(
+                    f"Refused: {path} is {odd}. Windows would open something else than the "
+                    f"file this name reads as, so {tool} does not take it. Nothing was read "
+                    "or changed. Name the file itself."
+                ),
+            )
         if changes and _is_administrators(Path(full)):
             return Decision(
                 "deny",

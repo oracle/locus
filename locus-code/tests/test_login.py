@@ -11,6 +11,8 @@ import json
 import os
 import shutil
 import stat
+import subprocess
+import sys
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -21,7 +23,7 @@ import pytest
 
 from conftest import RecordingHost, say
 from locus_code import cli
-from locus_code.engine import connections, login, models
+from locus_code.engine import connections, login, models, winacl
 from locus_code.engine.connections import Connection
 from locus_code.engine.session import Session
 from locus_code.engine.settings import Settings
@@ -141,12 +143,30 @@ class Scripted:
 # ------------------------------------------------------------------ the store --
 
 
+def closed(file: Path) -> bool:
+    """Whether only its owner can open ``file``: by its mode, on Windows by its access list."""
+    if sys.platform == "win32":
+        return winacl.is_owner_only(file)
+    return stat.S_IMODE(file.stat().st_mode) == 0o600
+
+
+def open_to_others(file: Path) -> None:
+    """Let everybody on the machine read ``file``."""
+    if sys.platform == "win32":
+        # S-1-1-0 is everybody, in any language the system speaks.
+        subprocess.run(
+            ["icacls", str(file), "/grant", "*S-1-1-0:R"], check=True, capture_output=True
+        )
+    else:
+        os.chmod(file, 0o644)
+
+
 def test_a_connection_is_stored_in_a_file_only_its_owner_can_read(home: Path) -> None:
     connections.save(Connection("anthropic", "anthropic", api="anthropic", api_key=KEY))
 
     file = home / "credentials.json"
     assert connections.path() == file
-    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+    assert closed(file)
     loaded = connections.load()["anthropic"]
     assert loaded.api_key == KEY and loaded.added
     assert KEY not in repr(loaded), "a key is never part of what gets printed of a connection"
@@ -156,10 +176,12 @@ def test_a_connection_is_stored_in_a_file_only_its_owner_can_read(home: Path) ->
 def test_a_store_others_could_read_is_closed_when_it_is_loaded(home: Path) -> None:
     connections.save(Connection("anthropic", "anthropic", api_key=KEY))
     file = home / "credentials.json"
-    os.chmod(file, 0o644)
+    open_to_others(file)
+    assert not closed(file)
 
     assert "anthropic" in connections.load()
-    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+    assert closed(file)
+    assert connections.problems() == []
 
 
 def test_a_damaged_store_signs_nobody_in_and_says_so(home: Path) -> None:
@@ -1016,7 +1038,8 @@ def test_the_store_is_named_from_the_home_folder() -> None:
     from locus_code.cli.signin import _place
 
     assert _place(Path.home() / ".locus" / "credentials.json") == "~/.locus/credentials.json"
-    assert _place(Path("/somewhere/else/credentials.json")) == "/somewhere/else/credentials.json"
+    elsewhere = Path("/somewhere/else/credentials.json")
+    assert _place(elsewhere) == str(elsewhere)
 
 
 def test_the_first_run_goes_back_to_the_providers_when_a_question_is_left_empty(

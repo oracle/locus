@@ -86,3 +86,62 @@ def program_name(word: str) -> str:
         if base.endswith(suffix) and base != suffix:
             return base[: -len(suffix)]
     return base
+
+
+#: The names Windows keeps for devices, in whichever folder they are written.
+_DEVICES = frozenset(
+    {"con", "prn", "aux", "nul", "conin$", "conout$"}
+    | {f"{port}{number}" for port in ("com", "lpt") for number in "0123456789\u00b9\u00b2\u00b3"}
+)
+
+
+def device_name(name: str) -> bool:
+    """Whether Windows keeps ``name`` for a device: ``nul``, ``con.txt``, ``COM1``.
+
+    Such a name is no folder and no file there, with or without an ending.
+    """
+    return name.split(".", 1)[0].rstrip().lower() in _DEVICES
+
+
+def odd_name(path: str) -> str | None:
+    r"""Why Windows would open something else than the file ``path`` reads as, if it would.
+
+    Windows opens more than a name says. ``notes.txt.`` and ``notes.txt `` are
+    ``notes.txt``. ``key.pem::$DATA`` is the content of ``key.pem``, and
+    ``build.log:kept`` a second content stored beside ``build.log``. ``nul``,
+    ``con`` and ``com1`` are devices in any folder, and ``\\.\`` leads to all
+    of them. A rule is read against the name as it is written, so each of
+    these is a way past a rule, and a device can keep a tool waiting for ever.
+    """
+    if path.replace("/", "\\").startswith(("\\\\.\\", "\\\\?\\")):
+        return "a path into the devices of the system"
+    for part in ntpath.splitdrive(path)[1].replace("/", "\\").split("\\"):
+        if part in ("", ".", ".."):
+            continue
+        if ":" in part:
+            return "a second content stored beside a file (the part after the colon)"
+        if part != part.rstrip(". "):
+            return "a name that ends in a dot or a space, which Windows leaves out"
+        if device_name(part):
+            return "a device of the system, not a file"
+    return None
+
+
+def program_files() -> str:
+    r"""The folder programs are installed in for everybody: ``C:\Program Files``.
+
+    Read from where the system itself keeps it, not from the environment: a
+    person can set a variable for their own programs, and what is looked for
+    in this folder is there to bind them.
+    """
+    if sys.platform == "win32":
+        with contextlib.suppress(OSError, ImportError, AttributeError):
+            import winreg
+
+            where = r"SOFTWARE\Microsoft\Windows\CurrentVersion"
+            access = winreg.KEY_READ | winreg.KEY_WOW64_64KEY
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, where, 0, access) as key:
+                folder, _ = winreg.QueryValueEx(key, "ProgramFilesDir")
+            if isinstance(folder, str) and ntpath.isabs(folder):
+                return folder
+    return r"C:\Program Files"

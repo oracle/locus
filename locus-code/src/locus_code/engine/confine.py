@@ -296,6 +296,9 @@ def _put(path: Path, text: str | bytes, *, executable: bool = False) -> None:
 def _write() -> tuple[Path, str, str] | None:
     """Write this machine's launcher. Returns it, what it is, and a mark of its content."""
     where = folder()
+    text: str
+    script: str
+    how: str
     if sys.platform == "darwin" and os.access(SANDBOX_EXEC, os.X_OK):
         profile = where / "profile.sb"
         text = mac_profile()

@@ -379,6 +379,10 @@ def test_no_sandbox_is_claimed_where_none_was_tried(
     assert confine.confined() is None
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the made-up launcher is a shell script, which Windows does not start as a program",
+)
 def test_a_sandbox_that_lets_something_through_is_not_used(
     monkeypatch: pytest.MonkeyPatch, home: Path
 ) -> None:

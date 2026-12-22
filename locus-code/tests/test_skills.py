@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from locus.testing import text, tool_call
 
-from conftest import RecordingHost, say
+from conftest import RecordingHost, say, shown
 from locus_code.engine import commands, extras
 from locus_code.engine.demo_model import DemoModel
 from locus_code.engine.session import Session, skilluse
@@ -97,7 +97,7 @@ async def test_skills_lists_each_skill_with_where_it_comes_from(
         "Oracle's Python agent SDK.",
         "release-notes (project, .locus/skills): Write the release notes for a tag from the "
         "merged pull requests.",
-        f"runbook (user, {home}/skills): Follow the on-call runbook for an alert.",
+        f"runbook (user, {shown(home / 'skills')}): Follow the on-call runbook for an alert.",
         "/<name> [request] runs a skill. To add one: a folder with a SKILL.md in "
         ".locus/skills/<name>/, or /learn.",
     ]

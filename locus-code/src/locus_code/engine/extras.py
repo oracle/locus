@@ -135,7 +135,7 @@ def shown(path: Path, cwd: Path) -> str:
 def _short(path: Path) -> str:
     """``path`` with ``~`` for the home folder."""
     try:
-        return f"~/{path.relative_to(Path.home())}"
+        return "~/" + path.relative_to(Path.home()).as_posix()
     except ValueError:
         return str(path)
 

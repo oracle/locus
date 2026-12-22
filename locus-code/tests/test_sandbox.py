@@ -33,6 +33,14 @@ import pytest
 from locus_code.engine import netproxy, sandbox
 from locus_code.engine.sandbox import Found, Network, Policy, Sandbox, SandboxError
 
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason=(
+        "the sandbox for commands is built on Seatbelt (macOS) and bubblewrap (Linux): "
+        "there is none on Windows, so its policy, its profile and its proxy have nothing to hold"
+    ),
+)
+
 # ------------------------------------------------------------------ places --
 
 
@@ -486,7 +494,7 @@ def test_the_bubblewrap_command_line(place: Place, monkeypatch: pytest.MonkeyPat
     )
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="no folder is closed to root")
+@pytest.mark.skipif(getattr(os, "geteuid", lambda: 1)() == 0, reason="no folder is closed to root")
 def test_a_folder_that_cannot_be_looked_into_does_not_stop_the_sandbox(
     place: Place, monkeypatch: pytest.MonkeyPatch
 ) -> None:

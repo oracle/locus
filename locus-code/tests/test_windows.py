@@ -759,23 +759,36 @@ def test_a_group_is_not_asked_after_where_there_are_none(monkeypatch: pytest.Mon
 
 
 @needs_bash
-async def test_a_check_past_its_time_is_ended_by_its_process_tree(
+async def test_a_check_of_a_suite_runs_in_git_bash_and_is_ended_by_its_job(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    killed: list[list[str]] = []
+    with as_windows(monkeypatch) as patch:
+        api, seen = with_real_bash(patch)
+        # Written for a POSIX shell, as a suite's checks are: cmd.exe would not read it so.
+        passed = await evals._shell('test -n "$LOCUS_PYTHON" && echo seen', tmp_path, 10)
+        failed = await evals._shell("echo seen; echo wrong >&2; exit 3", tmp_path, 10)
+        late = await evals._shell("sleep 30", tmp_path, 0.3)
 
-    def taskkill(argv: list[str], **options: Any) -> None:
-        killed.append(argv)
-        KILLPG(int(argv[-1]), SIGKILL)
+    assert passed.passed and passed.output == ""
+    assert not failed.passed and failed.output == "seen\nwrong\nexit 3"
+    assert not late.passed and "still running after 0.3 seconds" in late.output
+    # Each in the shell the agent's own commands run in, and the late one ended with its job.
+    assert [argv for argv, _ in seen] == [[BASH, "-c", winproc.RUN_FROM_ENVIRONMENT]] * 3
+    assert len(api.named("terminate")) == 1
+
+
+async def test_a_check_says_so_where_there_is_no_git_bash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def none() -> str:
+        raise winproc.CommandNotStarted(winproc.NO_GIT_BASH)
 
     with as_windows(monkeypatch) as patch:
-        patch.setattr(winproc, "_run", taskkill)
-        patch.setenv("SYSTEMROOT", r"C:\Windows")
-        patch.delattr(os, "killpg")
-        done = await evals._shell("sleep 30", tmp_path, 0.3)
+        patch.setattr(winproc, "git_bash", none)
+        done = await evals._shell("true", tmp_path, 5)
 
-    assert not done.passed and "still running after 0.3 seconds" in done.output
-    assert killed[0][:4] == [r"C:\Windows\System32\taskkill.exe", "/T", "/F", "/PID"]
+    assert not done.passed
+    assert "Install Git for Windows" in done.output and done.output.endswith("not started")
 
 
 # ------------------------------------------- 5: the command safety check --

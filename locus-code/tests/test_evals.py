@@ -557,7 +557,7 @@ def test_the_command_runs_each_case_again_side_by_side_and_keeps_the_folders(
 
     # Without --keep nothing is left, and without --jobs one run ends before the next starts.
     for folder in kept:
-        shutil.rmtree(folder)
+        evals.discard(folder)
     assert cli.main([*one, "--repeats", "2"]) == 0
     lines = capsys.readouterr().err.splitlines()
     assert [line.split(": ")[1].split(" ")[0] for line in lines[1:]] == [

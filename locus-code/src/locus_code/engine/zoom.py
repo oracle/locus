@@ -37,6 +37,7 @@ from locus.core import media
 from locus.tools.decorator import Tool, tool
 
 from locus_code.engine import pictures
+from locus_code.engine.winpaths import on_windows, program_name
 
 NAME = "zoom_image"
 
@@ -58,12 +59,23 @@ class ZoomError(Exception):
 
 def cutter() -> str | None:
     """The program that cuts pictures on this machine: its path, or ``None``."""
-    found = shutil.which("magick") or shutil.which("convert")
+    # On Windows ``convert`` is the system's own tool for changing a disk's
+    # file system, not ImageMagick's: only ``magick`` is taken there.
+    found = shutil.which("magick") or (None if on_windows() else shutil.which("convert"))
     if found:
         return found
     if sys.platform == "darwin" and Path(SIPS).is_file():
         return SIPS
     return None
+
+
+def _is_magick(how: str) -> bool:
+    """Whether ``how`` is ImageMagick's one program, which reads sizes itself (``magick identify``).
+
+    Windows finds it as ``magick.EXE``; the older installs elsewhere have a
+    separate ``identify`` beside ``convert``.
+    """
+    return (program_name(how) if on_windows() else Path(how).name) == "magick"
 
 
 def png_size(data: bytes) -> tuple[int, int] | None:
@@ -103,7 +115,7 @@ def size_of(how: str, path: Path) -> tuple[int, int]:
         if "Width" not in found or "Height" not in found:
             raise ZoomError("its size could not be read")
         return int(found["Width"]), int(found["Height"])
-    identify = [how, "identify"] if Path(how).name == "magick" else [shutil.which("identify") or ""]
+    identify = [how, "identify"] if _is_magick(how) else [shutil.which("identify") or ""]
     if not identify[0]:
         raise ZoomError("ImageMagick's identify is not installed")
     # The first frame: an animation is cut where it starts.

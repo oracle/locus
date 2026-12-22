@@ -14,7 +14,7 @@ from typing import Any, cast
 
 import acp
 
-from locus_code.engine import models
+from locus_code.engine import models, winstdin
 from locus_code.engine.acp_agent.agent import LocusCodeAgent
 from locus_code.engine.acp_agent.base import STDIO_LIMIT_BYTES
 
@@ -103,6 +103,9 @@ async def serve(
         with contextlib.suppress(NotImplementedError, ValueError, RuntimeError):
             loop.add_signal_handler(signum, on_signal, signum)
 
+    # On Windows a thread waits on the input from here on, and a program handed
+    # that same pipe would wait with it: what the engine starts gets an empty one.
+    winstdin.withhold()
     reader, writer = await stdio_streams(limit=STDIO_LIMIT_BYTES)
     try:
         # The router finds the protocol's methods on the object by name. The
