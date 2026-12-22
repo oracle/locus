@@ -24,7 +24,7 @@ Put it in `.locus/settings.json`:
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "edit|multi_edit|write",
+        "matcher": "write|edit|multi_edit|apply_patch|notebook_edit",
         "hooks": [{"type": "command", "command": "ruff format --quiet ."}]
       }
     ]
@@ -32,8 +32,16 @@ Put it in `.locus/settings.json`:
 }
 ```
 
-A project's hooks are held back until the folder is trusted: `/trust` puts
-them in force. Hooks in your own `~/.locus/settings.json` always run.
+Settings are read when a session starts. Save the file, then start a new
+session; `locus --continue` keeps the conversation.
+
+- In a folder you have not trusted yet, the new session says that the
+  folder's settings are partly held back. Review the file, then run `/trust`
+  to put the hooks in force.
+- Hooks in your own `~/.locus/settings.json` need no trust.
+- A hook that passes shows nothing. To see this one work, ask for an edit
+  that leaves a file badly formatted, and read the file afterwards. A hook
+  that fails is reported as `Hook failed (PostToolUse)`.
 
 ## Where hooks are set
 
@@ -43,6 +51,14 @@ them in force. Hooks in your own `~/.locus/settings.json` always run.
 | `.locus/settings.json` | the project, shared with the team |
 | `.locus/settings.local.json` | you, in this project |
 | the administrator's settings file | everybody on the machine |
+
+- **The project is the folder `locus` is started in.** Its `.locus/` folder
+  is read from that folder only, not from the folders above it. In a
+  repository, start `locus` at the top, where `.locus/` is. Instruction files
+  are the exception: they are
+  [read from the top of the repository down](memory.md#where-they-are-read-from).
+- **A project's hooks, in either of its two files, are held back** until the
+  folder is trusted with `/trust`.
 
 Hooks from every file add up. Under an event, each entry has a `matcher`
 and a list of `hooks`:
@@ -59,12 +75,23 @@ Tool names are the engine's own: `bash`, `read`, `edit`, `multi_edit`,
 `write`, `apply_patch`, `web_fetch`, and `mcp__<server>__<tool>` for a tool
 of an MCP server. The [tools reference](tools-reference.md) lists them all.
 
+Five tools change a file: `write`, `edit`, `multi_edit`, `notebook_edit` and
+`apply_patch`. Which of them a session has depends on the model, so a hook on
+file changes names all five.
+
+- The first four carry the file in `tool_input.path`.
+- `apply_patch` carries a patch in `tool_input.input`, with one line for each
+  file that starts with `*** Add File:`, `*** Update File:`,
+  `*** Delete File:` or `*** Move to:`.
+- A command run with `bash` can change a file too. A matcher on the file
+  tools does not see it.
+
 ## Events
 
 | Event | When it runs | What a block does |
 |---|---|---|
 | `SessionStart` | a session opens or is resumed | nothing; what the hook prints is given to the agent as context for the first turn |
-| `UserPromptSubmit` | you send a message, before the model sees it | the message is not sent, and the reason is shown to you |
+| `UserPromptSubmit` | you send a message, before the model sees it. It also runs for the task the agent hands to a subagent | your message is not sent, and the reason is shown to you |
 | `PreToolUse` | before a tool call | the call does not run, and the agent is told why |
 | `PostToolUse` | after a tool call | the reason is added to the result the agent reads |
 | `Stop` | the agent is about to end its turn | the agent is sent back to work with the reason |
@@ -77,6 +104,8 @@ of an MCP server. The [tools reference](tools-reference.md) lists them all.
   in the middle of a turn has no hook.
 - `SubagentStop` and `Notification` can be named in the settings and are not
   run in this version. The session says so when it starts.
+- The tool events run for the calls a subagent makes as well as for the main
+  agent's.
 
 ## What a hook receives
 
@@ -84,7 +113,7 @@ Every hook gets a JSON object on standard input with these fields:
 
 | Field | Value |
 |---|---|
-| `session_id` | the id of the session |
+| `session_id` | the id of the session. For the calls a subagent makes, the id of its task, which starts with `task_`. The `UserPromptSubmit` for the task a subagent is handed carries the session's id |
 | `cwd` | the project folder |
 | `hook_event_name` | the event |
 | `permission_mode` | the mode the session is in: `default`, `accept-edits`, `plan`, `auto` or `bypass` |
@@ -128,7 +157,7 @@ For more than yes or no, print a JSON object and exit 0:
 | Key | Effect |
 |---|---|
 | `decision`: `"block"`, with `reason` | the same as exit 2 |
-| `hookSpecificOutput.additionalContext` | text given to the agent with the event |
+| `hookSpecificOutput.additionalContext` | on `SessionStart`, `UserPromptSubmit` and `PostToolUse`: text given to the agent with the event. On the other events it is not used |
 | `hookSpecificOutput.permissionDecision` | on `PreToolUse`: `"deny"` refuses the call, `"ask"` puts it to you, `"allow"` lets it through |
 | `hookSpecificOutput.permissionDecisionReason` | the reason shown with that decision |
 | `hookSpecificOutput.updatedInput` | on `PreToolUse`: the arguments the call runs with instead |
@@ -152,7 +181,7 @@ still holds, and so does the list of commands that never run. A hook's
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "write|edit|multi_edit",
+        "matcher": "write|edit|multi_edit|apply_patch|notebook_edit",
         "hooks": [{"type": "command", "command": "python3 .locus/hooks/guard.py"}]
       }
     ]
@@ -164,9 +193,17 @@ still holds, and so does the list of commands that never run. A hook's
 import json
 import sys
 
+MARKERS = ("*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: ")
+
 event = json.load(sys.stdin)
-path = (event.get("tool_input") or {}).get("path", "")
-if path.endswith(".lock"):
+given = event.get("tool_input") or {}
+paths = [str(given.get("path", ""))]
+# apply_patch names its files inside the patch text, one on each marker line.
+for line in str(given.get("input", "")).splitlines():
+    for marker in MARKERS:
+        if line.startswith(marker):
+            paths.append(line[len(marker) :].strip())
+if any(path.endswith(".lock") for path in paths):
     print("lock files are generated, do not edit them", file=sys.stderr)
     sys.exit(2)
 ```
@@ -196,7 +233,7 @@ if event.get("stop_hook_active"):
     sys.exit(0)  # it was sent back once already: let the turn end
 done = subprocess.run(["python3", "-m", "pytest", "-q"], capture_output=True, text=True)
 if done.returncode != 0:
-    print("the tests fail:\n" + done.stdout[-2000:], file=sys.stderr)
+    print("the tests fail:\n" + (done.stdout + done.stderr)[-2000:], file=sys.stderr)
     sys.exit(2)
 ```
 
@@ -219,8 +256,9 @@ session.
 
 | What you see | What to check |
 |---|---|
-| Nothing happens | the folder is trusted (`/trust`), and the event name is spelled as in the table above |
+| Nothing happens | the session was started after the file was saved; the folder is trusted (`/trust`); the matcher names the tool the agent used. An event name that is not one of the table above is reported when the session starts |
 | It runs for the wrong tools | the matcher has to match the whole tool name: `edit` does not match `multi_edit` |
+| It does not run for some file changes | the matcher names all five tools that change a file, `apply_patch` among them |
 | "hooks are not run in this version" at the start | the settings name `SubagentStop` or `Notification` |
 | The hook's block is ignored | the event is one where a block changes nothing: `SessionStart`, `PreCompact`, `SessionEnd` |
 | A problem with the settings is reported | `hooks` is an object of events, each a list of entries with `hooks` in them |

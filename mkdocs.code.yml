@@ -67,7 +67,7 @@ nav:
     - The protocol: protocol.md
 - Reference:
   - CLI reference: cli.md
-  - Commands: commands.md
+  - Slash commands: commands.md
   - Settings: settings.md
   - Tools reference: tools-reference.md
   - Troubleshooting: troubleshooting.md

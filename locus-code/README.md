@@ -250,7 +250,7 @@ The documentation is on the site, under
 | [The protocol](https://locusagents.ai/code/protocol/) | What the client and the engine say to each other, for an editor or another client. |
 | **Reference** | |
 | [CLI reference](https://locusagents.ai/code/cli/) | Every command and option of `locus`. |
-| [Commands](https://locusagents.ai/code/commands/) | Every `/` command, by task, and how to add your own. |
+| [Slash commands](https://locusagents.ai/code/commands/) | Every `/` command, by task, and how to add your own. |
 | [Settings](https://locusagents.ai/code/settings/) | Every key of `settings.json`, and every environment variable. |
 | [Tools reference](https://locusagents.ai/code/tools-reference/) | Every tool the agent has, and what the permission gate counts it as. |
 | [Troubleshooting](https://locusagents.ai/code/troubleshooting/) | What to check when it does not start, does not sign in, refuses a call or runs slowly. |

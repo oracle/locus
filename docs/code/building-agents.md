@@ -9,11 +9,29 @@ for an agent and it writes one on the SDK, then runs it.
 
 ## One request, one agent
 
-In an empty project whose Python environment has `locus-sdk`:
+You need:
+
+- an empty project whose Python environment has `locus-sdk`. With
+  `locus-sdk` 6.11.2 or later in the environment, `locus` goes on starting
+  Locus Code. With an earlier one, type `locus-code`.
+- the model's sign-in in the environment of the shell that starts `locus`.
+  The agent that is written runs as a program of its own, and does not use
+  the sign-in that `locus login` stored. For OCI Generative AI, set
+  `OCI_PROFILE` and `OCI_REGION`, as in
+  [Without the questions](connect.md#without-the-questions).
+- for a program on an OpenAI or an Anthropic key, one more step. An
+  `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` in your shell is not passed to the
+  commands the agent runs. Name it under `env` in the settings, or run the
+  program yourself.
+
+Without the sign-in the program stops with
+`ValueError: OCIChatCompletionsModel: specify exactly one auth mode`.
+
+Then ask:
 
 ```text
-> Build a Locus agent in agent.py with an order-status lookup tool on
-  oci:openai.gpt-5.5, then run it: where is order A-1042?
+Build a Locus agent in agent.py with an order-status lookup tool on
+oci:openai.gpt-5.5, then run it: where is order A-1042?
 ```
 
 Locus Code loads the SDK's guide, checks the installed version, reads the
@@ -93,15 +111,14 @@ stays the same is where it comes from: the SDK's own guide and source.
 
 ## One request, a team
 
-The recording on the [Locus Code page](index.md) is one request, made in a
-project that holds an on-call runbook and what was collected during an
-incident: logs, metrics, the deploy history.
+This is one request, made in a project that holds an on-call runbook and
+what was collected during an incident: logs, metrics, the deploy history.
 
 ```text
-> Build an incident war room on Locus in war_room.py, on oci:openai.gpt-5.5:
-  three specialists read the logs, the metrics and the deploys in parallel,
-  a commander names the root cause, and the rollback is held for a person.
-  Then run it on telemetry/.
+Build an incident war room on Locus in war_room.py, on oci:openai.gpt-5.5:
+three specialists read the logs, the metrics and the deploys in parallel,
+a commander names the root cause, and the rollback is held for a person.
+Then run it on telemetry/.
 ```
 
 Locus Code read the guide's references on the multi-agent shapes and the

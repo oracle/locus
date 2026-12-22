@@ -61,9 +61,14 @@ When two skills share a name, the closer one is used:
 3. `~/.locus/skills`
 4. the built-in skill
 
-A project's skills load whether or not the folder is trusted. A skill is
-instructions for the agent, and what the agent then does still goes through
-the [permission modes and rules](permissions.md).
+- The project is the folder `locus` is started in. Its `.locus/` and
+  `.agents/` folders are read from that folder only, not from the folders
+  above it. In a repository, start `locus` at the top, where `.locus/` is.
+  Instruction files are the exception: they are
+  [read from the top of the repository down](memory.md#where-they-are-read-from).
+- A project's skills load whether or not the folder is trusted. A skill is
+  instructions for the agent, and what the agent then does still goes through
+  the [permission modes and rules](permissions.md).
 
 ## The SKILL.md file
 
@@ -181,6 +186,7 @@ own named `locus` replaces it.
 |---|---|
 | The skill is not in `/skills` | the folder is directly under one of the skills folders, and the file is named `SKILL.md` |
 | `/skills` says it did not load | the front matter has both `name` and `description`, between two `---` lines at the top of the file. The same line is shown when the session starts |
+| It says a field is missing, and the field is there | the front matter is not valid YAML, most often because the description has a colon followed by a space in it. Put the description in quotes, or write it as `description: >` with the text on the lines below, as in the example |
 | The agent does not load it for a task | the description says when to use it, in the words a request would use; run it by name meanwhile |
 | The agent loads it too often | the description is too wide: name the one task it is for |
 | A change to the file has no effect | a changed skill is read again at the next message; a turn that is running keeps the old one |

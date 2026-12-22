@@ -4,8 +4,8 @@ description: "The Locus Code terminal interface: every key, prompt history, your
 
 # The interface and sessions
 
-The terminal interface and its keys, long conversations, saved sessions and
-worktrees, and what a session produced.
+This page covers the terminal interface and its keyboard shortcuts, long
+conversations, saved sessions and worktrees, and what a session produced.
 
 ## In the interface
 
@@ -17,8 +17,9 @@ A session opens with a banner:
 - the name and version, and under it the official name of the SDK that Locus
   Code is part of
 - the model with its effort level, the permission mode and the folder
-- a tip, when there is one to give: `/init` in a project without an
-  `AGENTS.md`, or a note that it was started in the home folder
+- a tip, when there is one to give: `/init` when the session found no
+  `AGENTS.md` or `LOCUS.md` to read, or a note that it was started in the
+  home folder
 - the last three sessions of the folder, which `/resume` opens
 
 The list of sessions is asked for before the session opens and waited for
@@ -27,7 +28,7 @@ less than half a second. A list that takes longer is left out.
 | Key | Action |
 |---|---|
 | Enter | send; while a turn runs the message waits, and the agent reads it at its next step |
-| Shift+Enter | new line; also Alt+Enter, Ctrl+J, or a backslash followed by Enter. A Windows console hands Shift+Enter over as Enter: use one of the others |
+| Shift+Enter | new line, for a multi-line message; also Alt+Enter, Ctrl+J, or a backslash followed by Enter. A Windows console hands Shift+Enter over as Enter: use one of the others |
 | Esc | interrupt the running turn, or close a menu |
 | Shift+Tab | cycle the permission modes |
 | Tab, on an empty prompt | put the example shown in grey into the prompt, to edit or send |
@@ -46,7 +47,7 @@ less than half a second. A list that takes longer is left out.
 
 `/` opens the list of commands, and typing narrows it. The list holds the
 built-in commands, the commands of the project and of your `~/.locus`, and
-the skills. [Commands](commands.md) describes each one. In an open list, Up
+the skills. [Slash commands](commands.md) describes each one. In an open list, Up
 and Down move, Tab completes the name, Enter runs it and Esc closes the list.
 
 ### Editing keys

@@ -165,7 +165,7 @@ Teach it your procedures, and connect it to your systems.
 
 ## Stay in control
 
-Nothing changes without an answer, and every decision is on record.
+In the default mode nothing changes without your answer, and every decision is on record.
 
 <div class="grid cards locus-feature-cards" markdown>
 
@@ -207,7 +207,7 @@ The same engine without the interface, and behind an editor.
 ## Reference
 
 - **[CLI reference](cli.md)**: every command and option of `locus`.
-- **[Commands](commands.md)**: every `/` command, by task, and how to add your own.
+- **[Slash commands](commands.md)**: every `/` command, by task, and how to add your own.
 - **[Settings](settings.md)**: every key of `settings.json`, and every environment variable.
 - **[Tools reference](tools-reference.md)**: every tool the agent has, and what the permission gate counts it as.
 - **[Troubleshooting](troubleshooting.md)**: what to check when it does not start, does not sign in, refuses a call or runs slowly.

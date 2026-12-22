@@ -19,9 +19,15 @@ tools, a test writer with its own instructions, a planner on another model.
 | `explore` | read-only research across the codebase: finding files, searching code, working out how something is built | `read`, `ls`, `glob`, `grep`, `skill_file`, `locus_docs` |
 | `general` | a self-contained task with several steps, changes included | the session's tools, without the ones that belong to the main conversation |
 
-Some tools stay with the main conversation, whatever the type: questions to
-you, plan mode, starting subagents, the browser, the notes kept between
-sessions, schedules, worktrees and the second opinion.
+Some tools stay with the main conversation, whatever the type:
+
+- questions to you, and plan mode
+- starting and steering subagents
+- programs that call tools, saved teams and saved workflows
+- the browser
+- the notes kept between sessions
+- the record of sources, findings and files made
+- schedules, worktrees and the second opinion
 
 What a subagent does goes through the same
 [permission modes and rules](permissions.md) as the main agent.
@@ -53,6 +59,14 @@ first, each with its file and line and the input that triggers it.
 A project's file wins over yours of the same name, and either replaces a
 built-in type of that name. The agent sees every type with its description
 through `list_agents`, and picks one when it starts a subagent.
+
+- The project is the folder `locus` is started in. Its `.locus/` folder is
+  read from that folder only, not from the folders above it. In a repository,
+  start `locus` at the top, where `.locus/` is.
+- A session reads the types when it starts, and again when the model is
+  changed or the folder is trusted. After you add or change a file, start a
+  new session to be sure; `locus --continue` keeps the conversation.
+- To check, ask the agent which subagent types it has.
 
 ### Front matter
 
@@ -89,8 +103,9 @@ through `list_agents`, and picks one when it starts a subagent.
 | In a worktree of its own | a subagent that changes files while other work goes on gets its own checkout and branch |
 | Continued | the agent sends a finished subagent a follow-up, and it goes on with its conversation intact |
 
-- `/tasks` lists what runs in the background, `/tasks stop [id]` ends one,
-  and `/tasks tell <id> <message>` sends a subagent a message.
+- `/tasks` lists what runs in the background. `/tasks stop <id>` ends one
+  background subagent, and `/tasks stop` ends them all.
+- `/tasks tell <id> <message>` sends a background subagent a message.
 - At most six subagents work in the background at once. A seventh is
   refused, and the agent waits for one to finish or stops one.
 - `/swarm <goal>` has the agent split a goal into parts and work on them
@@ -112,7 +127,7 @@ main model: a search, a mechanical change, a first review.
 
 | What you see | What to check |
 |---|---|
-| The agent does not know the type | the file is in `.locus/agents/` or `~/.locus/agents/`, and ends in `.md` |
+| The agent does not know the type | the file is in `.locus/agents/` or `~/.locus/agents/` and ends in `.md`, and the session was started after the file was saved |
 | A problem is reported at the start of the session | the front matter: an unknown `mode`, or an `effort` that is not one of the five levels |
 | The subagent runs on the session's model | the folder is not trusted, so the file's `model` is held back; `/trust` |
 | The agent never picks it | the description does not say when to use it; ask for the type by name |
