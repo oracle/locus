@@ -146,13 +146,17 @@ def test_a_connection_is_stored_in_a_file_only_its_owner_can_read(home: Path) ->
 
     file = home / "credentials.json"
     assert connections.path() == file
-    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+    if os.name == "posix":
+        # Windows keeps who may read a file in its access list, which the folder
+        # passes on to it: the mode says nothing there.
+        assert stat.S_IMODE(file.stat().st_mode) == 0o600
     loaded = connections.load()["anthropic"]
     assert loaded.api_key == KEY and loaded.added
     assert KEY not in repr(loaded), "a key is never part of what gets printed of a connection"
     assert not list(home.glob(".credentials-*")), "nothing is left beside the file"
 
 
+@pytest.mark.skipif(os.name != "posix", reason="a file has no mode to open or close on Windows")
 def test_a_store_others_could_read_is_closed_when_it_is_loaded(home: Path) -> None:
     connections.save(Connection("anthropic", "anthropic", api_key=KEY))
     file = home / "credentials.json"

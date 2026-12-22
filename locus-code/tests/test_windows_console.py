@@ -143,6 +143,13 @@ class Console:
         """What a person sees now, down to the last row written."""
         return [row.rstrip() for row in str(self.term.screen.text()).rstrip("\n").split("\n")]
 
+    def _state(self) -> str:
+        """What there is to know when something expected did not come."""
+        code = self.term.process.poll()
+        running = [conpty.command_of(pid) for pid in conpty.descendants(self.term.process.pid)]
+        how = "still running" if code is None else f"ended with status {code}"
+        return f"the launcher {how}; below it: {running}\nlast written: {self.raw[-600:]!r}"
+
     def see(self, *needles: str, seconds: float = 30.0) -> None:
         """Wait until every one of ``needles`` is on the screen."""
         deadline = time.monotonic() + seconds
@@ -150,17 +157,21 @@ class Console:
             shown = str(self.term.screen.text())
             if all(needle in shown for needle in needles):
                 return
-            if time.monotonic() > deadline:
+            if time.monotonic() > deadline or self.term.process.poll() is not None:
                 missing = [needle for needle in needles if needle not in shown]
-                raise AssertionError(f"{missing} not on the screen:\n{shown}")
+                raise AssertionError(f"{missing} not on the screen:\n{shown}\n{self._state()}")
             self.term.pump(0.05)
 
     def hear(self, needle: str, seconds: float = 30.0) -> None:
         """Wait until ``needle`` was written, wherever the console broke the line."""
+
+        def packed(text: str) -> str:
+            return "".join(text.split())
+
         deadline = time.monotonic() + seconds
-        while needle not in self.said():
+        while packed(needle) not in packed(self.said()):
             if time.monotonic() > deadline:
-                raise AssertionError(f"{needle!r} was not written:\n{self.said()}")
+                raise AssertionError(f"{needle!r} was not written:\n{self.said()}\n{self._state()}")
             self.term.pump(0.05)
 
     def send(self, keys: str) -> None:
@@ -204,7 +215,7 @@ def test_login_in_a_console_is_chosen_with_the_arrows(home: Path) -> None:
         term.type(WRONG)  # typing starts the answer: the row under the choices opens
         term.see(f"{'•' * len(WRONG)}  {len(WRONG)} characters, not shown")
         term.send(ENTER)
-        term.see("did not accept that key. Try again.", "╭─ API key ─", "enter to confirm")
+        term.see("did not accept that key. Try again.", "╭─ API key ─", "❯ 1. No key")
         term.send(f"\x1b[200~{KEY}\r\n\x1b[201~")  # pasted, with the line break a copy brings
         term.see(f"{'•' * len(KEY)}  {len(KEY)} characters, not shown")
         term.send(ENTER)
