@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import io
 import re
-from pathlib import Path
 
 import pytest
 
@@ -192,6 +191,12 @@ def test_the_dialog_is_the_one_of_the_terminal_client() -> None:
     assert dialog.hints(API, State()).endswith("enter to choose · esc to cancel")
     assert dialog.hints(API, State(field="")) == "enter to confirm · esc to go back"
     assert dialog.hints(SECRET, State(field="")) == "enter to confirm · esc to cancel"
+    # In a first run, leaving a later question goes back to the first: the keys say so.
+    back = Ask("API key", "Paste it.", secret=True, leave="go back")
+    assert dialog.hints(back, State(field="")) == "enter to confirm · esc to go back"
+    assert dialog.hints(Ask("API", "Which?", API.choices, leave="go back"), State()).endswith(
+        "esc to go back"
+    )
 
 
 def test_an_answer_is_typed_under_the_last_row_with_the_cursor_after_it() -> None:
@@ -382,13 +387,6 @@ def test_a_note_and_an_ending_are_marked_and_wrapped(
     assert capsys.readouterr().err == "  ⚠ That key was refused.\n\n  ✖ Nothing was stored.\n"
     shown.lines.left("Sign-in cancelled. Nothing was stored.")
     assert shown.text.endswith("\n\n  Sign-in cancelled. Nothing was stored.\n")
-
-
-def test_a_path_is_written_the_way_a_person_writes_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/home/someone")))
-
-    assert lines.short(Path("/home/someone/.locus/credentials.json")) == "~/.locus/credentials.json"
-    assert lines.short(Path("/srv/locus/credentials.json")) == "/srv/locus/credentials.json"
 
 
 async def test_a_wait_turns_only_when_it_is_not_short(monkeypatch: pytest.MonkeyPatch) -> None:

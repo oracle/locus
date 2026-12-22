@@ -289,7 +289,8 @@ def first_run(monkeypatch: pytest.MonkeyPatch, endings: list[str]) -> list[list[
     """Make the sign-in end the way ``endings`` say, one after another."""
     asked: list[list[str]] = []
 
-    def sign_in(argv: list[str]) -> tuple[int, str]:
+    def sign_in(argv: list[str], *, back: bool = False) -> tuple[int, str]:
+        assert back, "in a first run, a question left empty goes back to the providers"
         asked.append(argv)
         ended = endings[min(len(asked), len(endings)) - 1]
         return (0 if ended == "done" else 1), ended
@@ -323,6 +324,21 @@ def test_a_sign_in_that_fails_is_tried_again_and_does_not_end_the_program(
 
     said = capsys.readouterr().out
     assert len(asked) == 3 and said.count("That did not work") == 2 and "You are set" in said
+
+
+def test_a_provider_left_half_way_offers_the_providers_again(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The wrong provider was chosen and its key question left empty: that is a
+    # step back, not the end of the first run.
+    asked = first_run(monkeypatch, ["left", "done"])
+
+    assert cli._first_run() == 0
+
+    said = capsys.readouterr().out
+    assert len(asked) == 2 and "You are set" in said
+    assert said.count("Choose another way to connect, or leave empty to stop.") == 1
+    assert "That did not work" not in said
 
 
 def test_a_cancelled_first_run_says_how_to_come_back(

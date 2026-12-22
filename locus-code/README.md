@@ -1,4 +1,9 @@
-<h1 align="center">Locus Code</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/img/locus-code-logo-animated-dark.svg">
+    <img src="../docs/img/locus-code-logo-animated.svg" alt="Locus Code" width="460">
+  </picture>
+</h1>
 
 <p align="center">
   <strong>The coding agent of the Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK, in your terminal.</strong><br>
@@ -15,31 +20,48 @@
 
 <p align="center">
   <a href="https://locusagents.ai/code/">Documentation</a> ·
+  <a href="https://locusagents.ai/code/quickstart/">Quickstart</a> ·
   <a href="https://locusagents.ai/code/install/">Install</a> ·
-  <a href="https://locusagents.ai/code/first-session/">Your first session</a> ·
   <a href="https://locusagents.ai/code/building-agents/">Building agents</a> ·
   <a href="https://locusagents.ai/code/permissions/">Permissions</a>
 </p>
 
 <p align="center">
-  <img src="../docs/img/locus-code.gif" width="790" alt="A terminal session: Locus Code is installed with one command, started with the locus command, asked to build an agent with an order-status lookup tool, writes the file after asking, runs it and reports the answer.">
+  <img src="../docs/img/locus-code.gif" width="680" alt="A terminal session: Locus Code is installed with one command, started with the locus command, asked to build an agent with an order-status lookup tool, writes the file after asking, runs it and reports the answer.">
 </p>
 
 ---
 
 ## Install
 
+macOS and Linux, recommended:
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
 ```
 
-One command, on macOS and Linux. The machine needs no Python and no Node.js,
-and nothing needs an administrator: the download brings both.
+With npm:
+
+```bash
+npm install -g https://github.com/oracle/locus/releases/download/locus-code-v0.1.0/locus-code-0.1.0.tgz
+```
+
+With pipx:
+
+```bash
+pipx install https://github.com/oracle/locus/releases/download/locus-code-v0.1.0/locus_code-0.1.0-py3-none-any.whl
+```
+
+Then start it in a project:
 
 ```bash
 cd your-project
 locus
 ```
+
+With the first command the machine needs no Python and no Node.js, and
+nothing needs an administrator: the download brings both. npm needs Node.js
+22 or later, and Python 3.11 or later or uv; pipx needs Python 3.11 or later.
 
 - **Checked before it runs.** The download, about 90 MB, is compared with the
   release's checksums. One that does not match is not installed.
@@ -52,8 +74,8 @@ locus
 - **A release by number:** `... | sh -s -- --version <number>`. `--help`
   lists the rest.
 
-With Python already on the machine, the same release installs with `pipx`,
-`npm` or a plain installer: [other ways to install](#other-ways-to-install).
+Each route in detail, and a plain installer for a machine that has Python:
+[other ways to install](#other-ways-to-install).
 
 ## The first minute
 
@@ -189,8 +211,8 @@ The documentation is on the site, under
 | Page | What it covers |
 |---|---|
 | **Get started** | |
-| [Install](https://locusagents.ai/code/install/) | The one command, updating, pinning, removing, and the other ways to install. |
-| [Your first session](https://locusagents.ai/code/first-session/) | Connecting a model, giving a task, answering what it asks. |
+| [Quickstart](https://locusagents.ai/code/quickstart/) | Install, connect a model, a first question, a first change, a first agent, Git. |
+| [Install](https://locusagents.ai/code/install/) | The one command, updating, pinning, removing, and the routes through npm and pipx. |
 | [Signing in, models and cost](https://locusagents.ai/code/models/) | Providers side by side, choosing a model and how hard it thinks, what a session costs. |
 | [Common tasks](https://locusagents.ai/code/workflows/) | Recipes: understand a codebase, fix a bug, write tests, plan, review, script. |
 | **Work with it** | |
@@ -331,7 +353,9 @@ A release of Locus Code is a GitHub release whose tag is
 
 1. Set the version in `pyproject.toml`, `src/locus_code/__init__.py`, the two
    `package.json` files and `install.sh`. `python scripts/release.py` stops
-   when they disagree.
+   when they disagree. The npm and pipx install lines of the pages name the
+   release too; `tests/docs/test_locus_code_install_lines.py` lists the ones
+   left behind.
 2. Merge that, then publish the release:
    `gh release create locus-code-v<version> --target main --latest=false`.
    `--latest=false` keeps the repository's latest release the SDK's own.

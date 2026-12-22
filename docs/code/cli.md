@@ -98,6 +98,10 @@ line each, and the last lines say what was connected and where it is stored.
 
 A key that is typed or pasted is drawn as dots and counted, never shown.
 
+Started with no model connected, `locus` asks the same questions. There,
+Esc in a later question returns to the list of providers, and Esc at that
+list stops.
+
 The questions are numbered lines instead where a dialog cannot be drawn: a
 terminal under 41 columns wide, `TERM=dumb`, or a locale that is not UTF-8.
 `NO_COLOR` keeps the dialog and drops its colour. With no terminal at all,

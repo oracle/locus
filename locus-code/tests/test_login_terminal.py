@@ -185,18 +185,48 @@ def test_logout_asks_which_sign_in_when_several_are_stored(
 def test_the_first_run_stands_in_line_with_its_dialogs(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    endings = iter(["failed", "done"])
-    monkeypatch.setattr(firstrun, "_sign_in", lambda argv: (0, next(endings)))
+    endings = iter(["failed", "left", "done"])
+    monkeypatch.setattr(firstrun, "_sign_in", lambda argv, back=False: (0, next(endings)))
     monkeypatch.setattr(dialog, "capable", lambda env=None: True)
 
     assert firstrun._first_run() == 0
 
     said = capsys.readouterr().out
-    assert (
-        "\n  That did not work and nothing was stored. Choose again, or press Esc to stop." in said
-    )
+    assert "\n  That did not work, and nothing was stored. Choose again, or Esc to stop." in said
+    assert "\n  Choose another way to connect, or Esc to stop." in said
     assert "\n  You are set. Three things to know before the first session:" in said
     assert max(len(line) for line in said.splitlines()) < 80, "nothing wraps on 80 columns"
+
+
+def test_in_a_first_run_leaving_a_later_dialog_is_a_step_back(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Anthropic is chosen and its key dialog left with Esc: the providers are offered
+    # again and OpenAI is connected, without starting the program again.
+    accepting(monkeypatch, KEY)
+    asked = Asked(monkeypatch, "anthropic", None, "openai", KEY)
+
+    assert firstrun._first_run() == 0
+
+    said = capsys.readouterr()
+    assert [(each.title, each.leave) for each in asked.asks] == [
+        ("Sign in", "cancel"),
+        ("API key", "go back"),
+        ("Sign in", "cancel"),
+        ("API key", "go back"),
+    ], "the keys under a later dialog say that Esc goes back"
+    assert "Sign-in cancelled" not in said.out + said.err, "a step back is not a cancelled sign-in"
+    assert said.out.count("\n  Choose another way to connect, or Esc to stop.") == 1
+    assert "  ✓ Connected OpenAI." in said.out and set(connections.load()) == {"openai"}
+
+    # Left at the list of providers, it ends; and in `locus login` a later dialog left is said.
+    Asked(monkeypatch, None)
+    connections.remove("openai")
+    assert firstrun._first_run() == 2
+    assert "No model is connected." in capsys.readouterr().out
+    Asked(monkeypatch, "anthropic", None)
+    assert cli.main(["login"]) == 1
+    assert capsys.readouterr().out.endswith("\n  Sign-in cancelled. Nothing was stored.\n")
 
 
 # ----------------------------------------------------------- a real terminal --

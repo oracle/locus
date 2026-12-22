@@ -78,8 +78,7 @@ def check(api: str, base_url: str, key: str) -> Checked:
     """Try ``key`` against the endpoint. Blocking; never raises, never names the key."""
     base = base_url.rstrip("/")
     if api == API_ANTHROPIC:
-        root = base[:-3] if base.endswith("/v1") else base
-        url = f"{root}/v1/models?limit=1000"
+        url = f"{connections.api_root(api, base)}/v1/models?limit=1000"
         headers = {"anthropic-version": "2023-06-01"}
         if key:
             headers["x-api-key"] = key
@@ -128,7 +127,12 @@ def suggested_name(url: str) -> str:
     labels = [part for part in host.split(".") if part not in ("api", "www", "gateway")]
     first = re.sub(r"[^a-z0-9_-]", "", labels[0] if labels else "")
     first = first.lstrip("0123456789-_")[:32]
-    return first if first and connections.valid_name(first) is None else "gateway"
+    if not first or connections.valid_name(first) is not None:
+        return "gateway"
+    if connections.provider(first) is not None:
+        # A provider's own word cannot name an endpoint: proposing it would be refused.
+        return f"my-{first}"[:32]
+    return first
 
 
 def offered_models(listed: tuple[str, ...]) -> list[str]:

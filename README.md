@@ -51,7 +51,7 @@ why. No API key, no server. To play it against a real model, install `locus-sdk[
 ## Locus Code: the SDK's coding agent, in your terminal
 
 <p align="center">
-  <img src="docs/img/locus-code.gif" width="790" alt="A terminal session: Locus Code is installed with one command, started with the locus command, asked to build an agent with an order-status lookup tool, writes the file after asking, runs it and reports the answer.">
+  <img src="docs/img/locus-code.gif" width="680" alt="A terminal session: Locus Code is installed with one command, started with the locus command, asked to build an agent with an order-status lookup tool, writes the file after asking, runs it and reports the answer.">
 </p>
 
 ```bash
@@ -60,7 +60,8 @@ cd your-project && locus
 ```
 
 Locus Code is a coding agent built on the SDK. One command installs it on macOS and Linux; the
-download brings its own Python and Node.js.
+download brings its own Python and Node.js. It also installs with npm and pipx:
+[every route](https://locusagents.ai/code/install/).
 
 - **It codes with you.** It reads a codebase, edits files, runs commands, and asks before it
   changes anything: a file change shows its diff, a command shows its line.
@@ -69,8 +70,8 @@ download brings its own Python and Node.js.
 - **It runs on your models.** OCI Generative AI with an Oracle Cloud profile, a hosted provider
   with a key, or an endpoint of your own, side by side.
 
-→ [Locus Code](https://locusagents.ai/code/) · [Install](https://locusagents.ai/code/install/) ·
-[Your first session](https://locusagents.ai/code/first-session/) ·
+→ [Locus Code](https://locusagents.ai/code/) · [Quickstart](https://locusagents.ai/code/quickstart/) ·
+[Install](https://locusagents.ai/code/install/) ·
 [Building agents on the SDK](https://locusagents.ai/code/building-agents/) ·
 [Skills](https://locusagents.ai/code/skills/) ·
 [Commands](https://locusagents.ai/code/commands/) ·

@@ -124,6 +124,9 @@ class Ask:
     secret: bool = False
     #: Whether an answer of the person's own can be typed beside the choices.
     own: bool = True
+    #: What Esc does to the question, in the line of keys: ``cancel``, or ``go back``
+    #: where leaving it returns to the question before.
+    leave: str = "cancel"
 
     @property
     def rows(self) -> int:
@@ -393,8 +396,8 @@ def _choice_rows(ask: Ask, state: State, room: int, paint: Paint) -> list[list[s
 def hints(ask: Ask, state: State) -> str:
     """The keys that act now, for the line under the box."""
     if state.field is None:
-        return "\u2191\u2193 to move \u00b7 enter to choose \u00b7 esc to cancel"
-    return f"enter to confirm \u00b7 esc to {'go back' if ask.choices else 'cancel'}"
+        return f"\u2191\u2193 to move \u00b7 enter to choose \u00b7 esc to {ask.leave}"
+    return f"enter to confirm \u00b7 esc to {'go back' if ask.choices else ask.leave}"
 
 
 @dataclass(frozen=True)

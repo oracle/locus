@@ -19,7 +19,6 @@ import shutil
 import sys
 import textwrap
 from collections.abc import Callable, Sequence
-from pathlib import Path
 from typing import TextIO
 
 from locus_code import mark
@@ -43,13 +42,6 @@ def _wrapped(text: str, room: int) -> list[str]:
         line = dialog.clean(line)
         rows += textwrap.wrap(line, room, break_long_words=False, break_on_hyphens=False) or [""]
     return rows
-
-
-def short(path: Path) -> str:
-    """``path`` the way a person writes it: with ``~`` for their own folder."""
-    with contextlib.suppress(ValueError, RuntimeError):
-        return f"~/{path.relative_to(Path.home())}"
-    return str(path)
 
 
 class Lines:
@@ -163,4 +155,4 @@ class Wait:
             back()
 
 
-__all__ = ["Lines", "Wait", "short"]
+__all__ = ["Lines", "Wait"]

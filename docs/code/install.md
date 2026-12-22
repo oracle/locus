@@ -4,11 +4,26 @@ description: "Install Locus Code with one command on macOS and Linux. The downlo
 
 # Install Locus Code
 
-One command installs the `locus` command on macOS and Linux:
+One command installs the `locus` command on macOS and Linux. npm and pipx
+install the same program on a machine that already has Node.js and Python:
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
-```
+=== "Native install (recommended)"
+
+    ```bash
+    curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
+    ```
+
+=== "npm"
+
+    ```bash
+    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v0.1.0/locus-code-0.1.0.tgz
+    ```
+
+=== "pipx"
+
+    ```bash
+    pipx install https://github.com/oracle/locus/releases/download/locus-code-v0.1.0/locus_code-0.1.0-py3-none-any.whl
+    ```
 
 Then start it in a project:
 
@@ -17,10 +32,11 @@ cd your-project
 locus
 ```
 
-The machine needs no Python and no Node.js, and nothing needs an
-administrator. The download brings both, for the kind of machine it runs on.
+With the native install the machine needs no Python and no Node.js, and
+nothing needs an administrator. The download brings both, for the kind of
+machine it runs on. The rest of this page takes each route in turn.
 
-## What the command does
+## What the native install does
 
 1. It finds the kind of machine: macOS or Linux, on Apple silicon, Intel or ARM.
 2. It fetches the release's download for that machine, about 90 MB.
@@ -113,12 +129,17 @@ This is the file the one command fetches, for one kind of machine each:
 ### With npm
 
 ```bash
-npm install -g ./locus-code-<version>.tgz
+npm install -g https://github.com/oracle/locus/releases/download/locus-code-v0.1.0/locus-code-0.1.0.tgz
 locus
 ```
 
+npm installs the package straight from the release, or from a copy of the
+file: `npm install -g ./locus-code-<version>.tgz`. It needs Node.js 22 or
+later, and Python 3.11 or later or uv.
+
 The first run sets the Python engine up in `~/.locus/engine/<version>`, once,
-in about a minute. Later runs start at once.
+in about a minute. Later runs start at once. `npm uninstall -g locus-code`
+removes the command.
 
 | Variable | Effect |
 |---|---|
@@ -128,8 +149,11 @@ in about a minute. Later runs start at once.
 ### With pipx
 
 ```bash
-pipx install ./locus_code-<version>-py3-none-any.whl
+pipx install https://github.com/oracle/locus/releases/download/locus-code-v0.1.0/locus_code-0.1.0-py3-none-any.whl
 ```
+
+A copy of the file installs the same way:
+`pipx install ./locus_code-<version>-py3-none-any.whl`.
 
 The package installs two commands, `locus` and `locus-code`. The Locus SDK,
 which it depends on, installs a `locus` of its own, and an installer keeps one

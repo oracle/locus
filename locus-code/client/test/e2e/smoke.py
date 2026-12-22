@@ -762,6 +762,8 @@ def mock_options_flow(run: Run) -> None:
         asked.see("Fix the flaky login test")
         asked.see("Add retry to the upload client")
         asked.term.send(ESC)
+        # Waited for: an Esc with Ctrl+C right behind it reads as one key, not two.
+        asked.check(asked.term.wait_gone("Resume a session", 10), "esc closes the list")
         asked.leave()
     finally:
         run.adopt(asked)
