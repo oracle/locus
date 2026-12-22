@@ -45,14 +45,14 @@ export function safeJson(value: unknown): string {
 }
 
 /**
- * Why the interface cannot start here. The window of Git Bash on Windows
- * (mintty) hands a program pipes where a console is expected, so the answer
- * names what works there.
+ * Why the interface cannot start here. On Windows a terminal is a console,
+ * and a window that hands a program pipes in its place (an old Git Bash
+ * window) is not one: the answer names where to start it.
  */
 export function noTerminal(platform: NodeJS.Platform = process.platform): string {
   const needed = "an interactive terminal is needed: standard input and output must be a TTY";
   if (platform !== "win32") return needed;
-  return `${needed}. On Windows, start it in Windows Terminal, PowerShell or cmd; in the Git Bash window, as \`winpty locus\``;
+  return `${needed}. On Windows, start it in Windows Terminal, PowerShell or cmd`;
 }
 
 let terminalRestored = false;
