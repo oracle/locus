@@ -19,8 +19,8 @@ two things people install from are that wheel with a way to put it in place:
 =====================================  =====================================
 
 It runs on Windows too. ``install.sh`` is a shell script, so there the wheel
-is installed with ``uv tool install`` in its place, and ``--standalone`` builds
-the Windows download, whose installers are PowerShell.
+is installed with pip in its place, and ``--standalone`` builds the Windows
+download, whose installers are PowerShell.
 
 ::
 
@@ -289,24 +289,24 @@ def check_installer(bundle: Path, number: str, scratch: Path) -> None:
 
 
 def check_wheel_installs(wheel: Path, number: str, scratch: Path) -> None:
-    """On Windows, in the place of ``install.sh``: the wheel, installed as a tool with uv.
+    """On Windows, in the place of ``install.sh``: the wheel, installed with pip.
 
-    A tool gets the commands of the package that was asked for. The Locus SDK
-    names a ``locus`` too, and in one environment the two would share the name.
+    The Locus SDK names a ``locus`` too, and the two share the name in one
+    environment. pip installs a package after what it depends on, so the
+    ``locus`` that stays is this package's; that is what ``pipx install`` does.
     """
-    say(f"Trying {wheel.name}, installed with `uv tool install`")
+    say(f"Trying {wheel.name}, installed with pip in an environment of its own")
     home = scratch / "wheel-home"
     home.mkdir()
-    commands = scratch / "tool-bin"
-    env = clean_env(home, UV_TOOL_DIR=str(scratch / "tools"), UV_TOOL_BIN_DIR=str(commands))
-    code, said = output(
-        ["uv", "tool", "install", "--quiet", "--python", sys.executable, str(wheel)],
-        cwd=scratch,
-        env=env,
-    )
-    if code != 0:
-        raise Stop(f"uv tool install failed ({code}): {said.strip()[-600:]}")
-    try_command(commands / "locus.exe", number, home, env)
+    env = clean_env(home)
+    venv = scratch / "venv"
+    python = venv / "Scripts" / "python.exe"
+    pip = [str(python), "-m", "pip", "install", "--quiet", "--disable-pip-version-check"]
+    for command in ([sys.executable, "-m", "venv", str(venv)], [*pip, str(wheel)]):
+        code, said = output(command, cwd=scratch, env=env)
+        if code != 0:
+            raise Stop(f"the wheel could not be installed ({code}): {said.strip()[-600:]}")
+    try_command(venv / "Scripts" / "locus.exe", number, home, env)
 
 
 def check_npm(packed: Path, number: str, scratch: Path) -> None:
