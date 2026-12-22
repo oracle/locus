@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -266,6 +267,14 @@ async def test_without_playwright_there_are_no_browser_tools(
     asked = await start(project, home, OWN_CHROME, "default")
     assert any("browser is set" in p and "Playwright" in p for p in asked.problems)
     await asked.close()
+
+
+def test_the_message_names_the_engines_python_and_no_command_that_cannot_work() -> None:
+    """Locus Code is not installed with pip from an index, so no pip line is given."""
+    said = browser_mod.NEEDS_PLAYWRIGHT
+    assert sys.executable in said
+    assert browser_mod.BROWSER_DOCS in said
+    assert "pip install" not in said
 
 
 async def test_the_settings_can_turn_the_browser_off(
