@@ -22,12 +22,14 @@ It asks for what the server needs, and for nothing else:
 2. **How the server is reached**: a program on this machine, or an address.
 3. **For a program,** the command that starts it, written as in a terminal.
    Then the names of the environment variables it needs. Each value is asked
-   for by itself and is not shown.
+   for by itself and is not shown. A secret belongs in a variable, not in
+   the command: the command is shown in the `/mcp` list.
 4. **For an address,** the address, written in full. Locus Code asks the
    server how it is reached. One that answers is added as it is. One that
    asks for a sign-in is [signed in to](#servers-that-ask-for-a-sign-in).
 5. **Where to keep it**: for you in every project, for you in this project,
-   or for the project, shared with the team.
+   or for the project, shared with the team. A server you typed a token or
+   a value for is yours, and is offered the first two.
 
 The server is tried before it is stored. When it connects, its tools join
 the session at once and `/mcp` lists it. When it does not, the reason is
@@ -88,13 +90,32 @@ What to expect afterwards:
 - The agent's file tools are refused on the stored sign-ins, and with
   [the sandbox](permissions.md#sandbox-for-shell-commands) on, its commands
   cannot read them.
-- A token or a header value is stored in the settings file, so a server that
-  has one is not offered the file the team shares. Locus Code closes a
-  settings file it writes a token into to the other users of the machine.
 
 A server that takes only clients registered with it beforehand cannot be
 signed in to this way, and Locus Code says so when it meets one. Give it a
 token it accepts instead.
+
+### Where a token is kept
+
+What you type at a question that does not show it is never written into a
+settings file. That holds for a token, the value of a header, and the value
+of a variable a program needs.
+
+- It is kept in the `mcp-tokens` folder of the Locus Code home folder, one
+  file a server, which only you can read. A file that cannot be closed to
+  the other accounts of the machine is not written, and Locus Code says so.
+- The server's entry in the settings names what is kept, under `kept`, and
+  holds no value.
+- The agent's file tools are refused there, and with the sandbox on, its
+  commands cannot read it. The agent can read a settings file.
+- What you typed belongs to the address or the command it was typed for. An
+  entry of the same name that leads elsewhere is not given it.
+- `/mcp logout <name>` forgets a token, and `/mcp remove <name>` forgets
+  everything that was typed for the server.
+
+A value you write into a settings file by hand is used as it is written, and
+is yours to guard: the agent can read that file, and a project's file can be
+committed.
 
 ## The `/mcp` command
 
@@ -104,7 +125,7 @@ token it accepts instead.
 | `/mcp list` | the same list, without the choice |
 | `/mcp add [name] [address or command]` | adds a server |
 | `/mcp login <name>` | signs in to a server in the browser |
-| `/mcp logout <name>` | forgets that sign-in |
+| `/mcp logout <name>` | forgets that sign-in, or the token you pasted for the server |
 | `/mcp tools <name>` | lists the tools of a server |
 | `/mcp reconnect` | reads the settings again and connects every server |
 | `/mcp remove <name>` | takes a server out of the settings file it is in, and forgets its sign-in |
@@ -116,6 +137,8 @@ Each server in the list stands at one of these:
 | `connected`, with a number of tools | the tools are the session's |
 | `needs a sign-in in the browser` | `/mcp login <name>` |
 | `could not connect`, with the reason | see [When a server does not connect](#when-a-server-does-not-connect) |
+| `not connected` | the server was added without being tried, or written into a settings file during the session: `/mcp reconnect` |
+| `the value of ... is not kept on this machine` | what was typed for the server is not here: `/mcp add <name>` asks for it again |
 | `held back until this folder is trusted` | the server is the project's: `/trust` |
 
 A server the administrator's settings name cannot be changed or removed
@@ -155,6 +178,7 @@ to start or an address to connect to.
 | `url` | the address of a server reached over HTTP, instead of `command` |
 | `headers` | headers sent with every request to that address |
 | `oauth` | `true` for a server at an address that is signed in to in the browser. `{"scopes": "read write"}` also names what to ask for |
+| `kept` | written by `/mcp add`: the names of the headers and variables whose values are [kept apart](#where-a-token-is-kept), as in `{"headers": ["Authorization"]}` |
 
 A server needs a `command` or a `url`. The servers are connected when the
 session starts, and `/status` lists their tools.
@@ -164,7 +188,7 @@ session starts, and `/status` lists their tools.
 - Keep a token out of a file the team shares: put the server with its header
   in `.locus/settings.local.json` or in `~/.locus/settings.json`. The first is
   held back until you trust the folder, like the shared file. The second
-  never is.
+  never is. `/mcp add` keeps a token out of every settings file.
 - A server at an address is reached over Streamable HTTP. A server that
   speaks only the older SSE transport is not connected.
 - When `command` is `npx`, `bunx`, `pnpx` or `uvx`, the package's name, and
@@ -194,6 +218,9 @@ A server named in two files is taken from the later one in this list.
 - A project's servers, in either of its two files, are held back until the
   folder is trusted with `/trust`: a server is a program that runs on your
   machine. The session says so when it starts.
+- `/mcp` does not write a project's file through a link, or into a `.locus`
+  folder that is a link: a repository could lead it anywhere that way. Your
+  own settings file can be a link, and `/mcp add` names the file it leads to.
 
 ## Tools
 
@@ -257,6 +284,8 @@ the session goes on without its tools.
 | `mcpServers.<name>: could not connect` | run the `command` by hand in the same folder; the message ends with what the program printed |
 | `mcpServers.<name>: needs a sign-in in the browser` | no sign-in is stored for the server, or the stored one can no longer be renewed: `/mcp login <name>` |
 | `mcpServers.<name>: needs a "command" or a "url"` | the entry has neither key |
+| `mcpServers.<name>: the value of ... is not kept on this machine` | the entry names a value that `/mcp add` kept on another machine, or its address or command was changed since: `/mcp add <name>` asks for it again |
+| `... is a link, or is reached through one` at `/mcp add` or `/mcp remove` | the project's settings file, or its `.locus` folder, is a link: keep the server in your own settings, or put a file in the link's place |
 | `This folder's settings are partly held back` when the session starts, and the server's tools are missing | the folder is not trusted, so the servers of the project's two files are held back; review the files, then `/trust` |
 | `mcpServers.<name>: could not connect: MCP launch blocked` | the package the server is started from has a malware advisory in the OSV database; the message names it. Do not start it |
 | A tool asks in every session | allow it by its full name in a settings file; "don't ask again" holds for one session |
