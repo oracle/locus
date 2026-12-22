@@ -1,0 +1,277 @@
+---
+description: "Install Locus Code, connect a model and use it in your own project: explore the code, make a first change, build an agent on the SDK, work with Git."
+---
+
+# Quickstart
+
+This quickstart takes you from nothing installed to a working session in your
+own project: installing Locus Code, connecting a model the first time it
+starts, and using it for the everyday work of a codebase.
+
+## Before you begin
+
+You need three things:
+
+- A terminal on macOS or Linux.
+- A code project to work in.
+- A model to connect: an Oracle Cloud profile for OCI Generative AI, an API
+  key of a hosted provider, or the URL and key of an endpoint of your own.
+
+## Step 1: Install Locus Code
+
+=== "Native install (recommended)"
+
+    macOS and Linux:
+
+    ```bash
+    curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
+    ```
+
+    The download brings its own Python and Node.js, is checked against the
+    release's checksums and needs no administrator. To move to a newer
+    release, run the same command again.
+
+=== "npm"
+
+    ```bash
+    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v0.1.0/locus-code-0.1.0.tgz
+    ```
+
+    It needs Node.js 22 or later, and Python 3.11 or later or
+    [uv](https://docs.astral.sh/uv/). The first `locus` sets the engine up
+    once, in about a minute.
+
+=== "pipx"
+
+    ```bash
+    pipx install https://github.com/oracle/locus/releases/download/locus-code-v0.1.0/locus_code-0.1.0-py3-none-any.whl
+    ```
+
+    It needs Python 3.11 or later. The interface needs Node.js 22 or later
+    on the machine.
+
+To confirm the install, open a new terminal and run:
+
+```bash
+locus --version
+```
+
+It prints the version of Locus Code and of the Locus SDK under it.
+[Install](install.md) has every route step by step, with updating, pinning
+and removing.
+
+## Step 2: Start your first session
+
+Locus Code works in the folder it is started in. Start it in a project:
+
+```bash
+cd your-project
+locus
+```
+
+The first time, no model is connected yet. Locus Code says so, shows the ways
+to connect one and walks you through the one you choose. Nothing is stored
+until a sign-in works.
+
+| You have | Choose |
+|---|---|
+| An Oracle Cloud profile in `~/.oci/config` | OCI Generative AI |
+| An API key of a hosted provider | that provider |
+| A gateway, a proxy or a local server | an endpoint: its URL and a key |
+
+After that, `locus` opens the interface directly, with a banner that names
+the model, the permission mode and the folder. `/login` adds another sign-in
+at any time, and [Signing in, models and cost](models.md) has the details.
+
+!!! tip "Look around first"
+
+    `locus --model demo:coder` starts the built-in demo model. It needs no
+    account, reacts to keywords and calls the real tools.
+
+## Step 3: Ask your first question
+
+Start with the project itself. Type a request and press Enter:
+
+```text
+what does this project do?
+```
+
+Then go a level down:
+
+```text
+how are the tests run?
+```
+
+```text
+where is the main entry point, and what calls it?
+```
+
+```text
+explain the folder structure
+```
+
+Locus Code reads the files it needs as it goes. You do not have to hand it
+context, and reading never asks for permission.
+
+In a project with no `AGENTS.md`, `/init` writes one: the agent's notes on
+how the project is built and tested, read at the start of every session.
+
+## Step 4: Make your first code change
+
+Ask for a small change:
+
+```text
+add a --version option to the command-line entry point
+```
+
+Locus Code finds the file, proposes the change and shows its diff. It waits
+for your answer before the file changes:
+
+- **Yes** approves this one call.
+- The answer below it also stops the question for calls like it, for the
+  rest of the session.
+- **No, and tell the agent what to do instead** declines and takes a line of
+  direction. Esc cancels the call.
+
+Shift+Tab moves between the permission modes:
+
+| Mode | What it means |
+|---|---|
+| Ask before changes | the default: file changes and commands are asked for |
+| Accept edits | file changes run; commands are still asked for |
+| Plan | nothing changes until you approve the plan |
+| Auto | nothing is asked; a second look holds what a person would want to see first |
+
+[Permissions](permissions.md) has the rules behind each mode.
+
+## Step 5: Build an agent on the SDK
+
+Locus Code knows the SDK it runs on. Describe an agent, and it builds one on
+the SDK from the SDK's own guide and source, then runs it:
+
+```text
+Build a Locus agent in agent.py with an order-status lookup tool on
+oci:openai.gpt-5.5, then run it: where is order A-1042?
+```
+
+[Building agents on the SDK](building-agents.md) shows the file that request
+produces and what to ask for next: guardrails, several agents, memory, an
+evaluation.
+
+## Step 6: Use Git with Locus Code
+
+Git is a conversation too:
+
+```text
+what files have I changed?
+```
+
+```text
+commit my changes with a descriptive message
+```
+
+```text
+create a new branch called feature/quickstart
+```
+
+```text
+show me the last 5 commits
+```
+
+Each Git command is shown before it runs and waits for your answer, like any
+other command. `locus -w` starts a session in a git worktree of its own, on
+its own branch.
+
+## Step 7: Fix a bug or add a feature
+
+Describe the problem the way you would to a colleague:
+
+```text
+the export fails on an empty input: find out why and fix it
+```
+
+```text
+add input validation to the sign-up form, with a test for each rule
+```
+
+Locus Code finds the code, makes the change, and runs the tests when the
+project has them. Enter, while a turn runs, sends a message the agent reads
+at its next step; Esc interrupts the turn.
+
+## Step 8: Try other everyday work
+
+```text
+refactor the retry logic into one function and keep the tests green
+```
+
+```text
+write unit tests for the parser
+```
+
+```text
+update the README with the install steps
+```
+
+`/review` reviews the uncommitted changes, and `/rewind` returns the
+conversation and the files to before a turn.
+
+## Essential commands
+
+### Shell commands
+
+| Command | What it does | Example |
+|---|---|---|
+| `locus` | starts the interface in this folder | `locus` |
+| `locus "task"` | starts with a first request | `locus "fix the failing test"` |
+| `locus -p "query"` | one prompt, one answer, no interface | `locus -p "list the public functions with no test"` |
+| `locus -c` | continues the most recent session of this folder | `locus -c` |
+| `locus -r` | resumes a saved session, chosen from a list | `locus -r` |
+| `locus -m <model>` | starts on another model | `locus -m oci:openai.gpt-4.1` |
+| `locus login` | adds a sign-in | `locus login` |
+| `locus doctor` | checks what Locus Code runs on | `locus doctor` |
+
+### Session commands
+
+| Command | What it does |
+|---|---|
+| `/help` | lists every command and key |
+| `/model`, `/effort` | changes the model, or how hard it thinks |
+| `/init` | writes `AGENTS.md`, the agent's notes on the project |
+| `/review` | reviews the uncommitted changes |
+| `/rewind` | goes back to before a turn: the conversation and the files |
+| `/clear`, `/resume` | starts a new session, or resumes an earlier one |
+| `/exit` | quits |
+
+`@` mentions a file and `!` runs a shell command in the workspace.
+[The interface and sessions](interface.md) lists every key and command.
+
+## Tips for a first week
+
+- **Say what done looks like.** "Raise the retry limit to 5 and add a test
+  for it" gets further than "fix the retries".
+- **Let it look before it changes.** Ask how something works first, or start
+  in Plan mode, where nothing changes until you approve the plan.
+- **Work in steps.** One request for the change, one for the tests, one for
+  the commit.
+- **Check it in.** `AGENTS.md` and the project's settings are files a team
+  shares: [Project files and settings](configuration.md).
+
+## What's next
+
+- [Building agents on the SDK](building-agents.md): what Locus Code knows
+  about the SDK, and the agents it builds.
+- [Working with the agent](working.md): background work, subagents, saved
+  teams and workflows, loops and goals.
+- [Permissions](permissions.md): modes, rules, the sandbox, an
+  administrator's settings, the audit log.
+- [Scripts, scoring and editors](automation.md): Locus Code in a pipeline,
+  with JSON answers.
+
+## Getting help
+
+- **In Locus Code**: `/help` lists the commands and keys, and `locus doctor`
+  says what is missing from an install.
+- **Documentation**: every page of this section is in the sidebar.
+- **Community**: [GitHub Discussions](https://github.com/oracle/locus/discussions)
+  for questions, [issues](https://github.com/oracle/locus/issues) for
+  defects.

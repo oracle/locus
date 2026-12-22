@@ -17,17 +17,37 @@ policy.
   before. Every other line (no argument, an option, a prompt) starts Locus
   Code. Without Locus Code installed, nothing changes.
 - **Locus Code has a section of its own on the documentation site.** A new
-  tab, Locus Code, holds its documentation: installing it with one command,
-  a first session, building agents on the SDK, and the guides that were in
+  tab, Locus Code, holds its documentation: a step-by-step quickstart,
+  installing it, building agents on the SDK, and the guides that were in
   `locus-code/docs/` (models, working with the agent, tools, the interface,
   permissions, settings, automation, the protocol). The home page opens with
-  Locus Code and a recording of a session, and the README files carry the
-  install line.
+  Locus Code and a recording of a session that plays once, and the README
+  files carry the install lines.
+- **Locus Code installs through npm and pipx by one line each.** Next to the
+  one-command installer, the pages give an `npm install -g` and a
+  `pipx install` line that name the release's files by their address.
+- **A Locus Code logo.** The Locus mark and wordmark with "code" as the name
+  of the product, as a still and as an animation that plays once
+  (`docs/img/locus-code-logo*.svg`).
 
 ### Changed
 
 - **The Locus Code installer shows a folder under your home as `~`.** It
   prints `Installed: ~/.local/bin/locus`, not the full path.
+- **The first run of Locus Code lets you step back.** Leaving a question of
+  a sign-in empty returns to the list of providers, where it used to end the
+  first run. Its sentences fold between words at the terminal's edge.
+
+### Fixed
+
+- **Locus Code: an endpoint of your own that speaks the Anthropic API, given
+  with `/v1` at its end, now answers.** The sign-in accepted the address and
+  every turn then failed with a 404 on `/v1/v1/messages`.
+- **Locus Code: the name proposed for such an endpoint is one the sign-in
+  accepts.** It proposed the provider's own name and then refused it.
+- **Locus Code: a rejected key is not repeated in a failed turn's message.**
+  A provider's own echo of the key, first and last characters, reached the
+  notice and the transcript.
 
 ## [6.11.1] - 2026-12-18
 

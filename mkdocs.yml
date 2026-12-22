@@ -197,8 +197,8 @@ nav:
   # page shows (docs/code/index.md); tests/docs/test_nav_organization.py
   # keeps the two in step.
   - Get started:
+    - Quickstart: code/quickstart.md
     - Install: code/install.md
-    - Your first session: code/first-session.md
     - Signing in, models and cost: code/models.md
   - Work with it:
     - Building agents on the SDK: code/building-agents.md

@@ -524,7 +524,9 @@ html {
 /* A terminal recording: a window frame around a video (figure.locus-term).
    Dark in both schemes, as the terminal it shows is; the colours are the
    recording's own, so the frame and the picture meet without a seam.
-   docs/javascripts/term-player.js adds the Pause / Play button. */
+   The recording plays once and rests on its last frame;
+   docs/javascripts/term-player.js adds the Pause / Play / Replay button and
+   the line that shows how far it is. */
 .md-typeset figure.locus-term {
   display: block;
   width: 100%;
@@ -599,85 +601,261 @@ html {
   text-align: left;
 }
 
-/* Home page: the recording beside the hero copy, the steps it shows under
-   it, and one band under both columns with the two install lines. */
-.md-typeset .locus-hero__demo {
-  min-width: 0;
-}
-.md-typeset .locus-hero__demo figure.locus-term {
-  max-width: none;
-  margin: 0.3rem 0 0.9rem;
-}
-.md-typeset .locus-hero__demo ol {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: step;
-}
-.md-typeset .locus-hero__demo ol > li {
+/* What the player adds to the frame: the line that shows how far the
+   recording is, and the Replay button over its last frame. */
+.md-typeset figure.locus-term {
   position: relative;
-  margin: 0 0 0.45rem;
-  padding-left: 1.7rem;
+}
+.md-typeset .locus-term__progress {
+  height: 2px;
+  background: #2A2E39;
+}
+.md-typeset .locus-term__progress > i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: #E2715F;
+  transition: width 0.25s linear;
+}
+/* Shown over the last frame once the recording has played. */
+.md-typeset .locus-term__again {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: none;
+  padding: 0.5rem 1.3rem;
+  transform: translate(-50%, -50%);
+  border: 1px solid #E2715F;
+  border-radius: 999px;
+  background: rgba(17, 19, 24, 0.86);
+  color: #FFFFFF;
+  font-family: var(--locus-sans);
   font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.md-typeset figure.locus-term[data-state="ended"] .locus-term__again {
+  display: block;
+}
+.md-typeset .locus-term__again:hover,
+.md-typeset .locus-term__again:focus-visible {
+  background: #C74634;
+}
+.md-typeset .locus-term__again:focus-visible {
+  outline: 2px solid #FFFFFF;
+  outline-offset: 2px;
+}
+
+/* A hero with a recording: the copy on the left, the recording on the right
+   where it is on screen from the first moment, and the install lines in a
+   band under both. The home page and the Locus Code page share it. */
+.md-typeset .locus-hero--demo {
+  grid-template-columns: minmax(0, 0.78fr) minmax(0, 1fr);
+  gap: 1.4rem 2.2rem;
+  align-items: center;
+  padding-top: 1rem;
+  padding-bottom: 1.2rem;
+}
+.md-typeset .locus-hero--demo .locus-hero__copy {
+  padding-left: 0;
+}
+.md-typeset .locus-hero--demo h1:first-of-type {
+  font-size: 2.5rem;
+  margin-bottom: 0.9rem;
+  text-wrap: balance;
+}
+/* The warm glow sits inside the hero and fades out before its edges, so the
+   hero's own box never cuts it. */
+.md-typeset .locus-hero--demo::before {
+  top: 0;
+  left: 0;
+  width: 34rem;
+  height: 25rem;
+  border-radius: 0;
+  background: radial-gradient(closest-side,
+              rgba(237, 47, 126, 0.11) 0%,
+              rgba(247, 101, 30, 0.05) 50%,
+              transparent 100%);
+}
+.md-typeset .locus-hero--demo::after {
+  display: none;
+}
+.md-typeset .locus-hero--demo .locus-hero__demo figure.locus-term {
+  max-width: none;
+  margin: 0;
+}
+.md-typeset .locus-hero .locus-hero__meta {
+  margin: 0.5rem 0 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  color: var(--locus-mute);
+}
+/* The Locus Code page: the lockup where the home page has its kicker. */
+.md-typeset .locus-hero__logo {
+  margin: 0 0 1rem;
+}
+.md-typeset .locus-hero__logo img {
+  display: block;
+  width: 19rem;
+  max-width: 90%;
+  height: auto;
+  margin-left: -0.45rem;
+}
+.md-typeset .locus-hero__logo img[src$="#only-dark"] {
+  display: none;
+}
+[data-md-color-scheme="slate"] .md-typeset .locus-hero__logo img[src$="#only-light"] {
+  display: none;
+}
+[data-md-color-scheme="slate"] .md-typeset .locus-hero__logo img[src$="#only-dark"] {
+  display: block;
+}
+
+/* The install lines: one tab for each way to install, the command, a line
+   under it. Material's own tabs and copy button, in a card. */
+.md-typeset .locus-get {
+  grid-column: 1 / -1;
+  width: 100%;
+  max-width: 47rem;
+  min-width: 0;
+  margin: 0.4rem 0 0;
+  border: 1px solid var(--tl-rule);
+  border-radius: 10px;
+  background: var(--tl-surface);
+  box-shadow: 0 14px 40px -24px rgba(17, 19, 24, 0.35);
+  text-align: left;
+  overflow: hidden;
+}
+.md-typeset .locus-get .tabbed-set {
+  margin: 0;
+}
+.md-typeset .locus-get .tabbed-labels {
+  padding: 0 0.5rem;
+  background: var(--tl-bg-soft);
+  box-shadow: 0 -1px var(--tl-rule) inset;
+}
+.md-typeset .locus-get .tabbed-labels > label {
+  padding: 0.5rem 0.8rem 0.45rem;
+  font-family: var(--locus-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+.md-typeset .locus-get .tabbed-block > .highlight {
+  display: block;
+  margin: 0;
+  border-left: 0;
+  border-radius: 0;
+}
+.md-typeset .locus-hero .locus-get pre,
+.md-typeset .locus-get pre {
+  margin: 0;
+  padding: 0.85rem 2.8rem 0.35rem 1rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 0.76rem;
+}
+.md-typeset .locus-get pre > code {
+  padding: 0;
+  background: transparent;
+}
+.md-typeset .locus-hero .locus-get .locus-get__note,
+.md-typeset .locus-get .locus-get__note {
+  max-width: none;
+  margin: 0;
+  padding: 0.15rem 1rem 0.75rem;
+  font-size: 0.7rem;
   line-height: 1.5;
   color: var(--locus-mute);
-  counter-increment: step;
 }
-.md-typeset .locus-hero__demo ol > li::before {
-  content: counter(step);
-  position: absolute;
-  left: 0;
-  top: 0.08rem;
-  width: 1.15rem;
-  height: 1.15rem;
-  border: 1px solid var(--tl-red);
-  border-radius: 50%;
-  color: var(--tl-red);
-  font-size: 0.62rem;
-  font-weight: 700;
-  line-height: 1.1rem;
-  text-align: center;
+
+/* Home page: the four things the harness is, in a row under the recording. */
+.md-typeset .locus-pillars > ul {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin: 0 0 2.6rem;
+  padding: 0;
+  list-style: none;
 }
-.md-typeset .locus-hero__demo ol > li strong {
+.md-typeset .locus-pillars > ul > li {
+  margin: 0;
+  padding: 0.8rem 0 0;
+  border-top: 2px solid var(--tl-red);
+  font-size: 0.76rem;
+  line-height: 1.6;
+  color: var(--tl-text-soft);
+}
+.md-typeset .locus-pillars > ul > li > strong:first-child {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-size: 0.9rem;
+  letter-spacing: -0.01em;
   color: var(--locus-ink);
 }
-.md-typeset .locus-install {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
-  gap: 0.6rem 1.2rem;
-  min-width: 0;
-  padding-left: 1.75rem;
+
+/* With the sidebar hidden, the page's own sections are its index: a rule
+   and a short line under each heading. */
+.md-content__inner:has(> .locus-hero--product) > h2 {
+  margin-top: 3rem;
 }
-.md-typeset .locus-install > div {
-  min-width: 0;
-}
-.md-typeset .locus-hero .locus-install p {
-  margin: 0 0 0.25rem;
-  font-family: var(--locus-sans);
-  font-size: 0.66rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--locus-mute);
-}
-.md-typeset .locus-install .highlight {
-  border-left: 0;
-  border-radius: 6px;
-  margin: 0;
-}
-.md-typeset .locus-hero .locus-install pre {
-  background: var(--tl-bg-soft);
-  border: 0;
-  border-radius: 6px;
-  padding: 0.5rem 2.6rem 0.5rem 0.9rem;
-  margin: 0;
-  font-size: 0.72rem;
+/* Four cards in a row, two by two on a narrower page: never three and one. */
+.md-typeset .grid.cards.locus-cards-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 @media (max-width: 76em) {
-  .md-typeset .locus-install {
+  .md-typeset .grid.cards.locus-cards-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 44em) {
+  .md-typeset .grid.cards.locus-cards-4 {
     grid-template-columns: minmax(0, 1fr);
-    padding-left: 0;
+  }
+}
+
+/* Cards that are steps: 1, 2, 3 before the titles. */
+.md-typeset .locus-steps > ul {
+  counter-reset: step;
+}
+.md-typeset .grid.cards.locus-steps > ul > li {
+  counter-increment: step;
+}
+.md-typeset .grid.cards.locus-steps > ul > li strong::before {
+  content: counter(step);
+  display: inline-block;
+  width: 1.3rem;
+  height: 1.3rem;
+  margin-right: 0.5rem;
+  border: 1px solid var(--tl-red);
+  border-radius: 50%;
+  font-size: 0.66rem;
+  line-height: 1.25rem;
+  text-align: center;
+  vertical-align: 0.1em;
+}
+
+@media (max-width: 76em) {
+  .md-typeset .locus-hero--demo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .md-typeset .locus-hero--demo h1:first-of-type {
+    font-size: 2.3rem;
+  }
+  .md-typeset .locus-pillars > ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 44em) {
+  .md-typeset .locus-hero--demo h1:first-of-type {
+    font-size: 1.85rem;
+  }
+  .md-typeset .locus-pillars > ul {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.1rem;
+  }
+  .md-typeset .locus-get pre {
+    font-size: 0.68rem;
   }
 }
 
