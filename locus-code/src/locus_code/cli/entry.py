@@ -26,6 +26,7 @@ import warnings
 from pathlib import Path
 from typing import Any, TextIO
 
+from locus_code import winconsole
 from locus_code.cli.base import COMMANDS, OWN, home_problem
 from locus_code.cli.doctor import _doctor
 from locus_code.cli.evals import _eval
@@ -355,11 +356,22 @@ def _wait_for_client(command: list[str]) -> int:
     processes. It is the client's to answer; here it must not end the wait
     for the client's exit code with a traceback.
     """
+    console = winconsole.system()
+    found = {
+        which: console.mode(which) if console else None
+        for which in (winconsole.INPUT, winconsole.OUTPUT)
+    }
     previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
     try:
         return subprocess.call(command)
     finally:
         signal.signal(signal.SIGINT, previous)
+        # Node.js tells the console to obey escape sequences and does not tell
+        # it back: the shell gets the console as it was before the session.
+        for which, mode in found.items():
+            if console is not None and mode is not None:
+                with contextlib.suppress(Exception):
+                    console.set_mode(which, mode)
 
 
 def _command(name: str, argv: list[str]) -> int:

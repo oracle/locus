@@ -270,3 +270,31 @@ def test_the_mark_is_drawn_on_windows_by_a_terminal_that_names_itself() -> None:
     named = re.search(r"NAMED_ON_WINDOWS = \[([^\]]*)\]", source)
     assert named is not None
     assert tuple(re.findall(r'"(\w+)"', named.group(1))) == mark.NAMED_ON_WINDOWS
+
+
+def test_the_console_is_put_back_as_it_was_once_the_interface_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from locus_code.cli import entry
+
+    console = Stand()
+
+    def the_interface(command: list[str]) -> int:
+        # What Node.js leaves behind: keys one by one, and escape sequences obeyed.
+        console.modes[INPUT] = AS_A_TERMINAL
+        console.modes[OUTPUT] = PLAIN_OUTPUT | SEQUENCES
+        return 7
+
+    monkeypatch.setattr(entry.winconsole, "system", lambda: console)
+    monkeypatch.setattr(entry.subprocess, "call", the_interface)
+    assert entry._wait_for_client(["node", "cli.js"]) == 7
+    assert console.modes == {INPUT: LINES, OUTPUT: PLAIN_OUTPUT}
+
+    # Where there is no console, or the output is a file, nothing is set.
+    monkeypatch.setattr(entry.winconsole, "system", lambda: None)
+    assert entry._wait_for_client(["node", "cli.js"]) == 7
+    piped = Stand(modes=(LINES, None))
+    monkeypatch.setattr(entry.winconsole, "system", lambda: piped)
+    monkeypatch.setattr(entry.subprocess, "call", lambda command: 0)
+    assert entry._wait_for_client(["node", "cli.js"]) == 0
+    assert piped.modes == {INPUT: LINES, OUTPUT: None}
