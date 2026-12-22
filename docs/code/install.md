@@ -212,6 +212,7 @@ sign-ins in `~/.locus` stay.
 | `LOCUS_CODE_BIN` | where the command goes, in place of the folder named for your system |
 | `LOCUS_CODE_DOWNLOADS` | where the releases are fetched from, for a mirror of the downloads |
 | `LOCUS_CODE_NO_MODIFY_PATH` | in PowerShell, `1` leaves your `PATH` and your PowerShell profile as they are |
+| `LOCUS_CODE_INSTALL_SH` | in PowerShell on macOS and Linux, where the installer for those systems is fetched from, for a mirror: an `https` address or a file |
 
 ## Check the install
 
