@@ -1,18 +1,118 @@
 ---
-description: "Connect Locus Code to MCP servers: a program on your machine or a server at an address. How their tools are named, asked for and allowed, and resources read."
+description: "Connect Locus Code to MCP servers with /mcp add: a program on your machine or a server at an address, signed in to in the browser where the server asks."
 ---
 
 # MCP servers
 
 The Model Context Protocol (MCP) is the common way to give an agent more
 tools: an issue tracker, a database, a search service. Locus Code connects to
-the servers you name in the settings, and their tools become tools of the
-session.
+the servers you add, and their tools become tools of the session.
 
 ## Add a server
 
-Servers are listed under `mcpServers` in a settings file. Each has a name of
-your choice, and either a program to start or an address to connect to.
+Inside a session:
+
+```text
+/mcp add
+```
+
+It asks for what the server needs, and for nothing else:
+
+1. **A name** of your choice. The server's tools are named after it.
+2. **How the server is reached**: a program on this machine, or an address.
+3. **For a program,** the command that starts it, written as in a terminal.
+   Then the names of the environment variables it needs. Each value is asked
+   for by itself and is not shown.
+4. **For an address,** the address, written in full. Locus Code asks the
+   server how it is reached. One that answers is added as it is. One that
+   asks for a sign-in is [signed in to](#servers-that-ask-for-a-sign-in).
+5. **Where to keep it**: for you in every project, for you in this project,
+   or for the project, shared with the team.
+
+The server is tried before it is stored. When it connects, its tools join
+the session at once and `/mcp` lists it. When it does not, the reason is
+shown, and the server is stored only if you say so.
+
+A name and an address, or a name and a command, can go on the line. Only the
+rest is asked:
+
+```text
+/mcp add search https://mcp.example.com/mcp
+```
+
+```text
+/mcp add notes python3 notes_server.py
+```
+
+## Servers that ask for a sign-in
+
+A server at an address can ask who you are. `/mcp add` offers three ways to
+answer:
+
+| Way | What happens |
+|---|---|
+| In the browser | the browser opens on the server's sign-in page. When you finish there, the server sends its answer back to this machine, and Locus Code keeps it |
+| With a token | you paste a token you were given. It is sent as `Authorization: Bearer <token>` |
+| With a header | you name another header, as the server's documentation says, and paste its value |
+
+The sign-in in the browser is the authorization that the Model Context
+Protocol describes, OAuth 2.1:
+
+- Locus Code reads from the server where to sign in, and registers itself
+  there as "Locus Code".
+- The address to sign in at is also shown in the session, in case the
+  browser does not open. Locus Code waits up to five minutes.
+- The answer comes back to an address on this machine, `127.0.0.1`, that
+  listens for that one request.
+- What the sign-in returns is kept in the `mcp-tokens` folder of the Locus
+  Code home folder, one file a server, which only you can read. It is
+  renewed without you.
+
+What to expect afterwards:
+
+- A new session connects the server with the stored sign-in. No browser
+  opens when a session starts, or in a run with `-p`.
+- When the sign-in can no longer be renewed, the session says that the
+  server needs a sign-in and goes on without its tools. `/mcp login <name>`
+  signs in again.
+- `/mcp logout <name>` forgets the sign-in.
+- The agent's file tools are refused on the stored sign-ins.
+- A token or a header value is stored in the settings file, so a server that
+  has one is not offered the file the team shares.
+
+A server that takes only clients registered with it beforehand cannot be
+signed in to this way. Give it a token it accepts instead.
+
+## The `/mcp` command
+
+| Command | What it does |
+|---|---|
+| `/mcp` | lists the servers, each with where it stands; choose one to see its tools, sign in, reconnect or remove it |
+| `/mcp list` | the same list, without the choice |
+| `/mcp add [name] [address or command]` | adds a server |
+| `/mcp login <name>` | signs in to a server in the browser |
+| `/mcp logout <name>` | forgets that sign-in |
+| `/mcp tools <name>` | lists the tools of a server |
+| `/mcp reconnect` | reads the settings again and connects every server |
+| `/mcp remove <name>` | takes a server out of the settings file it is in, and forgets its sign-in |
+
+Each server in the list stands at one of these:
+
+| It says | Meaning |
+|---|---|
+| `connected`, with a number of tools | the tools are the session's |
+| `needs a sign-in in the browser` | `/mcp login <name>` |
+| `could not connect`, with the reason | see [When a server does not connect](#when-a-server-does-not-connect) |
+| `held back until this folder is trusted` | the server is the project's: `/trust` |
+
+A server the administrator's settings name cannot be changed or removed
+from a session.
+
+## In a settings file
+
+`/mcp add` writes an entry under `mcpServers` in a settings file. The same
+entry can be written by hand. Each server has a name, and either a program
+to start or an address to connect to.
 
 ```json
 {
@@ -25,6 +125,10 @@ your choice, and either a program to start or an address to connect to.
     "search": {
       "url": "https://mcp.example.com/mcp",
       "headers": {"Authorization": "Bearer <token>"}
+    },
+    "tracker": {
+      "url": "https://tracker.example.com/mcp",
+      "oauth": true
     }
   }
 }
@@ -37,6 +141,7 @@ your choice, and either a program to start or an address to connect to.
 | `env` | environment variables for the program |
 | `url` | the address of a server reached over HTTP, instead of `command` |
 | `headers` | headers sent with every request to that address |
+| `oauth` | `true` for a server at an address that is signed in to in the browser. `{"scopes": "read write"}` also names what to ask for |
 
 A server needs a `command` or a `url`. The servers are connected when the
 session starts, and `/status` lists their tools.
@@ -45,6 +150,8 @@ session starts, and `/status` lists their tools.
   started in. Start it in the project, or write the path in full.
 - Keep a token out of a file the team shares: put the server with its header
   in `.locus/settings.local.json` or in `~/.locus/settings.json`.
+- A server at an address is reached over Streamable HTTP. A server that
+  speaks only the older SSE transport is not connected.
 
 ## Where servers are set
 
@@ -119,6 +226,7 @@ the session goes on without its tools.
 | What you see | What to check |
 |---|---|
 | `mcpServers.<name>: could not connect` | run the `command` by hand in the same folder; the message ends with what the program printed |
+| `mcpServers.<name>: needs a sign-in in the browser` | no sign-in is stored for the server, or the stored one can no longer be renewed: `/mcp login <name>` |
 | `mcpServers.<name>: needs a "command" or a "url"` | the entry has neither key |
 | The server's tools are missing and nothing is reported | the folder is not trusted, so the project's servers are held back; `/trust` |
 | A tool asks in every session | allow it by its full name in a settings file; "don't ask again" holds for one session |

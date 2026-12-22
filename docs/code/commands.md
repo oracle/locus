@@ -17,6 +17,7 @@ it, move with the arrow keys, and press Enter to run the one that is marked.
 | `/init` | reads the codebase and writes an `AGENTS.md`: how to build and test it, how it is put together, its conventions |
 | `/login [provider]` | sign in to a model provider: an API key, a URL and a key, or Oracle Cloud. `/login status` shows what is signed in |
 | `/logout [name]` | remove a stored sign-in |
+| `/mcp` | list the [MCP servers](mcp.md) and where each stands. `/mcp add` connects one, and `/mcp login <name>` signs in to one in the browser |
 | `/trust` | trust this folder, which puts its own settings in force. Offered while they are held back |
 | `/help` | commands and keys |
 
@@ -89,8 +90,8 @@ names. A few depend on where the session runs:
 | `/loop` | the interface can start a turn for the agent, and `"wake"` is not turned off |
 
 A scheduled prompt can run a command, as in `/loop 1h /workflow nightly-check`.
-Commands that only make sense with a person there, such as `/login`, are
-refused in a scheduled prompt.
+Commands that only make sense with a person there, such as `/login` and
+`/mcp`, are refused in a scheduled prompt.
 
 ## Commands of your own
 
