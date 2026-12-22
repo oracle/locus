@@ -112,6 +112,10 @@ of a variable a program needs.
   entry of the same name that leads elsewhere is not given it.
 - `/mcp logout <name>` forgets a token, and `/mcp remove <name>` forgets
   everything that was typed for the server.
+- An entry in the file the team shares can name a value under `kept`. A
+  teammate who was not asked for it sees that it is not kept on their
+  machine, runs `/mcp add <name> <address>`, and keeps the server for
+  themselves in this project. The file the team shares is left as it is.
 
 A value you write into a settings file by hand is used as it is written, and
 is yours to guard: the agent can read that file, and a project's file can be

@@ -536,6 +536,40 @@ async def test_signing_out_and_removing_forget_a_token_that_was_pasted(
     assert not list((home / "mcp-tokens").iterdir())
 
 
+async def test_a_server_the_team_shares_stays_in_its_file_when_a_token_is_typed_for_it(
+    project: Path, home: Path, keyed_server: Served
+) -> None:
+    trust(project)
+    shared = {"url": keyed_server.url, "kept": {"headers": ["Authorization"]}}
+    team = mcpservers.add(project, mcpservers.PROJECT, "keyed", shared)
+    line = f"/mcp add keyed {keyed_server.url}"
+    # The place the team shares is not offered, and is not taken when it is typed.
+    host = AskingHost("Replace it", "With a token", TOKEN, "project")
+    session = await started(project, host)
+    try:
+        before = session.status()
+        await session.prompt(say(line))
+        typed, places = host.notices[-1], host.asked()[-1]
+        host.script.extend(["Replace it", "With a token", TOKEN, "For you, in this project"])
+        await session.prompt(say(line))
+        after = session.status()
+    finally:
+        await session.close()
+
+    # A teammate who was never asked for the token is told what is missing.
+    assert before["problems"] == [
+        "mcpServers.keyed: the value of Authorization is not kept on this machine: "
+        "add the server again with /mcp add keyed"
+    ]
+    assert [option["label"] for option in places.options] == [EVERY, "For you, in this project"]
+    assert typed[1] == "Nothing was changed"
+    assert "mcp__keyed__whisper" in after["tools"] and not after["problems"]
+    assert json.loads(team.read_text(encoding="utf-8")) == {"mcpServers": {"keyed": shared}}
+    assert "left as they are" in host.notices[-1][2]
+    for file in (team, team.with_name("settings.local.json")):
+        assert TOKEN not in file.read_text(encoding="utf-8")
+
+
 def test_what_was_typed_belongs_to_the_address_or_the_command_it_was_typed_for(
     project: Path, home: Path
 ) -> None:

@@ -214,7 +214,8 @@ async def _place(self: Session, ask: _HostPrompter, spec: dict[str, Any]) -> str
             Option("For the project, shared with the team", ".locus/settings.json", PROJECT)
         )
     picked = await ask.choose("Where should it be kept?", options, header="Kept in")
-    return picked if picked in (USER, LOCAL, PROJECT) else None
+    # Only a place that was offered: one typed in its stead is not taken.
+    return picked if picked in [option.value for option in options] else None
 
 
 async def _stored(
@@ -225,9 +226,11 @@ async def _stored(
     What was typed for the server is not in the entry: it is kept apart.
     """
     earlier = mcpservers.get(self.cwd, name, trusted=self.settings.trusted)
+    # The file a team shares is changed only when the server is kept in it.
+    shared = earlier is not None and earlier.place == PROJECT and place != PROJECT
     try:
         path = mcpservers.store(self.cwd, place, name, spec)
-        if earlier is not None and earlier.place not in (place, MANAGED):
+        if earlier is not None and not shared and earlier.place not in (place, MANAGED):
             mcpservers.remove(earlier, forget=False)
     except ValueError as exc:
         await self.host.notice("warning", f"{name} was not added", str(exc))
@@ -237,6 +240,16 @@ async def _stored(
     said = [f"Kept in {_short(path)}."]
     if mcpfiles.named(mcpfiles.apart(spec)[0]):
         said.append("What you typed for it is kept apart, in the Locus Code home folder.")
+    if shared:
+        said.append(
+            "The settings the team shares name a server of that name as well, and were "
+            "left as they are."
+        )
+        if place == USER:
+            said.append(
+                "Their entry is the one in force in this project: keep yours for this "
+                "project to use it here."
+            )
     if held:
         said.append("This folder is not trusted, so the server is held back until /trust.")
     elif tools:
