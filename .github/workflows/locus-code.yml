@@ -1,0 +1,138 @@
+name: Locus Code
+
+# The pipeline of Locus Code, the coding agent under locus-code/. It is its
+# own: the SDK's pipeline (ci.yml) does not build or test Locus Code, and
+# this one starts only for a change to Locus Code or to what its engine's
+# tests read: the SDK source the engine runs on, and its pages on the site.
+#
+#   CI  this file                the client, the engine and, for a pull
+#                                request, the download on each kind of machine
+#   CD  locus-code-release.yml   a release tagged locus-code-v<version> runs
+#                                the same checks on its tag, builds the
+#                                downloads and attaches them to the release
+#
+# The paths are the ones scripts/ci_changes.py reads; tests/docs/
+# test_ci_changes.py fails when the two lists differ.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "locus-code/**"
+      - "docs/code/**"
+      - "src/locus/**"
+      - "pyproject.toml"
+      - "scripts/ci_changes.py"
+      - ".github/workflows/locus-code.yml"
+      - ".github/workflows/locus-code-release.yml"
+      - ".github/workflows/_client.yml"
+      - ".github/workflows/_engine.yml"
+      - ".github/workflows/_download.yml"
+  pull_request:
+    paths:
+      - "locus-code/**"
+      - "docs/code/**"
+      - "src/locus/**"
+      - "pyproject.toml"
+      - "scripts/ci_changes.py"
+      - ".github/workflows/locus-code.yml"
+      - ".github/workflows/locus-code-release.yml"
+      - ".github/workflows/_client.yml"
+      - ".github/workflows/_engine.yml"
+      - ".github/workflows/_download.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # A change to the SDK alone, or to the pages alone, starts this workflow
+  # for the engine: it is installed on the SDK of the checkout, and one of
+  # its tests holds the tools page to the tools the agent has. The client
+  # and the downloads depend on neither: they run when Locus Code itself
+  # changed.
+  changes:
+    name: Locus Code / changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+      engine: ${{ steps.diff.outputs.engine }}
+    steps:
+      # The default checkout: for a pull request, its merge with the base
+      # branch. The script is read from there, so a branch cut before the
+      # script existed still has it, and both ends of the diff are in the
+      # history of that merge.
+      # actions/checkout@v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+      - name: Did Locus Code change, or only what its engine's tests read?
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -eu
+          case "$EVENT" in
+            pull_request) python3 scripts/ci_changes.py --diff "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/needs" ;;
+            push) python3 scripts/ci_changes.py --diff "$BEFORE..$AFTER" > "$RUNNER_TEMP/needs" ;;
+            *) python3 scripts/ci_changes.py --all > "$RUNNER_TEMP/needs" ;;
+          esac
+          cat "$RUNNER_TEMP/needs"
+          cat "$RUNNER_TEMP/needs" >> "$GITHUB_OUTPUT"
+
+  # The terminal client (TypeScript, under locus-code/client): its type
+  # check, lint, format check and unit tests, then the built bundle driven
+  # end to end in a pseudo-terminal.
+  client:
+    name: Client
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/_client.yml
+
+  # The engine (Python, under locus-code/src): its lint, its type check and
+  # its tests, on the SDK of this checkout.
+  engine:
+    name: Engine
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    uses: ./.github/workflows/_engine.yml
+
+  # The download with its own Python and Node.js takes four machines, two of
+  # them Macs: it is built for a pull request that changes Locus Code and
+  # for a manual run, not for each push to main. A release builds it again
+  # from its tag (locus-code-release.yml).
+  download:
+    name: Download
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && github.event_name != 'push'
+    uses: ./.github/workflows/_download.yml
+
+  # One status for the whole pipeline: green when every job that ran
+  # passed. A job this change did not need is skipped, and counts as passed.
+  success:
+    name: Locus Code Success
+    needs: [changes, client, engine, download]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the jobs that ran succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          set -eu
+          echo "$NEEDS_JSON"
+          if echo "$NEEDS_JSON" | grep -qE '"result":[[:space:]]*"(failure|cancelled)"'; then
+            echo "::error::At least one job of the Locus Code pipeline failed or was cancelled."
+            exit 1
+          fi
+          echo "Every job that ran passed."

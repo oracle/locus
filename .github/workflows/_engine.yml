@@ -2,6 +2,11 @@ name: engine
 
 on:
   workflow_call:
+    inputs:
+      ref:
+        description: The commit, branch or tag to check. The caller's own when empty.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -21,6 +26,8 @@ jobs:
     steps:
       # actions/checkout@v6.0.2
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ inputs.ref }}
 
       # actions/setup-python@v6.2.0
       - name: Set up Python ${{ matrix.python-version }}
