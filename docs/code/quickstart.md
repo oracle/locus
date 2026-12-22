@@ -93,7 +93,8 @@ stored until a sign-in works.
 
 After that, `locus` opens the interface directly, with a banner that names
 the model, the permission mode and the folder. `/login` adds another sign-in
-at any time, and [Signing in, models and cost](models.md) has the details.
+at any time, and [Connect a model](connect.md) takes each provider step by
+step.
 
 !!! tip "Look around first"
 

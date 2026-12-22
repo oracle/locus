@@ -57,7 +57,7 @@ Then start it in a project folder with `locus`. The [quickstart](quickstart.md) 
 
 From nothing installed to a first agent, in one sitting.
 
-<div class="grid cards locus-feature-cards locus-cards-4 locus-steps" markdown>
+<div class="grid cards locus-feature-cards locus-steps" markdown>
 
 - **[Quickstart](quickstart.md)**
 
@@ -71,11 +71,17 @@ From nothing installed to a first agent, in one sitting.
     The one command and what it does, updating, pinning and removing, and
     the routes through npm and pipx.
 
+- **[Connect a model](connect.md)**
+
+    ---
+    Oracle Cloud, Anthropic, OpenAI, another hosted provider, a local server
+    or a gateway: each one step by step.
+
 - **[Signing in, models and cost](models.md)**
 
     ---
-    OCI Generative AI, a hosted provider or an endpoint of your own, side by
-    side; choosing a model and what a session costs.
+    The sign-in command and where a key is kept, choosing a model, how hard
+    it thinks, and what a session costs.
 
 - **[Common tasks](workflows.md)**
 

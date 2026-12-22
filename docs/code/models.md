@@ -15,6 +15,7 @@ locus login
 
 Choose a provider, then connect it the way that provider works. Several
 sign-ins are kept side by side, and `/model` moves a session between them.
+[Connect a model](connect.md) takes each provider step by step.
 
 Each question is a dialog: the arrow keys move, Enter chooses and Esc
 leaves without storing anything. [The keys](cli.md#locus-login) are the ones
