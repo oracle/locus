@@ -660,6 +660,92 @@ describe("sessions", () => {
   });
 });
 
+describe("the client's own commands", () => {
+  it("starts over with /new, as /clear does", async () => {
+    const s = await startSession();
+    await s.submit("hello");
+    await s.waitFor("That is the whole fix");
+    const before = s.controller.getState().session.id;
+    await s.submit("/new");
+    await s.waitFor(
+      () =>
+        s.controller.getState().session.id !== null &&
+        s.controller.getState().session.id !== before,
+    );
+    await s.waitFor(() => !s.screen().includes("That is the whole fix"));
+    expect(s.screen()).toContain("Locus Code");
+    expect(s.screen()).not.toContain("> hello");
+  });
+
+  it("shows the tokens and the cost of the session with /cost", async () => {
+    const s = await startSession();
+    await s.submit("/cost");
+    await s.waitFor("● Session cost");
+    expect(s.screen()).toMatch(/Tokens {2}0 total · 0 in · 0 out · 0 cached/);
+    await s.submit("hello");
+    await s.waitFor("That is the whole fix");
+    await s.waitFor(() => !s.controller.getState().turn.running);
+    await s.submit("/cost");
+    await s.waitFor("Tokens  560 total · 80 in · 480 out · 0 cached");
+    expect(s.screen()).toContain(
+      "Cost    $0.0096 (from the model's list price, or the prices in your settings)",
+    );
+  });
+
+  it("copies the last answer with /copy, through the terminal", async () => {
+    const s = await startSession();
+    await s.submit("/copy");
+    await s.waitFor("ℹ Nothing to copy yet");
+    await s.submit("hello");
+    await s.waitFor("That is the whole fix");
+    await s.waitFor(() => !s.controller.getState().turn.running);
+
+    const written: string[] = [];
+    s.interaction.setWriter((data) => written.push(data));
+    await s.submit("/copy");
+    await s.waitFor("ℹ Copied the last answer  801 characters");
+    // OSC 52: the terminal is handed the answer as it was written, Markdown and all.
+    const sequence = written.find((data) => data.startsWith("\u001b]52;c;"));
+    expect(sequence?.endsWith("\u0007")).toBe(true);
+    const copied = Buffer.from(sequence!.slice(7, -1), "base64").toString("utf8");
+    expect(copied).toHaveLength(801);
+    expect(copied.startsWith("# Session handling\n")).toBe(true);
+    expect(copied).toContain("That is the whole fix");
+
+    // A screen that cannot be written to: said, not passed over.
+    s.interaction.setWriter(null);
+    await s.submit("/copy");
+    await s.waitFor("Could not reach the clipboard");
+  });
+
+  it("leaves with /quit", async () => {
+    const s = await startSession();
+    await s.submit("/quit");
+    await s.waitFor(() => s.exited());
+  });
+
+  it("sets the mode named after /mode, without a list", async () => {
+    const s = await startSession();
+    await s.submit("/mode plan");
+    await s.waitFor("⏸ plan mode on (shift+tab to cycle)");
+    expect(s.live()).not.toContain("Select a mode");
+    expect(s.controller.getState().session.modeId).toBe("plan");
+    await s.submit("/status");
+    await s.waitFor("● Status");
+    expect(s.screen()).toMatch(/Mode {10}.*\(plan\)/);
+  });
+
+  it("sets the model named after /model, and resumes the session named after /resume", async () => {
+    const s = await startSession();
+    await s.submit("/model oci:xai.grok-code-fast-1");
+    await s.waitFor("ℹ Model  oci:xai.grok-code-fast-1");
+    expect(s.live()).not.toContain("Select a model");
+    await s.submit("/resume mock-session-b");
+    await s.waitFor("── resumed session ─");
+    expect(s.controller.getState().session.id).toBe("mock-session-b");
+  });
+});
+
 describe("failures", () => {
   it("shows a failed turn as an error line", async () => {
     const s = await startSession();

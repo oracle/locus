@@ -66,6 +66,7 @@ from locus_code.engine.session import (
     rewinding,
     sidedoors,
     signin,
+    skilluse,
     staged,
     switches,
     turns,
@@ -325,6 +326,11 @@ class Session:
         return self.store.dir / "schedules.json"
 
     # Making a session and ending it: ``lifecycle``
+    #: The loop the session runs on, noted when it starts. A hook's program
+    #: runs in a worker thread and reports from there: what it has to say to
+    #: the person goes to this loop.
+    _loop: asyncio.AbstractEventLoop | None = None
+
     create = classmethod(lifecycle.create)
     open = classmethod(lifecycle.open_)
     _remembers = lifecycle._remembers
@@ -434,6 +440,11 @@ class Session:
     _memory_turn = sidedoors._memory_turn
     _sandbox_turn = sidedoors._sandbox_turn
     _artifacts_turn = sidedoors._artifacts_turn
+
+    # Skills as a person meets them: ``skilluse``
+    _skills_turn = skilluse._skills_turn
+    _skill_prompt = skilluse._skill_prompt
+    skill_infos = skilluse.skill_infos
 
     # How hard the model thinks, for this session: ``effort_turns``
     effort_levels = effort_turns.effort_levels

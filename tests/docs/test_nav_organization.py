@@ -9,10 +9,10 @@ one and lost in the other. The rules:
 
 * A tab is its landing page followed by named groups. No page sits loose
   between groups.
-* How-to and API reference: the sidebar's groups are the landing page's
-  ``##`` sections, with the same names in the same order, and each group
-  holds the pages its section links, in the same order. A group with a
-  landing page of its own is linked as a whole.
+* Locus Code, How-to and API reference: the sidebar's groups are the landing
+  page's ``##`` sections, with the same names in the same order, and each
+  group holds the pages its section links, in the same order. A group with
+  a landing page of its own is linked as a whole.
 * Concepts: the landing page links every page of the tab, and its cards
   come in the order the sidebar reaches the first page each one links.
 
@@ -35,7 +35,11 @@ ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
 
 #: Tabs whose sidebar groups are the landing page's sections, one for one.
-SECTIONED = {"How-to": "how-to/index.md", "API reference": "api/index.md"}
+SECTIONED = {
+    "Locus Code": "code/index.md",
+    "How-to": "how-to/index.md",
+    "API reference": "api/index.md",
+}
 
 _LINK = re.compile(r"\]\(([^)#\s]+\.md)(?:#[^)]*)?\)")
 _CARD = re.compile(r"^- \{\{ locus_glyph [\w-]+ \}\} \*\*\[[^\]]+\]\(([^)#]+\.md)\)\*\*")

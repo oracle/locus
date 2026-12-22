@@ -90,7 +90,8 @@ def _told(case: str, done: evals.Run | None) -> None:
         return
     checks = done.checks
     passed = sum(1 for check in checks if check.passed)
-    parts = [_took(done.duration_ms / 1000), f"{len(done.tool_executions)} tool calls"]
+    calls = len(done.tool_executions)
+    parts = [_took(done.duration_ms / 1000), f"{calls} tool call{'' if calls == 1 else 's'}"]
     if done.metrics.cost_usd is not None:
         parts.append(f"${done.metrics.cost_usd:.2f}")
     if checks:

@@ -1,0 +1,53 @@
+name: engine
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: "locus-code engine #${{ matrix.python-version }}"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Python the engine runs on (``requires-python`` in its
+        # pyproject.toml) and a newer one.
+        python-version:
+          - "3.11"
+          - "3.13"
+    steps:
+      # actions/checkout@v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+
+      # actions/setup-python@v6.2.0
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      # The SDK comes from this checkout, not from PyPI: the engine is tested
+      # against the SDK it is merged with.
+      - name: Install the SDK from this checkout, and Locus Code on it
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[oci,mcp,anthropic]" -e "./locus-code[dev]"
+
+      - name: Lint and type-check the engine
+        working-directory: locus-code
+        env:
+          MYPYPATH: src
+        run: |
+          ruff check src tests
+          mypy -p locus_code
+
+      # Every ``/`` command, every command and option of ``locus`` and every
+      # tool is exercised here; tests/test_commands_covered.py fails when one
+      # of them has no test, and tests/test_docs_tools.py when a tool is
+      # missing from the documentation.
+      - name: Run the engine's tests
+        working-directory: locus-code
+        run: python -m pytest tests -q

@@ -439,6 +439,35 @@ def test_a_quiet_run_prints_only_what_is_kept(home: Path, repo: Path) -> None:
     assert "Worktree hush is kept:" in kept.stderr
 
 
+def test_the_command_the_client_runs_at_exit_finishes_a_worktree(
+    home: Path, repo: Path, tmp_path: Path
+) -> None:
+    # `locus worktree finish <path>`: what the interface is given to run when it closes.
+    idle = worktree.create(repo, "idle")
+    busy = worktree.create(repo, "busy")
+    (busy.path / "new.txt").write_text("new\n", encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+
+    removed = run(home, elsewhere, "worktree", "finish", str(idle.path))
+    kept = run(home, elsewhere, "worktree", "finish", str(busy.path))
+    unknown = run(home, elsewhere, "worktree", "finish", str(elsewhere))
+
+    assert (removed.returncode, removed.stdout) == (0, "")
+    assert removed.stderr == "Worktree idle removed: nothing was changed in it.\n"
+    assert not idle.path.exists()
+    assert (kept.returncode, kept.stdout) == (0, "")
+    assert kept.stderr.splitlines() == [
+        f"Worktree busy is kept: {busy.path}",
+        "  branch worktree-busy: 1 file not committed",
+        "  Go back to it:  locus --worktree busy --continue",
+        "  Remove it:      locus worktree remove busy",
+    ]
+    assert (busy.path / "new.txt").is_file()
+    assert (unknown.returncode, unknown.stdout, unknown.stderr) == (0, "", "")
+    assert "finish" not in run(home, repo, "worktree", "--help").stdout, "not a command for people"
+
+
 def test_the_session_starts_in_the_same_folder_of_the_worktree(home: Path, repo: Path) -> None:
     done = run(
         home, repo / "src", "-p", "-w", "deep", "--mode", "accept-edits", "-m", "demo:coder",

@@ -1,7 +1,11 @@
+---
+description: "Locus Code signs in to OCI Generative AI, a hosted provider or an endpoint of your own: choosing a model, how hard it thinks, and what a session costs."
+---
+
 # Signing in, models and cost
 
 Connecting a model provider, choosing a model and how hard it thinks, and what
-a session costs. Part of the [Locus Code](../README.md) documentation.
+a session costs.
 
 ## Sign in
 
@@ -11,6 +15,10 @@ locus login
 
 Choose a provider, then connect it the way that provider works. Several
 sign-ins are kept side by side, and `/model` moves a session between them.
+
+Each question is a dialog: the arrow keys move, Enter chooses and Esc
+leaves without storing anything. [The keys](cli.md#locus-login) are the ones
+of a question inside a session.
 
 | Provider | How it is connected |
 |---|---|

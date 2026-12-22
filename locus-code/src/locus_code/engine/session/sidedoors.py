@@ -246,15 +246,23 @@ async def _rename_turn(self: Session, title: str) -> TurnResult:
     return TurnResult(stop_reason="end_turn")
 
 
-async def _skills_again(self: Session) -> None:
-    """A turn wrote or changed a skill (``/learn``): it is offered from the next one."""
+async def _skills_again(self: Session, *, now: bool = False) -> None:
+    """The skill files changed: the skills are read again, and the command menu with them.
+
+    Looked at when a turn ends, for a skill the turn wrote (``/learn``): it is
+    offered from the next message on. And when a turn starts (``now``), for a
+    skill a person wrote by hand meanwhile: it is offered to that message.
+    """
     mark = extras.skills_mark(self.cwd)
     if mark == self._skills_seen:
         return
     seen = set(self._skills_seen)
     changed = [Path(path) for path, stamp in mark if (path, stamp) not in seen]
     before = {str(skill.name) for skill in self.skills}
+    # What did not load is said again by the build, as it is on disk now.
+    self.problems = [p for p in self.problems if not extras.is_skill_problem(p)]
     self._build()
+    await self.host.commands(self.command_infos())
     added: list[str] = []
     updated: list[str] = []
     for path in changed:
@@ -276,7 +284,7 @@ async def _skills_again(self: Session) -> None:
         await self._tell(
             "info",
             "Skills " + " and ".join(part for part in parts if part),
-            "Offered from the next message on.",
+            f"Offered from {'this' if now else 'the next'} message on.",
         )
 
 

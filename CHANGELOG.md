@@ -16,6 +16,81 @@ policy.
   subcommands (`locus run`, `locus serve`, `locus eval`, ...) is the SDK's, as
   before. Every other line (no argument, an option, a prompt) starts Locus
   Code. Without Locus Code installed, nothing changes.
+- **Locus Code has a section of its own on the documentation site.** A new
+  tab, Locus Code, holds its documentation: a step-by-step quickstart,
+  installing it, building agents on the SDK, and the guides that were in
+  `locus-code/docs/` (models, working with the agent, tools, the interface,
+  permissions, settings, automation, the protocol). The home page opens with
+  Locus Code and a recording of a session that plays once, and the README
+  files carry the install lines.
+- **Locus Code installs through npm and pipx by one line each.** Next to the
+  one-command installer, the pages give an `npm install -g` and a
+  `pipx install` line that name the release's files by their address.
+- **A Locus Code logo.** The Locus mark and wordmark with "code" as the name
+  of the product, as a still and as an animation that plays once
+  (`docs/img/locus-code-logo*.svg`).
+- **`/skills`, and a skill run by its name, in Locus Code.** `/skills` lists
+  the skills of the session, where each one comes from (built-in, yours, the
+  project's) and any skill folder that did not load, with the reason.
+  `/<skill name> [request]` sends the agent to load that skill first and
+  apply it to the request, and the skills are in the `/` menu under their
+  own names. A skill written by hand is offered from the next message on,
+  and a folder that does not load is reported when the session starts.
+- **Reference pages for Locus Code.** The Locus Code tab gains a page for
+  each thing a person extends or looks up: skills, subagents, hooks, MCP
+  servers, instructions and memory, common tasks, the `locus` command line,
+  every `/` command, every key of `settings.json` with every environment
+  variable, every tool with what the permission gate counts it as, and
+  troubleshooting. The sidebar groups them as Get started, Work with it,
+  Extend it, Stay in control, Automate and Reference.
+- **Tests that keep Locus Code's commands tested and documented.** One test
+  fails when a `/` command, a command of `locus` or one of its options has
+  no test; others fail when a command, an option, a settings key, an
+  environment variable, a hook event or a tool is missing from its
+  reference page. A new CI job runs the engine's lint, type check and
+  tests, which no job ran before.
+
+### Changed
+
+- **`locus login` asks the way the Locus Code interface asks.** In a terminal
+  each question of the sign-in, and of the first run, is the question dialog
+  of the interface: a box, the choices under a pointer, the arrow keys,
+  Enter to choose and Esc to leave. A key is drawn as dots and counted. A
+  dialog is taken away once answered, the answers stay one line each, a line
+  turns while a key is tried or the browser sign-in is waited for, and the
+  ending says what was connected and where it is stored. `locus logout`
+  with several stored sign-ins asks which one. A terminal that cannot draw
+  a dialog, and a script, get what they got before.
+- **The Locus Code installer shows a folder under your home as `~`.** It
+  prints `Installed: ~/.local/bin/locus`, not the full path.
+- **A Locus Code page names the product in its browser title and link
+  preview**, as in "Hooks · Locus Code", which keeps it apart from the SDK
+  page of the same name in a search result. The Locus Code landing page is
+  described to search engines as an application (`SoftwareApplication`).
+- **The first run of Locus Code lets you step back.** Leaving a question of
+  a sign-in (Esc in a dialog, an empty line where there is none) returns to
+  the list of providers, where it used to end the first run. Its sentences
+  fold between words at the terminal's edge.
+
+### Fixed
+
+- **Locus Code says when a hook fails or refuses.** A hook that ended with an
+  error, or that blocked a call, was meant to show a warning and showed
+  nothing: the message was started from the thread the hook ran on, and
+  lost. The warning now reaches the person, and a failure names the exit
+  code with what the hook printed.
+- **Three wordings of the Locus Code command line.** `locus acp --help`
+  shows its usage as `locus acp`; `locus code eval` says `1 tool call`, not
+  `1 tool calls`; and the help of `--debug` says that with `-p` the log goes
+  to standard error.
+- **Locus Code: an endpoint of your own that speaks the Anthropic API, given
+  with `/v1` at its end, now answers.** The sign-in accepted the address and
+  every turn then failed with a 404 on `/v1/v1/messages`.
+- **Locus Code: the name proposed for such an endpoint is one the sign-in
+  accepts.** It proposed the provider's own name and then refused it.
+- **Locus Code: a rejected key is not repeated in a failed turn's message.**
+  A provider's own echo of the key, first and last characters, reached the
+  notice and the transcript.
 
 ## [6.11.1] - 2026-12-18
 

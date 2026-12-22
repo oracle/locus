@@ -2,71 +2,142 @@
 hide:
   - navigation
   - toc
-description: "Oracle's open-source Python SDK for multi-agent workflows: one Agent class, eight ways to combine agents, OCI Generative AI, an admission gate on every action."
+description: "Oracle's open-source agent harness and its coding agent: Locus Code in the terminal, one Agent class, eight ways to combine agents, OCI Generative AI, an admission gate."
 ---
 
-<div class="locus-hero" markdown>
+<div class="locus-hero locus-hero--demo" markdown>
 <div class="locus-hero__copy" markdown>
 
-<p class="locus-hero__kicker">Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK</p>
+<p class="locus-hero__logo">
+<img src="img/locus-code-logo-animated.svg#only-light" alt="Locus Code" width="500" height="140">
+<img src="img/locus-code-logo-animated-dark.svg#only-dark" alt="Locus Code" width="500" height="140">
+</p>
 
-# Multi-agent workflows built for <span class="accent">production.</span>
+# The coding harness <span class="accent">that builds its own agents.</span>
 
-One `Agent` class, eight ways to combine agents, Oracle Cloud underneath. Around the model, the agentic harness; around the code an agent writes, an OCI GenAI Sandbox in your tenancy.
+Locus Code is the coding harness of Oracle's multi-agent SDK, in your terminal. It reads the codebase, edits files, runs commands, hands work to subagents, behind a permission gate, a sandbox for shell commands, a chained audit log. Describe the agent you need: it builds one on the agentic harness, then runs it.
 
-- **The agentic harness.** Tools, memory, RAG, observability, guardrails. Durable threads, typed events, claims checked against evidence. `admit()` in front of every consequential action: allow, hold for a person, deny, on a hash-chained audit trail.
+[Get started](code/quickstart.md){ .md-button .md-button--primary }
+[SDK quickstart](how-to/quickstart.md){ .md-button }
+[GitHub](https://github.com/oracle/locus){ .md-button }
+
+Built inside Oracle · Open source (<span class="locus-nowrap">UPL-1.0</span>) · macOS and Linux
+{ .locus-hero__meta }
+
+</div>
+
+<div class="locus-hero__demo" markdown>
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus</b></div>
+<video class="locus-term__screen" autoplay muted playsinline preload="metadata"
+       data-animated="img/locus-code-animated.webp"
+       poster="img/locus-code-poster.png" width="1240" height="892"
+       aria-label="A terminal session: Locus Code is installed with one command, started with the locus command, asked to build an agent with an order-status lookup tool, writes the file after asking, runs it and reports the answer.">
+<source src="img/locus-code.webm" type="video/webm">
+<source src="img/locus-code.mp4" type="video/mp4">
+</video>
+</figure>
+
+</div>
+
+<div class="locus-get" markdown>
+
+=== "curl"
+
+    ```bash
+    curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
+    ```
+
+    Locus Code, the coding agent. The download brings its own Python and Node.js.
+    { .locus-get__note }
+
+=== "npm"
+
+    ```bash
+    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v0.1.0/locus-code-0.1.0.tgz
+    ```
+
+    Locus Code through npm. Needs Node.js 22 or later, and Python 3.11 or later or uv.
+    { .locus-get__note }
+
+=== "pip"
+
+    ```bash
+    pip install "locus-sdk[oci,oracledb]"
+    ```
+
+    The SDK, the harness itself, for the agents you write.
+    { .locus-get__note }
+
+</div>
+</div>
+
+<div class="locus-pillars" markdown>
+
 - **The coding harness, sandboxed.** Read, write, edit, search, a shell, on the host or inside an OCI GenAI Sandbox: isolated Linux, created in seconds, expiring on its own. Every call gated, every command recorded.
+- **The agentic harness.** Tools, memory, RAG, observability, guardrails. Durable threads, typed events, claims checked against evidence. `admit()` in front of every consequential action: allow, hold for a person, deny, on a hash-chained audit trail.
 - **Eight multi-agent shapes.** Pipelines, fan-out, orchestrator, swarm, handoff, graphs, debate, A2A, each running the same `Agent`. A cognitive router picks one from the task.
 - **Oracle Cloud, native.** OCI Generative AI on day 0, Dedicated AI Clusters, Oracle Database 26ai for vectors, threads, memory.
 
-[Quickstart](how-to/quickstart.md){ .md-button .md-button--primary }
-[Multi-agent shapes](concepts/multi-agent.md){ .md-button }
-[GitHub](https://github.com/oracle/locus){ .md-button }
+</div>
+
+## Build it with Locus Code
+
+Locus Code is the SDK's own coding agent. It works in the folder it is started in: it reads the code, proposes a change, shows the diff or the command, and waits for your answer before anything changes.
 
 ```bash
-pip install "locus-sdk[oci,oracledb]"
+cd your-project
+locus
 ```
 
-Built inside Oracle · Open source (<span class="locus-nowrap">UPL-1.0</span>)
+<div class="grid cards locus-feature-cards" markdown>
+
+- {{ locus_glyph structured }} **[It knows the SDK](code/building-agents.md)**
+
+    ---
+    The SDK's guide and source are at hand, matched to the installed
+    version, with the documentation one tool call away. An agent it writes
+    uses the SDK as the SDK is.
+
+- {{ locus_glyph guardrails }} **[It asks first](code/permissions.md)**
+
+    ---
+    A file change shows its diff, a command shows its line. Plan mode changes
+    nothing until the plan is approved, and every decision lands in a
+    hash-chained audit log.
+
+- {{ locus_glyph agent-loop }} **[It works like a team](code/working.md)**
+
+    ---
+    Subagents with their own context, several at once, in the background or
+    in a git worktree of their own. Saved teams and workflows, loops, goals.
+
+- {{ locus_glyph local-models }} **[It runs where you run](code/models.md)**
+
+    ---
+    OCI Generative AI with an Oracle Cloud profile, a hosted provider with a
+    key, or an endpoint of your own, side by side in one session.
+
+- {{ locus_glyph web-ui }} **[It picks up where it left off](code/interface.md)**
+
+    ---
+    Every session is saved and resumes later. `/rewind` returns the
+    conversation, and the files the agent changed, to before a turn.
+
+- {{ locus_glyph cost }} **[It runs without the interface](code/automation.md)**
+
+    ---
+    One prompt in a script or a pipeline, the answer as JSON in a shape you
+    name, a score on a set of tasks that fails a build when it drops.
 
 </div>
 
-<div class="locus-hero__code" markdown>
-
-```python
-from locus.agent import Agent
-from locus.agent.composition import (
-    SequentialPipeline,
-)
-
-model = "oci:openai.gpt-5.5"  # OCI, day 0
-
-diagnose = Agent(
-    model=model,
-    tools=[query_metrics, search_logs],
-    system_prompt="Find what changed.",
-)
-mitigate = Agent(
-    model=model,
-    tools=[scale_up, rollback],  # admit()
-    system_prompt="Fix it, smallest step.",
-)
-brief = Agent(
-    model=model,
-    system_prompt="Write the update.",
-)
-
-war_room = SequentialPipeline(
-    agents=[diagnose, mitigate, brief],
-)
-result = await war_room.run(
-    "checkout p99 hit 4.2s: fix and brief"
-)
-print(result.final_output)
-```
-
-</div>
-</div>
+[Quickstart →](code/quickstart.md) ·
+[Install →](code/install.md) ·
+[Building agents on the SDK →](code/building-agents.md) ·
+[All of Locus Code →](code/index.md)
+{ .locus-links }
 
 ## Your first agent
 
@@ -481,6 +552,7 @@ pip install locus-sdk && python -m locus.rogue
 
 ## Where next
 
+[Locus Code →](code/index.md) ·
 [All notebooks →](notebooks/index.md) ·
 [Use cases →](use-cases/index.md) ·
 [Build it with Codex →](how-to/codex.md) ·

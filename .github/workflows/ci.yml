@@ -29,6 +29,13 @@ jobs:
     name: Client
     uses: ./.github/workflows/_client.yml
 
+  # The Locus Code engine (Python, under locus-code/src): its lint, its type
+  # check and its tests, which no job ran before. Not in the ci-success needs
+  # yet, for the same reason as the client above.
+  engine:
+    name: Engine
+    uses: ./.github/workflows/_engine.yml
+
   # The Locus Code download with its own Python and Node.js takes four
   # machines, two of them Macs: it is built only for a pull request that
   # changes Locus Code or the workflows that build it. A release builds it

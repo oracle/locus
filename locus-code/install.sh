@@ -85,6 +85,14 @@ fetch() {
   fi
 }
 
+# A path the way a person reads it: under the home folder it starts with "~".
+shown() {
+  case "$1" in
+    "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
 digest() {
   if has sha256sum; then sha256sum "$1" | cut -d' ' -f1
   elif has shasum; then shasum -a 256 "$1" | cut -d' ' -f1
@@ -95,10 +103,12 @@ digest() {
 uninstall() {
   command="$BIN/locus"
   if [ -e "$command" ]; then
-    if ours "$command"; then rm -f "$command"; say "Removed $command"
-    else say "Left $command alone: this installer did not write it."; fi
+    if ours "$command"; then rm -f "$command"; say "Removed $(shown "$command")"
+    else say "Left $(shown "$command") alone: this installer did not write it."; fi
   fi
-  if [ -d "$PREFIX/standalone" ]; then rm -rf "$PREFIX/standalone"; say "Removed $PREFIX/standalone"; fi
+  if [ -d "$PREFIX/standalone" ]; then
+    rm -rf "$PREFIX/standalone"; say "Removed $(shown "$PREFIX/standalone")"
+  fi
   # The folder itself goes only when nothing else is in it.
   rmdir "$PREFIX" 2>/dev/null || true
   say "Your sessions, settings and sign-ins in ~/.locus were not touched."

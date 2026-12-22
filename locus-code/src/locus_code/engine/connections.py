@@ -231,7 +231,7 @@ class Connection:
         spec = provider(self.provider)
         usual = spec.base_url if spec is not None else ""
         if self.base_url and self.base_url != usual:
-            found["base_url"] = self.base_url
+            found["base_url"] = api_root(self.api, self.base_url)
         if self.api_key and not key_in_environment(self):
             found["api_key"] = self.api_key
         return found
@@ -239,6 +239,19 @@ class Connection:
     def start_model(self) -> str:
         """The model string a session on this connection starts on, or ``""``."""
         return f"{self.name}:{self.default_model}" if self.default_model else ""
+
+
+def api_root(api: str, base_url: str) -> str:
+    """The address requests of ``api`` are built on, from the one a person gave.
+
+    An address is usually written with ``/v1`` at its end, and the Anthropic
+    API's client adds that part itself: given it twice, every request goes to
+    ``/v1/v1/messages`` and is refused.
+    """
+    url = base_url.rstrip("/")
+    if api == API_ANTHROPIC and url.endswith("/v1"):
+        return url[: -len("/v1")]
+    return url
 
 
 def key_in_environment(connection: Connection) -> str:

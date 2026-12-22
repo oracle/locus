@@ -4,7 +4,7 @@
 
 """The engine as a process, spoken to in raw protocol lines.
 
-These tests are the contract in ``docs/protocol.md``, checked against the real
+These tests are the contract in ``docs/code/protocol.md``, checked against the real
 ``python -m locus_code.engine`` over its standard input and output.
 """
 
@@ -70,6 +70,7 @@ async def test_new_session_describes_modes_model_and_status(wire: Wire, project:
         "goal",
         "init",
         "learn",
+        "locus",
         "login",
         "logout",
         "memory",
@@ -78,6 +79,7 @@ async def test_new_session_describes_modes_model_and_status(wire: Wire, project:
         "review",
         "rewind",
         "sandbox",
+        "skills",
         "swarm",
         "tasks",
         "team",

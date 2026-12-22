@@ -59,24 +59,85 @@ def builtin_skills(problems: list[str]) -> list[Any]:
         return []
 
 
+#: How a skill folder that did not load is reported among a session's problems.
+SKILL_PROBLEM = "the skill in "
+
+
+def skill_files(directory: Path) -> list[Path]:
+    """The ``SKILL.md`` of every skill folder in ``directory``, by folder name."""
+    try:
+        return sorted(directory.glob("*/SKILL.md"))
+    except OSError:
+        return []
+
+
 def load_skills(cwd: Path, problems: list[str]) -> list[Any]:
     """Every skill for a project. A closer directory wins on a repeated name.
 
     The built-in skills come first, so a person's or a project's own skill of
-    the same name replaces them.
+    the same name replaces them. A folder whose ``SKILL.md`` does not load is
+    left out and said so: nobody should wonder why a skill is never used.
     """
     from locus.skills import Skill
 
     found: dict[str, Any] = {skill.name: skill for skill in builtin_skills(problems)}
     for directory in skill_dirs(cwd):
-        if not directory.is_dir():
-            continue
-        try:
-            for skill in Skill.from_directory(directory):
-                found[skill.name] = skill
-        except Exception as exc:
-            problems.append(f"skills in {directory}: {exc}")
+        for path in skill_files(directory):
+            try:
+                skill = Skill.from_file(path)
+            except Exception as exc:
+                problems.append(f"{SKILL_PROBLEM}{shown(path.parent, cwd)} did not load: {exc}")
+                continue
+            found[skill.name] = skill
     return list(found.values())
+
+
+def is_skill_problem(problem: str) -> bool:
+    """Whether ``problem`` is about a skill folder that did not load."""
+    return problem.startswith(SKILL_PROBLEM)
+
+
+def unloaded_skills(cwd: Path) -> list[tuple[Path, str]]:
+    """The skill files on disk that do not load now, each with the reason."""
+    found: list[tuple[Path, str]] = []
+    for directory in skill_dirs(cwd):
+        for path in skill_files(directory):
+            name, problem = read_skill(path)
+            if name is None:
+                found.append((path, problem or "it could not be read"))
+    return found
+
+
+def skill_origin(skill: Any, cwd: Path) -> str:
+    """Where a skill comes from, as a person is told: built-in, user or project."""
+    path = getattr(skill, "path", None)
+    if path is None:
+        return "built-in"
+    user, agents, own = skill_dirs(cwd)
+    folder = Path(path).parent
+    if folder == own:
+        return "project, .locus/skills"
+    if folder == agents:
+        return "project, .agents/skills"
+    if folder == user:
+        return f"user, {_short(user)}"
+    return "built-in"
+
+
+def shown(path: Path, cwd: Path) -> str:
+    """``path`` as a person is told: from the project folder when it is in it."""
+    try:
+        return path.relative_to(cwd).as_posix()
+    except ValueError:
+        return _short(path)
+
+
+def _short(path: Path) -> str:
+    """``path`` with ``~`` for the home folder."""
+    try:
+        return f"~/{path.relative_to(Path.home())}"
+    except ValueError:
+        return str(path)
 
 
 def skills_mark(cwd: Path) -> tuple[tuple[str, int], ...]:
@@ -84,7 +145,7 @@ def skills_mark(cwd: Path) -> tuple[tuple[str, int], ...]:
     found: list[tuple[str, int]] = []
     for directory in skill_dirs(cwd):
         try:
-            for path in sorted(directory.glob("*/SKILL.md")):
+            for path in skill_files(directory):
                 found.append((str(path), path.stat().st_mtime_ns))
         except OSError:
             continue

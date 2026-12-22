@@ -27,12 +27,20 @@ fail() { printf 'install: %s\n' "$*" >&2; exit 1; }
 
 ours() { [ -f "$1" ] && grep -qF "$MARK" "$1" 2>/dev/null; }
 
+# A path the way a person reads it: under the home folder it starts with "~".
+shown() {
+  case "$1" in
+    "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
 uninstall() {
   if [ -e "$COMMAND" ]; then
-    if ours "$COMMAND"; then rm -f "$COMMAND"; say "Removed $COMMAND"
-    else say "Left $COMMAND alone: this installer did not write it."; fi
+    if ours "$COMMAND"; then rm -f "$COMMAND"; say "Removed $(shown "$COMMAND")"
+    else say "Left $(shown "$COMMAND") alone: this installer did not write it."; fi
   fi
-  if [ -d "$PLACE" ]; then rm -rf "$PLACE"; say "Removed $PLACE"; fi
+  if [ -d "$PLACE" ]; then rm -rf "$PLACE"; say "Removed $(shown "$PLACE")"; fi
   # The folder itself goes only when nothing else is in it.
   rmdir "$PREFIX" 2>/dev/null || true
   say "Your sessions, settings and sign-ins in ~/.locus were not touched."
@@ -77,7 +85,7 @@ if [ -e "$COMMAND" ] && ! ours "$COMMAND" && [ "$FORCE" -ne 1 ]; then
   Move it away, choose another folder with LOCUS_CODE_BIN, or pass --force to replace it."
 fi
 
-say "Installing Locus Code into $PLACE"
+say "Installing Locus Code into $(shown "$PLACE")"
 mkdir -p "$PREFIX" "$BIN"
 rm -rf "$PLACE.new"
 mkdir "$PLACE.new"
@@ -103,13 +111,13 @@ say ""
 "$COMMAND" --version || fail "the installed command did not start.
   On macOS, a download made with a browser can be held back by the system until
   it is allowed in System Settings, under Privacy & Security."
-say "Installed: $COMMAND"
+say "Installed: $(shown "$COMMAND")"
 
 case ":$PATH:" in
   *":$BIN:"*) ;;
   *)
     say ""
-    say "$BIN is not on your PATH. Add it, for example:"
+    say "$(shown "$BIN") is not on your PATH. Add it, for example:"
     say "    echo 'export PATH=\"$BIN:\$PATH\"' >> ~/.profile"
     ;;
 esac

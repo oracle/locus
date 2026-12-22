@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from locus_code.engine import connections
 from locus_code.engine import goal as goal_mod
 from locus_code.engine import login as login_mod
 from locus_code.engine import sandbox as sandbox_mod
@@ -298,8 +300,16 @@ def _tokens(usage: dict[str, int]) -> Tokens:
     )
 
 
+#: A provider's own echo of the key it refused ("Incorrect API key provided: sk-…1234."),
+#: which shows the key's first and last characters.
+_ECHOED_KEY = re.compile(r"(Incorrect API key provided)\s*:\s*[^\s'\"]+")
+
+
 def _error_text(exc: BaseException) -> str:
+    """What went wrong, for the person and for the transcript: never with a key in it."""
     text = str(exc).strip() or type(exc).__name__
+    # A provider may repeat the key it was sent, whole or in part.
+    text = _ECHOED_KEY.sub(r"\1.", str(connections.scrub(text)))
     return text if len(text) <= 1200 else text[:1200] + "…"
 
 

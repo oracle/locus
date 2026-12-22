@@ -1,9 +1,12 @@
+---
+description: "Locus Code permissions: what runs without asking, what is asked first and what is refused, the sandbox, rules, trust, managed settings and the audit log."
+---
+
 # Permissions
 
 What runs without asking, what is asked first and what is refused: modes, the
 check on automatic mode, the sandbox, rules, trust, an administrator's
-settings and the audit log. Part of the [Locus Code](../README.md)
-documentation.
+settings and the audit log.
 
 ## Modes
 

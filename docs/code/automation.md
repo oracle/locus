@@ -1,8 +1,11 @@
+---
+description: "Run Locus Code without the interface in a script or a pipeline, score it on a set of tasks, and drive its engine from an editor."
+---
+
 # Scripts, scoring and editors
 
 Running without the interface, scoring Locus Code on a set of tasks, and
-driving the engine from an editor. Part of the [Locus Code](../README.md)
-documentation.
+driving the engine from an editor.
 
 ## Without the interface
 

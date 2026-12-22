@@ -1,0 +1,181 @@
+---
+description: "The locus command line: every command and option of Locus Code, from starting a session and running one prompt in a script to sign-in, sessions and worktrees."
+---
+
+# CLI reference
+
+Every command and option of `locus`, the command that starts Locus Code.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `locus` | start a session in the current folder |
+| `locus "fix the failing test"` | start a session with that prompt |
+| `locus -p "explain this package"` | run one prompt, print the answer and exit |
+| `git diff \| locus -p "review this diff"` | the same, with what is piped in as part of the prompt |
+| `locus -c` | continue the most recent session of this folder |
+| `locus -r` | choose a saved session to resume |
+| `locus -r <id>` | resume a session by its id |
+| `locus login [provider]` | sign in to a model provider |
+| `locus logout [name]` | remove a stored sign-in |
+| `locus sessions` | list the saved sessions of this folder |
+| `locus worktree` | list the worktrees of sessions in this repository |
+| `locus worktree remove <name>` | remove a worktree and its branch |
+| `locus doctor` | check that everything a session needs is in place |
+| `locus code eval [suite]` | run Locus Code on a set of tasks and score the results |
+| `locus acp` | run the engine on standard input and output, for an editor |
+| `locus --version` | print the version, and the version of the Locus SDK under it |
+| `locus --help` | print the options |
+
+The Locus SDK has a `locus` command of its own, with subcommands such as
+`locus run` and `locus serve`. The two share the name: a line that starts with
+one of the SDK's subcommands is the SDK's, and everything else is Locus Code.
+`locus code ...` is always Locus Code. See
+[One command, shared with the SDK](install.md#one-command-shared-with-the-sdk).
+
+## Options
+
+| Option | What it does |
+|---|---|
+| `-p`, `--print` | run the prompt, print the answer and exit, with no interface. See [Without the interface](automation.md#without-the-interface) |
+| `-m`, `--model <provider:model>` | the model to use, as in `oci:openai.gpt-5.5` |
+| `--mode <mode>` | the [permission mode](permissions.md#modes) to start in: `default`, `accept-edits`, `plan`, `auto` or `bypass` |
+| `--effort <level>` | how hard the model thinks in this run: `low`, `medium`, `high`, `xhigh` or `max`, on a model that has the setting |
+| `-c`, `--continue` | continue the most recent session of this folder |
+| `-r`, `--resume [id]` | resume a saved session: choose from a list, or name its id |
+| `-w`, `--worktree [name]` | work in a [git worktree of its own](interface.md#a-session-in-a-worktree-of-its-own), on its own branch: a new one, or the one named |
+| `--cwd <folder>` | work in this folder instead of the current one |
+| `--output-format <format>` | with `-p`: `text` (the default), `json` for one result object, or `stream-json` for one event per line |
+| `--json-schema <schema>` | with `-p`: the answer is JSON that matches this JSON Schema, given as text or as a file. See [An answer in a shape you name](automation.md#an-answer-in-a-shape-you-name) |
+| `--quiet` | with `-p`: do not print tool activity to standard error |
+| `--dangerously-skip-permissions` | start in the [bypass-permissions mode](permissions.md#bypass-permissions); the same as `--mode bypass` |
+| `--debug` | log the engine and the messages between it and the interface to `~/.locus/logs`; with `-p` the engine's log goes to standard error |
+| `-v`, `--version` | print the version |
+| `-h`, `--help` | print the options |
+
+- `--resume` and `--continue` cannot be combined.
+- With `-w` and a prompt, name the worktree or write the option last:
+  `locus -w fix "the parser drops the last token"` takes `fix` as the name.
+- `-p` exits with `0` on success, `1` when the run failed and `130` when it
+  was interrupted.
+
+## locus login
+
+```bash
+locus login                 # choose a provider from a menu
+locus login anthropic       # an API key for one provider
+locus login oci             # the Oracle Cloud sign-in
+locus login --status        # what is signed in, and how
+```
+
+| Option | What it does |
+|---|---|
+| `provider` | `anthropic`, `openai`, `openrouter`, `oci`, `custom`, or another provider by name |
+| `--url <address>` | the address of an endpoint of your own: a gateway, a proxy, a local server |
+| `--api <openai\|anthropic>` | the API that endpoint speaks; asked for when left out |
+| `--name <name>` | what to call the connection; its models are written `name:model` |
+| `--model <model>` | the model sessions on it start with |
+| `--key-stdin` | read the API key from standard input, for a script |
+| `--no-check` | store the key without trying it first |
+| `--status` | show what is signed in, and stop |
+| `--all` | offer every provider in the menu |
+
+[Sign in](models.md#sign-in) explains what happens to a stored key.
+
+In a terminal each question is a dialog, the same as a question inside a
+session. A dialog is taken away once it is answered: the answers stay, one
+line each, and the last lines say what was connected and where it is stored.
+
+| Key | What it does |
+|---|---|
+| Up, Down | move between the choices |
+| a number | move to that row |
+| Enter | choose the row, or confirm what was typed |
+| any other key | start an answer of your own: a provider by name, another model id |
+| Esc | go back from a typed answer to the choices; with nothing to go back to, leave and store nothing |
+| Ctrl+C | leave and store nothing |
+
+A key that is typed or pasted is drawn as dots and counted, never shown.
+
+Started with no model connected, `locus` asks the same questions. There,
+Esc in a later question returns to the list of providers, and Esc at that
+list stops.
+
+The questions are numbered lines instead where a dialog cannot be drawn: a
+terminal under 41 columns wide, `TERM=dumb`, or a locale that is not UTF-8.
+`NO_COLOR` keeps the dialog and drops its colour. With no terminal at all,
+name the provider and pass the key with `--key-stdin`.
+
+## locus logout
+
+| Option | What it does |
+|---|---|
+| `name` | the connection to remove; with one stored sign-in it can be left out |
+| `--all` | remove every stored sign-in |
+
+With several stored sign-ins and no name, a terminal asks which one to
+remove. A script is told to name one, and the command ends with status `2`.
+
+## locus sessions
+
+| Option | What it does |
+|---|---|
+| `--all` | the sessions of every project, not only this folder |
+| `--json` | print the list as JSON |
+
+Each line shows the start of a session's id, when it was last used, its
+number of turns and its title. `locus --resume <id>` opens one.
+
+## locus worktree
+
+| Command | What it does |
+|---|---|
+| `locus worktree`, `locus worktree list` | the worktrees of this repository and what each holds |
+| `locus worktree remove <name>` | remove a worktree and its branch |
+| `locus worktree remove <name> --force` | also when it holds changes that are not committed or commits that are not merged |
+
+## locus doctor
+
+`locus doctor` prints one line per thing a session needs: the Python it runs
+on, the Locus SDK, Node.js and the terminal client for the interface, the
+settings files it read, the model a session would start on, and what is
+signed in. It exits with `0` when
+everything is in place and `1` when something is missing.
+
+## locus code eval
+
+`locus code eval [suite]` runs Locus Code on each case of a suite, in a
+folder of its own, and scores what it did.
+[Scoring it on a set of tasks](automation.md#scoring-it-on-a-set-of-tasks)
+describes suites and reports.
+
+| Option | What it does |
+|---|---|
+| `suite` | a cases file, a folder that holds one, or a suite that comes with Locus Code |
+| `--list` | list the cases of the suite; with no suite, the suites that come with Locus Code |
+| `-m`, `--model <provider:model>` | the model the sessions run on |
+| `--mode <mode>` | the permission mode of the sessions; `auto` when left out |
+| `--effort <level>` | how hard the model thinks |
+| `--case <name>` | run only this case; may be given more than once |
+| `--tag <tag>` | run only cases with this tag; may be given more than once |
+| `--repeats <n>` | run each case this many times |
+| `--jobs <n>` | this many cases run side by side |
+| `--report <file>` | save the report: JSON, or Markdown for a name that ends in `.md` |
+| `--baseline <file>` | a report saved earlier: a case that passed there and fails now fails the run |
+| `--min-pass-rate <rate>` | the share of cases that must pass, from 0 to 1; 1 when left out |
+| `--keep` | keep each case's folder and session, and say where |
+| `--json` | print the report as JSON |
+
+## locus acp
+
+`locus acp` runs the engine alone and speaks the Agent Client Protocol on
+standard input and output. An editor or another client starts it; a person
+does not. [The protocol](protocol.md) is the contract.
+
+| Option | What it does |
+|---|---|
+| `--model <provider:model>` | the model new sessions start on |
+| `--mode <mode>` | the mode new sessions start in |
+| `--effort <level>` | how hard the model thinks in the sessions of this run |
+| `--version` | print the engine's version |

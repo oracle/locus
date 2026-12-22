@@ -1,0 +1,133 @@
+---
+description: "Every slash command of Locus Code, by what it is for: sessions, models, permissions, memory, subagents and review, plus how to add commands of your own."
+---
+
+# Commands
+
+Type `/` in the prompt to open the list of commands. Keep typing to narrow
+it, move with the arrow keys, and press Enter to run the one that is marked.
+`/help` shows the commands and the keys.
+
+## Commands by task
+
+### Start in a project
+
+| Command | What it does |
+|---|---|
+| `/init` | reads the codebase and writes an `AGENTS.md`: how to build and test it, how it is put together, its conventions |
+| `/login [provider]` | sign in to a model provider: an API key, a URL and a key, or Oracle Cloud. `/login status` shows what is signed in |
+| `/logout [name]` | remove a stored sign-in |
+| `/trust` | trust this folder, which puts its own settings in force. Offered while they are held back |
+| `/help` | commands and keys |
+
+### Model and mode
+
+| Command | What it does |
+|---|---|
+| `/model [id]` | choose the model from a list, or name it |
+| `/effort [level]` | how hard the model thinks: `low`, `medium`, `high`, `xhigh`, `max`, or `default` to forget the choice. A list without a level |
+| `/mode [id]` | choose the permission mode from a list, or name it: `default`, `accept-edits`, `plan`, `auto` |
+| `/sandbox [on \| off]` | show what the sandbox lets the agent's commands do, or switch it for this session |
+
+### The session
+
+| Command | What it does |
+|---|---|
+| `/status` | model, mode, context, tokens, cost, tools, skills, and any problem found at the start |
+| `/cost` | tokens and cost of this session |
+| `/compact [what to keep]` | summarize the conversation so far to free context |
+| `/clear`, `/new` | start a new session and clear the screen |
+| `/resume [id]` | resume an earlier session: choose from a list, or name its id |
+| `/rename <title>` | give this session a title |
+| `/fork [title]` | save the conversation so far as a second session, to try another way from here |
+| `/rewind [turn \| last]` | go back to before a turn: the conversation, and the files the agent changed |
+| `/export [file]` | write the conversation to a Markdown file |
+| `/copy` | copy the last answer to the clipboard |
+| `/audit` | verify the session's audit log |
+| `/exit`, `/quit` | quit |
+
+### Memory and skills
+
+| Command | What it does |
+|---|---|
+| `/remember <what to keep>` | keep a note for later sessions |
+| `/memory` | show the notes kept between sessions, and where they are |
+| `/memory save` | look through this conversation for what is worth keeping |
+| `/memory tidy` | the agent goes through the notes: merges, corrects and deletes |
+| `/skills` | list the skills of the session, where each comes from, and any skill folder that did not load |
+| `/learn [subject]` | turn what was worked out in this conversation into a skill |
+| `/<skill-name> [request]` | run a [skill](skills.md) by its name: the agent loads it first and applies it to the request |
+
+### Bigger pieces of work
+
+| Command | What it does |
+|---|---|
+| `/review` | review the changes on this branch and report the findings as a list |
+| `/autofix-pr [number]` | fix the failing checks and the review comments of this branch's pull request |
+| `/swarm <goal>` | split a goal into parts and work on them with several subagents at once |
+| `/team [<name> <goal>]` | put a saved team of subagents to work; without a name, list the teams |
+| `/team save <name> <what it is for>` | write a team from the conversation |
+| `/workflow [<name> [arguments]]` | run a saved workflow; without a name, list them |
+| `/workflow save <name> <what it does>` | write a workflow from the conversation |
+| `/goal <condition>` | work until a check says the condition is met. `/goal` shows it, `/goal clear` drops it |
+| `/loop [interval] <prompt>` | run a prompt again and again: every interval, or at the agent's own pace. `/loop` lists what is scheduled, `/loop stop [id]` ends it |
+| `/tasks` | what runs in the background. `/tasks stop [id]` ends one, `/tasks tell <id> <message>` sends a background subagent a message |
+| `/worktree` | where the session is working. `/worktree enter [name]` moves it into a git worktree of its own, `/worktree exit [keep \| remove \| discard]` moves it back |
+| `/artifacts` | what this session produced: files to take away, the findings of a review, the sources of a piece of research |
+
+## When a command is offered
+
+Most commands are always in the list. The commands of the project and of
+your `~/.locus`, and the skills of the session, are in it under their own
+names. A few depend on where the session runs:
+
+| Command | Offered when |
+|---|---|
+| `/worktree` | the folder is in a git repository |
+| `/trust` | the folder's own settings are held back |
+| `/goal` | goals are not turned off with `"goal": false` |
+| `/loop` | the interface can start a turn for the agent, and `"wake"` is not turned off |
+
+A scheduled prompt can run a command, as in `/loop 1h /workflow nightly-check`.
+Commands that only make sense with a person there, such as `/login`, are
+refused in a scheduled prompt.
+
+## Commands of your own
+
+A command is a prompt with a name. Write the prompt in a Markdown file, and
+the file's name is the command:
+
+```markdown
+---
+description: Write a changelog entry for the staged changes
+argument-hint: [version]
+---
+Read the staged diff with `git diff --staged` and write a changelog entry
+for version $ARGUMENTS. Follow the style of the entries already in
+CHANGELOG.md. Do not change any other file.
+```
+
+Saved as `.locus/commands/changelog.md`, it runs as `/changelog 2.4.0`.
+
+| Folder | Applies to |
+|---|---|
+| `.locus/commands/<name>.md` | the project |
+| `~/.locus/commands/<name>.md` | you, in every project |
+
+- `$ARGUMENTS` is replaced by what was typed after the command's name.
+  Without `$ARGUMENTS` in the file, what was typed is added at the end.
+- The front matter is optional. `description` is the line shown in the list;
+  without it the first line of the prompt is shown. `argument-hint` is shown
+  after the name.
+- The name is the file name without `.md`: letters, digits, `-` and `_`.
+- A project's command wins over yours of the same name, and either replaces
+  a built-in command that is a prompt: `/init`, `/review`, `/swarm`,
+  `/remember`, `/learn` and `/autofix-pr`.
+
+### A command or a skill
+
+| | A command | A [skill](skills.md) |
+|---|---|---|
+| What it is | one prompt in one file | a folder: instructions, and the files they need |
+| Who runs it | you, by typing its name | the agent, when a task matches; or you, by name |
+| Use it for | a request you type often | a procedure the agent should follow whenever the task comes up |

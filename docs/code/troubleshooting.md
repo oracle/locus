@@ -1,0 +1,95 @@
+---
+description: "Fix common Locus Code problems: the install check with locus doctor, sign-in and model errors, settings that are not applied, refused calls, and debug logs."
+---
+
+# Troubleshooting
+
+Start with the check of the install. It prints one line per thing a session
+needs, and marks what is missing with `FAIL`:
+
+```bash
+locus doctor
+```
+
+Inside a session, `/status` shows the facts of that session: the model, the
+mode, the tools, the skills, and every problem found when it started.
+
+## Starting
+
+| What you see | Cause | What to do |
+|---|---|---|
+| `No model is connected yet` | nothing is signed in and no model is named | `locus login`, or name a model with `--model`. `--model demo:coder` tries the interface without a model |
+| `'...' is not a model string` | the model is written without its provider | write it as `provider:model`, for example `oci:openai.gpt-5.5` |
+| `Node.js 22 or newer is needed` | the interface needs Node.js, and none or an older one is on the `PATH` | install Node.js 22 or newer, or point `LOCUS_CODE_NODE` at its binary. `locus -p` works without Node.js |
+| `locus` prints the Locus SDK's help, or asks for a subcommand | a Python environment with the SDK is active, and its own `locus` comes first on the `PATH` | see [One command, shared with the SDK](install.md#one-command-shared-with-the-sdk); `locus code` always starts Locus Code where both are installed |
+| `locus: command not found` after installing | `~/.local/bin` is not on the `PATH` | add the line the installer printed to your shell's startup file, and open a new terminal |
+| `cannot write to ...` with a note about sessions | the home folder for Locus Code cannot be written | set `LOCUS_CODE_HOME` to a folder you can write to |
+| `The administrator's settings cannot be used` | the machine's managed settings file has an error | nothing runs until the file is corrected; the message names the file and the error |
+
+## Signing in
+
+| What you see | What to do |
+|---|---|
+| The provider rejects the key | a key is tried before it is stored, so one that is rejected is not kept. Check the key and sign in again with `locus login <provider>` |
+| A session on OCI Generative AI stops with a sign-in error | the Oracle Cloud session has run out. Run the command the message names to sign in again, then send the message once more |
+| A stored key seems to be ignored | a key in the environment, such as `ANTHROPIC_API_KEY`, is used in place of the stored one for the same provider. `locus login --status` says where each sign-in comes from |
+| The wrong provider is used for a new session | name the model: `--model`, `LOCUS_CODE_MODEL`, or `"model"` in the settings |
+| `locus login` shows numbered lines, not a dialog | the terminal cannot draw one: it is under 41 columns wide, `TERM` is `dumb`, or the locale is not UTF-8. Type the number of a choice, or set `LANG` to a UTF-8 locale such as `en_US.UTF-8` |
+
+## Settings that are not applied
+
+| What you see | What to check |
+|---|---|
+| A project's hooks, MCP servers, allow rules or model are not in force | the folder is not trusted: the session says what is held back when it starts. `/trust` puts it in force |
+| `not valid JSON` in `locus doctor` or `/status` | the file named in the message; the line number is given. A file with an error is left out whole |
+| A setting in your file has no effect | a later file sets the same key (see [Settings files](settings.md#settings-files)), or the administrator's file fixes it |
+| `allowedModels`, `managedRulesOnly` or `disableModes` is reported and not used | those keys count only in the administrator's file |
+| A skill, a subagent type or a command of your own does not show up | [Skills](skills.md#when-a-skill-is-not-used), [Subagents](subagents.md#when-a-type-does-not-show-up), [Commands of your own](commands.md#commands-of-your-own) |
+
+## Calls that are refused
+
+| What you see | Cause | What to do |
+|---|---|---|
+| `Needs approval` in a run with `-p` | a run without the interface cannot ask, so a call that would be asked for is refused | choose `--mode accept-edits` or `--mode auto`, or add `allow` rules |
+| A call is refused in every mode | a `deny` rule matches it, or it is on the list of commands that never run unattended | the refusal names the rule. Remove the rule if it is yours and wrong |
+| A command fails inside the sandbox | it needs the network, or a folder outside the project | allow the host or the folder in the `sandbox` settings, or list the command under `excluded`. See [Sandbox for shell commands](permissions.md#sandbox-for-shell-commands) |
+| Automatic mode asks about a command | the second look held it: the answer says why | answer it, or state what you want in `autoMode.rules`. See [The check on automatic mode](permissions.md#the-check-on-automatic-mode) |
+| A file change is refused with "changed since you last read it" | another session, or you, changed the file meanwhile | nothing: the agent reads the file again and retries |
+
+## The interface
+
+| What you see | What to do |
+|---|---|
+| Shift+Enter does not start a new line | use Alt+Enter, Ctrl+J, or a backslash followed by Enter |
+| Colours are hard to read | `LOCUS_CODE_THEME=light` or `dark` when the terminal's background is guessed wrong; `NO_COLOR=1` turns colour off |
+| Ctrl+V does not paste a picture | the terminal keeps Ctrl+V for itself: use Alt+V, or drag the file into the terminal |
+| The model is not sent a picture | the model cannot see pictures. `/model` marks the ones that can with `vision` |
+| The cost shows as not reported | the model has no list price in Locus Code, as with models served by OCI Generative AI. Set what you pay under [`prices`](models.md#cost) |
+| A session says it is open in another Locus Code | two programs writing one conversation overwrite each other. Use `/fork` for a second line of work |
+
+## Slow or long sessions
+
+- **The context fills up.** `/compact` summarizes the conversation so far.
+  `/clear` starts a new session when the task has changed.
+- **A long conversation costs more per turn.** Everything said so far is
+  sent with each request. `/cost` shows what the session has cost.
+- **Many MCP tools.** Their descriptions are sent with every request. Above
+  12 they are loaded on demand; see [Many tools](mcp.md#many-tools).
+- **A subagent for a wide search.** What it reads stays out of the main
+  conversation. See [Subagents](subagents.md).
+
+## Debug logs
+
+```bash
+locus --debug
+```
+
+With `--debug`, the engine's log and the messages between the engine and
+the interface are written to `~/.locus/logs`. With `-p` the engine's log goes
+to standard error. `LOCUS_CODE_LOG=DEBUG` sets the level without the option.
+
+## Report a problem
+
+Open an issue at [github.com/oracle/locus](https://github.com/oracle/locus/issues)
+with the output of `locus doctor`, what you ran and what happened. Leave keys
+and account identifiers out of what you paste.
