@@ -9,7 +9,7 @@ one and lost in the other. The rules:
 
 * A tab is its landing page followed by named groups. No page sits loose
   between groups.
-* Locus Code, How-to and API reference: the sidebar's groups are the landing
+* How-to and API reference: the sidebar's groups are the landing
   page's ``##`` sections, with the same names in the same order, and each
   group holds the pages its section links, in the same order. A group with
   a landing page of its own is linked as a whole.
@@ -18,6 +18,10 @@ one and lost in the other. The rules:
 
 So a page added to a tab has to be placed in a group and given a line on
 the landing page, in the same position in both.
+
+A tab can also be the address of the other site built from this repository
+(Locus Code); ``tests/docs/test_two_sites.py`` holds that site to the same
+idea.
 """
 
 from __future__ import annotations
@@ -36,7 +40,6 @@ DOCS = ROOT / "docs"
 
 #: Tabs whose sidebar groups are the landing page's sections, one for one.
 SECTIONED = {
-    "Locus Code": "code/index.md",
     "How-to": "how-to/index.md",
     "API reference": "api/index.md",
 }
@@ -49,7 +52,8 @@ def _nav() -> dict[str, list[Any]]:
     text = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
     # The config carries !!python/name tags; the nav below them is plain YAML.
     nav = yaml.safe_load(text[text.index("\nnav:") :])["nav"]
-    return {name: items for tab in nav for name, items in tab.items()}
+    # A tab that is an address, not a list of pages, leads to the other site.
+    return {name: items for tab in nav for name, items in tab.items() if isinstance(items, list)}
 
 
 def _pages(node: Any) -> list[str]:

@@ -41,7 +41,7 @@ it, move with the arrow keys, and press Enter to run the one that is marked.
 | `/rename <title>` | give this session a title |
 | `/fork [title]` | save the conversation so far as a second session, to try another way from here |
 | `/rewind [turn \| last]` | go back to before a turn: the conversation, and the files the agent changed |
-| `/export [file]` | write the conversation to a Markdown file |
+| `/export [file]` | write the conversation to a Markdown file in the project folder. Without a name it is `locus-code-<date>-<time>-<title>.md`; a file that exists is not replaced. Tool output over 4,000 characters and changes over 200 lines are cut |
 | `/copy` | copy the last answer to the clipboard |
 | `/audit` | verify the session's audit log |
 | `/exit`, `/quit` | quit |

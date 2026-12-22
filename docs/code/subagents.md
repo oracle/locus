@@ -91,6 +91,8 @@ through `list_agents`, and picks one when it starts a subagent.
 
 - `/tasks` lists what runs in the background, `/tasks stop [id]` ends one,
   and `/tasks tell <id> <message>` sends a subagent a message.
+- At most six subagents work in the background at once. A seventh is
+  refused, and the agent waits for one to finish or stops one.
 - `/swarm <goal>` has the agent split a goal into parts and work on them
   with several subagents at once.
 - A team of subagents that proved useful can be saved and used again with

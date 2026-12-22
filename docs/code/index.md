@@ -9,19 +9,17 @@ hide:
 <div class="locus-hero locus-hero--demo locus-hero--product" markdown>
 <div class="locus-hero__copy" markdown>
 
-<p class="locus-hero__logo">
-<img src="../img/locus-code-logo-animated.svg#only-light" alt="Locus Code" width="500" height="140">
-<img src="../img/locus-code-logo-animated-dark.svg#only-dark" alt="Locus Code" width="500" height="140">
-</p>
+[**Built on** the Locus SDK, Oracle's agentic harness →](../index.md){ .locus-pill }
 
-# The coding agent <span class="accent">of the agentic harness.</span>
+# Describe the workflow. <span class="accent">It builds the agents.</span>
 
-Locus Code works in your terminal. It reads a codebase, edits files, runs commands, and asks before it changes anything. Ask it for an agent and it builds one on the Locus SDK, from the SDK's own guide and source, then runs it.
+Locus Code is a coding agent in your terminal. It reads a codebase, edits files, runs commands, and asks before it changes anything. Ask it for a workflow and it writes the agents on the Locus SDK, then runs them.
 
 [Quickstart](quickstart.md){ .md-button .md-button--primary }
+[Documentation](overview.md){ .md-button }
 [GitHub](https://github.com/oracle/locus/tree/main/locus-code){ .md-button }
 
-macOS and Linux · Open source (<span class="locus-nowrap">UPL-1.0</span>) · Built inside Oracle
+Built inside Oracle · Open source (<span class="locus-nowrap">UPL-1.0</span>)
 { .locus-hero__meta }
 
 </div>
@@ -30,14 +28,12 @@ macOS and Linux · Open source (<span class="locus-nowrap">UPL-1.0</span>) · Bu
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus</b></div>
-<video class="locus-term__screen" autoplay muted playsinline preload="metadata"
-       data-animated="../img/locus-code-animated.webp"
-       poster="../img/locus-code-poster.png" width="1240" height="892"
-       aria-label="A terminal session: Locus Code is installed with one command, started with the locus command, asked to build an agent with an order-status lookup tool, writes the file after asking, runs it and reports the answer.">
-<source src="../img/locus-code.webm" type="video/webm">
-<source src="../img/locus-code.mp4" type="video/mp4">
-</video>
-<figcaption>A recorded session, with the waits on the model shortened.</figcaption>
+<picture>
+<source srcset="img/locus-code-poster.png" media="(prefers-reduced-motion: reduce)">
+<source srcset="img/locus-code-animated.avif" type="image/avif">
+<img class="locus-term__screen" src="img/locus-code-poster.png" width="1188" height="770" alt="The start screen of Locus Code in a terminal: its name, the model, the mode Ask before changes, the project folder and two recent sessions. A request is typed: add a 10% discount for orders of 100 units or more, and test it. The agent reads the code, shows each change and asks before it makes it, runs the tests, and reports three tests passing.">
+</picture>
+<figcaption>A recorded session on a real model. The waits on the model are cut.</figcaption>
 </figure>
 
 </div>
@@ -83,170 +79,121 @@ macOS and Linux · Open source (<span class="locus-nowrap">UPL-1.0</span>) · Bu
 </div>
 </div>
 
-## Get started
+## One request, a team of agents
 
-From nothing installed to a first agent, in one sitting.
+Most coding agents write code about anything. This one also knows the harness it runs on: the SDK's guide and source are at hand, matched to the installed version.
 
-<div class="grid cards locus-feature-cards locus-cards-4 locus-steps" markdown>
+<div class="grid cards locus-feature-cards locus-steps" markdown>
 
-- **[Quickstart](quickstart.md)**
-
-    ---
-    Install, connect a model, ask a first question, make a first change,
-    build a first agent, work with Git.
-
-- **[Install](install.md)**
+- **Describe it**
 
     ---
-    The one command and what it does, updating, pinning and removing, and
-    the routes through npm and pipx.
+    "Build an incident war room: three specialists read the logs, the
+    metrics and the deploys side by side, a commander decides, and a
+    rollback waits for a person."
 
-- **[Signing in, models and cost](models.md)**
-
-    ---
-    OCI Generative AI, a hosted provider or an endpoint of your own, side by
-    side; choosing a model and what a session costs.
-
-- **[Common tasks](workflows.md)**
+- **It writes it**
 
     ---
-    Recipes for understanding a codebase, fixing a bug, writing tests,
-    planning, reviewing and scripting.
+    One file on the SDK, 176 lines: a `ParallelPipeline` of three agents, a
+    commander `Agent`, and the rollback behind `gate_tool`. It shows the
+    file and asks before it writes.
+
+- **It runs it**
+
+    ---
+    On a real model: the root cause is named, the rollback is held for a
+    person, and the audit chain checks out.
 
 </div>
 
-## Work with it
+[Building agents on the SDK →](building-agents.md) ·
+[The request and the file it wrote →](building-agents.md#one-request-a-team)
+{ .locus-links }
 
-A colleague in the terminal that also knows the harness it runs on.
+## A coding agent you can hand real work
 
 <div class="grid cards locus-feature-cards" markdown>
 
-- {{ locus_glyph structured }} **[Building agents on the SDK](building-agents.md)**
-
-    ---
-    The SDK's guide and source are at hand, matched to the installed
-    version. An agent it writes uses the SDK as the SDK is.
-
-- {{ locus_glyph agent-loop }} **[Working with the agent](working.md)**
+- {{ locus_glyph agent-loop }} **[Works like a colleague](working.md)**
 
     ---
     Subagents with their own context, several at once or in the background,
     saved teams and workflows, loops, goals, a check of the answer.
 
-- {{ locus_glyph tools-mcp }} **[What the agent can reach](tools.md)**
+- {{ locus_glyph guardrails }} **[Asks before it changes anything](permissions.md)**
 
     ---
-    Code intelligence, a second opinion from another model, the web, a
-    browser, memory across sessions, pictures.
+    Reading never asks; a file change shows its diff and a command shows its
+    line. Modes from plan-only to automatic, rules, a hash-chained audit log.
 
-- {{ locus_glyph web-ui }} **[The interface and sessions](interface.md)**
-
-    ---
-    Every key and command. Every session is saved and resumes later, in a
-    git worktree of its own when you want one.
-
-- {{ locus_glyph memory-rag }} **[Instructions and memory](memory.md)**
+- {{ locus_glyph tools-mcp }} **[Reaches what you work with](tools.md)**
 
     ---
-    The instruction files a project keeps, read at the start of every
-    session, and the notes the agent keeps between sessions.
+    Code intelligence, the web, a browser, pictures, memory across sessions,
+    and your own systems through MCP servers.
 
-</div>
-
-## Extend it
-
-Teach it your procedures, and connect it to your systems.
-
-<div class="grid cards locus-feature-cards locus-cards-4" markdown>
-
-- {{ locus_glyph skills-eval }} **[Skills](skills.md)**
+- {{ locus_glyph skills-eval }} **[Learns your procedures](skills.md)**
 
     ---
-    A procedure in a folder that the agent loads when a task calls for it.
-    `/skills` lists them, and `/<name>` runs one.
+    Skills, hooks, subagents of your own and project instructions a team
+    checks in.
 
-- {{ locus_glyph orchestrator }} **[Subagents](subagents.md)**
-
-    ---
-    The built-in helper types, and how to define one with its own tools,
-    model and instructions.
-
-- {{ locus_glyph pipelines }} **[Hooks](hooks.md)**
+- {{ locus_glyph oci-genai }} **[Runs on your models](models.md)**
 
     ---
-    Programs of yours that run at fixed points of a session, and can refuse
-    a call or send the agent back.
+    OCI Generative AI, a hosted provider or an endpoint of your own; pick
+    the model per session and see what it costs.
 
-- {{ locus_glyph server }} **[MCP servers](mcp.md)**
-
-    ---
-    A tracker, a database or another system connected as tools, over
-    standard input or HTTP.
-
-</div>
-
-## Stay in control
-
-Nothing changes without an answer, and every decision is on record.
-
-<div class="grid cards locus-feature-cards" markdown>
-
-- {{ locus_glyph guardrails }} **[Permissions](permissions.md)**
-
-    ---
-    Reading never asks; a file change shows its diff and a command shows
-    its line. Modes from plan-only to automatic, rules, a sandbox, an
-    administrator's settings, a hash-chained audit log.
-
-- {{ locus_glyph control }} **[Project files and settings](configuration.md)**
-
-    ---
-    `AGENTS.md` and the settings a team checks in, where Locus Code keeps
-    its own files, the environment variables it reads.
-
-</div>
-
-## Automate
-
-The same engine without the interface, and behind an editor.
-
-<div class="grid cards locus-feature-cards" markdown>
-
-- {{ locus_glyph cost }} **[Scripts, scoring and editors](automation.md)**
+- {{ locus_glyph cost }} **[Runs without you, too](automation.md)**
 
     ---
     One prompt in a script or a pipeline, the answer as JSON in a shape you
-    name, a score on a set of tasks that fails a build when it drops.
-
-- {{ locus_glyph a2a }} **[The protocol](protocol.md)**
-
-    ---
-    The client and the engine talk over the Agent Client Protocol, so an
-    editor or another client can drive the same engine.
+    name, a score that fails a build when it drops.
 
 </div>
 
-## Reference
+## Built on the Locus SDK
 
-- **[CLI reference](cli.md)**: every command and option of `locus`.
-- **[Commands](commands.md)**: every `/` command, by task, and how to add your own.
-- **[Settings](settings.md)**: every key of `settings.json`, and every environment variable.
-- **[Tools reference](tools-reference.md)**: every tool the agent has, and what the permission gate counts it as.
-- **[Troubleshooting](troubleshooting.md)**: what to check when it does not start, does not sign in, refuses a call or runs slowly.
+Locus Code is not a separate engine. Each thing it does in a session is a part of the SDK, the same part an agent of yours uses.
 
-## How it is built
+| In Locus Code | The SDK part behind it |
+| --- | --- |
+| The agent that plans, calls tools and answers | [`Agent` and its loop](../concepts/agent-loop.md) |
+| Reading, editing, searching, the shell | [The coding harness](../harness.md) |
+| Asking before a change, rules, the audit log | [The control layer](../concepts/control-layer.md) |
+| Subagents | [`Subagent` and the multi-agent shapes](../concepts/multi-agent.md) |
+| Hooks | [Hooks](../concepts/hooks.md) |
+| Skills | [Skills](../concepts/skills.md) |
+| MCP servers | [The MCP client](../concepts/mcp.md) |
+| Saved sessions | [Checkpointers](../concepts/checkpointers.md) |
+| The check of an answer | [GSAR, typed grounding](../concepts/gsar.md) |
+| Any model behind one string | [Model providers](../concepts/models.md) |
 
-Locus Code is two programs that ship as one. The engine is Python: it runs
-the Locus SDK's agent loop, the tools, the permission gate and the saved
-sessions. The client is TypeScript: the interface in the terminal.
+So what you learn here carries over: a hook, a skill or a permission rule works the same way in an agent you ship.
 
-{{ locus_diagram locus-code }}
+[The Locus SDK →](../index.md) ·
+[How Locus Code is built →](overview.md#two-programs-one-product)
+{ .locus-links }
 
-- **Tools run in the engine.** The client draws what the engine reports and
-  returns the person's decisions.
-- **One protocol.** The two talk over the
-  [Agent Client Protocol](https://agentclientprotocol.com), so an editor that
-  speaks it can drive the same engine.
-- **The released SDK underneath.** The engine uses `locus-sdk` as published:
-  its agent loop, coding harness, permission rules, admission gate, hooks,
-  skills and MCP client.
+## Documentation
+
+<div class="grid cards locus-feature-cards" markdown>
+
+- **[Get started](quickstart.md)**
+
+    ---
+    Install, connect a model, ask a first question, make a first change,
+    build a first agent.
+
+- **[Guides](working.md)**
+
+    ---
+    Work with it, extend it, stay in control, automate it.
+
+- **[Reference](cli.md)**
+
+    ---
+    Every command, every `/` command, every setting, every tool.
+
+</div>

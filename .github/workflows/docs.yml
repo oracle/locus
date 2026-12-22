@@ -1,7 +1,9 @@
 name: docs
 
-# Builds the documentation site (mkdocs + Material + mkdocstrings) from this
-# repository and publishes it to GitHub Pages at https://locusagents.ai/.
+# Builds the two sites (mkdocs + Material + mkdocstrings) from this repository
+# and publishes them to GitHub Pages: the SDK's at https://locusagents.ai/
+# (mkdocs.yml, docs/), and the Locus Code site in its code/ folder
+# (mkdocs.code.yml, docs/code/).
 # The API reference imports the installed SDK, so the build installs this
 # checkout (core + docs toolchain) first; the build hooks in
 # hooks/ read the SDK version and provider registry from that install.
@@ -14,6 +16,7 @@ on:
       - "overrides/**"
       - "hooks/**"
       - "mkdocs.yml"
+      - "mkdocs.code.yml"
       - "CHANGELOG.md"
       - "src/locus/**/*.py"
       - ".github/workflows/docs.yml"
@@ -23,6 +26,7 @@ on:
       - "overrides/**"
       - "hooks/**"
       - "mkdocs.yml"
+      - "mkdocs.code.yml"
       - "CHANGELOG.md"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
@@ -58,8 +62,12 @@ jobs:
           pip install -U pip
           pip install -e ".[docs,oci,oracledb,openai]"
 
-      - name: Build mkdocs site (strict)
+      - name: Build the SDK's site (strict)
         run: mkdocs build --strict
+
+      # After the SDK's site: that build empties site/ first.
+      - name: Build the Locus Code site into its folder (strict)
+        run: mkdocs build --strict -f mkdocs.code.yml -d site/code
 
       # actions/upload-pages-artifact@v3
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa

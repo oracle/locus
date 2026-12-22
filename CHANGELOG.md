@@ -16,13 +16,45 @@ policy.
   subcommands (`locus run`, `locus serve`, `locus eval`, ...) is the SDK's, as
   before. Every other line (no argument, an option, a prompt) starts Locus
   Code. Without Locus Code installed, nothing changes.
-- **Locus Code has pages of its own on the documentation site.** Under
-  `code/`: a step-by-step quickstart, installing it, building agents on the
-  SDK, and the guides that were in `locus-code/docs/` (models, working with
-  the agent, tools, the interface, permissions, settings, automation, the
-  protocol). The pages are reached by their address and from the README
-  files, which carry the install lines; their tab is kept off the tab row
-  (`extra.hidden_tabs` in `mkdocs.yml`), so the site opens as it did.
+- **Locus Code has a site of its own.** Its pages (`docs/code/`) are built
+  apart from the SDK's (`mkdocs.code.yml`) and published in the `code/`
+  folder of the SDK's site, with the same addresses as before. The site has
+  a landing page, a menu of its own (Get started, Guides, Reference), its
+  own search, and a tab that leads back to the SDK. An overview page lists
+  every page, group by group.
+- **The SDK's site leads to Locus Code.** The menu ends with a Locus Code
+  tab, a line over the home page's headline announces it, and a "Two ways to
+  build" block puts the SDK and Locus Code side by side: write the agents,
+  or describe the workflow. The full product name over the headline shows
+  where the header does not carry it.
+- **Links between the two sites are written as paths.** A page of one site
+  links a page of the other by the path of its file; the build turns it into
+  the page's address and stops on a path that names no page
+  (`hooks/sister_site.py`). `LOCUS_SDK_SITE` and `LOCUS_CODE_SITE` move the
+  two addresses for a preview.
+- **The Locus Code pages cover what the program does.** New on the pages:
+  the commands that never run, the grammar of permission rules, the fields
+  of the audit log, where the file tools reach, the OCI sign-in step by
+  step, every provider `locus login` takes by name, every key, prompt
+  history, your own `!` commands, long conversations, the result object and
+  the events of `locus -p`, what an editor is told to start, what a turn
+  that stopped by itself means, what a Linux machine needs besides, every
+  file Locus Code keeps, and what leaves the machine. Tests hold the
+  provider names, the keys, the result object, the events and the stop
+  notices to the source.
+- **Locus Code looks its own pages up.** `locus_docs` reads the index of the
+  Locus Code site next to the SDK's, so a question about a setting or a
+  command of Locus Code is answered from its documentation. A mirror that
+  carries the SDK's site alone works as before.
+- **Locus Code builds agents that call a real model.** Asked for an agent,
+  a team or a workflow, it uses the model the project is set up for or the
+  one you name. The SDK's scripted test models stay in tests: they are not
+  put in the program you asked for, and an answer the agent is meant to reach
+  is not written into the code. Where no model can be reached, it says so.
+- **The Locus Code landing page shows a session that builds a team.** One
+  request, the file Locus Code wrote on the SDK and its run, as a picture
+  that moves by itself; where the system asks for reduced motion it is a
+  still. "Building agents on the SDK" carries the request and the file.
 - **Locus Code installs through npm and pipx by one line each.** Next to the
   one-command installer, the pages give an `npm install -g` and a
   `pipx install` line that name the release's files by their address.
@@ -78,7 +110,7 @@ policy.
   servers, instructions and memory, common tasks, the `locus` command line,
   every `/` command, every key of `settings.json` with every environment
   variable, every tool with what the permission gate counts it as, and
-  troubleshooting. The sidebar groups them as Get started, Work with it,
+  troubleshooting. The sidebars group them as Get started, Work with it,
   Extend it, Stay in control, Automate and Reference.
 - **Tests that keep Locus Code's commands tested and documented.** One test
   fails when a `/` command, a command of `locus` or one of its options has

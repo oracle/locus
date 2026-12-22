@@ -39,6 +39,18 @@ INDEX = {
 }
 
 
+#: The index of Locus Code's own pages, which are a site in the folder ``code/``.
+CODE_INDEX = {
+    "docs": [
+        {
+            "location": "permissions/#commands-that-never-run",
+            "title": "Commands that never run",
+            "text": "<p>A short list of commands is refused in every mode, bypass included.</p>",
+        }
+    ]
+}
+
+
 def call(tool: str, **args: Any) -> list[dict[str, Any]]:
     return say("json " + json.dumps({"tool": tool, "args": args}))
 
@@ -99,6 +111,29 @@ async def test_the_site_is_searched_from_its_index_kept_on_disk(tmp_path: Path) 
         "a guide comes before a release note that only repeats the word"
     )
     assert "Wrap a tool so every call passes the admission gate" in found
+
+
+async def test_the_pages_of_locus_code_are_searched_with_the_site(tmp_path: Path) -> None:
+    """Locus Code's pages are a site of their own in ``code/``, with an index of their own."""
+    docs = seeded(tmp_path, online=False)
+    docs._kept("search_index-code.json").write_text(json.dumps(CODE_INDEX))
+
+    found = await docs.search("which commands never run in bypass mode")
+    section = await docs.page("code/permissions/#commands-that-never-run")
+
+    assert "Commands that never run — code/permissions/#commands-that-never-run" in found, found
+    assert "https://locusagents.ai/code/permissions/#commands-that-never-run" in section
+    assert "refused in every mode" in section
+
+
+async def test_a_site_without_the_pages_of_locus_code_still_answers(tmp_path: Path) -> None:
+    """A mirror may carry the main site alone: the rest of the documentation is as it was."""
+    docs = seeded(tmp_path, online=False)
+
+    found = await docs.search("how does gate_tool work")
+
+    assert "concepts/control/#gate_tool" in found
+    assert "code/" not in found
 
 
 async def test_a_section_is_read_with_its_code_kept_as_code(tmp_path: Path) -> None:

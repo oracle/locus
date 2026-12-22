@@ -68,6 +68,8 @@ sources, all read-only.
 - A project's or a person's own skill named `locus` replaces the built-in one.
 - The documentation index is downloaded once a day and searched on the
   machine: a query is not sent anywhere.
+- The pages you are reading are in it too, so the agent answers a question
+  about Locus Code itself from them: ask it how a setting or a command works.
 - Without a network, or with `LOCUS_CODE_OFFLINE=1`, `locus_docs` answers
   from the guide.
 
@@ -180,6 +182,14 @@ to a provider you are signed in to and save the result in the project, under
 - Each call is asked for in the `default` and `accept-edits` modes, refused
   in plan mode, and runs in `auto`.
 - What was made is listed by `/artifacts`.
+
+Say what you want in plain words, and the agent passes it on:
+
+| Kind | What you can ask for |
+|---|---|
+| A picture | a size (`1024x1024`), a shape (`16:9`, square, landscape, portrait), and up to four pictures of the project to edit or to draw on |
+| Speech | a voice of the provider, and the format, by the ending of the file's name |
+| A video | its length in seconds, and its size |
 
 | Setting | Effect |
 |---|---|

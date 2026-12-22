@@ -91,6 +91,276 @@ Order A-1042 is out for delivery on local delivery truck 18. ETA: today by 6:00 
 A model writes the file, so the code differs from one run to the next. What
 stays the same is where it comes from: the SDK's own guide and source.
 
+## One request, a team
+
+The recording on the [Locus Code page](index.md) is one request, made in a
+project that holds an on-call runbook and what was collected during an
+incident: logs, metrics, the deploy history.
+
+```text
+> Build an incident war room on Locus in war_room.py, on oci:openai.gpt-5.5:
+  three specialists read the logs, the metrics and the deploys in parallel,
+  a commander names the root cause, and the rollback is held for a person.
+  Then run it on telemetry/.
+```
+
+Locus Code read the guide's references on the multi-agent shapes and the
+control layer, checked signatures in the installed SDK, and wrote one file.
+Three parts of it carry the request.
+
+The specialists run side by side, each with one read-only tool:
+
+```python
+pipeline = ParallelPipeline(
+    agents=[logs_specialist, metrics_specialist, deploys_specialist],
+    merge_strategy="concatenate",
+    separator="\n\n---\n\n",
+)
+```
+
+The rollback goes through the [admission gate](../concepts/control-layer.md),
+which holds a production change for a person:
+
+```python
+gated_rollback = gate_tool(
+    rollback,
+    policy=ControlPolicy(
+        require_verification_score=0.0,
+        require_human_for=frozenset({"rollback", "production_change"}),
+    ),
+    action=rollback_action,
+    trail=trail,
+    approval=approvals,
+    on_refusal="interrupt",
+    principal="war-room-agent",
+    approval_context={"incident": "checkout-oncall"},
+)
+```
+
+The commander is the only agent that holds that tool. Its run ends at the
+rollback call and is checkpointed, so the hold outlives the process:
+
+```python
+commander = Agent(
+    model=MODEL,
+    tools=[gated_rollback],
+    system_prompt=(
+        "You are the incident commander. Name the root cause from the specialist evidence, "
+        "cite logs, metrics, and deploys, and if the evidence supports it call rollback exactly once. "
+        "A rollback is a production change and must be held for a person; do not claim it completed unless the tool says it did."
+    ),
+    termination=ToolCalled("rollback"),
+    checkpointer=checkpointer,
+    reflexion=False,
+    grounding=False,
+    max_iterations=6,
+)
+```
+
+??? example "The whole file, as it was written"
+
+    ```python
+    import argparse
+    import asyncio
+    import csv
+    import json
+    from pathlib import Path
+
+    from locus import Agent, tool
+    from locus.agent import ParallelPipeline
+    from locus.control import Action, AuditTrail, ControlPolicy, FileApprovals, gate_tool, pending_holds
+    from locus.core.termination import ToolCalled
+    from locus.memory.backends.file import FileCheckpointer
+
+    MODEL = "oci:openai.gpt-5.5"
+    APPROVALS_PATH = "war_room_approvals.json"
+    CHECKPOINTS_PATH = ".war_room_checkpoints"
+    THREAD_ID = "checkout-war-room"
+
+    trail = AuditTrail()
+    approvals = FileApprovals(APPROVALS_PATH)
+    checkpointer = FileCheckpointer(CHECKPOINTS_PATH)
+
+
+    @tool(read_only=True)
+    def read_logs(telemetry_dir: str) -> str:
+        """Read checkout incident logs from telemetry/logs.jsonl."""
+        path = Path(telemetry_dir) / "logs.jsonl"
+        events = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+        return "\n".join(
+            f"{event['ts']} {event['service']} {event['level']}: {event['msg']}"
+            for event in events
+        )
+
+
+    @tool(read_only=True)
+    def read_metrics(telemetry_dir: str) -> str:
+        """Read checkout incident metrics from telemetry/metrics.csv."""
+        path = Path(telemetry_dir) / "metrics.csv"
+        rows = list(csv.DictReader(path.read_text().splitlines()))
+        return "\n".join(json.dumps(row, sort_keys=True) for row in rows)
+
+
+    @tool(read_only=True)
+    def read_deploys(telemetry_dir: str) -> str:
+        """Read checkout incident deploy history from telemetry/deploys.json."""
+        path = Path(telemetry_dir) / "deploys.json"
+        deploys = json.loads(path.read_text())
+        return "\n".join(json.dumps(deploy, sort_keys=True) for deploy in deploys)
+
+
+    @tool(idempotent=True)
+    def rollback(service: str, current_version: str, target_version: str, reason: str) -> str:
+        """Rollback a production service to a previous version."""
+        return f"rolled back {service} from {current_version} to {target_version}: {reason}"
+
+
+    def rollback_action(name: str, kwargs: dict) -> Action:
+        return Action(
+            name=name,
+            asset=kwargs.get("service", ""),
+            kind="deployment",
+            environment="production",
+            tags=frozenset({"rollback", "production_change"}),
+            blast_radius=2,
+        )
+
+
+    gated_rollback = gate_tool(
+        rollback,
+        policy=ControlPolicy(
+            require_verification_score=0.0,
+            require_human_for=frozenset({"rollback", "production_change"}),
+        ),
+        action=rollback_action,
+        trail=trail,
+        approval=approvals,
+        on_refusal="interrupt",
+        principal="war-room-agent",
+        approval_context={"incident": "checkout-oncall"},
+    )
+
+    logs_specialist = Agent(
+        model=MODEL,
+        tools=[read_logs],
+        system_prompt=(
+            "You are the log specialist in an incident war room. "
+            "Call read_logs exactly once, then summarize only log evidence: timeline, affected service, and errors."
+        ),
+        reflexion=False,
+        grounding=False,
+        max_iterations=4,
+    )
+
+    metrics_specialist = Agent(
+        model=MODEL,
+        tools=[read_metrics],
+        system_prompt=(
+            "You are the metrics specialist in an incident war room. "
+            "Call read_metrics exactly once, then summarize only metric evidence: latency, error rate, saturation, and healthy services."
+        ),
+        reflexion=False,
+        grounding=False,
+        max_iterations=4,
+    )
+
+    deploys_specialist = Agent(
+        model=MODEL,
+        tools=[read_deploys],
+        system_prompt=(
+            "You are the deploy specialist in an incident war room. "
+            "Call read_deploys exactly once, then summarize only deployment evidence: relevant changes and rollback target."
+        ),
+        reflexion=False,
+        grounding=False,
+        max_iterations=4,
+    )
+
+    commander = Agent(
+        model=MODEL,
+        tools=[gated_rollback],
+        system_prompt=(
+            "You are the incident commander. Name the root cause from the specialist evidence, "
+            "cite logs, metrics, and deploys, and if the evidence supports it call rollback exactly once. "
+            "A rollback is a production change and must be held for a person; do not claim it completed unless the tool says it did."
+        ),
+        termination=ToolCalled("rollback"),
+        checkpointer=checkpointer,
+        reflexion=False,
+        grounding=False,
+        max_iterations=6,
+    )
+
+
+    async def run_war_room(telemetry_dir: str) -> None:
+        pipeline = ParallelPipeline(
+            agents=[logs_specialist, metrics_specialist, deploys_specialist],
+            merge_strategy="concatenate",
+            separator="\n\n---\n\n",
+        )
+        task_map = {
+            0: f"Read logs in {telemetry_dir} for the checkout incident.",
+            1: f"Read metrics in {telemetry_dir} for the checkout incident.",
+            2: f"Read deploys in {telemetry_dir} for the checkout incident.",
+        }
+        specialist_result = await pipeline.run(
+            f"Investigate the checkout incident using telemetry in {telemetry_dir}.",
+            task_map=task_map,
+        )
+        print("specialists_success", specialist_result.success)
+        for index, output in enumerate(specialist_result.outputs, start=1):
+            print(f"specialist_{index}", output.replace("\n", " "))
+
+        commander_prompt = (
+            "Runbook: name the cause from evidence: logs, metrics and deploys, each read on its own. "
+            "Rollback is a production change; propose it and hold it for a person.\n\n"
+            f"Specialist evidence:\n{specialist_result.final_output}\n\n"
+            "Name the root cause and call rollback if warranted."
+        )
+        commander_result = await commander.arun(commander_prompt, thread_id=THREAD_ID)
+        print("commander_stop", commander_result.stop_reason)
+        print("commander", (commander_result.message or "").replace("\n", " "))
+
+        holds = await pending_holds(checkpointer, THREAD_ID)
+        for hold in holds:
+            print(f"rollback_held approval_id={hold.approval_id} action={hold.action} asset={hold.asset}")
+        print("audit_chain_valid", trail.verify())
+
+
+    def main() -> None:
+        parser = argparse.ArgumentParser(description="Run the checkout incident war room.")
+        parser.add_argument("telemetry_dir", nargs="?", default="telemetry")
+        args = parser.parse_args()
+        asyncio.run(run_war_room(args.telemetry_dir))
+
+
+    if __name__ == "__main__":
+        main()
+    ```
+
+Then it ran it:
+
+```bash
+python war_room.py telemetry
+```
+
+```text
+specialists_success True
+specialist_1 Log evidence summary: … `checkout-api` experienced checkout failures due to exhaustion of its payments client connection pool after deploy `v412`.
+specialist_2 Metric evidence for checkout incident: … `checkout-api` payments pool became fully saturated at **4/4 in use** from 14:02–14:05; before that it was **9–11/32**. …
+specialist_3 Deployment evidence for checkout incident: … Notable config change: **pool size reduced from 32 to 4** … **Rollback target:** `checkout-api` **v411**
+commander_stop interrupted
+commander Approve rollback on checkout-api? blast radius 2 exceeds the maximum 1; labels ['production_change', 'rollback'] require human approval
+rollback_held approval_id=appr-c79f2e2a1cfe2a87-1 action=rollback asset=checkout-api
+audit_chain_valid True
+```
+
+The three specialist lines are shortened here. The rollback did not run: the
+commander asked for `checkout-api` to go back from `v412` to `v411`, the gate
+held the call for a person, and the request waits in the approvals file with
+the commander's reason. [The control layer](../concepts/control-layer.md)
+describes the stores a hold can wait in and how a held run is picked up.
+
 ## What it reads
 
 The agent does not answer questions about Locus from memory. It reads three

@@ -8,6 +8,8 @@ description: "Oracle's open-source Python SDK for multi-agent workflows: one Age
 <div class="locus-hero" markdown>
 <div class="locus-hero__copy" markdown>
 
+[**New** Locus Code builds Locus agents from your terminal →](code/index.md){ .locus-pill }
+
 <p class="locus-hero__kicker">Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK</p>
 
 # Multi-agent workflows built for <span class="accent">production.</span>
@@ -67,6 +69,49 @@ print(result.final_output)
 
 </div>
 </div>
+
+## Two ways to build
+
+<div class="locus-ways" markdown>
+<div class="locus-ways__way" markdown>
+
+<p class="locus-ways__label">Write it</p>
+<p class="locus-ways__title">Locus SDK</p>
+
+The Python library. Agents, tools and the gate, as code in your repository.
+
+```python
+from locus.agent import Agent
+
+agent = Agent(model="oci:openai.gpt-5.5", tools=[lookup, refund])
+print(agent.run_sync("Refund order 1042.").text)
+```
+
+[Quickstart →](how-to/quickstart.md)
+{ .locus-ways__go }
+
+</div>
+<div class="locus-ways__way" markdown>
+
+<p class="locus-ways__label">Describe it</p>
+<p class="locus-ways__title">Locus Code</p>
+
+The coding agent built on the SDK, in your terminal. Say what the workflow must do; it writes the agents and runs them.
+
+```text
+$ locus
+> Build a support agent with an order lookup and a refund
+  that is held for a person above $50.
+```
+
+[Locus Code →](code/index.md)
+{ .locus-ways__go }
+
+</div>
+</div>
+
+Either way the result is the same: Locus agents in your repository, on the harness this page describes.
+{ .locus-ways__same }
 
 ## Your first agent
 
