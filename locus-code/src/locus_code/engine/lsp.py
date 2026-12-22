@@ -34,9 +34,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import unquote, urlparse
 
 from locus.tools import tool
+
+from locus_code.engine.winpaths import uri_path
 
 if TYPE_CHECKING:
     from locus.tools.decorator import Tool
@@ -141,7 +142,7 @@ def language_of(path: str) -> str | None:
 
 
 def _path_of(uri: str) -> str:
-    return unquote(urlparse(uri).path) if uri.startswith("file:") else uri
+    return uri_path(uri) if uri.startswith("file:") else uri
 
 
 # ------------------------------------------------------------------- client --

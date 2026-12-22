@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from locus_code.engine.instructions import Instruction
+from locus_code.engine.winpaths import bash_path, on_windows
 
 CORE = """\
 You are Locus Code, a coding agent that works in the user's terminal, inside their project. \
@@ -450,6 +451,24 @@ def interrupted_note(written: str) -> str:
     return note
 
 
+def windows_notes(cwd: Path) -> list[str]:
+    """What a model has to know on Windows before it writes a command or a path.
+
+    Commands run in Git Bash there, and it writes a path another way than the
+    file tools and the rest of the system do. A model told neither writes
+    ``dir`` and ``C:\\x`` into a shell that reads a backslash as an escape.
+    """
+    return [
+        "- Shell: the bash tool runs commands in Git Bash, a POSIX shell. Write commands as "
+        "for Linux (`ls`, `rm`, `grep`, `&&`, `/dev/null`), not in cmd or PowerShell syntax, "
+        "and do not start cmd.exe or PowerShell for what bash can do.",
+        f"- Paths: the file tools take Windows paths, like the working directory above. In a "
+        f"bash command the same folder is `{bash_path(str(cwd))}`: forward slashes, with the "
+        "drive as the first folder. A backslash is an escape character in bash, so never "
+        "paste a Windows path into a command as it is. Quote a path that has a space in it.",
+    ]
+
+
 def environment_block(
     *, cwd: Path, model: str, branch: str | None, is_git: bool, workspace_label: str
 ) -> str:
@@ -463,6 +482,8 @@ def environment_block(
         f"- Model: {model}",
         f"- Commands run in: {workspace_label}",
     ]
+    if on_windows():
+        lines += windows_notes(cwd)
     return "\n".join(lines)
 
 

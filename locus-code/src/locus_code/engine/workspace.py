@@ -20,7 +20,7 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,9 +28,12 @@ from typing import Any
 
 from locus.harness import SKIP_DIRS, JobError, JobStatus, LocalBackend
 from locus.harness.backend import ExecResult, ExecUnsupportedError
+from locus.harness.local import Shell
 
+from locus_code.engine import winproc
 from locus_code.engine.instructions import GIT
 from locus_code.engine.sandbox import Sandbox, SandboxError, Wrapped
+from locus_code.engine.winpaths import on_windows
 
 #: The credentials the engine itself reads from the environment to reach a
 #: model. A command the agent runs does not get them: its output is read by
@@ -67,12 +70,34 @@ STOP_GRACE_SECONDS = 2.0
 
 def _group_alive(group: int) -> bool:
     """Whether a process of this group can still be signalled."""
+    killpg = getattr(os, "killpg", None)
+    if killpg is None:
+        # Windows has no process groups: a command is held by a job there.
+        return False
     try:
-        os.killpg(group, 0)
+        killpg(group, 0)
     except OSError:
         # No such group, or (macOS) a group of finished processes only.
         return False
     return True
+
+
+@dataclass
+class _JobShell(Shell):
+    """A command on Windows: what it started is found through its job, not a process group."""
+
+    job: winproc.Job | None = None
+
+    def drain(self) -> None:
+        super().drain()
+        if self.job is not None:
+            winproc.ended(self.job)
+
+    def kill(self) -> None:
+        # The SDK ends the shell alone there. What it started would run on and
+        # hold the output open, and the command would never be seen to end.
+        winproc.kill_tree(self.proc.pid, self.job)
+        super().kill()
 
 
 class Workspace(LocalBackend):
@@ -115,6 +140,54 @@ class Workspace(LocalBackend):
     @property
     def root(self) -> Path:
         return self._root
+
+    def _spawn(
+        self,
+        command: str,
+        *,
+        cwd: str | None,
+        env: Mapping[str, str] | None,
+        stdin: bool,
+        foreground: bool,
+        on_output: Callable[[bytes], None] | None = None,
+    ) -> Shell:
+        """Start ``command``. On Windows that is this module's work, not the SDK's.
+
+        The SDK hands the line to ``cmd.exe`` there, which reads it by other
+        rules than the safety check did, and keeps the command on the client's
+        console. :mod:`~locus_code.engine.winproc` starts it in Git Bash.
+        """
+        if not on_windows():
+            return super()._spawn(
+                command, cwd=cwd, env=env, stdin=stdin, foreground=foreground, on_output=on_output
+            )
+        base = os.environ if self._base_env is None else self._base_env
+        proc, job = winproc.start(
+            command,
+            cwd=self._path(cwd) if cwd else self._root,
+            env={**base, **self._env, **(env or {})},
+            stdin=stdin,
+        )
+        shell = _JobShell(
+            id=f"sh{next(self._ids)}",
+            command=command,
+            proc=proc,
+            foreground=foreground,
+            on_output=on_output,
+            job=job,
+        )
+        shell._reader = threading.Thread(
+            target=shell.drain, name=f"locus-harness-{shell.id}", daemon=True
+        )
+        return shell
+
+    def _stop(self) -> None:
+        if on_windows():
+            # The SDK ends each shell alone there; the job ends what it started.
+            for shell in list(getattr(self, "_shells", {}).values()):
+                if shell.running:
+                    winproc.kill_tree(shell.proc.pid, getattr(shell, "job", None))
+        super()._stop()
 
     def start_background(
         self,
@@ -252,6 +325,11 @@ class Workspace(LocalBackend):
         proc = getattr(shell, "proc", None)
         if proc is None or proc.poll() is not None:
             return False
+        if on_windows():
+            # No signal to send and no group to send it to: the job ends the
+            # shell and all it started in one step, so no next step is begun.
+            winproc.kill_tree(proc.pid, getattr(shell, "job", None))
+            return True
         group = proc.pid
         with contextlib.suppress(OSError):
             os.kill(group, signal.SIGKILL)

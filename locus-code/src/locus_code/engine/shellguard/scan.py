@@ -21,6 +21,7 @@ from locus_code.engine.shellguard.reading import (
     _SIMPLE_PARAMETER,
     _SPECIAL,
     _SPECIAL_IN_DOUBLE,
+    FOREIGN_SHELLS,
     KEYWORDS,
     MAX_COMMANDS,
     MAX_DEPTH,
@@ -29,10 +30,12 @@ from locus_code.engine.shellguard.reading import (
     PREFIXES,
     REDEFINING,
     SHELLS,
+    UNREAD_LANGUAGE,
     WRAPPERS,
     Line,
 )
 from locus_code.engine.shellguard.words import _assigns, _closing_brace, _closing_paren, _Word
+from locus_code.engine.winpaths import names_folder, on_windows, program_name
 
 
 def inspect(source: str) -> Line:
@@ -95,6 +98,10 @@ class _Scan:
             return
         sub = _Scan(inner, depth=self.depth + 1).run()
         self.candidates.extend(sub.candidates)
+        # What a nested line hands to cmd or PowerShell is as unread as on this one.
+        for why in sub.opaque:
+            if why.endswith(UNREAD_LANGUAGE):
+                self._opaque(why)
 
     # ------------------------------------------------------------- run --
 
@@ -508,6 +515,8 @@ class _Scan:
         if "/" in name or name.startswith("~"):
             self._bar("it names a program by its path")
         base = name.rsplit("/", 1)[-1]
+        if on_windows():
+            base = self._on_windows(name, base)
         if base in REDEFINING:
             self._opaque(f"{base}, which evaluates text or redefines commands")
         arguments = tuple(w.text for w in rest[1:])
@@ -519,6 +528,33 @@ class _Scan:
     def _candidate(self, words: Sequence[str]) -> None:
         self.candidates.append(shlex.join(words).replace(_PLACEHOLDER, "x"))
 
+    def _on_windows(self, name: str, base: str) -> str:
+        r"""The program ``name`` starts on Windows, where one program goes by several names.
+
+        ``GIT.EXE`` and ``C:\Git\cmd\git`` both start ``git``, and the rules
+        are tested against that. A line that spells a program any other way
+        than by its bare name is not approved by itself.
+        """
+        found = program_name(name)
+        if names_folder(name):
+            self._bar("it names a program by its path")
+        elif found != base:
+            self._bar("it names a program by its Windows file name")
+        self._foreign(found)
+        return found
+
+    def _foreign(self, base: str) -> None:
+        if base in FOREIGN_SHELLS:
+            self._opaque(f"{base}, {UNREAD_LANGUAGE}")
+
+    def _bare(self, word: str) -> str:
+        """The program a word handed to a wrapper would start, without its folder."""
+        if not on_windows():
+            return word.rsplit("/", 1)[-1] or word
+        found = program_name(word) or word
+        self._foreign(found)
+        return found
+
     def _wrapped(self, base: str, arguments: Sequence[str]) -> None:
         """The commands a wrapper, a shell or ``find -exec`` is handed."""
         if base in WRAPPERS:
@@ -526,7 +562,7 @@ class _Scan:
             for at, argument in enumerate(arguments):
                 if argument.startswith("-") or _ASSIGNMENT.match(argument):
                     continue
-                self._candidate([argument.rsplit("/", 1)[-1] or argument, *arguments[at + 1 :]])
+                self._candidate([self._bare(argument), *arguments[at + 1 :]])
                 tried += 1
                 if tried >= MAX_SUFFIXES:
                     break
@@ -545,4 +581,4 @@ class _Scan:
                         if stop in run:
                             run = run[: run.index(stop)]
                     if run:
-                        self._candidate([run[0].rsplit("/", 1)[-1] or run[0], *run[1:]])
+                        self._candidate([self._bare(run[0]), *run[1:]])

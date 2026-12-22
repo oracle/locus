@@ -63,6 +63,16 @@ def _check_lines(reader: asyncio.StreamReader) -> asyncio.StreamReader:
     return reader
 
 
+def _ending_signals() -> list[int]:
+    """The signals that end the engine, as far as this system has them.
+
+    Windows has no ``SIGHUP``, and its event loop takes no signal handlers at
+    all: there the client ends the engine by closing its input.
+    """
+    names = ("SIGTERM", "SIGHUP", "SIGINT")
+    return [int(getattr(signal, name)) for name in names if hasattr(signal, name)]
+
+
 async def serve(
     *, model: str | None = None, mode: str | None = None, effort: str | None = None
 ) -> int:
@@ -89,7 +99,7 @@ async def serve(
         if serving is not None:
             serving.cancel()
 
-    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+    for signum in _ending_signals():
         with contextlib.suppress(NotImplementedError, ValueError, RuntimeError):
             loop.add_signal_handler(signum, on_signal, signum)
 

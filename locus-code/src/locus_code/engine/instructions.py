@@ -40,6 +40,10 @@ class Instruction:
 #: name a program for git to run (``core.fsmonitor`` is consulted whenever the
 #: index is refreshed), and the engine looks at folders before they are
 #: trusted: what it runs there must not run anything the folder chose.
+#:
+#: What git prints is read as UTF-8 wherever the engine runs it, not as
+#: ``text=True`` would: on Windows that is the code page of the system, and a
+#: byte that is no character there ends the call with an error nobody catches.
 GIT = ("git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
 
 
@@ -50,7 +54,8 @@ def git_root(cwd: Path) -> Path | None:
             [*GIT, "rev-parse", "--show-toplevel"],
             cwd=cwd,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
             check=False,
         )
@@ -67,7 +72,8 @@ def git_branch(cwd: Path) -> str | None:
             [*GIT, "rev-parse", "--abbrev-ref", "HEAD"],
             cwd=cwd,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
             check=False,
         )
@@ -83,7 +89,8 @@ def git_branch(cwd: Path) -> str | None:
             [*GIT, "rev-parse", "--short", "HEAD"],
             cwd=cwd,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
             check=False,
         ).stdout.strip()

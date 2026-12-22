@@ -104,7 +104,13 @@ class State:
 def _run(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
-            [*GIT, *args], cwd=cwd, capture_output=True, text=True, timeout=60, check=False
+            [*GIT, *args],
+            cwd=cwd,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+            check=False,
         )
     except FileNotFoundError as exc:
         raise WorktreeError("git was not found on PATH") from exc

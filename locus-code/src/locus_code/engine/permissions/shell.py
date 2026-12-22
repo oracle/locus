@@ -22,17 +22,18 @@ from locus.harness import labels as sdk_labels
 
 from locus_code.engine import sandbox, shellguard
 from locus_code.engine.permissions.base import (
-    _NO_PREFIX_PROGRAMS,
     _SUBCOMMAND_PROGRAMS,
     RUNS_OUTSIDE,
     Decision,
     Pending,
     _rule_text,
+    runs_anything,
 )
 from locus_code.engine.permissions.rulesets import _strictest, _Views
 from locus_code.engine.views import (
     BYPASS,
 )
+from locus_code.engine.winpaths import on_windows
 
 if TYPE_CHECKING:
     from locus_code.engine.permissions.core import PermissionGate
@@ -100,9 +101,11 @@ def _read_cached(command: str) -> _Reading:
     parsed = parse_command(command)
     vouched = line.plain and shellguard.agrees(line, parsed)
     never: list[str] = []
-    if not vouched:
+    if not vouched or on_windows():
         # The SDK judges the floor by the programs its parser found. Where the
-        # two readings differ, judge the commands this one found as well.
+        # two readings differ, judge the commands this one found as well. On
+        # Windows they always may: the SDK does not know ``RM.EXE`` for ``rm``,
+        # and the candidates carry the bare name.
         for candidate in line.candidates:
             judged = classify_command(candidate)
             if judged.never:
@@ -156,7 +159,7 @@ def always_rule_for_command(command: str) -> tuple[str, str] | None:
     if not argv or simple.redirects or simple.wrappers or list(simple.words) != argv:
         return exact
     program = argv[0]
-    if "/" in program or program in _NO_PREFIX_PROGRAMS or "=" in program or "*" in program:
+    if "/" in program or runs_anything(program) or "=" in program or "*" in program:
         return exact
     if program in _SUBCOMMAND_PROGRAMS:
         if len(argv) < 2 or argv[1].startswith("-"):

@@ -64,9 +64,13 @@ def oci_profiles() -> list[OciProfile]:
 
 async def _run(command: list[str], seconds: float) -> tuple[int, str]:
     """Run a program apart from this terminal. ``(exit code, last line it wrote)``."""
+    # Started by the path it was found at: Windows adds ``.exe`` to a bare name
+    # and nothing else, so an ``oci.cmd`` is found and still not started.
+    program = shutil.which(command[0]) or command[0]
     try:
         proc = await asyncio.create_subprocess_exec(
-            *command,
+            program,
+            *command[1:],
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,

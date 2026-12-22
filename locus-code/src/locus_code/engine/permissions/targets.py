@@ -24,7 +24,14 @@ from locus.control import (
 from locus_code.engine import connections, render
 from locus_code.engine import settings as settings_mod
 from locus_code.engine.permissions.base import FILE_TOOLS, READ_TOOLS, Decision, Pending
-from locus_code.engine.permissions.rulesets import _fold, _ignores_case, _Paths, _strictest, _Views
+from locus_code.engine.permissions.rulesets import (
+    _decides,
+    _fold,
+    _ignores_case,
+    _Paths,
+    _strictest,
+    _Views,
+)
 
 if TYPE_CHECKING:
     from locus_code.engine.permissions.core import PermissionGate
@@ -143,8 +150,8 @@ def _path_match(self: PermissionGate, paths: _Paths, tool: str, path: str) -> An
     if not len(paths.spelled[0]):
         return None
     names, folded_names = self._names(path)
-    answers = [[rules.match(tool, path=name) for rules in paths.spelled] for name in names]
-    answers += [[rules.match(tool, path=name) for rules in paths.folded] for name in folded_names]
+    answers = [[_decides(rules, tool, name) for rules in paths.spelled] for name in names]
+    answers += [[_decides(rules, tool, name) for rules in paths.folded] for name in folded_names]
     found = _strictest(match for answer in answers for match in answer)
     if found is None:
         allowed = [next((m for m in answer if m is not None), None) for answer in answers]

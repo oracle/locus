@@ -13,7 +13,8 @@ import { dirname, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 
 export const STDERR_TAIL_LINES = 200;
-const KILL_GRACE_MS = 2000;
+/** How long the engine gets to leave by itself before it is killed. */
+export const KILL_GRACE_MS = 2000;
 
 export interface EngineExit {
   code: number | null;
@@ -31,7 +32,11 @@ export interface EngineProcess {
   /** The last lines the engine wrote to standard error. */
   stderrTail(): string;
   hasExited(): boolean;
-  /** SIGTERM, then SIGKILL after two seconds. Resolves when the process is gone. */
+  /**
+   * Closes the engine's input and asks it to stop, then kills it after two
+   * seconds. Resolves when the process is gone. The request is SIGTERM; on
+   * Windows, which has none, the closed input is the request.
+   */
   stop(): Promise<void>;
   /** SIGKILL right now, synchronously: the last resort when the client exits. */
   killNow(): void;
@@ -41,6 +46,7 @@ export function spawnEngine(
   argv: readonly string[],
   cwd: string,
   onStderrLine?: (line: string) => void,
+  platform: NodeJS.Platform = process.platform,
 ): EngineProcess {
   const [command, ...args] = argv;
   if (!command) throw new Error("the engine command is empty");
@@ -98,7 +104,10 @@ export function spawnEngine(
       } catch {
         // Already closed.
       }
-      child.kill("SIGTERM");
+      // On Windows `kill` ends the process at once, whatever the signal: the
+      // engine would not close its sessions or stop the commands they run. It
+      // leaves by itself when its input ends, so there it is given the time.
+      if (platform !== "win32") child.kill("SIGTERM");
       const timer = setTimeout(() => {
         if (!exit) child.kill("SIGKILL");
       }, KILL_GRACE_MS);

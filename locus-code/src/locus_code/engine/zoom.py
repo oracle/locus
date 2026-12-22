@@ -79,7 +79,9 @@ def _run(command: list[str]) -> str:
         done = subprocess.run(
             command,
             capture_output=True,
-            text=True,
+            # Not the code page of the system, which is what Windows would read it in.
+            encoding="utf-8",
+            errors="replace",
             timeout=CUT_SECONDS,
             check=False,
             stdin=subprocess.DEVNULL,

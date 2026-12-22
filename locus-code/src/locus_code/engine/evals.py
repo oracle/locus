@@ -69,9 +69,10 @@ from locus.evaluation import (
     load_cases,
 )
 
-from locus_code.engine import models
+from locus_code.engine import models, winproc
 from locus_code.engine.session import Session
 from locus_code.engine.views import NullHost, ToolView, UsageView
+from locus_code.engine.winpaths import on_windows
 
 log = logging.getLogger(__name__)
 
@@ -371,6 +372,17 @@ def _python_for(folder: Path) -> str:
     return sys.executable
 
 
+def _kill_started(pid: int) -> None:
+    """End a command that ran out of time, with what it started."""
+    if on_windows():
+        # No process group there: the workspace's way of ending a process tree.
+        winproc.kill_tree(pid)
+        return
+    # The command and what it started: they share a process group.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(pid, signal.SIGKILL)
+
+
 async def _shell(command: str, folder: Path, timeout: float) -> Checked:
     """Run ``command`` in ``folder``. It passes when it exits with 0 in time."""
     env = {
@@ -392,9 +404,7 @@ async def _shell(command: str, folder: Path, timeout: float) -> Checked:
         raw, _ = await asyncio.wait_for(process.communicate(), timeout)
         note = ""
     except (TimeoutError, asyncio.CancelledError) as exc:
-        # The command and what it started: they share a process group.
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, signal.SIGKILL)
+        _kill_started(process.pid)
         with contextlib.suppress(Exception):
             await process.wait()
         if isinstance(exc, asyncio.CancelledError):

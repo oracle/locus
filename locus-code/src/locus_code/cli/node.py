@@ -31,7 +31,13 @@ def node_version(node: str) -> tuple[int, int] | None:
     """The major and minor version of ``node``, or ``None`` when it does not say."""
     try:
         done = subprocess.run(
-            [node, "--version"], capture_output=True, text=True, timeout=10, check=False
+            [node, "--version"],
+            capture_output=True,
+            # Not the code page of the system, which is what Windows would read it in.
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+            check=False,
         )
         major, minor = done.stdout.strip().lstrip("v").split(".")[:2]
         return int(major), int(minor)
