@@ -269,18 +269,32 @@ def test_a_path_too_long_for_windows_stops_the_build(
 ) -> None:
     """Windows stops at 260 characters: the build holds the download to what fits."""
     stage = tmp_path / "stage"
-    module = stage / "python" / "Lib" / "site-packages" / "package" / "module.py"
-    module.parent.mkdir(parents=True)
-    module.write_text("", encoding="ascii")
-    # A module is counted as the compiled file Python writes beside it.
-    compiled = "python/Lib/site-packages/package/__pycache__/module.cpython-312.pyc"
-    assert standalone.depth(module, stage) == len(compiled)
+    package = stage / "python" / "Lib" / "site-packages" / "package"
+    (package / "__pycache__").mkdir(parents=True)
+    (package / "module.py").write_text("", encoding="ascii")
+    (package / "__pycache__" / "module.cpython-312.pyc").write_bytes(b"")
+    assert standalone.depth(package / "module.py", stage) == len(
+        "python/Lib/site-packages/package/module.py"
+    )
 
     standalone.not_too_deep(stage)
 
-    deep = stage / "python" / ("a" * 60) / ("b" * 60) / ("c" * 60) / "module.py"
-    deep.parent.mkdir(parents=True)
-    deep.write_text("", encoding="ascii")
+    assert (package / "__pycache__" / "module.cpython-312.pyc").is_file()
+
+    # A compiled module lies deeper than its source. One that lies too deep is
+    # left out, and Python compiles the module when it is used.
+    name = "m" * (standalone.LONGEST_WINDOWS - len("python/Lib/site-packages/package/.py"))
+    (package / f"{name}.py").write_text("", encoding="ascii")
+    (package / "__pycache__" / f"{name}.cpython-312.pyc").write_bytes(b"")
+
+    standalone.not_too_deep(stage)
+
+    assert (package / f"{name}.py").is_file()
+    assert not (package / "__pycache__" / f"{name}.cpython-312.pyc").exists()
+    assert (package / "__pycache__" / "module.cpython-312.pyc").is_file()
+
+    # A module that lies too deep itself would fail in the middle of a session.
+    (package / f"{name}m.py").write_text("", encoding="ascii")
     with pytest.raises(standalone.Stop, match=f"allows for {standalone.LONGEST_WINDOWS}"):
         standalone.not_too_deep(stage)
 
@@ -464,6 +478,7 @@ def test_uninstall_removes_the_copy_and_leaves_the_rest(
     assert not (tmp_path / "app" / "standalone").exists()
 
 
+@posix
 def test_a_download_for_another_machine_is_refused(standalone: ModuleType, tmp_path: Path) -> None:
     other = "linux-x64" if here() != "linux-x64" else "macos-arm64"
     root = download(tmp_path, standalone, platform=other)

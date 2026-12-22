@@ -47,7 +47,7 @@
     $Mark = "Locus Code launcher, written by its installer."
     $PathMark = "Locus Code: puts its command on the PATH. Written by its installer."
     # The longest path inside the download, in characters: its build holds it to this.
-    $Longest = 170
+    $Longest = 160
 
     # --- shared with scripts/standalone-install.ps1: tests/test_powershell_install.py keeps the two the same ---
 
@@ -266,6 +266,20 @@
         return ""
     }
 
+    # The SHA-256 of a file, in small letters. Worked out here, and not by
+    # Get-FileHash: that one is not found in a Windows PowerShell that was
+    # started from within PowerShell 7.
+    function Get-Sha256([string]$File) {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        $data = [IO.File]::OpenRead($File)
+        try {
+            return ([BitConverter]::ToString($sha.ComputeHash($data)) -replace "-", "").ToLowerInvariant()
+        } finally {
+            $data.Close()
+            $sha.Dispose()
+        }
+    }
+
     function Unpack([string]$Archive, [string]$Into) {
         $tar = Join-Path $env:SystemRoot "System32\tar.exe"
         if (Test-Path -LiteralPath $tar) {
@@ -396,7 +410,7 @@
             $archive = Join-Path $work "$name.zip"
             try { Fetch "$from/$name.zip" $archive $true }
             catch { Fail "the download did not arrive: $from/$name.zip" }
-            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) {
+            if ((Get-Sha256 $archive) -ne $expected) {
                 Fail "the download does not match the checksum its release names.
   Nothing was installed. Try again; if it happens twice, report it on
   https://github.com/oracle/locus/issues"

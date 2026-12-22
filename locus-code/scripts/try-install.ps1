@@ -115,7 +115,7 @@ try {
     Say "  locus -p ...           a session ran, with the built-in demo model"
     $said = (locus doctor | Out-String)
     foreach ($part in "python", "node") {
-        $line = @($said -split "`n" | Where-Object { " $_ " -match " $part " })[0]
+        $line = @($said -split "`n" | Where-Object { " $_ " -cmatch " $part " })[0]
         if (-not $line -or $line.IndexOf($Prefix, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
             Stop "``locus doctor`` does not run on the download's own $part`: $line"
         }

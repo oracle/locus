@@ -416,6 +416,8 @@ def place() -> Iterator[Path]:
 def windows(shell: str, options: str, place: Path, **more: str) -> subprocess.CompletedProcess:
     """``install.ps1`` in ``shell``, with its folders under ``place`` and the PATH left alone."""
     env = {name: value for name, value in os.environ.items() if not name.startswith("LOCUS_")}
+    # Each PowerShell finds its own modules, as it does in a new terminal.
+    env.pop("PSModulePath", None)
     env.update(
         LOCUS_CODE_PREFIX=str(place / "app"),
         LOCUS_CODE_BIN=str(place / "bin"),

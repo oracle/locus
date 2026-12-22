@@ -32,7 +32,7 @@ param(
 $ErrorActionPreference = "Stop"
 $Mark = "Locus Code launcher, written by its installer."
 # The longest path a file has inside the download: LONGEST_WINDOWS in standalone.py.
-$Longest = 170
+$Longest = 160
 
 # --- shared with install.ps1: tests/test_powershell_install.py keeps the two the same ---
 

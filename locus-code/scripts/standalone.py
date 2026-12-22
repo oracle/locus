@@ -112,7 +112,8 @@ EXTRAS_WINDOWS = (
 TOP_WINDOWS = "locus-code"
 #: The longest path a file of the Windows download may have inside it. The
 #: installer adds the folder it installs into and refuses one that is too deep.
-LONGEST_WINDOWS = 170
+#: The deepest module of what is installed today lies at 148.
+LONGEST_WINDOWS = 160
 
 LAUNCHER = """#!/bin/sh
 # Locus Code, with a Python and a Node.js of its own beside this file.
@@ -566,28 +567,32 @@ def found(number: str) -> Path:
 
 
 def depth(path: Path, stage: Path) -> int:
-    """How long the path of ``path`` gets inside the download, counted in characters.
-
-    A module is counted as the compiled file Python writes beside it the first
-    time it is used, which lies one folder deeper and has a longer ending.
-    """
-    inner = path.relative_to(stage)
-    if path.suffix == ".py":
-        inner = inner.parent / "__pycache__" / f"{path.stem}.cpython-3xx.pyc"
-    return len(str(inner))
+    """How long the path of ``path`` is inside the download, counted in characters."""
+    return len(str(path.relative_to(stage)))
 
 
 def not_too_deep(stage: Path) -> None:
-    """Stop when a file of the Windows download lies deeper than its installer allows for.
+    """Hold the files of the Windows download to the depth its installer allows for.
 
     Windows stops at paths of 260 characters unless a setting of the system
     says otherwise, and a Python that cannot open one of its modules fails
-    in the middle of a session.
+    in the middle of a session. A module that lies too deep stops the build.
+
+    A compiled module lies deeper than its source, in ``__pycache__`` and
+    under a longer name. One that lies too deep is left out: Python compiles
+    the module when it is used, and keeps the result where the path allows.
     """
-    files = (path for path in stage.rglob("*") if path.is_file())
-    deepest = max(files, key=lambda path: depth(path, stage))
+    files = [path for path in stage.rglob("*") if path.is_file()]
+    left_out = 0
+    for path in files:
+        if path.suffix == ".pyc" and depth(path, stage) > LONGEST_WINDOWS:
+            path.unlink()
+            left_out += 1
+    deepest = max((path for path in files if path.exists()), key=lambda path: depth(path, stage))
     length = depth(deepest, stage)
     say(f"  the longest path inside is {length} characters")
+    if left_out:
+        say(f"  {left_out} compiled modules lie deeper than {LONGEST_WINDOWS} and are left out")
     if length > LONGEST_WINDOWS:
         raise Stop(
             f"{deepest.relative_to(stage)} makes a path of {length} characters inside the "
@@ -869,7 +874,9 @@ def check_windows(
         LOCUS_CODE_NO_MODIFY_PATH="1",
         PATH=bare_path_windows(),
     )
-    for name in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "NODE_PATH"):
+    # PSModulePath: each PowerShell then finds its own modules, as it does in
+    # a new terminal. Inherited from PowerShell 7, it misleads Windows PowerShell.
+    for name in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "NODE_PATH", "PSModulePath"):
         env.pop(name, None)
     said_by = teller(scratch, env)
     command = bin_dir / "locus.cmd"
