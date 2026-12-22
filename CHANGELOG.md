@@ -144,9 +144,10 @@ policy.
 - **A sign-in to an MCP server is kept apart, and no session opens a
   browser on its own.** `"oauth": true` in a server's entry marks a server
   signed in to in the browser. What the sign-in returns is kept under
-  `mcp-tokens` in the Locus Code home, readable by you alone and refused to
-  the agent's file tools. A server with no usable sign-in is reported with
-  the command that signs in, at the start of a session and with `-p`.
+  `mcp-tokens` in the Locus Code home, readable by you alone, refused to
+  the agent's file tools and closed to its commands in the sandbox. A
+  server with no usable sign-in is reported with the command that signs
+  in, at the start of a session and with `-p`.
 - **The Locus Code pages say which API an OCI model is reached on.** The
   models page lists the three APIs of OCI Generative AI, which models go
   to which and what stays the same on all three; the page on connecting a

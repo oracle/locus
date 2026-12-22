@@ -76,7 +76,9 @@ What to expect afterwards:
   server needs a sign-in and goes on without its tools. `/mcp login <name>`
   signs in again.
 - `/mcp logout <name>` forgets the sign-in.
-- The agent's file tools are refused on the stored sign-ins.
+- The agent's file tools are refused on the stored sign-ins, and with
+  [the sandbox](permissions.md#sandbox-for-shell-commands) on, its commands
+  cannot read them.
 - A token or a header value is stored in the settings file, so a server that
   has one is not offered the file the team shares.
 

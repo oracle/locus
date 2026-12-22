@@ -67,6 +67,7 @@ Everything is under `~/.locus`, or under `LOCUS_CODE_HOME` when that is set.
 |---|---|
 | `settings.json` | your settings |
 | `credentials.json` | your sign-ins to model providers, readable by you only |
+| `mcp-tokens/` | your sign-ins to [MCP servers](mcp.md#servers-that-ask-for-a-sign-in) made in the browser, one file a server, readable by you only |
 | `preferences.json` | the effort level you last chose for each model |
 | `trusted.json` | the folders you trusted |
 | `bypass-accepted.json` | that you accepted the bypass-permissions mode once |
@@ -96,6 +97,7 @@ the following, and for nothing else.
 | A web search, a fetched page or a page the browser opens | the provider's search, or the page's host | when the agent uses `web_search`, `web_fetch` or the browser |
 | A request for the documentation index and its pages | `locusagents.ai`, or the mirror the `docs` setting names | at most once a day; a query is searched on the machine and not sent |
 | What a tool of an MCP server is called with | the servers you configured | when the agent calls one |
+| A sign-in to an MCP server | that server and the sign-in page it names, in your browser | when you add such a server, at `/mcp login`, and when a stored sign-in is renewed |
 | A description of a picture, speech or a video | a media model of a provider you are signed in to | when the agent uses a media tool |
 | The Oracle Cloud sign-in | Oracle Cloud, through the `oci` program | when a browser sign-in is made or renewed |
 
