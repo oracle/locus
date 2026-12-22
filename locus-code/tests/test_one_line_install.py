@@ -334,12 +334,14 @@ def test_uninstall_removes_what_was_installed_and_downloads_nothing(tmp_path: Pa
     assert mark is not None
     (tmp_path / "app" / "standalone" / "bin").mkdir(parents=True)
     (tmp_path / "bin").mkdir()
-    (tmp_path / "bin" / "locus").write_text(f"#!/bin/sh\n{mark.group(1)}\n", encoding="utf-8")
+    for name in ("locus", "locus-code"):
+        (tmp_path / "bin" / name).write_text(f"#!/bin/sh\n{mark.group(1)}\n", encoding="utf-8")
 
     done = install(tmp_path, "--uninstall")
 
     assert done.returncode == 0, done.stderr
     assert not (tmp_path / "bin" / "locus").exists()
+    assert not (tmp_path / "bin" / "locus-code").exists()
     assert not (tmp_path / "app").exists()
     assert "were not touched" in done.stdout
 

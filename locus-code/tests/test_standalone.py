@@ -423,6 +423,43 @@ def test_the_installer_needs_no_python_and_no_node_on_the_machine(
     assert ran.returncode == 0
     assert "args=-m locus_code.command doctor" in ran.stdout
 
+    # The same program under the name that is only its own: the Locus SDK's
+    # `locus`, found first in a project's environment, starts it through this.
+    also = tmp_path / "bin" / "locus-code"
+    assert os.access(also, os.X_OK)
+    ran = subprocess.run(
+        [str(also), "-p", "two words"],
+        env={"PATH": BARE_PATH},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ran.returncode == 0
+    assert "args=-m locus_code.command code -p two words" in ran.stdout
+
+
+def test_a_locus_code_the_installer_did_not_write_is_left_alone(
+    standalone: ModuleType, tmp_path: Path
+) -> None:
+    root = download(tmp_path, standalone)
+    theirs = script(tmp_path / "bin" / "locus-code", "#!/bin/sh\necho theirs\n")
+
+    # The second name is not what was asked for: the install goes on without it.
+    done = install(root, tmp_path)
+
+    assert done.returncode == 0, done.stderr
+    assert "locus-code alone" in done.stdout
+    assert theirs.read_text(encoding="utf-8").endswith("echo theirs\n")
+    assert os.access(tmp_path / "bin" / "locus", os.X_OK)
+
+    assert install(root, tmp_path, "--uninstall").returncode == 0
+    assert theirs.exists()
+    assert not (tmp_path / "bin" / "locus").exists()
+
+    forced = install(root, tmp_path, "--force")
+    assert forced.returncode == 0, forced.stderr
+    assert "written by its installer" in theirs.read_text(encoding="utf-8")
+
 
 def test_installing_again_replaces_the_copy(standalone: ModuleType, tmp_path: Path) -> None:
     root = download(tmp_path, standalone)
@@ -466,6 +503,7 @@ def test_uninstall_removes_the_copy_and_leaves_the_rest(
 
     assert gone.returncode == 0
     assert not (tmp_path / "bin" / "locus").exists()
+    assert not (tmp_path / "bin" / "locus-code").exists()
     assert not (tmp_path / "app").exists()
     assert sessions.is_dir()
 

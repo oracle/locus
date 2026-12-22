@@ -18,6 +18,7 @@ set -eu
 PREFIX="${LOCUS_CODE_PREFIX:-$HOME/.local/share/locus-code}"
 BIN="${LOCUS_CODE_BIN:-$HOME/.local/bin}"
 COMMAND="$BIN/locus"
+ALSO="$BIN/locus-code"
 MARK="# Locus Code launcher, written by its installer."
 MIN_NODE=22
 
@@ -43,10 +44,11 @@ find_python() {
 }
 
 uninstall() {
-  if [ -e "$COMMAND" ]; then
-    if ours "$COMMAND"; then rm -f "$COMMAND"; say "Removed $COMMAND"
-    else say "Left $COMMAND alone: this installer did not write it."; fi
-  fi
+  for command in "$COMMAND" "$ALSO"; do
+    [ -e "$command" ] || continue
+    if ours "$command"; then rm -f "$command"; say "Removed $command"
+    else say "Left $command alone: this installer did not write it."; fi
+  done
   if [ -d "$PREFIX/venv" ]; then rm -rf "$PREFIX/venv"; say "Removed $PREFIX/venv"; fi
   # The folder itself goes only when nothing else is in it.
   rmdir "$PREFIX" 2>/dev/null || true
@@ -117,6 +119,20 @@ $MARK
 exec "$PREFIX/venv/bin/python" -m locus_code.command "\$@"
 LAUNCHER
 chmod 755 "$COMMAND"
+
+# The same program under a name that is only its own: the Locus SDK's `locus`,
+# found first in a project's environment, starts Locus Code through it. One
+# that somebody else put there stays, unless --force.
+if [ -e "$ALSO" ] && ! ours "$ALSO" && [ "$FORCE" -ne 1 ]; then
+  say "Left $ALSO alone: this installer did not write it."
+else
+  cat > "$ALSO" <<LAUNCHER
+#!/bin/sh
+$MARK
+exec "$PREFIX/venv/bin/python" -m locus_code.command code "\$@"
+LAUNCHER
+  chmod 755 "$ALSO"
+fi
 
 say ""
 "$COMMAND" --version
