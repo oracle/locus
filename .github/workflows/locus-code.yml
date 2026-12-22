@@ -107,7 +107,7 @@ jobs:
     if: needs.changes.outputs.engine == 'true'
     uses: ./.github/workflows/_engine.yml
 
-  # The download with its own Python and Node.js takes four machines, two of
+  # The download with its own Python and Node.js takes five machines, two of
   # them Macs: it is built for a pull request that changes Locus Code and
   # for a manual run, not for each push to main. A release builds it again
   # from its tag (locus-code-release.yml).
