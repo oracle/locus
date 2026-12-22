@@ -71,6 +71,8 @@ hooks:
 - hooks/release_notes.py
 - hooks/build_metadata.py
 - hooks/search_exclude.py
+# Tabs named in extra.hidden_tabs stay off the tab row; their pages are built.
+- hooks/hidden_tabs.py
 # Page descriptions, sitemap dates and JSON-LD; llms_txt reads the descriptions.
 - hooks/seo.py
 - hooks/inline_code_breaks.py
@@ -97,6 +99,11 @@ copyright: <span class="footer-brand"><span class="footer-brand__o" aria-hidden=
 
 extra:
   homepage: https://locusagents.ai/
+  # Tabs that are built and reached by their address, but that the tab row and
+  # the drawer of the other pages do not show (hooks/hidden_tabs.py). A page
+  # of such a tab still shows it. Take a name off the list to show the tab.
+  hidden_tabs:
+  - Locus Code
   # The model every generic example uses; the build hook expands
   # {{ locus_example_model }} everywhere, so change it here, not on the pages.
   example_model: oci:openai.gpt-5.5
