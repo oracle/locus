@@ -20,9 +20,8 @@ policy.
   tab, Locus Code, holds its documentation: a step-by-step quickstart,
   installing it, building agents on the SDK, and the guides that were in
   `locus-code/docs/` (models, working with the agent, tools, the interface,
-  permissions, settings, automation, the protocol). The home page opens with
-  Locus Code and a recording of a session that plays once, and the README
-  files carry the install lines.
+  permissions, settings, automation, the protocol). The README files carry
+  the install lines.
 - **Locus Code installs through npm and pipx by one line each.** Next to the
   one-command installer, the pages give an `npm install -g` and a
   `pipx install` line that name the release's files by their address.
