@@ -78,9 +78,9 @@ $scratch = Join-Path ([IO.Path]::GetTempPath()) ("lc-try-" + [IO.Path]::GetRando
 $project = Join-Path $scratch "project"
 New-Item -ItemType Directory -Force -Path $project | Out-Null
 Set-Content -LiteralPath (Join-Path $project "README.md") -Value "# Project", "", "A small calculator."
-foreach ($name in "LOCUS_CODE_PREFIX", "LOCUS_CODE_BIN", "LOCUS_CODE_NO_MODIFY_PATH", "LOCUS_CODE_VERSION",
+foreach ($variable in "LOCUS_CODE_PREFIX", "LOCUS_CODE_BIN", "LOCUS_CODE_NO_MODIFY_PATH", "LOCUS_CODE_VERSION",
     "LOCUS_CODE_NODE", "PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "NODE_PATH") {
-    Remove-Item -LiteralPath "Env:\$name" -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath "Env:\$variable" -ErrorAction SilentlyContinue
 }
 $env:LOCUS_CODE_HOME = Join-Path $scratch "locus-home"
 $env:LOCUS_CODE_OFFLINE = "1"
@@ -139,7 +139,7 @@ try {
         if ($done[0] -ne 0 -or $done[1] -notmatch "Locus Code \d") {
             Stop "``locus --version`` in a new $($terminal[0]) said ($($done[0])): $($done[1])"
         }
-        Say (("  a new $($terminal[0])").PadRight(25) + "finds ``locus`` on the PATH")
+        Say (("  a new $($terminal[0])").PadRight(27) + "finds ``locus`` on the PATH")
     }
 } finally {
     Pop-Location
