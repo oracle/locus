@@ -24,6 +24,7 @@ import secrets
 import shlex
 import socket
 import stat
+import struct
 import sys
 import threading
 import time
@@ -889,6 +890,74 @@ def test_an_address_is_asked_how_it_is_reached(
     assert nowhere[0] == mcpservers.UNREACHABLE and "could not be reached" in nowhere[1]
     other = mcpservers.probe(f"{open_server.origin}/elsewhere")
     assert other[0] == mcpservers.UNREACHABLE and "answered 404" in other[1]
+
+
+class Abrupt:
+    """A server that drops a request that has a body, and answers one that has none.
+
+    Dropped with a reset, as a server does that answers "sign in first" and
+    closes without reading what it was sent: on Windows the answer is then lost.
+    """
+
+    def __init__(self, status: int) -> None:
+        self.status = status
+        self.seen: list[str] = []
+        self._listener = socket.socket()
+        self._listener.bind(("127.0.0.1", 0))
+        self._listener.listen()
+        self.url = f"http://127.0.0.1:{self._listener.getsockname()[1]}/mcp"
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self) -> None:
+        reset = struct.pack("HH" if os.name == "nt" else "ii", 1, 0)
+        while True:
+            try:
+                connection, _ = self._listener.accept()
+            except OSError:
+                return
+            with connection:
+                method = connection.recv(65536).split(b" ", 1)[0].decode()
+                self.seen.append(method)
+                if method == "POST" or not self.status:
+                    connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, reset)
+                    continue
+                answer = (
+                    f"HTTP/1.1 {self.status} Said\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                )
+                connection.sendall(answer.encode())
+
+    def stop(self) -> None:
+        self._listener.close()
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        (401, mcpservers.SIGN_IN),
+        (405, mcpservers.OPEN),
+        (200, mcpservers.OPEN),
+        (403, mcpservers.REFUSED),
+    ],
+)
+def test_an_answer_lost_on_the_way_is_asked_for_again_with_nothing_to_leave_unread(
+    status: int, expected: str
+) -> None:
+    server = Abrupt(status)
+    try:
+        assert mcpservers.probe(server.url)[0] == expected
+    finally:
+        server.stop()
+    assert server.seen == ["POST", "GET"]
+
+
+def test_an_address_that_drops_every_request_is_not_reached_and_says_why() -> None:
+    server = Abrupt(0)
+    try:
+        answer, why = mcpservers.probe(server.url)
+    finally:
+        server.stop()
+    assert answer == mcpservers.UNREACHABLE and "could not be reached" in why
+    assert server.seen == ["POST", "GET"]
 
 
 def test_an_address_is_written_in_full_and_without_a_token_in_it() -> None:

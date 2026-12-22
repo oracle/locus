@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -315,57 +316,81 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _answered(url: str, headers: dict[str, str] | None, *, greeting: bool) -> int:
+    """The status ``url`` answers with: to a first MCP request, or to a request with no body."""
+    body = None
+    sent = {
+        "Accept": "application/json, text/event-stream",
+        "User-Agent": f"locus-code/{__version__}",
+    }
+    if greeting:
+        body = json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {},
+                    "clientInfo": {"name": "locus-code", "version": __version__},
+                },
+            }
+        ).encode("utf-8")
+        sent["Content-Type"] = "application/json"
+    request = urllib.request.Request(
+        url, data=body, method="POST" if greeting else "GET", headers={**sent, **(headers or {})}
+    )
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(request, timeout=PROBE_SECONDS) as got:
+            return int(got.status)
+    except urllib.error.HTTPError as exc:
+        return int(exc.code)
+
+
+def _cut_off(exc: BaseException) -> bool:
+    """Whether the connection was made and then lost before the answer was read."""
+    reason = getattr(exc, "reason", None)
+    lost = (ConnectionResetError, ConnectionAbortedError, http.client.RemoteDisconnected)
+    return isinstance(exc, lost) or isinstance(reason, lost)
+
+
 def probe(url: str, headers: dict[str, str] | None = None) -> tuple[str, str]:
     """What ``url`` answers a first request with. Blocking; never raises.
 
     ``(OPEN, "")`` when it answers without a sign-in, ``(SIGN_IN, "")`` when it
     asks for one, ``(REFUSED, why)`` when what was sent is not accepted, and
     ``(UNREACHABLE, why)`` otherwise.
+
+    A server may answer "sign in first" and close without reading what it was
+    sent. On Windows that answer can be lost on the way. The address is then
+    asked once more with nothing for the server to leave unread.
     """
-    body = json.dumps(
-        {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": "2025-06-18",
-                "capabilities": {},
-                "clientInfo": {"name": "locus-code", "version": __version__},
-            },
-        }
-    ).encode("utf-8")
-    request = urllib.request.Request(
-        url,
-        data=body,
-        method="POST",
-        headers={
-            "Content-Type": "application/json",
-            "Accept": "application/json, text/event-stream",
-            "User-Agent": f"locus-code/{__version__}",
-            **(headers or {}),
-        },
-    )
     host = urlparse(url).netloc or url
-    opener = urllib.request.build_opener(_NoRedirect)
+    greeted = True
     try:
-        with opener.open(request, timeout=PROBE_SECONDS) as response:
-            status = int(response.status)
-    except urllib.error.HTTPError as exc:
-        status = int(exc.code)
-    except (OSError, ValueError) as exc:
+        try:
+            status = _answered(url, headers, greeting=True)
+        except (OSError, http.client.HTTPException) as exc:
+            if not _cut_off(exc):
+                raise
+            greeted = False
+            status = _answered(url, headers, greeting=False)
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         reason = getattr(exc, "reason", None) or exc
         return (
             UNREACHABLE,
             f"{host} could not be reached ({str(reason).strip() or type(exc).__name__})",
         )
-    if 200 <= status < 300:
-        return OPEN, ""
     if status == 401:
         return (REFUSED, f"{host} did not accept what was sent") if headers else (SIGN_IN, "")
     if status == 403:
         return REFUSED, f"{host} refused the request"
     if 300 <= status < 400:
         return UNREACHABLE, f"{host} sends the request on to another address"
+    # Without the greeting a server may say the method is not for it (405):
+    # it is there and asked for no sign-in, and the connection is tried next.
+    if 200 <= status < 300 or (not greeted and status in (400, 405, 406)):
+        return OPEN, ""
     return UNREACHABLE, f"{host} answered {status}: it may not be the address of an MCP server"
 
 
