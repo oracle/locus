@@ -14,8 +14,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from locus_code.cli.lines import Lines, Wait
     from locus_code.engine.login.base import Outcome
     from locus_code.engine.settings import Settings
+
+#: What is waited for once a question is answered, by the name of the question.
+_WAITS = {
+    "API key": "Checking the key",
+    "Not HTTPS": "Checking the key",
+    "OCI profile": "Checking the profile",
+}
 
 
 def _nothing_connected(cwd: Path) -> bool:
@@ -28,13 +36,61 @@ def _nothing_connected(cwd: Path) -> bool:
     return not connections.can_start(load_settings(cwd))
 
 
-class _Terminal:
-    """The sign-in's questions, asked on this terminal."""
+def _option(typed: str, options: list[Any]) -> Any | None:
+    """The option an answer names: by what it answers with, or by its label in any case."""
+    for option in options:
+        if typed == str(option.value or option.label) or typed.lower() == option.label.lower():
+            return option
+    return None
 
-    def __init__(self, *, attended: bool = True) -> None:
+
+class _Terminal:
+    """The sign-in's questions, asked on this terminal.
+
+    Where the terminal can draw it (``drawn``), a question is the dialog of the interface:
+    a box, the choices under a pointer, the arrow keys. Elsewhere it is numbered lines.
+    """
+
+    def __init__(self, *, attended: bool = True, drawn: bool = False) -> None:
         self.attended = attended
         #: The first question that could not be asked, when nobody is there.
         self.unasked = ""
+        #: What is written around the dialogs, where they are drawn.
+        self.lines: Lines | None = None
+        self._wait: Wait | None = None
+        if attended and drawn:
+            from locus_code.cli.lines import Lines, Wait
+
+            self.lines = Lines()
+            self._wait = Wait(self.lines)
+
+    async def settle(self) -> None:
+        """Nothing more is asked: take away what was turning."""
+        if self._wait is not None:
+            await self._wait.stop()
+
+    async def _drawn(
+        self, lines: Lines, question: str, options: list[Any], *, header: str, secret: bool
+    ) -> str | None:
+        """Ask in a dialog, leave the answer on the terminal, and wait for what comes next."""
+        from locus_code.cli import dialog
+
+        await self.settle()
+        choices = tuple(dialog.Choice(o.label, o.description, str(o.value or "")) for o in options)
+        answer = dialog.ask(dialog.Ask(header or "Question", question, choices, secret=secret))
+        if answer is None:
+            return None
+        chosen = _option(answer, options)
+        if chosen is not None:
+            shown, answer = chosen.label, str(chosen.value or chosen.label)
+        elif secret:
+            shown = f"{len(answer)} character{'' if len(answer) == 1 else 's'}, not shown"
+        else:
+            shown = answer
+        lines.answered(header or "Answer", shown)
+        if self._wait is not None:
+            self._wait.start(_WAITS.get(header, "Working"))
+        return answer
 
     def _line(self, *, secret: bool) -> str | None:
         import getpass
@@ -68,12 +124,12 @@ class _Terminal:
                     return str(chosen.value or chosen.label)
                 print(f"  Type a number from 1 to {len(options)}.")
                 continue
-            for option in options:
-                if option.label.lower() == typed.lower():
-                    return str(option.value or option.label)
-            return typed
+            named = _option(typed, options)
+            return str(named.value or named.label) if named is not None else typed
 
     async def choose(self, question: str, options: list[Any], *, header: str = "") -> str | None:
+        if self.lines is not None:
+            return await self._drawn(self.lines, question, options, header=header, secret=False)
         return self._answer(question, options, secret=False, must=False)
 
     async def text(
@@ -84,10 +140,21 @@ class _Terminal:
         secret: bool = False,
         options: list[Any] | None = None,
     ) -> str | None:
+        if self.lines is not None:
+            return await self._drawn(
+                self.lines, question, options or [], header=header, secret=secret
+            )
         return self._answer(question, options or [], secret=secret, must=False)
 
     async def say(self, text: str, *, problem: bool = False) -> None:
-        print(text, file=sys.stderr if problem else sys.stdout)
+        if self.lines is None:
+            print(text, file=sys.stderr if problem else sys.stdout)
+            return
+        await self.settle()
+        self.lines.note(text, problem=problem)
+        if self._wait is not None:
+            # A problem is followed by the question again; anything else, by a wait.
+            self._wait.start("Working" if problem else "Waiting")
 
 
 def _login_parser() -> argparse.ArgumentParser:
@@ -143,6 +210,7 @@ def _told(outcome: Outcome, terminal: _Terminal, settings: Settings) -> tuple[in
     from locus_code.engine import login as login_mod
 
     made = outcome.connection
+    lines = terminal.lines
     if made is None:
         if terminal.unasked:
             print(
@@ -152,21 +220,40 @@ def _told(outcome: Outcome, terminal: _Terminal, settings: Settings) -> tuple[in
                 "a key that could not be tried.",
                 file=sys.stderr,
             )
-        else:
+        elif lines is None:
             print(outcome.message, file=sys.stderr)
+        elif outcome is login_mod.CANCELLED:
+            lines.left(outcome.message)
+        else:
+            lines.ended(outcome.message, ok=False)
         return 1, "cancelled" if outcome is login_mod.CANCELLED else "failed"
-    print(outcome.message)
-    print(f"Stored in {connections.path()}, readable by you only.")
+    stored = str(connections.path())
+    if lines is not None:
+        from locus_code.cli.lines import short
+
+        stored = short(connections.path())
+    where = f"Stored in {stored}, readable by you only."
+    # What sessions start on: two sentences, which the numbered lines keep on one line.
+    starts: list[str] = []
+    between = " "
     if outcome.model:
         pinned = os.environ.get("LOCUS_CODE_MODEL") or settings.model
         if pinned and pinned != outcome.model:
-            print(
-                f"Sessions still start on {pinned}, which is named in "
-                f"{'LOCUS_CODE_MODEL' if os.environ.get('LOCUS_CODE_MODEL') else 'the settings'}."
-                f"\nUse this one with:  locus --model {outcome.model}   (or /model inside)"
-            )
+            named = "LOCUS_CODE_MODEL" if os.environ.get("LOCUS_CODE_MODEL") else "the settings"
+            starts = [
+                f"Sessions still start on {pinned}, which is named in {named}.",
+                f"Use this one with:  locus --model {outcome.model}   (or /model inside)",
+            ]
+            between = "\n"
         else:
-            print(f"Sessions start on {outcome.model}. Other models: /model inside a session.")
+            starts = [
+                f"Sessions start on {outcome.model}.",
+                "Other models: /model inside a session.",
+            ]
+    if lines is None:
+        print("\n".join([outcome.message, where, *([between.join(starts)] if starts else [])]))
+    else:
+        lines.ended(outcome.message, [where, *starts])
     return 0, "done"
 
 
@@ -206,10 +293,13 @@ def _sign_in(argv: list[str]) -> tuple[int, str]:
         )
         return 2, "failed"
 
-    terminal = _Terminal(attended=attended)
-    try:
-        outcome = asyncio.run(
-            login_mod.login(
+    from locus_code.cli import dialog
+
+    terminal = _Terminal(attended=attended, drawn=attended and dialog.capable())
+
+    async def asked() -> Outcome:
+        try:
+            return await login_mod.login(
                 terminal,
                 provider=args.provider,
                 name=args.name,
@@ -221,9 +311,16 @@ def _sign_in(argv: list[str]) -> tuple[int, str]:
                 verify=not args.no_check,
                 every=args.all,
             )
-        )
+        finally:
+            await terminal.settle()
+
+    try:
+        outcome = asyncio.run(asked())
     except KeyboardInterrupt:
-        print("\nSign-in cancelled. Nothing was stored.")
+        if terminal.lines is None:
+            print("\nSign-in cancelled. Nothing was stored.")
+        else:
+            terminal.lines.left("Sign-in cancelled. Nothing was stored.")
         return 130, "cancelled"
     return _told(outcome, terminal, settings)
 
@@ -241,20 +338,41 @@ def _logout(argv: list[str]) -> int:
     if not stored:
         print("No sign-in is stored on this machine.")
         return 0
+    from locus_code.cli import dialog
+    from locus_code.cli.lines import Lines
+
+    lines = Lines() if dialog.capable() else None
     if args.all:
         names = sorted(stored)
     elif args.name:
         names = [args.name]
     elif len(stored) == 1:
         names = list(stored)
-    else:
+    elif lines is None:
         print("Several sign-ins are stored. Say which:  locus logout <name>")
         for item in stored.values():
             print(f"  {item.name:<14} {connections.describe(item)}")
         return 2
+    else:
+        choices = tuple(
+            dialog.Choice(item.name, connections.describe(item)) for item in stored.values()
+        )
+        question = dialog.Ask("Sign out", "Which sign-in should be removed?", choices, own=False)
+        try:
+            picked = dialog.ask(question)
+        except KeyboardInterrupt:
+            picked = None
+        if picked is None:
+            lines.left("Nothing was removed.")
+            return 1
+        names = [picked]
     missing = 0
     for name in names:
         message = login_mod.logout(name)
-        missing += message.startswith("There is no")
-        print(message)
+        gone = not message.startswith("There is no")
+        missing += not gone
+        if lines is None:
+            print(message)
+        else:
+            lines.ended(message, ok=gone)
     return 1 if missing else 0

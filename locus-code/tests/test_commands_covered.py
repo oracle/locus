@@ -54,6 +54,7 @@ LEARN = "tests/test_learn.py"
 SKILLS = "tests/test_skills.py"
 CLI = "tests/test_cli.py"
 LOGIN = "tests/test_login.py"
+TERMINAL = "tests/test_login_terminal.py"
 WORKTREE = "tests/test_worktree.py"
 EVALS = "tests/test_evals.py"
 EFFORT = "tests/test_effort.py"
@@ -249,7 +250,10 @@ SUBCOMMANDS: dict[str, list[str]] = {
     ],
     "doctor -h": [_HELP],
     "doctor --help": [_HELP],
-    "login": [f"{LOGIN}::test_the_terminal_asks_with_numbers_and_hides_a_key"],
+    "login": [
+        f"{LOGIN}::test_the_terminal_asks_with_numbers_and_hides_a_key",
+        f"{TERMINAL}::test_login_on_a_real_terminal_is_chosen_with_the_arrows",
+    ],
     "login -h": [_HELP],
     "login --help": [_HELP],
     "login <provider>": [f"{LOGIN}::test_login_takes_the_provider_as_a_word"],
@@ -261,7 +265,7 @@ SUBCOMMANDS: dict[str, list[str]] = {
     "login --no-check": [f"{LOGIN}::test_login_stores_a_key_untried_when_told_not_to_check"],
     "login --status": [_SIGNED],
     "login --all": [f"{LOGIN}::test_login_offers_every_provider_when_asked_for_all_of_them"],
-    "logout": [_SIGNED],
+    "logout": [_SIGNED, f"{TERMINAL}::test_logout_asks_which_sign_in_when_several_are_stored"],
     "logout -h": [_HELP],
     "logout --help": [_HELP],
     "logout <name>": [f"{LOGIN}::test_logout_removes_the_sign_in_that_is_named_and_no_other"],

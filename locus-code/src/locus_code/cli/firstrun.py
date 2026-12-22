@@ -34,29 +34,37 @@ def _welcome() -> None:
         for text in said:
             print(f"  {text}".rstrip())
     print()
-    print("  To start, connect a model. One sign-in is enough: more are added later with /login.")
+    print("  To start, connect a model. One sign-in is enough:")
+    print("  more are added later with /login.")
     print(f"  {dim}Nothing is sent anywhere until you choose.{reset}")
 
 
 def _first_run() -> int:
     """Nothing is connected yet: welcome the person and sign them in. 0 when a session can start."""
+    from locus_code.cli import dialog
+
     _welcome()
+    # Where the sign-in is drawn as dialogs, what is said around it stands in line with them.
+    drawn = dialog.capable()
+    pad = "  " if drawn else ""
     for _ in range(FIRST_RUN_TRIES):
         _, ended = _sign_in([])
         if ended == "done":
             print()
-            print("You are set. Three things to know before the first session:")
-            print("  - Ask in plain words. It reads the project before it answers.")
-            print("  - It asks before it changes a file or runs a command. Shift+Tab changes that.")
-            print("  - /init writes an AGENTS.md that tells every session about this project;")
-            print("    /help lists everything else.")
+            print(f"{pad}You are set. Three things to know before the first session:")
+            print(f"{pad}  - Ask in plain words. It reads the project before it answers.")
+            print(f"{pad}  - It asks before it changes a file or runs a command;")
+            print(f"{pad}    Shift+Tab changes that.")
+            print(f"{pad}  - /init writes an AGENTS.md that tells every session about this")
+            print(f"{pad}    project; /help lists everything else.")
             print()
             return 0
         if ended == "cancelled":
             break
-        print("\nThat did not work, and nothing was stored. Choose again, or leave empty to stop.")
+        stop = "press Esc to stop" if drawn else "leave empty to stop"
+        print(f"\n{pad}That did not work and nothing was stored. Choose again, or {stop}.")
     print(
-        f"\nNo model is connected. Run `{PROGRAM}` again when you are ready, or look at the "
-        f"interface without a model:  {PROGRAM} --model demo:coder"
+        f"\n{pad}No model is connected. Run `{PROGRAM}` again when you are ready, or look at the"
+        f"\n{pad}interface without a model:  {PROGRAM} --model demo:coder"
     )
     return 2

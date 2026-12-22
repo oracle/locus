@@ -83,12 +83,35 @@ locus login --status        # what is signed in, and how
 
 [Sign in](models.md#sign-in) explains what happens to a stored key.
 
+In a terminal each question is a dialog, the same as a question inside a
+session. A dialog is taken away once it is answered: the answers stay, one
+line each, and the last lines say what was connected and where it is stored.
+
+| Key | What it does |
+|---|---|
+| Up, Down | move between the choices |
+| a number | move to that row |
+| Enter | choose the row, or confirm what was typed |
+| any other key | start an answer of your own: a provider by name, another model id |
+| Esc | go back from a typed answer to the choices; with nothing to go back to, leave and store nothing |
+| Ctrl+C | leave and store nothing |
+
+A key that is typed or pasted is drawn as dots and counted, never shown.
+
+The questions are numbered lines instead where a dialog cannot be drawn: a
+terminal under 41 columns wide, `TERM=dumb`, or a locale that is not UTF-8.
+`NO_COLOR` keeps the dialog and drops its colour. With no terminal at all,
+name the provider and pass the key with `--key-stdin`.
+
 ## locus logout
 
 | Option | What it does |
 |---|---|
 | `name` | the connection to remove; with one stored sign-in it can be left out |
 | `--all` | remove every stored sign-in |
+
+With several stored sign-ins and no name, a terminal asks which one to
+remove. A script is told to name one, and the command ends with status `2`.
 
 ## locus sessions
 

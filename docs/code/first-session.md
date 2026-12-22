@@ -14,8 +14,8 @@ locus
 ## 1. Connect a model
 
 The first time, no model is connected yet. Locus Code says so, shows the ways
-to connect one and walks you through the one you choose. Nothing is stored
-until a sign-in works.
+to connect one and walks you through the one you choose: the arrow keys
+move, Enter chooses. Nothing is stored until a sign-in works.
 
 | You have | Choose |
 |---|---|

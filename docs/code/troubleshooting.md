@@ -34,6 +34,7 @@ mode, the tools, the skills, and every problem found when it started.
 | A session on OCI Generative AI stops with a sign-in error | the Oracle Cloud session has run out. Run the command the message names to sign in again, then send the message once more |
 | A stored key seems to be ignored | a key in the environment, such as `ANTHROPIC_API_KEY`, is used in place of the stored one for the same provider. `locus login --status` says where each sign-in comes from |
 | The wrong provider is used for a new session | name the model: `--model`, `LOCUS_CODE_MODEL`, or `"model"` in the settings |
+| `locus login` shows numbered lines, not a dialog | the terminal cannot draw one: it is under 41 columns wide, `TERM` is `dumb`, or the locale is not UTF-8. Type the number of a choice, or set `LANG` to a UTF-8 locale such as `en_US.UTF-8` |
 
 ## Settings that are not applied
 

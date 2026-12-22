@@ -16,6 +16,10 @@ locus login
 Choose a provider, then connect it the way that provider works. Several
 sign-ins are kept side by side, and `/model` moves a session between them.
 
+Each question is a dialog: the arrow keys move, Enter chooses and Esc
+leaves without storing anything. [The keys](cli.md#locus-login) are the ones
+of a question inside a session.
+
 | Provider | How it is connected |
 |---|---|
 | OCI Generative AI | an Oracle Cloud profile; a profile with a session signs in through the browser |

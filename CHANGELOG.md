@@ -46,6 +46,15 @@ policy.
 
 ### Changed
 
+- **`locus login` asks the way the Locus Code interface asks.** In a terminal
+  each question of the sign-in, and of the first run, is the question dialog
+  of the interface: a box, the choices under a pointer, the arrow keys,
+  Enter to choose and Esc to leave. A key is drawn as dots and counted. A
+  dialog is taken away once answered, the answers stay one line each, a line
+  turns while a key is tried or the browser sign-in is waited for, and the
+  ending says what was connected and where it is stored. `locus logout`
+  with several stored sign-ins asks which one. A terminal that cannot draw
+  a dialog, and a script, get what they got before.
 - **The Locus Code installer shows a folder under your home as `~`.** It
   prints `Installed: ~/.local/bin/locus`, not the full path.
 - **A Locus Code page names the product in its browser title and link
