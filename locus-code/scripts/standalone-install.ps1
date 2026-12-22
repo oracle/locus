@@ -147,11 +147,12 @@ function Add-ToUserPath([string]$Folder) {
     return $true
 }
 
-# True when the folder was taken off the person's PATH.
+# True when the folder was taken off the person's PATH. The rest stays letter
+# for letter as it was, an empty entry included.
 function Remove-FromUserPath([string]$Folder) {
     $current = Get-UserPath
     if (-not (Test-Listed $Folder $current)) { return $false }
-    $kept = @($current -split ";" | Where-Object { $_ -ne "" -and -not (Same-Folder $_ $Folder) })
+    $kept = @($current -split ";" | Where-Object { $_ -eq "" -or -not (Same-Folder $_ $Folder) })
     Set-UserPath ($kept -join ";")
     return $true
 }
