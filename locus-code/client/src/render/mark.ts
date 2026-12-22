@@ -168,11 +168,17 @@ export function markLines(frame = 0): Line[] {
 }
 
 /**
- * True when the terminal can draw the mark: its locale is UTF-8 (the one in
- * effect: LC_ALL, else LC_CTYPE, else LANG) and it is not a dumb terminal.
+ * True when the terminal can draw the mark: it is not a dumb terminal, and
+ * its locale is UTF-8 (the one in effect: LC_ALL, else LC_CTYPE, else LANG).
+ * A console of Windows has no locale to name: Node writes to it in Unicode
+ * whatever its code page, so there the mark is drawn.
  */
-export function markSupported(env: Record<string, string | undefined> = process.env): boolean {
+export function markSupported(
+  env: Record<string, string | undefined> = process.env,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
   if (env["TERM"] === "dumb") return false;
+  if (platform === "win32") return true;
   const locale = env["LC_ALL"] || env["LC_CTYPE"] || env["LANG"] || "";
   return /utf-?8/i.test(locale);
 }
@@ -182,6 +188,7 @@ export function showsMark(
   env: Record<string, string | undefined>,
   columns: number,
   rows: number,
+  platform: NodeJS.Platform = process.platform,
 ): boolean {
-  return columns >= MARK_MIN_COLUMNS && rows >= MARK_MIN_ROWS && markSupported(env);
+  return columns >= MARK_MIN_COLUMNS && rows >= MARK_MIN_ROWS && markSupported(env, platform);
 }

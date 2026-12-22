@@ -2,6 +2,8 @@
 // Licensed under the Universal Permissive License v1.0 as shown at
 // https://oss.oracle.com/licenses/upl/
 
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { memoryHistory } from "../src/input/history";
 import type { PictureRead, PictureReader } from "../src/input/pictures";
@@ -12,6 +14,11 @@ import { closeSessions, KEY, startSession, widestLine } from "./harness";
 afterEach(async () => {
   await closeSessions();
 });
+
+/** The address of a file of the session's folder: on Windows it names the drive too. */
+function fileAddress(path: string): string {
+  return pathToFileURL(resolve(path)).href;
+}
 
 describe("first screen", () => {
   it("shows the banner, the composer and the status row", async () => {
@@ -416,7 +423,7 @@ describe("@ file completion", () => {
     await s.send(KEY.enter);
     // The text keeps the mention; the engine also receives a resource link.
     await s.waitFor("> look at @src/auth/session.py please");
-    await s.waitFor("Attached  file:///home/dev/project/src/auth/session.py");
+    await s.waitFor(`Attached  ${fileAddress("/home/dev/project/src/auth/session.py")}`);
   });
 
   it("closes the menu when nothing matches", async () => {
@@ -960,8 +967,11 @@ describe("defects found by driving the terminal", () => {
     await s.send(KEY.tab);
     await s.waitFor('@"docs/the \\"big\\" plan.md"');
     await s.send(KEY.enter);
-    await s.waitFor("Attached  file:///home/dev/project/docs/release%20notes.md");
-    expect(s.screen()).toContain("file:///home/dev/project/docs/the%20%22big%22%20plan.md");
+    await s.waitFor(`Attached  ${fileAddress("/home/dev/project/docs/release notes.md")}`);
+    expect(s.screen()).toContain(fileAddress('/home/dev/project/docs/the "big" plan.md'));
+    expect(fileAddress("/home/dev/project/docs/release notes.md")).toMatch(
+      /^file:\/\/\/(?:[A-Za-z]:\/)?home\/dev\/project\/docs\/release%20notes\.md$/,
+    );
   });
 
   it("reprints after a resize that ends at the width it started from", async () => {
