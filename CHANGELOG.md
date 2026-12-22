@@ -141,8 +141,8 @@ policy.
   the browser (OAuth 2.1, with the answer coming back to this machine),
   with a token or with a header. `/mcp login`, `/mcp logout`, `/mcp tools`,
   `/mcp reconnect` and `/mcp remove` do the rest. A settings file is written
-  whole and through a link, keeps its mode, and is closed to other users
-  once it holds a server's token.
+  whole and keeps its mode. A project's settings file is never written
+  through a link, and your own is, with the file it leads to named.
 - **A sign-in to an MCP server is kept apart, and no session opens a
   browser on its own.** `"oauth": true` in a server's entry marks a server
   signed in to in the browser. What the sign-in returns is kept under
@@ -153,6 +153,13 @@ policy.
   Esc stops the wait for the browser and keeps nothing half-made.
   An address whose first answer is lost on the way, as can happen on
   Windows with a server that answers and closes at once, is asked again.
+- **What you type for an MCP server is never written into a settings
+  file.** A token, the value of a header and the value of a variable a
+  program needs are kept under `mcp-tokens` as well, one file a server,
+  and the server's entry names them under `kept`. They belong to the
+  address or the command they were typed for, `/mcp logout` and
+  `/mcp remove` forget them, and a file that cannot be closed to the
+  other accounts of the machine is not written.
 - **The Locus Code pages say which API an OCI model is reached on.** The
   models page lists the three APIs of OCI Generative AI, which models go
   to which and what stays the same on all three; the page on connecting a
