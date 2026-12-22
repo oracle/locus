@@ -22,7 +22,7 @@
 set -eu
 
 # The release this script installs. It moves with each release of Locus Code.
-VERSION="0.1.0"
+VERSION="0.1.1"
 DOWNLOADS="https://github.com/oracle/locus/releases/download"
 RELEASES="https://github.com/oracle/locus/releases"
 MARK="# Locus Code launcher, written by its installer."

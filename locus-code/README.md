@@ -50,13 +50,13 @@ irm https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.ps1 |
 With npm:
 
 ```bash
-npm install -g https://github.com/oracle/locus/releases/download/locus-code-v0.1.0/locus-code-0.1.0.tgz
+npm install -g https://github.com/oracle/locus/releases/download/locus-code-v0.1.1/locus-code-0.1.1.tgz
 ```
 
 With pipx:
 
 ```bash
-pipx install https://github.com/oracle/locus/releases/download/locus-code-v0.1.0/locus_code-0.1.0-py3-none-any.whl
+pipx install https://github.com/oracle/locus/releases/download/locus-code-v0.1.1/locus_code-0.1.1-py3-none-any.whl
 ```
 
 Then start it in a project:
