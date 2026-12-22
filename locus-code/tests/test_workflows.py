@@ -342,7 +342,9 @@ async def test_a_silent_command_in_a_session_gives_the_helper_an_empty_text(
     project: Path, host: RecordingHost, plain: None
 ) -> None:
     """``NO_OUTPUT`` is the bash tool's own phrase: this fails when the tool changes it."""
-    quiet = '"""Run a command that prints nothing."""\nresult = len(sh("true"))\n'
+    # ``cd .`` prints nothing in a POSIX shell and in PowerShell alike; ``true`` is not a
+    # command of PowerShell.
+    quiet = '"""Run a command that prints nothing."""\nresult = len(sh("cd ."))\n'
     write(project / ".locus", "quiet", quiet)
     session = await Session.create(cwd=project, host=host, model="demo:coder")
     await session.prompt(call("run_workflow", name="quiet"))
