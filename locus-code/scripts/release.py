@@ -116,22 +116,21 @@ def output(command: list[str], *, cwd: Path, env: dict[str, str]) -> tuple[int, 
 
 def versions() -> dict[str, str]:
     """The version each part says it is."""
-    package = (ROOT / "src" / "locus_code" / "__init__.py").read_text(encoding="utf-8")
-    found = re.search(r'^__version__ = "([^"]+)"', package, re.MULTILINE)
-    one_line = (ROOT / "install.sh").read_text(encoding="utf-8")
-    named = re.search(r'^VERSION="([^"]+)"', one_line, re.MULTILINE)
-    for_powershell = (ROOT / "install.ps1").read_text(encoding="utf-8")
-    named_there = re.search(r'^\s*\$LocusCodeVersion = "([^"]+)"', for_powershell, re.MULTILINE)
+
+    def text(*parts: str) -> str:
+        return ROOT.joinpath(*parts).read_text(encoding="utf-8")
+
+    found = re.search(r'^__version__ = "([^"]+)"', text("src", "locus_code", "__init__.py"), re.M)
+    named = re.search(r'^VERSION="([^"]+)"', text("install.sh"), re.M)
+    named_there = re.search(r'^\s*\$LocusCodeVersion = "([^"]+)"', text("install.ps1"), re.M)
     return {
         # The release the one-line installers fetch.
         "install.sh": named.group(1) if named else "",
         "install.ps1": named_there.group(1) if named_there else "",
         "src/locus_code/__init__.py": found.group(1) if found else "",
-        "pyproject.toml": tomllib.loads((ROOT / "pyproject.toml").read_text())["project"][
-            "version"
-        ],
-        "client/package.json": json.loads((CLIENT / "package.json").read_text())["version"],
-        "npm/package.json": json.loads((NPM / "package.json").read_text())["version"],
+        "pyproject.toml": tomllib.loads(text("pyproject.toml"))["project"]["version"],
+        "client/package.json": json.loads(text("client", "package.json"))["version"],
+        "npm/package.json": json.loads(text("npm", "package.json"))["version"],
     }
 
 

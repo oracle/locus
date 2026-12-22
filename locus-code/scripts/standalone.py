@@ -467,6 +467,8 @@ def seal(python: Path, home: Path) -> None:
         check=False,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=900,
     )
     if done.returncode != 0:
@@ -511,7 +513,13 @@ def oci_loads(python: Path, kept: set[str]) -> None:
     names = ", ".join(repr(f"oci.{name}") for name in sorted(kept))
     program = f"import importlib\nfor name in ['oci', {names}]:\n importlib.import_module(name)\n"
     done = subprocess.run(
-        [str(python), "-c", program], check=False, capture_output=True, text=True, timeout=600
+        [str(python), "-c", program],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=600,
     )
     if done.returncode != 0:
         raise Stop(f"the slimmed OCI SDK does not import: {done.stderr.strip()[-400:]}")
