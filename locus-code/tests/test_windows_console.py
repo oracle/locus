@@ -110,7 +110,11 @@ class Console:
         self._kept = home.parent / "console-modes.json"
         wrapper = home.parent / "in_the_console.py"
         wrapper.write_text(WRAPPER, encoding="utf-8")
+        # The console of a person, wherever this runs: no terminal or locale is named but
+        # by the test, and on a build server (CI set) the interface would draw nothing
+        # that changes.
         named = ("TERM", "LANG", "LC_ALL", "LC_CTYPE", "NO_COLOR", *mark.NAMED_ON_WINDOWS)
+        named += ("CI", "CONTINUOUS_INTEGRATION")
         env = {
             name: value
             for name, value in os.environ.items()

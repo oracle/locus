@@ -53,3 +53,117 @@ jobs:
       # packages it contains, and drives it in a pseudo-terminal.
       - name: Build the bundle and run it end to end
         run: npm run test:e2e
+
+  # The same client on Windows, where a terminal is a console: other paths,
+  # other keys, no signals and no job control.
+  windows:
+    name: "locus-code client on Windows #${{ matrix.node-version }}"
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: locus-code/client
+    strategy:
+      matrix:
+        node-version:
+          - "22"
+          - "24"
+    steps:
+      # Git for Windows would check every file out with CRLF line endings,
+      # and Prettier checks the endings the repository keeps.
+      - name: Keep the line endings of the repository
+        working-directory: .
+        run: git config --global core.autocrlf false
+
+      # actions/checkout@v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ inputs.ref }}
+
+      # actions/setup-node@v6.5.0
+      - name: Set up Node ${{ matrix.node-version }}
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+          cache-dependency-path: locus-code/client/package-lock.json
+
+      # The end-to-end run is a Python program; pywinpty opens the console
+      # it drives the client in. Neither is shipped.
+      # actions/setup-python@v6.2.0
+      - name: Set up Python for the end-to-end run
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: "3.12"
+
+      - name: Install the client's dependencies
+        run: npm ci
+
+      - name: Typecheck, lint, format check and unit tests
+        run: npm run check
+
+      # In a pseudo-console, which is what Windows Terminal gives a program:
+      # the scenarios of the POSIX run, the console window closed in the
+      # middle of a turn, and the client started from cmd, Windows PowerShell
+      # and PowerShell.
+      - name: Build the bundle and run it end to end in a console
+        run: |
+          python -m pip install pywinpty
+          npm run build
+          npm run build:test
+          python test/e2e/smoke.py
+
+      # And in a console of the older kind, the console window.
+      - name: Run it end to end in the console window
+        env:
+          LOCUS_E2E_CONSOLE: winpty
+        run: python test/e2e/smoke.py --size 100x30
+
+  # What a person types on Windows is the launcher: its sign-in dialogs, the
+  # first run, and a session it starts, each in a real console.
+  console:
+    name: "locus-code in a Windows console"
+    runs-on: windows-latest
+    steps:
+      - name: Keep the line endings of the repository
+        run: git config --global core.autocrlf false
+
+      # actions/checkout@v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ inputs.ref }}
+
+      # actions/setup-node@v6.5.0
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: locus-code/client/package-lock.json
+
+      # actions/setup-python@v6.2.0
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install the SDK from this checkout, Locus Code on it, and the console driver
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[oci,mcp,anthropic]" -e "./locus-code[dev]" pywinpty
+
+      - name: Build the client the launcher starts
+        working-directory: locus-code/client
+        run: |
+          npm ci
+          npm run build
+
+      - name: The launcher in a pseudo-console
+        working-directory: locus-code
+        run: python -m pytest tests/test_windows_console.py tests/test_winconsole.py -q -rs
+
+      - name: The launcher in the console window
+        working-directory: locus-code
+        env:
+          LOCUS_E2E_CONSOLE: winpty
+        run: python -m pytest tests/test_windows_console.py -q -rs
