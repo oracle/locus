@@ -13,6 +13,10 @@ Three output formats:
 ``text``
     The answer on standard output. Tool activity goes to standard error, so a
     pipe receives the answer alone.
+
+    A command the session answers itself (``/mcp list``, ``/skills``) answers
+    in notices and the agent writes nothing: what it reported is the answer,
+    in every format.
 ``json``
     One JSON object when the run ends: the answer, how it stopped, usage.
 ``stream-json``
@@ -31,7 +35,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TextIO
 
-from locus_code.engine import models
+from locus_code.engine import commands, models
 from locus_code.engine.session import Session
 from locus_code.engine.store import SessionStore, find_session, list_sessions
 from locus_code.engine.views import (
@@ -60,6 +64,8 @@ class HeadlessHost(NullHost):
         self.notices: list[dict[str, str]] = []
         #: What the person has already been shown on the error stream.
         self.noted: set[str] = set()
+        #: Whether the agent did anything: wrote, reasoned, or called a tool.
+        self.worked = False
 
     def _emit(self, **event: Any) -> None:
         if self.fmt == "stream-json":
@@ -72,13 +78,16 @@ class HeadlessHost(NullHost):
             self.err.flush()
 
     async def agent_text(self, text: str, message_id: str) -> None:
+        self.worked = True
         self.messages[message_id] = self.messages.get(message_id, "") + text
         self._emit(type="text", messageId=message_id, text=text)
 
     async def agent_thought(self, text: str, message_id: str) -> None:
+        self.worked = True
         self._emit(type="thought", messageId=message_id, text=text)
 
     async def tool(self, view: ToolView, *, started: bool) -> None:
+        self.worked = True
         self._emit(
             type="tool",
             id=view.id,
@@ -111,6 +120,20 @@ class HeadlessHost(NullHost):
 
 #: Why a run that was given a schema failed when the agent ended without the answer.
 NO_OUTPUT = "the agent ended without an answer that matches the schema"
+
+
+def reported(notices: list[dict[str, str]]) -> str:
+    """What a command that only reports said, as text.
+
+    Such a command answers in notices. Each is its title, and below it what
+    the notice adds. A warning or an error is not part of it: those go to
+    standard error, and the run's result says whether it failed.
+    """
+    return "\n".join(
+        notice["title"] + (f"\n{notice['description']}" if notice["description"] else "")
+        for notice in notices
+        if notice["severity"] == "info"
+    )
 
 
 def _effort_of(session: Session) -> dict[str, str]:
@@ -276,10 +299,15 @@ async def run_headless(
         **_effort_of(session),
     )
     await session.tell_opening()
+    opening = len(host.notices)
     said: list[str] = []
     unbacked: dict[str, Any] | None = None
     try:
         result = await session.prompt([{"type": "text", "text": prompt}])
+        if not result.text and not host.worked and commands.split_command(prompt) is not None:
+            # The session answered the command itself, in notices: a script
+            # that ran `/mcp list` reads what it reported as the answer.
+            result.text = reported(host.notices[opening:])
         if fmt == "text" and schema is None and result.text:
             # The answer first: the check of it takes a moment, and a pipe
             # should not wait for that.

@@ -54,6 +54,9 @@ waits for `/mcp login` in a session.
 locus -p "/mcp add notes python3 notes_server.py"
 ```
 
+The line prints what was done. `locus -p "/mcp list"` prints each server and
+whether it is connected, and `locus -p "/mcp tools notes"` the tools of one.
+
 ## Servers that ask for a sign-in
 
 A server at an address can ask who you are. `/mcp add` offers three ways to
