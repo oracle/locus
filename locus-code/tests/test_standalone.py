@@ -19,18 +19,11 @@ import os
 import subprocess
 import sys
 import tarfile
+import zipfile
 from pathlib import Path
 from types import ModuleType
 
 import pytest
-
-pytestmark = pytest.mark.skipif(
-    os.name != "posix",
-    reason=(
-        "the download that carries its own Python and Node.js is built for macOS and Linux, "
-        "and its launcher and installer are POSIX shell scripts: there is none for Windows here"
-    ),
-)
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTALLER = ROOT / "scripts" / "standalone-install.sh"
@@ -42,6 +35,9 @@ printf 'node=%s\\n' "${LOCUS_CODE_NODE:-}"
 exit "${FAKE_STATUS:-0}"
 """
 BARE_PATH = "/usr/bin:/bin"
+
+# The installer and the launcher for macOS and Linux are shell scripts.
+posix = pytest.mark.skipif(os.name == "nt", reason="a shell script, for macOS and Linux")
 
 
 @pytest.fixture
@@ -69,6 +65,8 @@ def here() -> str:
 
 def download(tmp: Path, standalone: ModuleType, platform: str | None = None) -> Path:
     """An unpacked download, with made-up programs in the place of Python and Node.js."""
+    if os.name == "nt":
+        pytest.skip("the download for macOS and Linux, with shell scripts in it")
     root = tmp / "download" / "locus-code-0.1.0-test"
     script(root / "bin" / "locus", standalone.LAUNCHER)
     script(root / "python" / "bin" / "python3", FAKE_PYTHON)
@@ -107,9 +105,13 @@ def test_a_download_is_named_for_the_machine_it_is_built_on(standalone: ModuleTy
     assert standalone.platform_tag("Darwin", "x86_64") == ("macos-x64", "darwin-x64")
     assert standalone.platform_tag("Linux", "x86_64") == ("linux-x64", "linux-x64")
     assert standalone.platform_tag("Linux", "aarch64") == ("linux-arm64", "linux-arm64")
-    for system, machine in (("Windows", "AMD64"), ("Linux", "riscv64")):
+    assert standalone.platform_tag("Windows", "AMD64") == ("windows-x64", "win-x64")
+    for system, machine in (("FreeBSD", "amd64"), ("Linux", "riscv64")):
         with pytest.raises(standalone.Stop, match="no self-contained download"):
             standalone.platform_tag(system, machine)
+    # One Windows download: Windows on ARM runs the x64 one.
+    with pytest.raises(standalone.Stop, match="built on an x64 machine"):
+        standalone.platform_tag("Windows", "ARM64")
 
 
 def test_the_node_archive_is_the_one_the_published_list_names(standalone: ModuleType) -> None:
@@ -119,8 +121,12 @@ def test_the_node_archive_is_the_one_the_published_list_names(standalone: Module
             f"{'b' * 64}  node-v24.9.1-darwin-arm64.tar.xz",
             f"{'c' * 64}  node-v24.9.1-linux-x64.tar.gz",
             f"{'d' * 64}  node-v24.9.1.pkg",
+            f"{'e' * 64}  node-v24.9.1-win-x64.7z",
+            f"{'f' * 64}  node-v24.9.1-win-x64.zip",
         ]
     )
+    # nodejs.org publishes Node.js for Windows as a zip.
+    assert standalone.node_file(listed, "win-x64") == ("node-v24.9.1-win-x64.zip", "f" * 64)
     assert standalone.node_file(listed, "darwin-arm64") == (
         "node-v24.9.1-darwin-arm64.tar.gz",
         "a" * 64,
@@ -162,11 +168,37 @@ def test_node_is_taken_only_from_an_archive_that_matches_its_published_hash(
         standalone.unpack_node(bare, hashlib.sha256(bare).hexdigest(), tmp_path / "other")
 
 
+def test_node_for_windows_is_taken_from_a_zip(standalone: ModuleType, tmp_path: Path) -> None:
+    held = io.BytesIO()
+    with zipfile.ZipFile(held, "w") as archive:
+        for name, content in (("node.exe", b"node"), ("LICENSE", b"terms"), ("npm.cmd", b"npm")):
+            archive.writestr(f"node-v24.9.1-win-x64/{name}", content)
+    data = held.getvalue()
+    stage = tmp_path / "stage"
+
+    with pytest.raises(standalone.Stop, match="does not match the SHA-256"):
+        standalone.unpack_node(data, "0" * 64, stage)
+    standalone.unpack_node(data, hashlib.sha256(data).hexdigest(), stage)
+
+    assert (stage / "node" / "node.exe").read_bytes() == b"node"
+    assert (stage / "licenses" / "node.txt").read_bytes() == b"terms"
+    assert sorted(path.name for path in (stage / "node").iterdir()) == ["node.exe"]
+
+    bare = io.BytesIO()
+    with zipfile.ZipFile(bare, "w") as archive:
+        archive.writestr("node-v24.9.1-win-x64/LICENSE", b"terms")
+    with pytest.raises(standalone.Stop, match=r"lacks: node\.exe"):
+        standalone.unpack_node(
+            bare.getvalue(), hashlib.sha256(bare.getvalue()).hexdigest(), tmp_path / "other"
+        )
+
+
 def test_nothing_is_fetched_over_plain_http(standalone: ModuleType) -> None:
     with pytest.raises(standalone.Stop, match="not fetched over https"):
         standalone.fetch("http://nodejs.org/dist/latest-v24.x/SHASUMS256.txt")
 
 
+@posix
 def test_what_would_not_work_in_another_folder_is_taken_out(
     standalone: ModuleType, tmp_path: Path
 ) -> None:
@@ -185,6 +217,89 @@ def test_what_would_not_work_in_another_folder_is_taken_out(
 
     assert sorted(entry.name for entry in (python / "bin").iterdir()) == ["python3", "python3.12"]
     assert sorted(entry.name for entry in library.iterdir()) == ["json", "site-packages"]
+
+
+def test_the_python_of_the_windows_download_is_slimmed_the_same_way(
+    standalone: ModuleType, tmp_path: Path
+) -> None:
+    python = tmp_path / "python"
+    site = python / "Lib" / "site-packages"
+    for folder in ("Scripts", "include", "libs", "tcl", "DLLs", "Lib/test", "Lib/json"):
+        (python / folder).mkdir(parents=True)
+    for name in ("pip", "pip-25.0.dist-info", "locus_code"):
+        (site / name).mkdir(parents=True)
+    for name in ("python.exe", "python312.dll", "Scripts/locus.exe", "DLLs/_ssl.pyd"):
+        (python / name).write_bytes(b"MZ")
+    for name in ("DLLs/_tkinter.pyd", "DLLs/tcl86t.dll", "DLLs/tk86t.dll"):
+        (python / name).write_bytes(b"MZ")
+
+    standalone.prune_windows(python)
+
+    assert sorted(path.name for path in python.iterdir()) == [
+        "DLLs",
+        "Lib",
+        "python.exe",
+        "python312.dll",
+    ]
+    assert [path.name for path in (python / "DLLs").iterdir()] == ["_ssl.pyd"]
+    assert sorted(path.name for path in (python / "Lib").iterdir()) == ["json", "site-packages"]
+    assert [path.name for path in site.iterdir()] == ["locus_code"]
+
+
+def test_the_windows_download_is_a_zip_under_one_short_folder(
+    standalone: ModuleType, tmp_path: Path
+) -> None:
+    stage = tmp_path / "stage"
+    (stage / "bin").mkdir(parents=True)
+    (stage / "bin" / "locus.cmd").write_text("launcher", encoding="ascii")
+    (stage / "python" / "Lib").mkdir(parents=True)
+    (stage / "python" / "Lib" / "os.py").write_text("", encoding="ascii")
+
+    standalone.pack_zip(stage, standalone.TOP_WINDOWS, tmp_path / "download.zip")
+
+    with zipfile.ZipFile(tmp_path / "download.zip") as archive:
+        assert sorted(archive.namelist()) == [
+            "locus-code/bin/locus.cmd",
+            "locus-code/python/Lib/os.py",
+        ]
+
+
+def test_a_path_too_long_for_windows_stops_the_build(
+    standalone: ModuleType, tmp_path: Path
+) -> None:
+    """Windows stops at 260 characters: the build holds the download to what fits."""
+    stage = tmp_path / "stage"
+    module = stage / "python" / "Lib" / "site-packages" / "package" / "module.py"
+    module.parent.mkdir(parents=True)
+    module.write_text("", encoding="ascii")
+    # A module is counted as the compiled file Python writes beside it.
+    compiled = "python/Lib/site-packages/package/__pycache__/module.cpython-312.pyc"
+    assert standalone.depth(module, stage) == len(compiled)
+
+    standalone.not_too_deep(stage)
+
+    deep = stage / "python" / ("a" * 60) / ("b" * 60) / ("c" * 60) / "module.py"
+    deep.parent.mkdir(parents=True)
+    deep.write_text("", encoding="ascii")
+    with pytest.raises(standalone.Stop, match=f"allows for {standalone.LONGEST_WINDOWS}"):
+        standalone.not_too_deep(stage)
+
+
+def test_the_windows_launcher_passes_arguments_and_the_exit_status_through(
+    standalone: ModuleType,
+) -> None:
+    """It is a command file: Windows PowerShell does not run script files by default."""
+    lines = standalone.LAUNCHER_WINDOWS.splitlines()
+
+    assert lines[0] == "@echo off"
+    assert r'"%LOCUS_CODE_ROOT%\python\python.exe" -m locus_code.command %*' in lines
+    assert lines[-1] == "exit /b %ERRORLEVEL%"
+    # A Node.js of one's own is used instead, as on macOS and Linux.
+    assert any(line.startswith("if not defined LOCUS_CODE_NODE set ") for line in lines)
+    # The download's installer is started whatever the machine's rule on scripts is.
+    assert '-ExecutionPolicy Bypass -File "%~dp0install.ps1" %*' in standalone.INSTALL_CMD
+    for text in (standalone.LAUNCHER_WINDOWS, standalone.INSTALL_CMD):
+        assert text.isascii()
 
 
 # --------------------------------------------------------------- the launcher --
@@ -463,6 +578,7 @@ def test_the_checksums_are_written_as_sha256sum_writes_them(
         f"{hashlib.sha256(b'one').hexdigest()}  a.whl",
         f"{hashlib.sha256(b'two').hexdigest()}  b.tar.gz",
     ]
+    assert b"\r" not in listed.read_bytes(), "the line ends sha256sum writes, on Windows too"
 
 
 def test_move_takes_the_files_out_of_the_download(tmp_path: Path, standalone: ModuleType) -> None:

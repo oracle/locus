@@ -3,7 +3,8 @@ name: download
 # The Locus Code download that carries its own Python and Node.js, built once
 # for each kind of machine and tried on it: installed on a PATH without Python
 # or Node.js, started, and installed again through the one-line installer
-# (locus-code/install.sh) from a release laid out in a folder of the runner.
+# (locus-code/install.sh, and install.ps1 on Windows) from a release laid out
+# in a folder of the runner.
 
 on:
   workflow_call:
@@ -32,7 +33,14 @@ jobs:
             runner: macos-15
           - platform: macos-x64
             runner: macos-15-intel
+          - platform: windows-x64
+            runner: windows-latest
     steps:
+      # The scripts are checked out with the line ends they are written with.
+      - name: Keep line ends as they are
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
       # actions/checkout@v6.0.2
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -67,12 +75,42 @@ jobs:
         working-directory: locus-code
         run: python scripts/release.py --standalone --check
 
+      # What the check above leaves out on purpose, because it changes the
+      # machine: the install where a person's install goes, with their PATH
+      # changed and, after the uninstall, as it was. Once in each PowerShell.
+      - name: Lay the Windows download out as a release
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: locus-code
+        run: |
+          $version = python scripts/release.py --version
+          $file = "locus-code-$version-windows-x64.zip"
+          $folder = Join-Path $env:RUNNER_TEMP "rel\locus-code-v$version"
+          New-Item -ItemType Directory -Force -Path $folder | Out-Null
+          Copy-Item -LiteralPath "dist\$file" -Destination $folder
+          $hash = (Get-FileHash -LiteralPath "dist\$file" -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $folder "SHA256SUMS"), "$hash  $file`n")
+          $from = ([Uri](Join-Path $env:RUNNER_TEMP "rel")).AbsoluteUri
+          "LOCUS_CODE_TRY_FROM=$from" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Install it as a person does, in Windows PowerShell
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File locus-code\scripts\try-install.ps1 -Downloads "%LOCUS_CODE_TRY_FROM%"
+
+      - name: Install it as a person does, in PowerShell 7
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: pwsh -NoLogo -NoProfile -File locus-code\scripts\try-install.ps1 -Downloads "%LOCUS_CODE_TRY_FROM%"
+
       # actions/upload-artifact@v7.0.1
       - name: Keep this machine's download
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: locus-code-${{ matrix.platform }}
-          path: locus-code/dist/locus-code-*-${{ matrix.platform }}.tar.gz
+          path: |
+            locus-code/dist/locus-code-*-${{ matrix.platform }}.tar.gz
+            locus-code/dist/locus-code-*-${{ matrix.platform }}.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

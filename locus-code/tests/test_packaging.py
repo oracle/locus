@@ -22,15 +22,6 @@ from types import ModuleType
 
 import pytest
 
-pytestmark = pytest.mark.skipif(
-    os.name != "posix",
-    reason=(
-        "the npm starter and the installer are tried here against a made-up uv, Python and "
-        "Node.js that are shell scripts, and the installer is one itself: "
-        "Windows is installed another way"
-    ),
-)
-
 ROOT = Path(__file__).resolve().parent.parent
 STARTER = ROOT / "npm" / "bin" / "locus.js"
 INSTALLER = ROOT / "scripts" / "install.sh"
@@ -116,6 +107,8 @@ class Machine:
 
 @pytest.fixture
 def machine(tmp_path: Path) -> Machine:
+    if os.name == "nt":
+        pytest.skip("the made-up uv and Python are shell scripts, for macOS and Linux")
     return Machine(tmp_path)
 
 
@@ -127,6 +120,7 @@ def test_every_part_names_the_same_version(release: ModuleType) -> None:
 
     assert set(said) == {
         "install.sh",
+        "install.ps1",
         "src/locus_code/__init__.py",
         "pyproject.toml",
         "client/package.json",
@@ -169,7 +163,7 @@ def test_the_npm_package_installs_locus_and_is_not_published_by_accident() -> No
     assert package["private"] is True
     assert package["engines"]["node"] == ">=22"
     assert "engine/*.whl" in package["files"]
-    assert "win32" not in package["os"]
+    assert "os" not in package, "it installs on Windows too"
     assert os.access(STARTER, os.X_OK)
 
 

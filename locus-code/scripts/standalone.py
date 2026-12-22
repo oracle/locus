@@ -15,10 +15,22 @@ One archive, for one kind of machine::
         licenses/         the licenses of Locus Code, of Python and of Node.js
         PLATFORM          the machine it is for: ``macos-arm64``, ``linux-x64``, ...
 
+For Windows it is a ``.zip``, and the same parts are named as Windows names
+them::
+
+    locus-code/
+        install.cmd       runs install.ps1, whatever the machine's rule on scripts is
+        install.ps1       puts it under the home folder and puts ``locus`` on the PATH
+        bin/locus.cmd     the command: it starts the Python that lies beside it
+        python/           python.exe, with Locus Code and what it depends on
+        node/node.exe     the Node.js that runs the interface
+        licenses/
+        PLATFORM          ``windows-x64``
+
 The Python is the relocatable build that ``uv`` downloads; Node.js is the
 official build from nodejs.org, checked against the SHA-256 published with it.
 Both are for the machine the build runs on: a macOS archive is built on macOS,
-a Linux one on Linux.
+a Linux one on Linux, the Windows one on Windows.
 
 It is built and tried through the release script::
 
@@ -43,6 +55,7 @@ import tarfile
 import tempfile
 import time
 import urllib.request
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -51,6 +64,10 @@ DIST = ROOT / "dist"
 LICENSE = ROOT.parent / "LICENSE.txt"
 INSTALLER = ROOT / "scripts" / "standalone-install.sh"
 ONE_LINE = ROOT / "install.sh"
+INSTALLER_WINDOWS = ROOT / "scripts" / "standalone-install.ps1"
+ONE_LINE_WINDOWS = ROOT / "install.ps1"
+#: Whether this machine is a Windows one: the download built here is then the Windows one.
+WINDOWS = os.name == "nt"
 
 #: The Python the download carries.
 PYTHON = "3.12"
@@ -70,8 +87,32 @@ OCI_NAME = re.compile(r"\boci\.([a-z][a-z0-9_]*)")
 #: What the interface prints once a session is open.
 SESSION_OPEN = b"/help for commands"
 
-SYSTEMS = {"Darwin": ("macos", "darwin"), "Linux": ("linux", "linux")}
+SYSTEMS = {
+    "Darwin": ("macos", "darwin"),
+    "Linux": ("linux", "linux"),
+    "Windows": ("windows", "win"),
+}
 MACHINES = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "x64", "amd64": "x64"}
+
+# The same, in the Python that uv downloads for Windows: no ``lib/python3.x``,
+# the library is ``Lib``; the programs pip writes are in ``Scripts`` and name
+# the builder's folders; tkinter's toolkit is in ``tcl`` and in ``DLLs``.
+EXTRAS_WINDOWS = (
+    "include",
+    "libs",
+    "share",
+    "tcl",
+    "Scripts",
+    "DLLs/_tkinter*",
+    "DLLs/tcl*.dll",
+    "DLLs/tk*.dll",
+)
+#: The folder at the top of the Windows archive. It is short on purpose: Windows
+#: stops at paths of 260 characters, and the download is unpacked beside its place.
+TOP_WINDOWS = "locus-code"
+#: The longest path a file of the Windows download may have inside it. The
+#: installer adds the folder it installs into and refuses one that is too deep.
+LONGEST_WINDOWS = 170
 
 LAUNCHER = """#!/bin/sh
 # Locus Code, with a Python and a Node.js of its own beside this file.
@@ -89,6 +130,27 @@ if [ -z "${LOCUS_CODE_NODE:-}" ]; then
   export LOCUS_CODE_NODE
 fi
 exec "$HERE/python/bin/python3" -m locus_code.command "$@"
+"""
+
+# The same for Windows. A ``.cmd`` and not a ``.ps1``: Windows PowerShell does
+# not run script files as it is installed, and cmd, PowerShell 5.1 and
+# PowerShell 7 all start a ``.cmd``. It holds no path of its own, so it runs
+# from any folder, whatever letters the folder's name is written in.
+LAUNCHER_WINDOWS = """@echo off
+rem Locus Code, with a Python and a Node.js of its own beside this file.
+setlocal
+for %%I in ("%~dp0..") do set "LOCUS_CODE_ROOT=%%~fI"
+if not defined LOCUS_CODE_NODE set "LOCUS_CODE_NODE=%LOCUS_CODE_ROOT%\\node\\node.exe"
+"%LOCUS_CODE_ROOT%\\python\\python.exe" -m locus_code.command %*
+exit /b %ERRORLEVEL%
+"""
+
+# A person who unpacked the download by hand starts this one: it runs the
+# installer beside it even where script files are not allowed to run.
+INSTALL_CMD = """@echo off
+rem Installs Locus Code from this folder. Options: -Force, -Uninstall, -Help.
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0install.ps1" %*
+exit /b %ERRORLEVEL%
 """
 
 
@@ -114,12 +176,17 @@ def platform_tag(system: str | None = None, machine: str | None = None) -> tuple
     if system not in SYSTEMS or machine not in MACHINES:
         raise Stop(f"no self-contained download is built for {system} on {machine}")
     ours, theirs = SYSTEMS[system]
+    if ours == "windows" and MACHINES[machine] != "x64":
+        # One Windows download: Windows on ARM runs the x64 one.
+        raise Stop("the Windows download is built on an x64 machine (it also runs on ARM)")
     return f"{ours}-{MACHINES[machine]}", f"{theirs}-{MACHINES[machine]}"
 
 
 def node_file(sums: str, node_platform: str) -> tuple[str, str]:
     """The Node.js archive for ``node_platform`` in a ``SHASUMS256.txt``: its name and SHA-256."""
-    wanted = re.compile(rf"^([0-9a-f]{{64}})\s+(node-v[\d.]+-{re.escape(node_platform)}\.tar\.gz)$")
+    # nodejs.org publishes Node.js for Windows as a zip.
+    kind = r"\.zip" if node_platform.startswith("win-") else r"\.tar\.gz"
+    wanted = re.compile(rf"^([0-9a-f]{{64}})\s+(node-v[\d.]+-{re.escape(node_platform)}{kind})$")
     for line in sums.splitlines():
         found = wanted.match(line.strip())
         if found:
@@ -139,9 +206,27 @@ def fetch(url: str) -> bytes:
 
 
 def unpack_node(data: bytes, digest: str, stage: Path) -> None:
-    """Put the ``node`` binary and its license from the archive ``data`` into ``stage``."""
+    """Put the ``node`` binary and its license from the archive ``data`` into ``stage``.
+
+    An archive for macOS or Linux is a ``.tar.gz`` with ``bin/node`` in it; the
+    one for Windows is a ``.zip`` with ``node.exe``.
+    """
     if hashlib.sha256(data).hexdigest() != digest:
         raise Stop("the Node.js archive does not match the SHA-256 published with it")
+    if data[:2] == b"PK":
+        wanted = {
+            "node.exe": stage / "node" / "node.exe",
+            "LICENSE": stage / "licenses" / "node.txt",
+        }
+        with zipfile.ZipFile(io.BytesIO(data)) as zipped:
+            for entry in zipped.infolist():
+                target = wanted.pop(entry.filename.partition("/")[2], None)
+                if target is not None:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(zipped.read(entry))
+        if wanted:
+            raise Stop(f"the Node.js archive lacks: {', '.join(sorted(wanted))}")
+        return
     wanted = {
         "bin/node": stage / "node" / "bin" / "node",
         "LICENSE": stage / "licenses" / "node.txt",
@@ -170,6 +255,18 @@ def node_into(stage: Path, node_platform: str) -> str:
     return name
 
 
+def fetched_python(folder: Path) -> Path:
+    """The one Python uv left in ``folder``; a second name for the same folder is not counted."""
+    trees = {
+        path.resolve()
+        for path in folder.iterdir()
+        if path.is_dir() and not path.is_symlink() and path.name.startswith("cpython-")
+    }
+    if len(trees) != 1:
+        raise Stop("uv did not leave one Python where it was asked to")
+    return trees.pop()
+
+
 def python_into(stage: Path, wheel: Path) -> None:
     """A relocatable Python in ``stage``, with the wheel and what it depends on installed in it."""
     say("A Python of its own, with Locus Code installed in it")
@@ -178,15 +275,9 @@ def python_into(stage: Path, wheel: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="locus-code-python-") as fetched:
         # --no-bin: nothing is linked into the builder's own ~/.local/bin.
         run(["uv", "python", "install", PYTHON, "--install-dir", fetched, "--no-bin", "--quiet"])
-        trees = [
-            path
-            for path in Path(fetched).iterdir()
-            if path.is_dir() and not path.is_symlink() and path.name.startswith("cpython-")
-        ]
-        if len(trees) != 1:
-            raise Stop("uv did not leave one Python where it was asked to")
-        shutil.copytree(trees[0], stage / "python", symlinks=True)
-    python = stage / "python" / "bin" / "python3"
+        shutil.copytree(fetched_python(Path(fetched)), stage / "python", symlinks=True)
+    home = stage / "python"
+    python = home / "python.exe" if WINDOWS else home / "bin" / "python3"
     run(
         [
             "uv",
@@ -205,16 +296,23 @@ def python_into(stage: Path, wheel: Path) -> None:
             str(wheel),
         ]
     )
-    prune(stage / "python")
-    for library in (stage / "python" / "lib").glob("python3.*"):
+    if WINDOWS:
+        prune_windows(home)
+        libraries = [home / "Lib"]
+    else:
+        prune(home)
+        libraries = list((home / "lib").glob("python3.*"))
+    for library in libraries:
         oci = library / "site-packages" / "oci"
         if oci.is_dir():
             oci_loads(python, {path.name for path in oci.iterdir() if (path / "models").is_dir()})
-    drop_unused_library(stage / "python")
+    if not WINDOWS:
+        drop_unused_library(home)
     warm(python)
-    library = next((stage / "python" / "lib").glob("python3.*"), None)
-    license_file = library / "LICENSE.txt" if library is not None else None
-    if license_file is not None and license_file.is_file():
+    if WINDOWS:
+        seal(python, home)
+    license_file = home / "LICENSE.txt" if WINDOWS else libraries[0] / "LICENSE.txt"
+    if license_file.is_file():
         (stage / "licenses").mkdir(exist_ok=True)
         shutil.copy2(license_file, stage / "licenses" / "python.txt")
 
@@ -225,25 +323,45 @@ def prune(python: Path) -> None:
         # A script names the folder it was installed in on its first line.
         if entry.is_file() and not entry.is_symlink() and entry.read_bytes()[:2] == b"#!":
             entry.unlink()
-    for pattern in EXTRAS:
+    take_out(python, EXTRAS)
+    for library in (python / "lib").glob("python3.*"):
+        for module in (library / "lib-dynload").glob("_tkinter*"):
+            module.unlink()
+        slim(library)
+
+
+def prune_windows(python: Path) -> None:
+    """The same for the Python of the Windows download, which is laid out another way.
+
+    ``Scripts`` goes whole: each program in it names the builder's folder, and
+    the download has a launcher of its own.
+    """
+    take_out(python, EXTRAS_WINDOWS)
+    slim(python / "Lib")
+
+
+def take_out(python: Path, patterns: tuple[str, ...]) -> None:
+    """Remove what ``patterns`` name under ``python``: folders whole, files one by one."""
+    for pattern in patterns:
         for extra in python.glob(pattern):
             if extra.is_dir() and not extra.is_symlink():
                 shutil.rmtree(extra, ignore_errors=True)
             else:
                 extra.unlink(missing_ok=True)
-    for library in (python / "lib").glob("python3.*"):
-        for name in PRUNED:
-            shutil.rmtree(library / name, ignore_errors=True)
-        for module in (library / "lib-dynload").glob("_tkinter*"):
-            module.unlink()
-        site = library / "site-packages"
-        for name in UNUSED:
-            shutil.rmtree(site / name, ignore_errors=True)
-            for record in site.glob(f"{name}-*.dist-info"):
-                shutil.rmtree(record, ignore_errors=True)
-        kept = oci_services(site)
-        if kept is not None:
-            say(f"  the OCI SDK keeps {len(kept)} services: {', '.join(sorted(kept))}")
+
+
+def slim(library: Path) -> None:
+    """Remove from a standard library what no session uses, and the packaging tools beside it."""
+    for name in PRUNED:
+        shutil.rmtree(library / name, ignore_errors=True)
+    site = library / "site-packages"
+    for name in UNUSED:
+        shutil.rmtree(site / name, ignore_errors=True)
+        for record in site.glob(f"{name}-*.dist-info"):
+            shutil.rmtree(record, ignore_errors=True)
+    kept = oci_services(site)
+    if kept is not None:
+        say(f"  the OCI SDK keeps {len(kept)} services: {', '.join(sorted(kept))}")
 
 
 def drop_unused_library(python: Path) -> None:
@@ -276,6 +394,28 @@ def drop_unused_library(python: Path) -> None:
 WARMED = "anthropic, openai, oci, oci.generative_ai_inference, mcp, httpx, pydantic"
 
 
+def quiet_env(home: str) -> dict[str, str]:
+    """An environment with a home of its own and only the system's programs on PATH."""
+    env = {
+        "HOME": home,
+        "PATH": "/usr/bin:/bin",
+        "LOCUS_CODE_HOME": os.path.join(home, ".locus"),
+        "LOCUS_CODE_TRUST": "1",
+    }
+    if WINDOWS:
+        # Windows keeps what a program needs to start at all in its environment.
+        kept = ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP")
+        env.update({name: os.environ[name] for name in kept if name in os.environ})
+        root = os.environ.get("SYSTEMROOT", r"C:\Windows")
+        env.update(
+            PATH=f"{root}\\System32;{root}",
+            USERPROFILE=home,
+            APPDATA=os.path.join(home, "AppData", "Roaming"),
+            LOCALAPPDATA=os.path.join(home, "AppData", "Local"),
+        )
+    return env
+
+
 def warm(python: Path) -> None:
     """Start it once, so that the modules a start and a first session import ship compiled.
 
@@ -283,12 +423,7 @@ def warm(python: Path) -> None:
     uses it, which keeps the download to a fraction of the files.
     """
     with tempfile.TemporaryDirectory(prefix="locus-code-warm-") as home:
-        env = {
-            "HOME": home,
-            "PATH": "/usr/bin:/bin",
-            "LOCUS_CODE_HOME": f"{home}/.locus",
-            "LOCUS_CODE_TRUST": "1",
-        }
+        env = quiet_env(home)
         command = [str(python), "-m", "locus_code.command"]
         lines = [
             [*command, "--version"],
@@ -299,6 +434,43 @@ def warm(python: Path) -> None:
         ]
         for line in lines:
             subprocess.run(line, env=env, cwd=home, check=False, capture_output=True, timeout=300)
+
+
+# Run by the download's own Python: every module it has compiled is compiled
+# again in the form that is taken as it is, whatever the time of its source.
+SEAL = """\
+import pathlib, py_compile, sys
+ending = "." + sys.implementation.cache_tag + ".pyc"
+for cache in pathlib.Path(sys.argv[1]).rglob("__pycache__"):
+    for compiled in cache.glob("*" + ending):
+        source = cache.parent / (compiled.name[: -len(ending)] + ".py")
+        if source.is_file():
+            py_compile.compile(
+                str(source),
+                cfile=str(compiled),
+                doraise=True,
+                invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH,
+            )
+"""
+
+
+def seal(python: Path, home: Path) -> None:
+    """Make the compiled modules of a Windows download valid wherever it is unpacked.
+
+    A zip keeps the time of a file to two seconds and without a time zone. A
+    compiled module records the time of its source to the second, so most of
+    them would count as out of date on the machine the download lands on, and
+    be compiled again at the first start.
+    """
+    done = subprocess.run(
+        [str(python), "-c", SEAL, str(home)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
+    if done.returncode != 0:
+        raise Stop(f"the compiled modules could not be sealed: {done.stderr.strip()[-400:]}")
 
 
 def named_in(folders: list[Path]) -> set[str]:
@@ -348,7 +520,7 @@ def oci_loads(python: Path, kept: set[str]) -> None:
 def build(number: str, wheel: Path) -> Path:
     """Build the self-contained download of this machine into ``dist/``."""
     tag, node_platform = platform_tag()
-    inside = f"locus-code-{number}-{tag}"
+    inside = TOP_WINDOWS if WINDOWS else f"locus-code-{number}-{tag}"
     say(f"The self-contained download for {tag}")
     with tempfile.TemporaryDirectory(prefix="locus-code-standalone-") as scratch:
         stage = Path(scratch) / inside
@@ -356,22 +528,71 @@ def build(number: str, wheel: Path) -> Path:
         (stage / "licenses").mkdir()
         python_into(stage, wheel)
         node_into(stage, node_platform)
-        launcher = stage / "bin" / "locus"
-        launcher.write_text(LAUNCHER, encoding="utf-8")
-        launcher.chmod(0o755)
-        shutil.copy2(INSTALLER, stage / "install.sh")
+        if WINDOWS:
+            # With the line endings cmd reads without surprises.
+            for name, text in (("bin/locus.cmd", LAUNCHER_WINDOWS), ("install.cmd", INSTALL_CMD)):
+                (stage / name).write_text(text, encoding="ascii", newline="\r\n")
+            shutil.copy2(INSTALLER_WINDOWS, stage / "install.ps1")
+        else:
+            launcher = stage / "bin" / "locus"
+            launcher.write_text(LAUNCHER, encoding="utf-8")
+            launcher.chmod(0o755)
+            shutil.copy2(INSTALLER, stage / "install.sh")
         shutil.copy2(LICENSE, stage / "licenses" / "LICENSE.txt")
         (stage / "PLATFORM").write_text(f"{tag}\n", encoding="utf-8")
-        archive_path = DIST / f"{inside}.tar.gz"
+        archive_path = found(number)
         say(f"  packing {archive_path.name}")
-        with tarfile.open(archive_path, "w:gz") as archive:
-            archive.add(stage, inside)
+        if WINDOWS:
+            not_too_deep(stage)
+            pack_zip(stage, inside, archive_path)
+        else:
+            with tarfile.open(archive_path, "w:gz") as archive:
+                archive.add(stage, inside)
     return archive_path
 
 
 def found(number: str) -> Path:
     """Where a build for this machine leaves the download."""
-    return DIST / f"locus-code-{number}-{platform_tag()[0]}.tar.gz"
+    kind = ".zip" if WINDOWS else ".tar.gz"
+    return DIST / f"locus-code-{number}-{platform_tag()[0]}{kind}"
+
+
+def depth(path: Path, stage: Path) -> int:
+    """How long the path of ``path`` gets inside the download, counted in characters.
+
+    A module is counted as the compiled file Python writes beside it the first
+    time it is used, which lies one folder deeper and has a longer ending.
+    """
+    inner = path.relative_to(stage)
+    if path.suffix == ".py":
+        inner = inner.parent / "__pycache__" / f"{path.stem}.cpython-3xx.pyc"
+    return len(str(inner))
+
+
+def not_too_deep(stage: Path) -> None:
+    """Stop when a file of the Windows download lies deeper than its installer allows for.
+
+    Windows stops at paths of 260 characters unless a setting of the system
+    says otherwise, and a Python that cannot open one of its modules fails
+    in the middle of a session.
+    """
+    files = (path for path in stage.rglob("*") if path.is_file())
+    deepest = max(files, key=lambda path: depth(path, stage))
+    length = depth(deepest, stage)
+    say(f"  the longest path inside is {length} characters")
+    if length > LONGEST_WINDOWS:
+        raise Stop(
+            f"{deepest.relative_to(stage)} makes a path of {length} characters inside the "
+            f"download, and its installer allows for {LONGEST_WINDOWS}"
+        )
+
+
+def pack_zip(stage: Path, inside: str, archive_path: Path) -> None:
+    """Pack the files of ``stage`` into a zip, under the folder ``inside``."""
+    with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        for path in sorted(stage.rglob("*")):
+            if path.is_file():
+                archive.write(path, f"{inside}/{path.relative_to(stage).as_posix()}")
 
 
 def interface_starts(command: Path, cwd: Path, env: dict[str, str], seconds: float = 90.0) -> bool:
@@ -455,6 +676,9 @@ def check(
     clean_env: Callable[..., dict[str, str]],
 ) -> None:
     """Install the download in a scratch home, on a PATH without Python or Node.js, and run it."""
+    if WINDOWS:
+        check_windows(archive_path, number, scratch, try_command=try_command, clean_env=clean_env)
+        return
     say(f"Trying {archive_path.name}")
     home = scratch / "standalone-home"
     home.mkdir()
@@ -486,12 +710,7 @@ def check(
     try_command(command, number, home, env)
 
     code, said = said_by([str(command), "doctor"])
-    place = str(app / "standalone")
-    for part in ("python", "node"):
-        line = next((row for row in said.splitlines() if f" {part} " in f"{row} "), "")
-        if place not in line or "FAIL" in line:
-            raise Stop(f"`locus doctor` does not run on the download's own {part}: {line.strip()}")
-    say("    locus doctor         Python and Node.js are the download's own")
+    its_own(said, str(app / "standalone"))
 
     if not interface_starts(command, home / "project", env):
         raise Stop("the interface did not open a session")
@@ -512,6 +731,17 @@ def check(
     one_line(archive_path, number, scratch, env)
 
 
+def its_own(said: str, place: str) -> None:
+    """What ``locus doctor`` said names the Python and the Node.js under ``place``, or Stop."""
+    for part in ("python", "node"):
+        line = next((row for row in said.splitlines() if f" {part} " in f"{row} "), "")
+        # Windows does not tell capitals from small letters in a path.
+        held = place.lower() in line.lower() if WINDOWS else place in line
+        if not held or "FAIL" in line:
+            raise Stop(f"`locus doctor` does not run on the download's own {part}: {line.strip()}")
+    say("    locus doctor         Python and Node.js are the download's own")
+
+
 def sums(folder: Path) -> Path:
     """Write ``SHA256SUMS`` for the files of ``folder``, in the form ``sha256sum`` writes."""
     lines = []
@@ -524,7 +754,8 @@ def sums(folder: Path) -> Path:
                 digest.update(chunk)
         lines.append(f"{digest.hexdigest()}  {path.name}\n")
     listed = folder / "SHA256SUMS"
-    listed.write_text("".join(lines), encoding="utf-8")
+    # With the line ends sha256sum writes, on Windows too.
+    listed.write_text("".join(lines), encoding="utf-8", newline="\n")
     return listed
 
 
@@ -580,3 +811,184 @@ def one_line(archive_path: Path, number: str, scratch: Path, env: dict[str, str]
     if code != 0 or (bin_dir / "locus").exists() or app.exists():
         raise Stop(f"the one-line installer's --uninstall left something: {said.strip()[-300:]}")
     say("    ... | sh -s -- --uninstall   nothing left behind")
+
+
+# ------------------------------------------------------------------ Windows --
+
+
+def shells() -> list[str]:
+    """The PowerShells of this machine: Windows' own, and PowerShell 7 when it is installed."""
+    return [shell for shell in (shutil.which("powershell"), shutil.which("pwsh")) if shell]
+
+
+def bare_path_windows() -> str:
+    """A PATH with the system's own tools and no Python, Node.js, uv or Git on it."""
+    root = os.environ.get("SYSTEMROOT", r"C:\Windows")
+    folders = ("System32", "", r"System32\Wbem", r"System32\WindowsPowerShell\v1.0")
+    return ";".join(os.path.join(root, folder) if folder else root for folder in folders)
+
+
+def quoted(path: Path) -> str:
+    """``path`` as a PowerShell string that is taken letter for letter."""
+    return "'" + str(path).replace("'", "''") + "'"
+
+
+def check_windows(
+    archive_path: Path,
+    number: str,
+    scratch: Path,
+    *,
+    try_command: Callable[[Path, str, Path, dict[str, str]], None],
+    clean_env: Callable[..., dict[str, str]],
+) -> None:
+    """The same on Windows: installed by ``install.ps1``, in each PowerShell of the machine.
+
+    The PATH of the person is left alone here (``LOCUS_CODE_NO_MODIFY_PATH``):
+    a check must not change the machine it runs on. The folders have short
+    names: a path ends at 260 characters on Windows.
+    """
+    say(f"Trying {archive_path.name}")
+    home = scratch / "home"
+    home.mkdir()
+    with zipfile.ZipFile(archive_path) as archive:
+        archive.extractall(scratch / "unpacked")
+    script = scratch / "unpacked" / TOP_WINDOWS / "install.ps1"
+    app, bin_dir = scratch / "app", scratch / "bin"
+    env = clean_env(
+        home,
+        LOCUS_CODE_PREFIX=str(app),
+        LOCUS_CODE_BIN=str(bin_dir),
+        LOCUS_CODE_NO_MODIFY_PATH="1",
+        PATH=bare_path_windows(),
+    )
+    for name in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "NODE_PATH"):
+        env.pop(name, None)
+    said_by = teller(scratch, env)
+    command = bin_dir / "locus.cmd"
+    for shell in shells():
+        name = Path(shell).stem
+        by_file = [shell, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
+        code, said = said_by([*by_file, str(script)])
+        if code != 0:
+            raise Stop(f"install.ps1 failed in {name} ({code}): {said.strip()[-600:]}")
+        say(f"  installed by install.ps1 in {name}")
+        try_command(command, number, home, env)
+        code, said = said_by([str(command), "doctor"])
+        its_own(said, str(app / "standalone"))
+
+        moved = scratch / "moved"
+        shutil.move(str(app), moved)
+        code, said = said_by([str(moved / "standalone" / "bin" / "locus.cmd"), "--version"])
+        shutil.move(str(moved), app)
+        if code != 0 or f"Locus Code {number}" not in said:
+            raise Stop(f"it does not run from another folder: {said.strip()[-300:]}")
+        say("    moved elsewhere      it still runs")
+
+        code, said = said_by([*by_file, str(script), "-Uninstall"])
+        if code != 0 or command.exists() or app.exists():
+            raise Stop(f"install.ps1 -Uninstall left something behind: {said.strip()[-300:]}")
+        say("    install.ps1 -Uninstall   nothing left behind")
+    say("    the interface is not started here: this check drives no Windows console")
+    one_line_windows(archive_path, number, scratch, env)
+
+
+def teller(scratch: Path, env: dict[str, str]) -> Callable[[list[str] | str], tuple[int, str]]:
+    """A function that runs a command in ``scratch`` and gives its status and all it said.
+
+    A command given as one string is the line as it is typed: Windows hands
+    it to the program letter for letter.
+    """
+
+    def said_by(command: list[str] | str) -> tuple[int, str]:
+        done = subprocess.run(
+            command,
+            cwd=scratch,
+            env=env,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=1800,
+        )
+        return done.returncode, done.stdout + done.stderr
+
+    return said_by
+
+
+def one_line_windows(archive_path: Path, number: str, scratch: Path, env: dict[str, str]) -> None:
+    """The one-line installer for PowerShell, against a release laid out in a folder here.
+
+    It is run the two ways a person runs it: its text evaluated in the
+    session, as ``irm ... | iex`` does, and as a script block, which is the
+    form that takes options.
+    """
+    released = scratch / "rel" / f"locus-code-v{number}"
+    released.mkdir(parents=True)
+    try:
+        os.link(archive_path, released / archive_path.name)
+    except OSError:
+        shutil.copy2(archive_path, released / archive_path.name)
+    sums(released)
+    app, bin_dir = scratch / "app1", scratch / "bin1"
+    env = {
+        **env,
+        "LOCUS_CODE_DOWNLOADS": (scratch / "rel").as_uri(),
+        "LOCUS_CODE_PREFIX": str(app),
+        "LOCUS_CODE_BIN": str(bin_dir),
+        "LOCUS_CODE_VERSION": number,
+    }
+    said_by = teller(scratch, env)
+    text = f"(Get-Content -Raw -LiteralPath {quoted(ONE_LINE_WINDOWS)})"
+    command = bin_dir / "locus.cmd"
+    for shell in shells():
+        name = Path(shell).stem
+        run = [shell, "-NoLogo", "-NoProfile", "-Command"]
+        started = time.monotonic()
+        code, said = said_by([*run, f"{text} | Invoke-Expression"])
+        if code != 0:
+            raise Stop(f"the one-line installer failed in {name} ({code}): {said.strip()[-600:]}")
+        took = time.monotonic() - started
+        code, said = said_by([str(command), "--version"])
+        if code != 0 or f"Locus Code {number}" not in said:
+            raise Stop(f"what the one-line installer installed does not run: {said[-300:]}")
+        say(f"    irm ... | iex        installed in {took:.0f} s in {name}, and it runs")
+        from_every_shell(bin_dir, number, scratch, env)
+        # A second time over the first, in the form that takes options.
+        block = f"& ([scriptblock]::Create({text}))"
+        code, said = said_by([*run, f"{block} -Version {number}"])
+        if code != 0 or said_by([str(command), "--version"])[0] != 0:
+            raise Stop(f"installing over the first install failed ({code}): {said.strip()[-600:]}")
+        say("    installed again      over the first, and it runs")
+        code, said = said_by([*run, f"{block} -Uninstall"])
+        if code != 0 or command.exists() or app.exists():
+            raise Stop(f"the one-line installer's -Uninstall left something: {said.strip()[-300:]}")
+        say("    ... -Uninstall       nothing left behind")
+
+
+def from_every_shell(bin_dir: Path, number: str, scratch: Path, env: dict[str, str]) -> None:
+    """``locus``, found on the PATH, started from each shell a person types it in.
+
+    Its arguments arrive as they were typed, and its exit status comes back.
+    """
+    project = scratch / "home" / "project"
+    said_by = teller(project, {**env, "PATH": f"{bin_dir};{env['PATH']}"})
+    # How a line is started in each shell, and the quote that shell keeps a
+    # prompt of two words together with.
+    typed = {"cmd": ("cmd.exe /d /c {line}", '"')}
+    for shell in shells():
+        # PowerShell gives a program's exit status back only when asked to.
+        start = f'"{shell}" -NoLogo -NoProfile -Command {{line}}; exit $LASTEXITCODE'
+        typed[Path(shell).stem] = (start, "'")
+    for name, (start, quote) in typed.items():
+        code, said = said_by(start.format(line="locus --version"))
+        if code != 0 or f"Locus Code {number}" not in said:
+            raise Stop(f"`locus --version` in {name} said ({code}): {said.strip()[-300:]}")
+        session = f"locus -p {quote}read README.md{quote} -m demo:coder"
+        code, said = said_by(start.format(line=session))
+        if code != 0 or "README.md" not in said:
+            raise Stop(f"a session started in {name} failed ({code}): {said.strip()[-400:]}")
+        code, said = said_by(start.format(line="locus --no-such-option"))
+        if code != 2:
+            raise Stop(f"the exit status did not come back in {name} ({code}): {said[-300:]}")
+        say(f"    from {name:<16} locus answers, runs a session, and its exit status comes back")
