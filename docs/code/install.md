@@ -244,7 +244,9 @@ The files, with their `SHA256SUMS`, are on the
 `locus-code-v<version>`.
 
 On the last three routes the interface needs Node.js 22 or later on the
-machine. Without it, one prompt at a time still works: `locus -p "..."`.
+machine. In a Windows console it needs 22.17 or later, or 24.2 or later: an
+earlier one loses Shift+Tab and a paste there. Without it, one prompt at a
+time still works: `locus -p "..."`.
 
 ### The download, by hand
 
@@ -273,7 +275,8 @@ locus
 
 npm installs the package straight from the release, or from a copy of the
 file: `npm install -g ./locus-code-<version>.tgz`. It needs Node.js 22 or
-later, and Python 3.11 or later or uv.
+later (on Windows 22.17 or later, or 24.2 or later), and Python 3.11 or
+later or uv.
 
 The first run sets the Python engine up in `~/.locus/engine/<version>`, once,
 in about a minute. Later runs start at once.

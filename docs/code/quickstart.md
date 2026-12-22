@@ -49,8 +49,9 @@ You need three things:
     ```
 
     It needs Node.js 22 or later, and Python 3.11 or later or
-    [uv](https://docs.astral.sh/uv/). The first `locus` sets the engine up
-    once, in about a minute.
+    [uv](https://docs.astral.sh/uv/). On Windows it needs Node.js 22.17 or
+    later, or 24.2 or later. The first `locus` sets the engine up once, in
+    about a minute.
 
 === "pipx"
 
@@ -59,7 +60,7 @@ You need three things:
     ```
 
     It needs Python 3.11 or later. The interface needs Node.js 22 or later
-    on the machine.
+    on the machine: on Windows, 22.17 or later, or 24.2 or later.
 
 To confirm the install, open a new terminal and run:
 

@@ -38,6 +38,7 @@ It also knows the harness it runs on. Describe a workflow and it writes the agen
     ```
 
     Needs Node.js 22 or later, and Python 3.11 or later or uv.
+    On Windows, Node.js 22.17 or later, or 24.2 or later.
     { .locus-get__note }
 
 === "pipx"
@@ -47,6 +48,7 @@ It also knows the harness it runs on. Describe a workflow and it writes the agen
     ```
 
     Needs Python 3.11 or later, and Node.js 22 or later for the interface.
+    On Windows, Node.js 22.17 or later, or 24.2 or later.
     { .locus-get__note }
 
 </div>
