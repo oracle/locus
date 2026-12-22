@@ -68,7 +68,7 @@ PAGES = "docs/code/"
 
 #: Written by every change, and read by no test of the SDK: the lint job and
 #: the documentation tests check them, and both run for every pull request.
-WORDS = frozenset({"CHANGELOG.md", "mkdocs.yml"})
+WORDS = frozenset({"CHANGELOG.md", "mkdocs.yml", "mkdocs.code.yml"})
 
 #: The SDK as the engine's job installs it (``pip install -e .``): its
 #: source, and the file that names its dependencies.

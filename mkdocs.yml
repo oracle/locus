@@ -9,6 +9,8 @@ docs_dir: docs
 strict: true
 
 exclude_docs: |
+  # The Locus Code site (mkdocs.code.yml) builds these.
+  code/
   internal/
   doc-gen/
   diagrams/README.md
@@ -71,6 +73,8 @@ hooks:
 - hooks/release_notes.py
 - hooks/build_metadata.py
 - hooks/search_exclude.py
+# A link to a page of the Locus Code site, written as a path, becomes its address.
+- hooks/sister_site.py
 # Tabs named in extra.hidden_tabs stay off the tab row; their pages are built.
 - hooks/hidden_tabs.py
 # Page descriptions, sitemap dates and JSON-LD; llms_txt reads the descriptions.
@@ -93,17 +97,22 @@ extra_javascript:
 - javascripts/table-filter.js
 - javascripts/notebook-filter.js
 - javascripts/sidebar-filter.js
-- javascripts/term-player.js
+- javascripts/term-picture.js
 
 copyright: <span class="footer-brand"><span class="footer-brand__o" aria-hidden="true"></span><span class="footer-brand__text">Oracle Generative AI</span></span><br><span class="footer-copy">Copyright &copy; 2025–2026 <span class="oracle-mark" role="img" aria-label="Oracle"></span> and/or its affiliates &middot; <a href="/legal/">Legal</a> &middot; <a href="https://github.com/oracle/locus/discussions">Discussions</a> &middot; <a href="/release-notes/">Release notes</a></span>
 
 extra:
   homepage: https://locusagents.ai/
+  # The two sites built from this repository, and which one this config
+  # builds (hooks/sister_site.py). The Locus Code site is mkdocs.code.yml.
+  site: sdk
+  sites:
+    sdk: https://locusagents.ai/
+    code: https://locusagents.ai/code/
   # Tabs that are built and reached by their address, but that the tab row and
   # the drawer of the other pages do not show (hooks/hidden_tabs.py). A page
   # of such a tab still shows it. Take a name off the list to show the tab.
-  hidden_tabs:
-  - Locus Code
+  hidden_tabs: []
   # The model every generic example uses; the build hook expands
   # {{ locus_example_model }} everywhere, so change it here, not on the pages.
   example_model: oci:openai.gpt-5.5
@@ -198,39 +207,6 @@ plugins:
 nav:
 # Home (index.md) is reached via the header wordmark + logo (both link to "/"),
 # so we don't repeat it as a tab here.
-- Locus Code:
-  - code/index.md
-  # The groups, their names and their order are the ones the tab's landing
-  # page shows (docs/code/index.md); tests/docs/test_nav_organization.py
-  # keeps the two in step.
-  - Get started:
-    - Quickstart: code/quickstart.md
-    - Install: code/install.md
-    - Signing in, models and cost: code/models.md
-    - Common tasks: code/workflows.md
-  - Work with it:
-    - Building agents on the SDK: code/building-agents.md
-    - Working with the agent: code/working.md
-    - What the agent can reach: code/tools.md
-    - The interface and sessions: code/interface.md
-    - Instructions and memory: code/memory.md
-  - Extend it:
-    - Skills: code/skills.md
-    - Subagents: code/subagents.md
-    - Hooks: code/hooks.md
-    - MCP servers: code/mcp.md
-  - Stay in control:
-    - Permissions: code/permissions.md
-    - Project files and settings: code/configuration.md
-  - Automate:
-    - Scripts, scoring and editors: code/automation.md
-    - The protocol: code/protocol.md
-  - Reference:
-    - CLI reference: code/cli.md
-    - Commands: code/commands.md
-    - Settings: code/settings.md
-    - Tools reference: code/tools-reference.md
-    - Troubleshooting: code/troubleshooting.md
 - Concepts:
   - concepts/index.md
   - Start here:
@@ -494,3 +470,5 @@ nav:
     - Evaluation: api/evaluation.md
   - Control:
     - Control: api/control.md
+# Locus Code has a site of its own (mkdocs.code.yml, docs/code/).
+- Locus Code: https://locusagents.ai/code/

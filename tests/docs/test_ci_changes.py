@@ -50,7 +50,13 @@ def test_a_change_to_locus_code_alone_runs_its_pipeline_and_not_the_sdk_s() -> N
 def test_its_pages_the_navigation_and_the_changelog_go_with_it() -> None:
     """What a change to Locus Code usually brings along does not start the SDK's tests."""
     assert needs(
-        ["locus-code/install.sh", "docs/code/install.md", "mkdocs.yml", "CHANGELOG.md"]
+        [
+            "locus-code/install.sh",
+            "docs/code/install.md",
+            "mkdocs.yml",
+            "mkdocs.code.yml",
+            "CHANGELOG.md",
+        ]
     ) == {"sdk": False, "code": True, "engine": True}
 
 

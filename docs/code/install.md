@@ -90,6 +90,26 @@ sign-ins. A line that is not `ok` says what is missing.
 | Linux on musl, such as Alpine | x64, ARM | the Python package, below |
 | Windows | | not supported in this version |
 
+Locus Code does not look for a newer release by itself: on every route, a
+newer one is installed when you run the install again.
+
+### What a Linux machine needs besides
+
+Locus Code runs without these. Each one adds a feature:
+
+| Package | For | Without it |
+|---|---|---|
+| `bubblewrap` (the `bwrap` program) | [the sandbox for commands](permissions.md#sandbox-for-shell-commands) and [programs that call tools](working.md#programs-that-call-tools) | the sandbox cannot be turned on, and `run_code` is not offered |
+| `wl-clipboard` on Wayland, `xclip` on X11 | pasting a picture from the clipboard with Ctrl+V | a picture is attached by its path: drag the file in, or mention it with `@` |
+
+```bash
+sudo apt install bubblewrap wl-clipboard     # Debian, Ubuntu
+sudo dnf install bubblewrap wl-clipboard     # Fedora, RHEL
+```
+
+On macOS the system's own sandbox and clipboard are used, and nothing is
+installed.
+
 ## Other ways to install
 
 A release carries the same program in four files. The one command installs
@@ -138,8 +158,15 @@ file: `npm install -g ./locus-code-<version>.tgz`. It needs Node.js 22 or
 later, and Python 3.11 or later or uv.
 
 The first run sets the Python engine up in `~/.locus/engine/<version>`, once,
-in about a minute. Later runs start at once. `npm uninstall -g locus-code`
-removes the command.
+in about a minute. Later runs start at once.
+
+| You want to | Run |
+|---|---|
+| Move to a newer release | `npm install -g` with the newer release's file; its first run sets up that version's engine |
+| Remove Locus Code | `npm uninstall -g locus-code`, then `rm -rf ~/.locus/engine` for the engine it set up |
+
+The rest of `~/.locus` holds your sessions, settings and sign-ins: remove the
+whole folder only when you want those gone too.
 
 | Variable | Effect |
 |---|---|
@@ -158,6 +185,11 @@ A copy of the file installs the same way:
 The package installs two commands, `locus` and `locus-code`. The Locus SDK,
 which it depends on, installs a `locus` of its own, and an installer keeps one
 of the two. `locus-code` starts Locus Code on every route.
+
+| You want to | Run |
+|---|---|
+| Move to a newer release | `pipx install --force` with the newer release's file |
+| Remove Locus Code | `pipx uninstall locus-code` |
 
 ## One command, shared with the SDK
 

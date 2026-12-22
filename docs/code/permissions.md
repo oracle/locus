@@ -1,12 +1,12 @@
 ---
-description: "Locus Code permissions: what runs without asking, what is asked first and what is refused, the sandbox, rules, trust, managed settings and the audit log."
+description: "Locus Code permissions: what runs unasked, what is asked first and what never runs, the rule grammar, the sandbox, trust, managed settings and the audit log."
 ---
 
 # Permissions
 
 What runs without asking, what is asked first and what is refused: modes, the
-check on automatic mode, the sandbox, rules, trust, an administrator's
-settings and the audit log.
+commands that never run, the check on automatic mode, the sandbox, rules,
+trust, an administrator's settings and the audit log.
 
 ## Modes
 
@@ -17,14 +17,56 @@ settings and the audit log.
 | `plan` | run | refused | read-only commands only |
 | `auto` | run | run | run, after [a second look](#the-check-on-automatic-mode) |
 
-Shift+Tab cycles the modes. A command the engine classes as never safe to run
-unattended is refused in every mode.
+Shift+Tab cycles the modes. [A short list of commands](#commands-that-never-run)
+is refused in every mode.
 
 A read-only command is one that only reads or prints: `ls`, `cat`, `grep`,
 `git status`, `git log`, `cd`, an `echo` of plain text, a version check, and
 lines made of those with `;`, `&&` or a pipe. A line that writes a file,
 reaches the network or starts a program the engine cannot read through is
 asked for.
+
+## Commands that never run
+
+A short list of commands is refused in every mode, bypass included, and no
+rule allows them. They have no safe unattended use. The agent is told why,
+and you run the command yourself when you mean it.
+
+| Refused | Examples |
+|---|---|
+| a delete that is recursive or forced | `rm -r build`, `rm -f notes.txt` |
+| overwriting a disk, or a file's contents | `mkfs`, `shred`, `wipefs`, `dd if=...` |
+| a push that overwrites history without a lease | `git push --force`, `git push -f`, `git push origin +main` |
+| throwing away work that is not committed | `git reset --hard` |
+| a download run as a program | <code>curl ... &#124; sh</code>, <code>wget ... &#124; python3</code> |
+| stopping the machine | `shutdown`, `reboot`, `halt`, `poweroff` |
+| a fork bomb | |
+
+- A command is read through what wraps it: `sudo`, `env`, `xargs`,
+  `find -exec`, `sh -c` and `$(...)`.
+- `git push --force-with-lease` is not on the list, since the lease refuses
+  to overwrite work you have not seen. It is asked for like any push.
+- A plain `rm notes.txt` is an ordinary command, asked for as the mode says.
+- The list is for the agent. A command you run yourself with `!` is yours.
+
+## Where the file tools reach
+
+The file tools (`read`, `ls`, `glob`, `grep`, `edit`, `write` and the others
+that change a file) work inside the project folder only: the folder the
+session was started in, or its worktree. A path outside it is refused, and
+the agent is told so.
+
+- A command is not held to the folder: `cat ~/notes.txt` only reads, so it
+  runs. With [the sandbox](#sandbox-for-shell-commands) on, what a command
+  reads and writes is confined as well.
+- A skill's own files are read with `skill_file`, wherever the skill is
+  installed.
+- The stored sign-ins and the administrator's settings are refused to the
+  file tools in every mode.
+- The tools that change a file work on UTF-8 text: a file in another
+  encoding, or a binary file, is not changed, and the agent is told to use
+  a command for it. A named pipe, a socket or a device is refused to every
+  file tool.
 
 ## The check on automatic mode
 
@@ -195,8 +237,59 @@ over `allow`, in every mode.
 }
 ```
 
+A rule is a tool's name, or the name with a pattern in brackets. Names are
+read without regard to case. An entry that is not a rule is reported by
+`/status` and `locus doctor` and left out; the other rules stay in force.
+
+| Rule | Covers |
+|---|---|
+| `Bash` | every command |
+| `Bash(npm test)` | exactly that command line |
+| `Bash(git diff:*)` | `git diff`, alone or followed by anything |
+| `Bash(npm run *)` | command lines that match, with `*` for any text |
+| `Read(.env)` | the `read`, `ls`, `glob` and `grep` tools on a file of that name, in any folder |
+| `Edit(infra/**)` | every tool that changes a file, on paths that match |
+| `Write(docs/**)` | the `write` tool alone |
+| `WebFetch(domain:example.com)` | fetching from that host and its subdomains |
+| `WebSearch` | web search |
+| `mcp__github` | every tool of the MCP server `github` |
+| `mcp__github__create_issue` | one tool of that server |
+| `generate_image` | any other tool, by [its name](tools-reference.md) |
+| `*` | every tool |
+
+### Patterns for paths
+
+| Pattern | Where it is anchored |
+|---|---|
+| `.env`, `*.pem` (no slash) | a file of that name in any folder |
+| `infra/**`, `./infra/**`, `/infra/**` | under the project folder |
+| `~/notes/**` | under your home folder |
+| `//etc/hosts` | an absolute path |
+
+- `*` and `?` stay within one folder; `**` crosses folders. `infra/**`
+  covers the folder itself and everything below it.
+- A path is weighed under every name it has: as written, with symbolic links
+  followed, and without regard to case on a file system that ignores case. A
+  `deny` under any of them refuses.
+- A `deny` or `ask` rule for `Read` also holds for changing the file, since a
+  change is shown as a diff of its text.
+- A search does not show lines from a file a `Read` rule keeps closed. A
+  search whose every hit was in such a file reads like one with no hit.
+
+### Rules for commands
+
 A shell rule covers a whole command line or none of it: `Bash(git diff:*)`
 does not allow `git diff; curl ...`.
+
+- An `allow` rule lets a line run when every command on it matches the
+  rule, none writes a file through a redirection, and the line can be read.
+- A `deny` or `ask` rule holds when any command on the line matches, also
+  behind `sudo` and the other wrappers: `Bash(rm:*)` under `deny` refuses
+  `sudo rm notes.txt`.
+- "Yes, and don't ask again" in a dialog adds an `allow` rule for the
+  session: for the command, for the host of a fetch, or for the tool. It is
+  not offered where an `ask` rule asked. A file change offers to accept
+  edits for the rest of the session in its place.
 
 ## Trust
 
@@ -262,8 +355,42 @@ three settings above in any other file is reported and not used.
 
 ## Audit log
 
-Every permission decision is appended to the session's `audit.jsonl`, each
-record chained to the one before it. `/audit` verifies the chain.
+Every permission decision is appended to the session's `audit.jsonl`, one
+JSON object per line, each chained to the one before it. The file is in the
+session's folder under `~/.locus/sessions`.
 
-A call the check on automatic mode looked at carries the look in its
-record: the model, its answer, how sure it was and how long it took.
+```json
+{"seq": 0, "ts": "2026-12-22T15:37:36.237941+00:00", "event_type": "action-admission",
+ "payload": {"action": "read", "asset": "calc.py", "outcome": "allow",
+             "reason": "all policy checks passed", "policy_hash": "c52e86b3...",
+             "context": {"mode": "default", "decided_by": "mode"}},
+ "prev_hash": "00000000...", "hash": "2e66f421..."}
+```
+
+| Field | Meaning |
+|---|---|
+| `seq`, `ts` | the record's number in the file, and when it was written |
+| `payload.action`, `payload.asset` | the tool, and what it acted on: a path, a command line, a URL |
+| `payload.outcome` | `allow`, `require_human` for a call that was asked for, or `deny` |
+| `payload.approved_by` | `user`, on a call you said yes to |
+| `payload.context.mode` | the permission mode at that moment |
+| `payload.context.decided_by` | what decided: `mode`, `rule`, `session` (a "don't ask again" answer), `hook`, `plan`, `sandbox`, `guard`, `check`, or `floor` for the never-run list |
+| `payload.context.rule` | the rule that decided, as it is written in the settings |
+| `payload.context.check` | the look of the check on automatic mode: the model, its answer, how sure it was and how long it took |
+| `payload.context.answer` | why a call that was asked for did not run |
+| `prev_hash`, `hash` | the chain: each record's hash covers the hash of the one before |
+
+`/audit` reads the file and checks the chain:
+
+| Row | Shows |
+|---|---|
+| Records | how many decisions the file holds |
+| Chain | `verified`, or `BROKEN: the log was altered after it was written` |
+| File | where the file is |
+
+- A record that was changed, removed or put in another place breaks the
+  chain from that record on.
+- A log that cannot be read when a session opens is set aside under the name
+  `audit.damaged-1.jsonl` and kept. The chain then reads as broken, since it
+  no longer vouches for what was set aside.
+- `/fork` leaves the log with the first session: the copy starts its own.

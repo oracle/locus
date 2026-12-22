@@ -67,10 +67,27 @@ mode, the tools, the skills, and every problem found when it started.
 | The cost shows as not reported | the model has no list price in Locus Code, as with models served by OCI Generative AI. Set what you pay under [`prices`](models.md#cost) |
 | A session says it is open in another Locus Code | two programs writing one conversation overwrite each other. Use `/fork` for a second line of work |
 
+## A turn that stops by itself
+
+| What you see | Cause | What to do |
+|---|---|---|
+| `Stopped at the step limit` | the turn made 250 model calls, the most one turn may make | say "continue": the next turn takes up where this one stopped |
+| `Out of context` | the conversation no longer fits the model's context window | `/compact`, or `/clear` for a new session |
+| `The model was going in circles` | its last 16 tool calls repeated earlier ones and returned the same results | say what to do next; a different instruction breaks the circle |
+| `The turn failed` | the provider or the engine returned an error, shown under the notice | send the message again; for a sign-in error, see [Signing in](#signing-in) |
+| `The model call failed; retrying in ...` | the provider refused or dropped one call | nothing: the call is made again after the wait shown |
+| `Conversation compacted` | the conversation neared the limit, and its older turns were summarized | nothing: the work goes on. See [Long conversations](interface.md#long-conversations) |
+| `The message is too long` | one message, with the files it mentions, is more than three quarters of the model's context window | send a smaller part, or put the content in a file and ask about that file |
+| `This session is not being saved` | the session's folder cannot be written | the conversation goes on, but may not be there to resume. Free space, or set `LOCUS_CODE_HOME` to a folder you can write to |
+
+A turn you stop with Esc ends where it is: what was done stays done, and
+`/rewind` takes file changes back.
+
 ## Slow or long sessions
 
-- **The context fills up.** `/compact` summarizes the conversation so far.
-  `/clear` starts a new session when the task has changed.
+- **The context fills up.** The status row shows how full it is. `/compact`
+  summarizes the conversation so far, and `/clear` starts a new session when
+  the task has changed.
 - **A long conversation costs more per turn.** Everything said so far is
   sent with each request. `/cost` shows what the session has cost.
 - **Many MCP tools.** Their descriptions are sent with every request. Above

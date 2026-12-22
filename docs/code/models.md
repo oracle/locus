@@ -61,6 +61,53 @@ printf '%s' "$KEY" | locus login --url https://gateway.example.com/v1 \
     --name gateway --model my-model --key-stdin
 ```
 
+### Signing in to OCI Generative AI
+
+`locus login oci` reads the profiles of your Oracle Cloud configuration
+(`~/.oci/config`, or the file `OCI_CONFIG_FILE` names) and asks four things:
+
+1. **The profile.** Up to five of the file's profiles are offered, each
+   marked `browser sign-in` or `API key`. With the OCI command line
+   installed, "New browser sign-in" makes a profile: you name it and choose
+   the region your account is in.
+2. **The region that serves the models.** `us-chicago-1` comes first, since
+   most Generative AI models are there.
+3. **The compartment** the models are used in: paste its OCID, or take the
+   tenancy's root compartment.
+4. **The model** a session starts on.
+
+What to expect:
+
+- A profile that signs in through the browser needs the OCI command line
+  (the `oci` program). When its session has run out, the browser opens, and
+  Locus Code waits up to five minutes for you to finish there.
+- A profile with an API key needs nothing else.
+- No key of the profile is read or stored. `credentials.json` keeps the
+  profile's name, the region, the compartment and how the profile signs in.
+
+### Providers by name
+
+`locus login <name>` connects one provider without the menu.
+
+| Name | Provider | Connected with |
+|---|---|---|
+| `oci` | OCI Generative AI | an Oracle Cloud profile |
+| `anthropic`, `openai`, `openrouter` | Anthropic, OpenAI, OpenRouter | an API key |
+| `cerebras`, `deepseek`, `fireworks`, `gemini`, `groq`, `mistral`, `nvidia`, `perplexity`, `together`, `xai` | the other hosted providers | an API key |
+| `runpod` | a RunPod endpoint | its address and a key |
+| `litellm` | a LiteLLM gateway on this machine, port 4000 | its key |
+| `ollama`, `lmstudio`, `vllm`, `llamacpp` | a model server on this machine, at the port it usually has | no key |
+| `custom` | any other endpoint | its address and, where it asks for one, a key |
+
+- A provider's label works as well as its name, and so do a few usual
+  words: `claude` for `anthropic`, `gpt` and `chatgpt` for `openai`, `grok`
+  for `xai`, `codex`, `oracle` and `genai` for `oci`, and `url`, `endpoint`,
+  `gateway` and `other` for `custom`.
+- A server at another address or port is connected as an endpoint:
+  `locus login --url http://localhost:9000/v1 --name local`.
+- `/model` offers the first eight models an endpoint listed when it was
+  connected. Any other is reached by its id: `/model local:<id>`.
+
 ## Models
 
 A model is named `provider:model`. The first of these that is set decides:
@@ -69,8 +116,12 @@ A model is named `provider:model`. The first of these that is set decides:
 2. the `LOCUS_CODE_MODEL` environment variable
 3. `model` in the settings
 4. the provider signed in to last with `locus login`
-5. what the environment offers: an OCI configuration file, then
+5. what the settings or the environment name: `providers.oci` in the
+   settings, then `OCI_PROFILE` (or `LOCUS_OCI_PROFILE`), then
    `OPENAI_API_KEY`, then `ANTHROPIC_API_KEY`
+
+An Oracle Cloud configuration file alone starts nothing: it can hold several
+profiles, and none of them says which region serves the models.
 
 The prefix is a provider of the SDK, or the name you gave an endpoint when
 you connected it.
@@ -115,6 +166,21 @@ The same values can live in the settings, with a list of models for the
   }
 }
 ```
+
+### Without a model
+
+`locus --model demo:coder` starts a stand-in that needs no sign-in and sends
+nothing anywhere. It does not understand language: it reacts to a few
+keywords, and the tools it calls are real.
+
+| Type | It |
+|---|---|
+| `read README.md`, `search TODO` | reads a file, searches the project |
+| `edit README.md`, `write notes.txt` | changes or creates a file, and asks first |
+| `run ls -la` | runs a command, and asks first |
+| `todo`, `explore`, `ask` | keeps a task list, starts a subagent, asks you a question |
+| `markdown`, `think about it` | prints formatted text, shows reasoning before the answer |
+| `slow` | runs a long command, to try Esc |
 
 ## Reasoning
 

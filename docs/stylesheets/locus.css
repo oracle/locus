@@ -443,16 +443,74 @@ html {
 .md-typeset .locus-hero__copy {
   padding-left: 1.75rem;
 }
-/* Full product name above the hero headline (PR Legal 2026-11-05): the same
-   small red tracked line as the header slogan. */
-.md-typeset .locus-hero__kicker {
-  font-family: var(--locus-sans);
+/* Over the hero headline, one small line.
+
+   On a wide screen it says what is new, as a link: the header right above
+   already carries the full product name. On a narrow screen the header drops
+   that name, so the line over the headline is the name itself (PR Legal
+   2026-11-05: the full product name stands above the headline). Both are
+   named with the hero so the hero's paragraph size does not apply to them. */
+.md-typeset .locus-hero p:has(> .locus-pill) {
+  margin: 0 0 1.1rem;
   font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.1em;
+  line-height: 1.4;
+}
+.md-typeset .locus-hero a.locus-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  max-width: 100%;
+  padding: 0.22rem 0.85rem 0.22rem 0.26rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 999px;
+  background: var(--locus-surface);
+  color: var(--tl-text);
+  font-weight: 500;
+  text-decoration: none;
+  transition: border-color 0.15s ease;
+}
+/* Named with the copy column as well: the hero enlarges the bold words of its
+   first paragraph, and this label is not one of them. */
+.md-typeset .locus-hero .locus-hero__copy a.locus-pill strong {
+  flex: none;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  background: var(--tl-red);
+  color: #FFFFFF;
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--tl-red);
-  margin: 0 0 0.8rem;
+}
+.md-typeset .locus-hero a.locus-pill:hover,
+.md-typeset .locus-hero a.locus-pill:focus-visible {
+  border-color: var(--tl-red);
+}
+.md-typeset .locus-hero .locus-hero__kicker {
+  display: none;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 0 0.9rem;
+  font-family: var(--locus-sans);
+  font-size: 0.62rem;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--locus-mute);
+}
+.md-typeset .locus-hero .locus-hero__kicker::before {
+  content: "";
+  flex: none;
+  width: 1.4rem;
+  height: 2px;
+  background: var(--tl-red);
+}
+/* The width under which the header shows the wordmark without the name. */
+@media (max-width: 56em) {
+  .md-typeset .locus-hero .locus-hero__kicker {
+    display: flex;
+  }
 }
 .md-typeset .locus-hero h1 .accent {
   color: var(--tl-red);
@@ -521,12 +579,12 @@ html {
   display: none;
 }
 
-/* A terminal recording: a window frame around a video (figure.locus-term).
-   Dark in both schemes, as the terminal it shows is; the colours are the
-   recording's own, so the frame and the picture meet without a seam.
-   The recording plays once and rests on its last frame;
-   docs/javascripts/term-player.js adds the Pause / Play / Replay button and
-   the line that shows how far it is. */
+/* A terminal recording: a window frame around an animated picture
+   (figure.locus-term > picture). Dark in both schemes, as the terminal it
+   shows is; the colours are the recording's own, so the frame and the
+   picture meet without a seam. The picture starts by itself and begins again
+   when it has ended; where the system asks for reduced motion it is a still.
+   docs/javascripts/term-picture.js adds the Pause button in the bar. */
 .md-typeset figure.locus-term {
   display: block;
   width: 100%;
@@ -543,7 +601,8 @@ html {
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.45rem 0.7rem;
+  min-height: 1.9rem;
+  padding: 0.4rem 0.7rem;
   background: #1B1E26;
   border-bottom: 1px solid #2A2E39;
 }
@@ -562,25 +621,28 @@ html {
 }
 .md-typeset .locus-term__toggle {
   margin-left: auto;
-  padding: 0.1rem 0.6rem;
-  border: 1px solid #3A3F4B;
+  padding: 0.05rem 0.55rem;
+  border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
-  color: #D4D4DB;
+  color: #8B8F9A;
   font-family: var(--locus-sans);
-  font-size: 0.62rem;
+  font-size: 0.6rem;
   font-weight: 600;
   line-height: 1.5;
   cursor: pointer;
 }
 .md-typeset .locus-term__toggle:hover,
 .md-typeset .locus-term__toggle:focus-visible {
-  border-color: #E2715F;
+  border-color: #3A3F4B;
   color: #FFFFFF;
 }
 .md-typeset .locus-term__toggle:focus-visible {
   outline: 2px solid #E2715F;
   outline-offset: 2px;
+}
+.md-typeset figure.locus-term picture {
+  display: block;
 }
 .md-typeset .locus-term__screen {
   display: block;
@@ -588,10 +650,13 @@ html {
   height: auto;
   background: #111318;
 }
-/* While the recording plays as an animated image, in a browser that starts
-   no video by itself, the image stands where the video is. */
-.md-typeset figure.locus-term[data-picture] video {
+/* Paused by the person: the still frame stands where the picture was. */
+.md-typeset .locus-term__still,
+.md-typeset figure.locus-term[data-paused] picture {
   display: none;
+}
+.md-typeset figure.locus-term[data-paused] .locus-term__still {
+  display: block;
 }
 .md-typeset figure.locus-term figcaption {
   max-width: none;
@@ -604,53 +669,6 @@ html {
   font-style: normal;
   line-height: 1.5;
   text-align: left;
-}
-
-/* What the player adds to the frame: the line that shows how far the
-   recording is, and the Replay button over its last frame. */
-.md-typeset figure.locus-term {
-  position: relative;
-}
-.md-typeset .locus-term__progress {
-  height: 2px;
-  background: #2A2E39;
-}
-.md-typeset .locus-term__progress > i {
-  display: block;
-  width: 0;
-  height: 100%;
-  background: #E2715F;
-  transition: width 0.25s linear;
-}
-/* Shown over the last frame once the recording has played, and over the
-   poster where the recording could not start by itself. */
-.md-typeset .locus-term__again {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  display: none;
-  padding: 0.5rem 1.3rem;
-  transform: translate(-50%, -50%);
-  border: 1px solid #E2715F;
-  border-radius: 999px;
-  background: rgba(17, 19, 24, 0.86);
-  color: #FFFFFF;
-  font-family: var(--locus-sans);
-  font-size: 0.78rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-.md-typeset figure.locus-term[data-state="ended"] .locus-term__again,
-.md-typeset figure.locus-term[data-held] .locus-term__again {
-  display: block;
-}
-.md-typeset .locus-term__again:hover,
-.md-typeset .locus-term__again:focus-visible {
-  background: #C74634;
-}
-.md-typeset .locus-term__again:focus-visible {
-  outline: 2px solid #FFFFFF;
-  outline-offset: 2px;
 }
 
 /* A hero with a recording: the copy on the left, the recording on the right
@@ -3814,4 +3832,75 @@ html.tl-dia-open body {
 .md-typeset .locus-404__links span {
   flex: 1 1 14rem;
   color: var(--tl-text-mute);
+}
+
+/* ---------------------------------------------------------------------------
+   Two ways to build (home page): the SDK and Locus Code side by side, each
+   with the few lines a person types. Equal panels; neither leads.
+   ------------------------------------------------------------------------ */
+.md-typeset .locus-ways {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.1rem;
+  margin: 1rem 0 0.6rem;
+}
+.md-typeset .locus-ways__way {
+  display: flex;
+  flex-direction: column;
+  padding: 1.1rem 1.25rem 1rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 10px;
+  background: var(--locus-surface);
+}
+.md-typeset .locus-ways .locus-ways__label {
+  margin: 0;
+  font-size: 0.64rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--tl-red);
+}
+.md-typeset .locus-ways .locus-ways__title {
+  margin: 0.15rem 0 0.35rem;
+  font-family: var(--locus-sans);
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--locus-ink);
+}
+.md-typeset .locus-ways__way > p {
+  margin: 0 0 0.7rem;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: var(--locus-mute);
+}
+.md-typeset .locus-ways__way > .highlight {
+  margin: 0 0 0.8rem;
+}
+.md-typeset .locus-ways__way > .highlight pre > code {
+  font-size: 0.7rem;
+  line-height: 1.6;
+}
+.md-typeset .locus-ways .locus-ways__go {
+  margin: auto 0 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.md-typeset .locus-ways__go a {
+  color: var(--tl-link);
+  text-decoration: none;
+}
+.md-typeset .locus-ways__go a:hover {
+  color: var(--tl-red-deep);
+}
+.md-typeset .locus-ways__same {
+  margin: 0 0 2rem;
+  font-size: 0.8rem;
+  color: var(--locus-mute);
+}
+@media (max-width: 60em) {
+  .md-typeset .locus-ways {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

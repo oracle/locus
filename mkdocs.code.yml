@@ -1,0 +1,73 @@
+# The Locus Code site: its own landing page, documentation and search, built
+# from docs/code/ with the SDK site's theme, styles and hooks (mkdocs.yml).
+#
+# The docs workflow builds it into the code/ folder of the SDK site, so it is
+# served at https://locusagents.ai/code/; code.locusagents.ai serves the same
+# files from its root.
+INHERIT: mkdocs.yml
+
+site_name: locus code
+site_description: 'Locus Code: the coding agent of the Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK, in your terminal. It reads a codebase, edits files, runs commands, asks first, and builds agents on the SDK.'
+site_url: https://locusagents.ai/code/
+edit_uri: edit/main/docs/code/
+
+docs_dir: docs/code
+
+# The shared folders are links to docs/: the build reads them, and publishes
+# the styles, the scripts and the pictures. Diagrams are drawn into the pages.
+exclude_docs: |
+  diagrams/
+
+hooks:
+- hooks/cache_bust.py
+- hooks/build_metadata.py
+- hooks/search_exclude.py
+# A link to a page of the SDK's site, written as a path, becomes its address.
+- hooks/sister_site.py
+- hooks/seo.py
+- hooks/inline_code_breaks.py
+- hooks/llms_txt.py
+
+copyright: <span class="footer-brand"><span class="footer-brand__o" aria-hidden="true"></span><span class="footer-brand__text">Oracle Generative AI</span></span><br><span class="footer-copy">Copyright &copy; 2025–2026 <span class="oracle-mark" role="img" aria-label="Oracle"></span> and/or its affiliates &middot; <a href="https://locusagents.ai/legal/">Legal</a> &middot; <a href="https://github.com/oracle/locus/discussions">Discussions</a> &middot; <a href="https://locusagents.ai/">Locus SDK</a></span>
+
+extra:
+  homepage: https://locusagents.ai/code/
+  # This config builds the Locus Code site; extra.sites is in mkdocs.yml.
+  site: code
+  # The browser tab of the landing page (overrides/main.html).
+  home_title: Locus Code
+  home_headline: Describe the workflow. It builds the agents.
+
+nav:
+# The landing page (index.md) is reached via the header wordmark.
+- Get started:
+  - Overview: overview.md
+  - Quickstart: quickstart.md
+  - Install: install.md
+  - Signing in, models and cost: models.md
+  - Common tasks: workflows.md
+- Guides:
+  - Work with it:
+    - Building agents on the SDK: building-agents.md
+    - Working with the agent: working.md
+    - What the agent can reach: tools.md
+    - The interface and sessions: interface.md
+    - Instructions and memory: memory.md
+  - Extend it:
+    - Skills: skills.md
+    - Subagents: subagents.md
+    - Hooks: hooks.md
+    - MCP servers: mcp.md
+  - Stay in control:
+    - Permissions: permissions.md
+    - Project files and settings: configuration.md
+  - Automate:
+    - Scripts, scoring and editors: automation.md
+    - The protocol: protocol.md
+- Reference:
+  - CLI reference: cli.md
+  - Commands: commands.md
+  - Settings: settings.md
+  - Tools reference: tools-reference.md
+  - Troubleshooting: troubleshooting.md
+- Locus SDK: https://locusagents.ai/
