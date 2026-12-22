@@ -213,6 +213,7 @@ locus --model demo:coder
 | `locus run`, `locus serve`, `locus mcp` and the SDK's other commands | the Locus SDK |
 | `locus eval` | the Locus SDK's evaluation command |
 | `locus code eval` | Locus Code's own |
+| `locus-code ...` | Locus Code, whatever follows |
 
 `locus code ...` always means Locus Code, whatever follows. `locus --help`
 lists both sets.
@@ -288,10 +289,11 @@ and Linux, and the second on Windows.
 - On the last three routes the interface needs Node.js 22 or later on the
   machine: in a Windows console, 22.17 or later, or 24.2 or later. Without
   it, one prompt at a time still works: `locus -p "..."`.
-- The wheel installs two commands, `locus` and `locus-code`. The Locus SDK
-  installs a `locus` of its own, which hands every line that is not one of
-  its subcommands to Locus Code. An SDK release from before that hand-over
-  keeps such a line to itself; `locus-code` starts Locus Code on every route.
+- Every route installs two commands, `locus` and `locus-code`. The Locus SDK
+  installs a `locus` of its own, and in a project's Python environment that
+  one is found first. From `locus-sdk` 6.11.2 it hands every line that is
+  not one of its subcommands to Locus Code. An earlier one keeps such a line
+  to itself; `locus-code` starts Locus Code on every route.
 
 [Install](https://locusagents.ai/code/install/) has each route step by step,
 with the variables each one reads.

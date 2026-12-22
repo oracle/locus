@@ -15,7 +15,17 @@ policy.
   the same `locus` command. A line that starts with one of the SDK's
   subcommands (`locus run`, `locus serve`, `locus eval`, ...) is the SDK's, as
   before. Every other line (no argument, an option, a prompt) starts Locus
-  Code. Without Locus Code installed, nothing changes.
+  Code. Without Locus Code installed, nothing changes. Locus Code is found
+  in the same Python environment, or as the `locus-code` command on the
+  `PATH`: its own installers keep it apart, so in a project's environment
+  that has the SDK, `locus` still starts it.
+- **Every install of Locus Code has a `locus-code` command.** The one-line
+  installers, the installer download and the npm package now write it beside
+  `locus`, as the wheel did: the same program under a name that is only its
+  own. It is what the SDK's `locus` starts Locus Code through, and what to
+  type in an environment whose `locus-sdk` is from before that. A
+  `locus-code` an installer did not write is left alone, and uninstalling
+  removes both commands.
 - **Locus Code has a site of its own.** Its pages (`docs/code/`) are built
   apart from the SDK's (`mkdocs.code.yml`) and published in the `code/`
   folder of the SDK's site, with the same addresses as before. The site has
