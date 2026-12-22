@@ -460,9 +460,11 @@ def body_of(test: str) -> str | None:
     if not (PACKAGE / file).is_file():
         return None
     if file == DRIVER:
-        # A scenario counts only when the driver runs it.
-        main = python_tests(file).get("main", "")
-        return python_tests(file).get(name) if re.search(rf"\b{name}\b", main) else None
+        # A scenario counts only when the driver runs it: it is named in
+        # main, or in the list of scenarios main runs on this system.
+        defined = python_tests(file)
+        run = defined.get("main", "") + defined.get("mock_flows", "")
+        return defined.get(name) if re.search(rf"\b{name}\b", run) else None
     if file.endswith(".py"):
         return python_tests(file).get(name) if name.startswith("test_") else None
     return client_tests(file).get(name)
