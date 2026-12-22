@@ -13,17 +13,35 @@ permissions:
 
 jobs:
   build:
-    name: "locus-code engine #${{ matrix.python-version }}"
-    runs-on: ubuntu-latest
+    name: "locus-code engine #${{ matrix.python-version }}${{ matrix.where }}"
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        # The same shell on every row. On Windows that is Git Bash, which the
+        # engine runs commands in there, and which stops at the first failure.
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
-        # The oldest Python the engine runs on (``requires-python`` in its
-        # pyproject.toml) and a newer one.
-        python-version:
-          - "3.11"
-          - "3.13"
+        include:
+          # The oldest Python the engine runs on (``requires-python`` in its
+          # pyproject.toml) and a newer one.
+          - os: ubuntu-latest
+            python-version: "3.11"
+          - os: ubuntu-latest
+            python-version: "3.13"
+          # Windows: the same tests, on what Windows itself does with a job,
+          # an access list, a lock and a path.
+          - os: windows-latest
+            python-version: "3.12"
+            where: " on Windows"
     steps:
+      # The tests compare files byte for byte: no line ending is changed on
+      # the way in.
+      - name: Check files out as they are stored
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
       # actions/checkout@v6.0.2
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
