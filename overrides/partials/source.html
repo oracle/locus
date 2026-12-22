@@ -26,6 +26,8 @@
   </svg>
 </a>
 
+{#- The package on PyPI is the SDK; the Locus Code site does not show its version. -#}
+{% if config.extra.site != "code" %}
 <a
   href="https://pypi.org/project/locus-sdk/"
   title="locus-sdk on PyPI"
@@ -36,3 +38,4 @@
 >
   <span class="md-header__sdk-badge">PyPI v{{ config.extra.sdk_version }}</span>
 </a>
+{% endif %}

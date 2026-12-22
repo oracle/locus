@@ -87,9 +87,19 @@ Start both at once. Drop what both found, and order the rest by how much it matt
 reads what they report and checks the result.
 
 A workflow is a program like the ones `run_code` runs, with a docstring that
-says what it does. It also has `args` (the text given at the run),
-`agent(prompt, kind, label)` for one subagent, `parallel(job, ...)` for
-several at once, and `sh(command)`.
+says what it does. On top of that it has:
+
+| Name | What it is |
+|---|---|
+| `args` | the text given when the workflow is run; empty when none was |
+| `tools.call("read", path="README.md")` | run any tool the workflow reaches, and get its result as text |
+| `sh(command)` | run a command and get what it printed; an error when the command fails |
+| `agent(prompt, kind="general", label="", isolation="")` | run one subagent and get its report |
+| `parallel(job, job, ...)` | run several subagents at the same time; a job is a prompt, or a `dict` with `prompt` and optionally `kind`, `label` and `isolation` |
+| `result` | set it to what the workflow hands back |
+
+`isolation="worktree"` gives a subagent
+[a worktree of its own](interface.md#a-subagent-in-a-worktree-of-its-own).
 
 ```python
 """Review each changed file with a subagent of its own.

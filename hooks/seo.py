@@ -60,10 +60,13 @@ _TAG = re.compile(r"<[^>]+>")
 _EXAMPLE_TITLE = re.compile(r"^\d+ · (?P<topic>.+?)(?: — start here)?$")
 _SPACE = re.compile(r"\s+")
 
-#: The terminal coding agent's tab: its pages, its landing page, its name.
-CODE_PAGES = "code/"
-CODE_LANDING = "code/index.md"
+#: The terminal coding agent has a site of its own (mkdocs.code.yml, where
+#: ``extra.site`` is ``code``): every page of that build is one of its pages.
+CODE_SITE = "code"
 CODE_NAME = "Locus Code"
+
+#: Which of the two sites this build is; set from the config.
+_site = "sdk"
 
 #: src_uri → ISO date of the last commit touching docs/<src_uri>.
 _dates: dict[str, str] = {}
@@ -141,7 +144,7 @@ def page_search_title(page: Any) -> str:
     src_uri = page.file.src_uri
     if src_uri.startswith("api/") and src_uri != "api/index.md":
         return f"{title} · API reference"
-    if src_uri.startswith(CODE_PAGES) and CODE_NAME not in title:
+    if _site == CODE_SITE and CODE_NAME not in title:
         return f"{title} · {CODE_NAME}"
     return title
 
@@ -173,6 +176,8 @@ def _breadcrumbs(site_url: str, page: Any) -> list[dict[str, Any]]:
 def structured_data(page: Any, config: Any) -> dict[str, Any]:
     site_url = (config.get("site_url") or "").rstrip("/")
     description = (page.meta or {}).get("description") or config.get("site_description", "")
+    if page.is_homepage and _site == CODE_SITE:
+        return {"@context": "https://schema.org", "@graph": [_application(page, config)]}
     if page.is_homepage:
         data: dict[str, Any] = {
             "@context": "https://schema.org",
@@ -192,8 +197,6 @@ def structured_data(page: Any, config: Any) -> dict[str, Any]:
             data["version"] = version
         return data
     crumbs = {"@type": "BreadcrumbList", "itemListElement": _breadcrumbs(site_url, page)}
-    if page.file.src_uri == CODE_LANDING:
-        return {"@context": "https://schema.org", "@graph": [_application(page, config), crumbs]}
     article: dict[str, Any] = {
         "@type": "TechArticle",
         "headline": page_search_title(page),
@@ -233,6 +236,8 @@ def _application(page: Any, config: Any) -> dict[str, Any]:
 
 
 def on_config(config: Any) -> Any:
+    global _site  # noqa: PLW0603 - one build per process, and the page hooks get no config
+    _site = str((config.get("extra") or {}).get("site") or "sdk")
     config_dir = Path(config["config_file_path"]).resolve().parent
     docs_dir = Path(config["docs_dir"]).resolve()
     _dates.clear()

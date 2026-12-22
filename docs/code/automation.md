@@ -18,12 +18,60 @@ locus -p "fix the failing test" --mode auto --output-format json
 - A run without the interface cannot ask. A call that would need approval is
   refused and the agent is told so. Choose `--mode accept-edits` or
   `--mode auto`, or add `allow` rules, for work that changes things.
-- `--output-format json` prints one result object; `stream-json` prints one
-  event per line. The result object carries `produced` when the run recorded
-  artifacts, findings or sources, and `effort`, the level the model ran at,
-  on a model that has the setting.
-- The exit status is `0` on success, `1` when the run failed and `130` when it
-  was interrupted.
+- The answer goes to standard output. In the text format, each tool call is
+  noted on standard error as it ends; `--quiet` leaves the notes out.
+- `-c` takes up the most recent session of the folder and `-r <id>` a named
+  one, so a script can ask a second question in the same conversation.
+
+| Exit status | Meaning |
+|---|---|
+| `0` | the run ended with an answer |
+| `1` | the run failed: an error, an answer that does not match the schema, or a goal that was not met |
+| `2` | nothing ran: no model is connected, or `-r` names a session that does not exist |
+| `130` | the run was interrupted |
+
+### The result object
+
+`--output-format json` prints one object when the run ends:
+
+```json
+{"type": "result", "result": "`calc.py` has 2 lines. ...", "stopReason": "end_turn",
+ "isError": false, "error": null, "sessionId": "f6a6328df4b84345ac9d587515594f77",
+ "model": "demo:coder",
+ "usage": {"inputTokens": 5155, "outputTokens": 30, "totalTokens": 5185},
+ "costUsd": null}
+```
+
+| Key | Meaning |
+|---|---|
+| `result` | the agent's answer, as text |
+| `stopReason` | why the turn ended: `end_turn`, `cancelled`, `max_turn_requests` at the step limit, `max_tokens` when the conversation no longer fits the model |
+| `isError`, `error` | whether the run failed, and with what |
+| `sessionId` | the session, to go on with `-r` |
+| `model` | the model the run was on |
+| `effort` | the level the model ran at; only on a model that has the setting |
+| `usage` | `inputTokens`, `outputTokens` and `totalTokens` of the run |
+| `costUsd` | what the session has cost; `null` for a model without a price |
+| `structuredOutput` | the answer as a value; only with `--json-schema` |
+| `produced` | the artifacts, findings and sources the run recorded; only when there are some |
+| `goal` | `met` and `reason`; only when a goal was checked |
+| `answerCheck` | what the answer says that the tool results do not back; only when the check found something |
+
+### One event per line
+
+`--output-format stream-json` prints an event as each thing happens, one JSON
+object per line, and the result object last.
+
+| `type` | Carries |
+|---|---|
+| `init` | `sessionId`, `model`, `mode`, `cwd`, and `effort` on a model that has the setting |
+| `text` | a piece of the answer: `messageId`, `text` |
+| `thought` | a piece of the model's reasoning: `messageId`, `text` |
+| `tool` | a tool call as it moves from `pending` to `in_progress` to `completed` or `failed`: `id`, `tool`, `title`, `status`, `summary`, `isError`, and `parent` for a subagent's call |
+| `plan` | the task list: `entries`, each with `content` and `status` |
+| `mode` | the permission mode, when it changes |
+| `notice` | `severity`, `title`, `description` |
+| `result` | the result object |
 
 ### An answer in a shape you name
 
@@ -170,3 +218,35 @@ A command finds two interpreters in its environment:
 `locus acp` runs the engine on standard input and output for a client
 that speaks the Agent Client Protocol. [protocol.md](protocol.md) is
 the contract.
+
+An editor that takes an agent by its command line is given these:
+
+| Setting of the editor | Value |
+|---|---|
+| Command | `locus` (or the full path, such as `~/.local/bin/locus`) |
+| Arguments | `acp` |
+| Working directory | the project folder |
+| Environment | none needed; `LOCUS_CODE_MODEL` names a model, and the other [variables](settings.md#environment-variables) apply |
+
+- The engine signs in as `locus` does in a terminal: with what `locus login`
+  stored, the settings and the environment.
+- A call that needs approval is put to the editor, which shows it in its
+  own dialog. The modes, the rules and the audit log are the same.
+- The engine expects a pipe on both sides, as an editor gives it, and ends
+  when its input closes.
+
+To see the engine answer by hand, send it the first message of the protocol
+and keep the input open for a moment:
+
+```bash
+(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{}}}'; sleep 2) \
+  | locus acp | head -n 1
+```
+
+The answer names the agent and what it can do:
+
+```json
+{"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1,
+  "agentCapabilities": {"loadSession": true, "promptCapabilities": {"image": true, "embeddedContext": true}, ...},
+  "authMethods": [], "agentInfo": {"name": "locus-code", "title": "Locus Code", "version": "0.1.0"}}}
+```
