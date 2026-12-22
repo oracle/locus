@@ -13,7 +13,9 @@ read last and has the last word.
 
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -44,7 +46,17 @@ class Instruction:
 #: What git prints is read as UTF-8 wherever the engine runs it, not as
 #: ``text=True`` would: on Windows that is the code page of the system, and a
 #: byte that is no character there ends the call with an error nobody catches.
-GIT = ("git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
+#:
+#: Its hooks are looked for where none can be. Elsewhere that is ``/dev/null``.
+#: Windows reads ``/dev/null`` as the folder ``\dev\null`` of the current drive,
+#: which anybody on the machine may make and fill, so there it is a path below
+#: a file (the program this runs in): such a path names nothing, and never can.
+NO_HOOKS = (
+    (Path(sys.executable or os.devnull) / "no-hooks").as_posix()
+    if sys.platform == "win32"
+    else "/dev/null"
+)
+GIT = ("git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={NO_HOOKS}")
 
 
 def git_root(cwd: Path) -> Path | None:
@@ -146,7 +158,7 @@ def load_instructions(cwd: Path) -> list[Instruction]:
         for name in NAMES:
             path = directory / name
             try:
-                shown = str(path.relative_to(cwd))
+                shown = path.relative_to(cwd).as_posix()
             except ValueError:
                 shown = str(path)
             add(path, shown)

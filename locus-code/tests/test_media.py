@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import json
 import struct
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -1213,7 +1214,10 @@ async def test_a_dangling_link_is_not_written_through(
 ) -> None:
     net.on("POST", f"{OPENAI}/images/generations", picture_answer())
     outside = tmp_path / "outside.png"
-    (project / "trap.png").symlink_to(outside)
+    try:
+        (project / "trap.png").symlink_to(outside)
+    except OSError:
+        pytest.skip("this account may not make a link: Windows asks for a privilege")
     said = await Run(project, net, signed(openai=""))("generate_image", prompt="x", path="trap")
     assert said.startswith("Saved trap-2.png")
     assert not outside.exists()
@@ -1318,9 +1322,19 @@ async def test_the_answer_names_the_file_that_was_saved(project: Path, net: Net)
     net.on("POST", f"{OPENAI}/images/generations", picture_answer(), reply({"data": []}))
     net.on("POST", f"{OPENAI}/chat/completions", reply({"choices": [{"message": {}}]}))
     run = Run(project, net, signed(openai=""))
-    said = await run("generate_image", prompt="x", path="art/a: b.png")
-    assert media.saved_path(said) == "art/a: b.png"
-    assert (project / "art" / "a: b.png").is_file()
+    name = "art/a: b.png"
+    if sys.platform == "win32":
+        # A colon there names a second content kept beside the file "a": the name is
+        # refused before anything is asked for, and another one is saved.
+        refused = await run("generate_image", prompt="x", path=name)
+        assert refused.startswith(f"Error: {name} is a second content stored beside a file")
+        assert not (project / "art").exists()
+        name = "art/a b.png"
+    said = await run("generate_image", prompt="x", path=name)
+    assert media.saved_path(said) == name
+    assert (project / name).is_file()
+    made_up = "Saved art/a: b.png: a PNG picture, 2 by 3 pixels, 1 KB."
+    assert media.saved_path(made_up) == "art/a: b.png"
     assert media.saved_path(await run("generate_image", prompt="x")) is None
     assert media.saved_path(await run("generate_speech", text="x")) is None
     assert media.saved_path("Saved clips/x.mp4: an MP4 video, 5.0 seconds, 1 KB.") == "clips/x.mp4"

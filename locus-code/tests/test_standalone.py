@@ -24,6 +24,14 @@ from types import ModuleType
 
 import pytest
 
+pytestmark = pytest.mark.skipif(
+    os.name != "posix",
+    reason=(
+        "the download that carries its own Python and Node.js is built for macOS and Linux, "
+        "and its launcher and installer are POSIX shell scripts: there is none for Windows here"
+    ),
+)
+
 ROOT = Path(__file__).resolve().parent.parent
 INSTALLER = ROOT / "scripts" / "standalone-install.sh"
 

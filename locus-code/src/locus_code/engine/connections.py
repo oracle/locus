@@ -32,12 +32,14 @@ import contextlib
 import json
 import os
 import re
+import sys
 import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from locus_code.engine import winacl
 from locus_code.engine.settings import home
 
 if TYPE_CHECKING:
@@ -341,6 +343,12 @@ def _read() -> tuple[dict[str, Connection], list[str]]:
                 os.chmod(file, 0o600)
             except OSError:
                 problems.append(f"{file} can be read by other users: chmod 600 it")
+    elif sys.platform == "win32" and not winacl.owner_only(file):
+        # No mode there: the file is given an access list of its own.
+        problems.append(
+            f"{file} may be open to other users of this machine, and its permissions "
+            "could not be changed: remove their access under Properties, Security"
+        )
     try:
         data = json.loads(raw)
     except (ValueError, RecursionError):
@@ -407,6 +415,9 @@ def _write(entries: dict[str, Connection]) -> Path:
     # there, and created closed: the key is not readable by others for a moment.
     handle, temporary = tempfile.mkstemp(prefix=".credentials-", dir=str(file.parent))
     try:
+        if sys.platform == "win32":
+            # Before a key is written into it: a new file there is as open as its folder.
+            winacl.owner_only(temporary)
         with os.fdopen(handle, "w", encoding="utf-8") as out:
             json.dump(body, out, indent=2)
             out.write("\n")

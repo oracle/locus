@@ -39,6 +39,7 @@ import contextlib
 import ipaddress
 import os
 import socket
+import sys
 import threading
 import time
 from collections import deque
@@ -249,7 +250,8 @@ class Proxy:
         server = await asyncio.start_server(self._serve, "127.0.0.1", 0)
         self._servers.append(server)
         self.port = server.sockets[0].getsockname()[1]
-        if self.unix_path is not None:
+        # A socket in a folder is what the Linux sandbox reaches: Windows has no such.
+        if sys.platform != "win32" and self.unix_path is not None:
             self.unix_path.parent.mkdir(parents=True, exist_ok=True)
             with contextlib.suppress(OSError):
                 self.unix_path.unlink()

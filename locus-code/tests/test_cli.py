@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -264,7 +265,8 @@ def test_everything_else_under_the_name_is_locus_code(
 def test_both_names_are_installed_by_the_package() -> None:
     import tomllib
 
-    scripts = tomllib.loads((SRC.parent / "pyproject.toml").read_text())["project"]["scripts"]
+    text = (SRC.parent / "pyproject.toml").read_text(encoding="utf-8")
+    scripts = tomllib.loads(text)["project"]["scripts"]
 
     assert scripts == {"locus": "locus_code.cli:locus", "locus-code": "locus_code.cli:main"}
 
@@ -678,6 +680,8 @@ def launch(monkeypatch: pytest.MonkeyPatch, project: Path, tmp_path: Path, *argv
         raise Started(command)
 
     monkeypatch.setattr(entry.os, "execv", become)
+    # Windows cannot become the client: there the same command line is run and waited for.
+    monkeypatch.setattr(entry, "_wait_for_client", lambda command: become(command[0], command))
     with pytest.raises(Started) as started:
         cli.main(list(argv))
     command: list[str] = started.value.args[0]
@@ -685,13 +689,17 @@ def launch(monkeypatch: pytest.MonkeyPatch, project: Path, tmp_path: Path, *argv
     return command[3:]
 
 
+def engine_line(*options: str) -> str:
+    """The engine's command line as one word: a path of Windows is quoted in it."""
+    return shlex.join([sys.executable, "-m", "locus_code.engine", *options])
+
+
 def test_the_interface_is_started_on_the_engine_of_this_install(
     home: Path, project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     given = launch(monkeypatch, project, tmp_path)
 
-    engine = f"{sys.executable} -m locus_code.engine"
-    assert given == ["--engine", engine, "--cwd", str(project.resolve())]
+    assert given == ["--engine", engine_line(), "--cwd", str(project.resolve())]
 
 
 def test_the_interface_is_given_every_option_of_the_command_line(
@@ -705,7 +713,7 @@ def test_the_interface_is_given_every_option_of_the_command_line(
         *("--continue", "--debug", "fix", "the", "tests"),
     )
 
-    engine = f"{sys.executable} -m locus_code.engine --model demo:coder --mode plan --effort high"
+    engine = engine_line("--model", "demo:coder", "--mode", "plan", "--effort", "high")
     assert given == [
         *("--engine", engine),
         *("--cwd", str(project.resolve())),
@@ -734,7 +742,7 @@ def test_the_interface_starts_in_bypass_when_permissions_are_skipped(
 ) -> None:
     given = launch(monkeypatch, project, tmp_path, "--dangerously-skip-permissions")
 
-    assert given[:2] == ["--engine", f"{sys.executable} -m locus_code.engine --mode bypass"]
+    assert given[:2] == ["--engine", engine_line("--mode", "bypass")]
     assert given[-2:] == ["--mode", "bypass"]
 
 
@@ -767,4 +775,5 @@ def test_a_worktree_of_the_interface_is_finished_when_the_client_closes(
     made = Path(given[given.index("--cwd") + 1])
     assert made.is_dir() and made.name == "try-it" and made != project.resolve()
     assert given[-2] == "--at-exit"
-    assert given[-1] == f"{sys.executable} -m locus_code worktree finish {made}"
+    finish = [sys.executable, "-m", "locus_code", "worktree", "finish", str(made)]
+    assert given[-1] == shlex.join(finish)

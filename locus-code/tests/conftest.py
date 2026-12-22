@@ -66,9 +66,24 @@ def administrator(tmp_path: Path) -> Callable[[Any], Path]:
 def project(tmp_path: Path) -> Path:
     root = tmp_path / "project"
     (root / "src").mkdir(parents=True)
-    (root / "README.md").write_text("# Demo project\n\nA sample.\n", encoding="utf-8")
-    (root / "src" / "calc.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+    # The same bytes on every system: Windows would end each line with two characters.
+    (root / "README.md").write_text("# Demo project\n\nA sample.\n", encoding="utf-8", newline="\n")
+    (root / "src" / "calc.py").write_text(
+        "def add(a, b):\n    return a + b\n", encoding="utf-8", newline="\n"
+    )
     return root
+
+
+def shown(path: Path) -> str:
+    """A folder as the engine writes it for a person: from ``~`` under the home folder.
+
+    The folder tests work in is under the home folder on Windows and outside
+    it on macOS and Linux, so what a test expects is worked out here.
+    """
+    try:
+        return "~/" + path.relative_to(Path.home()).as_posix()
+    except ValueError:
+        return str(path)
 
 
 Answer = Callable[[PermissionRequest], PermissionReply]

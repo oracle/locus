@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import RecordingHost, git_init, say
+from conftest import RecordingHost, git_init, say, shown
 from locus_code.engine import memory as memory_mod
 from locus_code.engine.session import Session
 
@@ -102,7 +102,7 @@ async def test_a_session_starts_with_the_notes_it_has(project: Path, home: Path)
     severity, title, text = host.notices[-1]
     assert (severity, title) == ("info", "Memory: 2 notes")
     assert text.startswith("Build (project); Deploy (project). Kept in ")
-    assert str(home / "memory" / "user") in text
+    assert shown(home / "memory" / "user") in text
     await session.close()
 
     later = await Session.create(cwd=project, host=RecordingHost(), model="demo:coder")

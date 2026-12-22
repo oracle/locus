@@ -25,6 +25,14 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.skipif(
+    os.name != "posix",
+    reason=(
+        "install.sh is the installer for macOS and Linux, a POSIX shell script tried here "
+        "against made-up downloads for those two: Windows is installed another way"
+    ),
+)
+
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "install.sh"
 VERSION = "0.1.0"

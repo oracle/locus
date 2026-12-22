@@ -18,6 +18,7 @@ import dataclasses
 import os
 import signal
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -325,7 +326,7 @@ class Workspace(LocalBackend):
         proc = getattr(shell, "proc", None)
         if proc is None or proc.poll() is not None:
             return False
-        if on_windows():
+        if sys.platform == "win32":
             # No signal to send and no group to send it to: the job ends the
             # shell and all it started in one step, so no next step is begun.
             winproc.kill_tree(proc.pid, getattr(shell, "job", None))

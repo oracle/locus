@@ -24,6 +24,7 @@ from locus_code.engine.media.base import (
     VIDEO,
 )
 from locus_code.engine.media_wire import Made, MediaError, Route
+from locus_code.engine.winpaths import odd_name, on_windows
 
 if TYPE_CHECKING:
     pass
@@ -310,6 +311,9 @@ def settle(path: str, cwd: Path, text: str, kind: str) -> Path:
     named = str(path or "").strip()
     if not named:
         return root / FOLDER / slug(text, kind)
+    odd = odd_name(named) if on_windows() else None
+    if odd:
+        raise MediaError(f"{named} is {odd}: name the file itself")
     try:
         wanted = Path(named).expanduser()
         # Resolved, so that a link inside the project that leads out of it counts as out.
@@ -340,6 +344,10 @@ def save(stem: Path, ending: str, data: bytes) -> Path:
         stem.parent.mkdir(parents=True, exist_ok=True)
         for n in range(1, 1000):
             target = stem.with_name(f"{stem.name}{'' if n == 1 else f'-{n}'}.{ending}")
+            if target.is_symlink():
+                # Windows makes a new file through a link that leads nowhere, and the
+                # link may lead out of the project: a link is a file that is there.
+                continue
             try:
                 with open(target, "xb") as out:
                     out.write(data)
@@ -382,7 +390,7 @@ _CONTAINED = (_WAV, _OGG, _FLAC, _M4A, _MP4, _WEBM)
 
 def _shown(saved: Path, cwd: Path) -> str:
     try:
-        return str(saved.relative_to(cwd.resolve()))
+        return saved.relative_to(cwd.resolve()).as_posix()
     except ValueError:
         return str(saved)
 

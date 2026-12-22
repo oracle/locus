@@ -10,6 +10,7 @@ import contextlib
 import json
 import os
 import stat
+import sys
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
@@ -239,7 +240,7 @@ def linux_arguments(
         "--proc",
         "/proc",
     ]
-    if os.getuid() == 0:
+    if sys.platform != "win32" and os.getuid() == 0:
         arguments += ["--cap-drop", "ALL"]
     if policy.network.mode != "all":
         arguments.append("--unshare-net")

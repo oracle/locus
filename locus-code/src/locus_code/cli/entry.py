@@ -216,6 +216,11 @@ def _headless(
 ) -> int:
     """One prompt, the answer printed, no interface."""
     piped = _piped_input(wait=not prompt)
+    # On Windows a program the session starts must not be handed this run's
+    # own input: a pipe nobody writes to would hold it at its first step.
+    from locus_code.engine import winstdin
+
+    winstdin.withhold()
     if piped:
         # The request first, then what it is about: `git diff | locus -p "review"`.
         prompt = f"{prompt}\n\n{piped}" if prompt else piped

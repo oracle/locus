@@ -31,7 +31,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from locus_code.engine import oslock
 from locus_code.engine.settings import home
+from locus_code.engine.winpaths import device_name, on_windows
 
 _SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -65,7 +67,8 @@ def valid_session_id(text: str) -> bool:
     An id comes from outside (a flag, a client's request) and becomes a
     directory name: one with a separator, dots or great length must not.
     """
-    return bool(_SESSION_ID.fullmatch(text))
+    # On Windows ``nul`` and ``com1`` are devices, in any folder: no session is kept in one.
+    return bool(_SESSION_ID.fullmatch(text)) and not (on_windows() and device_name(text))
 
 
 @dataclass
@@ -218,17 +221,13 @@ class SessionStore:
         if self._claim is not None:
             return None
         try:
-            import fcntl
-        except ImportError:  # a platform without advisory locks
-            return None
-        try:
             self.dir.mkdir(parents=True, exist_ok=True)
             handle = (self.dir / "in-use").open("a+", encoding="utf-8")
         except OSError:
             return None
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+            oslock.take(handle)
+        except (oslock.Held, OSError):
             holder = 0
             with contextlib.suppress(OSError, ValueError):
                 handle.seek(0)

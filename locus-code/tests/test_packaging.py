@@ -22,6 +22,15 @@ from types import ModuleType
 
 import pytest
 
+pytestmark = pytest.mark.skipif(
+    os.name != "posix",
+    reason=(
+        "the npm starter and the installer are tried here against a made-up uv, Python and "
+        "Node.js that are shell scripts, and the installer is one itself: "
+        "Windows is installed another way"
+    ),
+)
+
 ROOT = Path(__file__).resolve().parent.parent
 STARTER = ROOT / "npm" / "bin" / "locus.js"
 INSTALLER = ROOT / "scripts" / "install.sh"

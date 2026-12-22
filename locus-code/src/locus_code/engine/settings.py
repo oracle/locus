@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import Any
 
 from locus_code.engine.views import BYPASS, MODE_IDS
+from locus_code.engine.winpaths import program_files
 
 USER_FILE = "settings.json"
 PROJECT_DIR = ".locus"
@@ -61,7 +62,8 @@ def managed_file() -> Path:
     if sys.platform == "darwin":
         return Path("/Library/Application Support/LocusCode") / MANAGED_FILE
     if sys.platform == "win32":
-        return Path(r"C:\ProgramData\LocusCode") / MANAGED_FILE
+        # Not ProgramData: anybody may make a folder there, and would bind the others.
+        return Path(program_files()) / "LocusCode" / MANAGED_FILE
     return Path("/etc/locus-code") / MANAGED_FILE
 
 
@@ -451,7 +453,7 @@ def load_settings(cwd: Path, *, trusted: bool | None = None) -> Settings:
         merged.sources.append(str(path))
         whole = data
         if path != user_file and not merged.trusted:
-            shown = str(path.relative_to(cwd)) if path.is_relative_to(cwd) else str(path)
+            shown = path.relative_to(cwd).as_posix() if path.is_relative_to(cwd) else str(path)
             data = _restricting_only(data, shown, merged.withheld)
         _merge(merged, data, str(path))
         _bypass(merged, whole, path == user_file, str(path))

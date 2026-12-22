@@ -165,9 +165,14 @@ class Client:
         self._reported: dict[str, asyncio.Event] = {}
 
     async def start(self) -> None:
+        # Started by the path it is found at: Windows adds ``.exe`` to a bare name
+        # and nothing else, and a server that npm installed is a ``.cmd``.
+        named = self.spec.command[0]
+        program = shutil.which(named, path=self._env.get("PATH")) or named
         try:
             self._proc = await asyncio.create_subprocess_exec(
-                *self.spec.command,
+                program,
+                *self.spec.command[1:],
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
