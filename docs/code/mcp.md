@@ -44,6 +44,14 @@ rest is asked:
 /mcp add notes python3 notes_server.py
 ```
 
+In a script, the same line goes through `-p`. Nothing is asked: the server
+is kept in your own settings, and one that asks for a sign-in in the browser
+waits for `/mcp login` in a session.
+
+```bash
+locus -p "/mcp add notes python3 notes_server.py"
+```
+
 ## Servers that ask for a sign-in
 
 A server at an address can ask who you are. `/mcp add` offers three ways to
