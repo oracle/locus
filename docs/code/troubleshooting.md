@@ -75,7 +75,8 @@ from the environment `locus` is started in:
 
 | What you see | Cause | What to do |
 |---|---|---|
-| `no saved session <id>` | with `-p`, no saved session has an id that starts with what `-r` was given, or more than one has. A prompt written straight after `-r` is taken as the id | `locus sessions --all` lists every session with its folder; the eight characters it shows are enough as the id. Write the prompt before `-r` |
+| `no saved session <id>` | with `-p`, no saved session has an id that starts with what `-r` was given, or more than one has. With input piped in, a prompt written straight after `-r` is taken as the id | `locus sessions --all` lists every session with its folder; the eight characters it shows are enough as the id. Write the prompt before `-r` |
+| `-p needs a prompt, as an argument or on standard input` | no prompt was given, or the prompt was written straight after `-r` and taken as the session's id | write the prompt before `-r`: `locus -p "the prompt" -r <id>` |
 | `No session <id> in this directory` | the id is not among the sessions of this folder | find the session's folder with `locus sessions --all`, and run `locus -r <id>` there |
 | `No earlier session in this directory` | `-c` was used in a folder with no saved session, so a new one starts. A session that was never sent a message is not kept in the list | `locus sessions --all` shows where the earlier sessions are |
 | `Could not load session <id>` | the session is listed, and its files cannot be read; the reason follows the message | correct what the reason names, or start a new session |

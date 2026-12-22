@@ -15,7 +15,7 @@ trust, an administrator's settings and the audit log.
 | `default` (Ask before changes) | run | ask | ask, except read-only commands | ask |
 | `accept-edits` | run | run | ask, except read-only commands | ask |
 | `plan` | run | refused | read-only commands only | ask; a tool that makes a picture, speech or video is refused |
-| `auto` | run | run | run, after [a second look](#the-check-on-automatic-mode) | run, after a second look |
+| `auto` | run | run | run, after [a second look](#the-check-on-automatic-mode) | run, after a second look; a web search runs without one |
 
 Shift+Tab cycles the modes. [A short list of commands](#commands-that-never-run)
 is refused in every mode.
@@ -309,8 +309,9 @@ which is no network. A block of options turns it on only when it holds
 ```
 
 A block without `"enabled": true` is read and reported as no problem, and the
-sandbox stays off. `/status` shows whether it is on. A folder's `sandbox`
-settings are held back until the folder is trusted.
+sandbox stays off. `/status` has a `Sandbox` line when it is on, and
+`/sandbox` says so either way. A folder's `sandbox` settings are held back
+until the folder is trusted.
 
 On Linux the sandbox is made of mounts, and three things differ:
 
@@ -343,8 +344,8 @@ read without regard to case.
 
 - An entry that cannot be read as a rule, such as `Bash(git diff` without
   its closing bracket, is left out; the other rules stay in force. `/status`
-  reports it, and an editor receives a notice. `locus doctor` and a run with
-  `-p` do not report it.
+  reports it, and the interface and an editor show a notice when the session
+  starts. `locus doctor` and a run with `-p` do not report it.
 - A tool's name is not checked: `Reed(.env)` is accepted and matches nothing.
   After you change `deny` rules, make a call you expect to be refused and see
   that it is.
@@ -403,9 +404,10 @@ and the dialog names what it covers:
 
 | The call | What the answer covers |
 |---|---|
-| a plain command | the program and its subcommand: after `npm test`, every `npm test ...` line |
+| a command of `git`, `npm`, `docker` or another program with subcommands | the program and its subcommand: after `npm test`, every `npm test ...` line; after `npm run build`, every `npm run build ...` line |
+| a command of any other program | the program with any arguments: after `mkdir x`, every `mkdir ...` line |
 | a program that runs whatever it is given (`rm`, `python3`, `curl`, `sh` and the like), or a line with several commands | that exact line only |
-| a fetch | the host |
+| a fetch | the host and the names under it |
 | another tool | the tool |
 
 It is not offered where an `ask` rule asked. A file change offers to accept
@@ -439,7 +441,8 @@ A project's own settings are only partly in force until the folder is trusted.
   model, shell, provider settings, hooks, MCP servers, environment variables,
   language servers, and its `sandbox`, `autoMode`, `answerCheck`, `browser`,
   `webSearch`, `docs` and other feature settings.
-- `/trust` covers the folder and every folder below it.
+- `/trust` covers the repository the folder is in, from its top folder down.
+  Outside a repository it covers the folder and every folder below it.
 - `LOCUS_CODE_TRUST=1` trusts the folder for one run without recording it.
 
 The interface, and an editor, say what is held back when a session starts. A
@@ -494,15 +497,20 @@ It takes the settings of any other file, and three that only it can set:
   make pictures, speech and video.
 - It also covers the models of the check on automatic mode and of the check
   of an answer. Where the list leaves out the model a check would use, that
-  check is off and `/status` says so: allow it, or name an allowed one in
-  `autoMode.model`.
+  check is off and `/status` says so. Allow the model, or name an allowed
+  one: in `autoMode.model` for the check on automatic mode, and in
+  `answerCheck.model` for the check of an answer.
 - A file that cannot be used stops every session until it is corrected, and
   the message names the file and the error. This covers a file that is not
-  valid JSON, a setting of the wrong type, and a mode or a model list that
-  cannot be read.
-- A rule that cannot be read does not stop sessions. It is left out, like a
-  rule in any other file, and `/status` reports it. Check the file's rules
-  with `/status` after every change.
+  valid JSON, a `sandbox`, `permissions` or price entry of the wrong type, a
+  rule entry that is not text, and a mode or a model list that cannot be
+  read.
+- Another setting of the wrong type, such as `"memory": "yes"`, is dropped
+  without a message. Check what the file sets with `/status` after every
+  change.
+- A rule written as text that cannot be read, such as `Bash(git diff`, does
+  not stop sessions. It is left out, like a rule in any other file, and
+  `/status` reports it.
 - The agent's file tools refuse a change to the file or its folder, in every
   mode.
 
