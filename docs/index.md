@@ -8,11 +8,14 @@ description: "Oracle's open-source agent harness and its coding agent: Locus Cod
 <div class="locus-hero locus-hero--demo" markdown>
 <div class="locus-hero__copy" markdown>
 
-<p class="locus-hero__kicker">Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK</p>
+<p class="locus-hero__logo">
+<img src="img/locus-code-logo-animated.svg#only-light" alt="Locus Code" width="500" height="140">
+<img src="img/locus-code-logo-animated-dark.svg#only-dark" alt="Locus Code" width="500" height="140">
+</p>
 
-# The agentic harness that <span class="accent">codes its own agents.</span>
+# The coding harness <span class="accent">that builds its own agents.</span>
 
-Locus is Oracle's open-source harness for agents. **Locus Code** is its coding agent, in your terminal: describe the agent you need, and it builds one on the harness and runs it.
+Locus Code is the coding harness of Oracle's multi-agent SDK, in your terminal. It reads the codebase, edits files, runs commands, hands work to subagents, behind a permission gate, a sandbox for shell commands, a chained audit log. Describe the agent you need: it builds one on the agentic harness, then runs it.
 
 [Get started](code/quickstart.md){ .md-button .md-button--primary }
 [SDK quickstart](how-to/quickstart.md){ .md-button }
@@ -71,8 +74,8 @@ Built inside Oracle Â· Open source (<span class="locus-nowrap">UPL-1.0</span>) Â
 
 <div class="locus-pillars" markdown>
 
-- **The agentic harness.** Tools, memory, RAG, observability, guardrails. Durable threads, typed events, claims checked against evidence. `admit()` in front of every consequential action: allow, hold for a person, deny, on a hash-chained audit trail.
 - **The coding harness, sandboxed.** Read, write, edit, search, a shell, on the host or inside an OCI GenAI Sandbox: isolated Linux, created in seconds, expiring on its own. Every call gated, every command recorded.
+- **The agentic harness.** Tools, memory, RAG, observability, guardrails. Durable threads, typed events, claims checked against evidence. `admit()` in front of every consequential action: allow, hold for a person, deny, on a hash-chained audit trail.
 - **Eight multi-agent shapes.** Pipelines, fan-out, orchestrator, swarm, handoff, graphs, debate, A2A, each running the same `Agent`. A cognitive router picks one from the task.
 - **Oracle Cloud, native.** OCI Generative AI on day 0, Dedicated AI Clusters, Oracle Database 26ai for vectors, threads, memory.
 

@@ -617,7 +617,8 @@ html {
   background: #E2715F;
   transition: width 0.25s linear;
 }
-/* Shown over the last frame once the recording has played. */
+/* Shown over the last frame once the recording has played, and over the
+   poster where the recording could not start by itself. */
 .md-typeset .locus-term__again {
   position: absolute;
   top: 50%;
@@ -634,7 +635,8 @@ html {
   font-weight: 600;
   cursor: pointer;
 }
-.md-typeset figure.locus-term[data-state="ended"] .locus-term__again {
+.md-typeset figure.locus-term[data-state="ended"] .locus-term__again,
+.md-typeset figure.locus-term[data-held] .locus-term__again {
   display: block;
 }
 .md-typeset .locus-term__again:hover,
@@ -650,7 +652,7 @@ html {
    where it is on screen from the first moment, and the install lines in a
    band under both. The home page and the Locus Code page share it. */
 .md-typeset .locus-hero--demo {
-  grid-template-columns: minmax(0, 0.78fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 0.84fr) minmax(0, 1fr);
   gap: 1.4rem 2.2rem;
   align-items: center;
   padding-top: 1rem;
@@ -659,8 +661,10 @@ html {
 .md-typeset .locus-hero--demo .locus-hero__copy {
   padding-left: 0;
 }
-.md-typeset .locus-hero--demo h1:first-of-type {
-  font-size: 2.5rem;
+/* Named with both classes so it outranks the older hero rules further down
+   this file. */
+.md-typeset .locus-hero.locus-hero--demo h1:first-of-type {
+  font-size: 2.2rem;
   margin-bottom: 0.9rem;
   text-wrap: balance;
 }
@@ -839,7 +843,7 @@ html {
   .md-typeset .locus-hero--demo {
     grid-template-columns: minmax(0, 1fr);
   }
-  .md-typeset .locus-hero--demo h1:first-of-type {
+  .md-typeset .locus-hero.locus-hero--demo h1:first-of-type {
     font-size: 2.3rem;
   }
   .md-typeset .locus-pillars > ul {
@@ -847,8 +851,8 @@ html {
   }
 }
 @media (max-width: 44em) {
-  .md-typeset .locus-hero--demo h1:first-of-type {
-    font-size: 1.85rem;
+  .md-typeset .locus-hero.locus-hero--demo h1:first-of-type {
+    font-size: 1.7rem;
   }
   .md-typeset .locus-pillars > ul {
     grid-template-columns: minmax(0, 1fr);
