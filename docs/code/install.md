@@ -4,11 +4,17 @@ description: "Install Locus Code with one command on macOS, Linux and Windows. T
 
 # Install Locus Code
 
-One command installs the `locus` command on macOS, Linux and Windows. npm and
-pipx install the same program on a machine that already has Node.js and
-Python:
+One command installs the `locus` command on macOS, on Linux and on Windows.
+npm and pipx install the same program on a machine that already has Node.js
+and Python:
 
-=== "macOS, Linux"
+=== "macOS"
+
+    ```bash
+    curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
+    ```
+
+=== "Linux"
 
     ```bash
     curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
@@ -43,62 +49,147 @@ locus
 
 With the one command the machine needs no Python and no Node.js, and
 nothing needs an administrator. The download brings both, for the kind of
-machine it runs on. The rest of this page takes each route in turn.
+machine it runs on.
 
-## What the one command does
+## Choose your system
 
-1. It finds the kind of machine: macOS, Linux or Windows, on Apple silicon,
-   Intel or ARM.
+| System | Machines | Install with |
+|---|---|---|
+| [macOS](#macos) | Apple silicon, Intel | the one command |
+| [Linux](#linux) on glibc | x64, ARM | the one command |
+| Linux on musl, such as Alpine | x64, ARM | [the Python package](#with-pipx) |
+| [Windows](#windows) 10 and 11 | x64 | the one command, in PowerShell |
+| Windows 11 on ARM | ARM, which runs the x64 download | the one command, in PowerShell |
+
+On every system the installer does the same four things:
+
+1. It finds the kind of machine.
 2. It fetches the release's download for that machine.
 3. It checks the download against the release's checksums before anything
    from it runs. A download that does not match is not installed.
-4. It puts Locus Code and the command under your home folder:
+4. It puts Locus Code and the command under your home folder.
 
-| System | Locus Code goes into | The command |
-|---|---|---|
-| macOS, Linux | `~/.local/share/locus-code` | `~/.local/bin/locus` |
-| Windows | `%LOCALAPPDATA%\Programs\locus-code` | `locus.cmd` in its `bin` folder |
+## macOS
 
-On macOS and Linux, when `~/.local/bin` is not on your `PATH`, the installer
-says so and prints the line that adds it. On Windows the installer puts the
-`bin` folder on your `PATH`, for the window it ran in and for every new one.
+In Terminal, on Apple silicon or Intel:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
+```
+
+| | |
+|---|---|
+| Locus Code goes into | `~/.local/share/locus-code` |
+| The command | `~/.local/bin/locus` |
+| Shell the agent's commands run in | `sh` |
+| [Sandbox for shell commands](permissions.md#sandbox-for-shell-commands) | the system sandbox of macOS |
+
+When `~/.local/bin` is not on your `PATH`, the installer says so and prints
+the line that adds it.
+
+A download made with a browser can be held back by the system the first time
+it runs. One fetched with `curl`, as above, is not.
+
+## Linux
+
+On x64 or ARM, with glibc:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
+```
+
+| | |
+|---|---|
+| Locus Code goes into | `~/.local/share/locus-code` |
+| The command | `~/.local/bin/locus` |
+| Shell the agent's commands run in | `sh` |
+| [Sandbox for shell commands](permissions.md#sandbox-for-shell-commands) | bubblewrap (`bwrap`), where it is installed |
+
+When `~/.local/bin` is not on your `PATH`, the installer says so and prints
+the line that adds it.
+
+On a system built on musl, such as Alpine, install
+[the Python package](#with-pipx): the download is built for glibc.
+
+## Windows
+
+In PowerShell, on Windows 10 or 11. Windows PowerShell 5.1, which Windows
+comes with, and PowerShell 7 both run it:
+
+```powershell
+irm https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.ps1 | iex
+```
+
+| | |
+|---|---|
+| Locus Code goes into | `%LOCALAPPDATA%\Programs\locus-code` |
+| The command | `locus.cmd` in its `bin` folder |
+| Shell the agent's commands run in | Git Bash with [Git for Windows](https://gitforwindows.org), otherwise PowerShell |
+| Sandbox for shell commands | none on Windows |
+
+The installer puts the `bin` folder on your `PATH`, for the window it ran in
+and for every new one. `locus` then starts from PowerShell, from the Command
+Prompt and from Windows Terminal.
+
+What is particular to Windows:
+
+- **The shell.** A Windows machine with nothing added still runs commands,
+  in PowerShell. [The shell commands run in](permissions.md#the-shell-commands-run-in)
+  has the rule and how to choose.
+- **No sandbox.** The permission rules and the questions are what stand
+  between a command and the machine. `run_code`, which runs inside a
+  sandbox, is not offered by default.
+- **Long paths.** Windows stops at paths of 260 characters. The installer
+  checks that Locus Code fits in its folder and says so when it does not;
+  `LOCUS_CODE_PREFIX` names a shorter one.
+- **ARM.** The download is built for x64. Windows 11 on ARM runs it;
+  Windows 10 on ARM does not, and takes [the Python package](#with-pipx).
+
+In PowerShell 7 on macOS and Linux the same command installs what the `curl`
+command installs, and puts `locus` on the `PATH` of PowerShell.
 
 ## Update, pin, uninstall
 
-On macOS and Linux, options go after `sh -s --`:
+=== "macOS, Linux"
 
-| You want to | Run |
-|---|---|
-| Move to a newer release | the same command again |
-| Install one release by number | <code>... &#124; sh -s -- --version &lt;number&gt;</code> |
-| Replace a `locus` that this installer did not write | <code>... &#124; sh -s -- --force</code> |
-| Remove Locus Code | <code>... &#124; sh -s -- --uninstall</code> |
-| See every option | <code>... &#124; sh -s -- --help</code> |
+    Options go after `sh -s --`:
 
-In PowerShell a line that ends in `| iex` takes no options. To move to a
-newer release, run the same command again. For the rest, run the script as a
-block and put the option after it:
+    | You want to | Run |
+    |---|---|
+    | Move to a newer release | the same command again |
+    | Install one release by number | <code>... &#124; sh -s -- --version &lt;number&gt;</code> |
+    | Replace a `locus` that this installer did not write | <code>... &#124; sh -s -- --force</code> |
+    | Remove Locus Code | <code>... &#124; sh -s -- --uninstall</code> |
+    | See every option | <code>... &#124; sh -s -- --help</code> |
 
-```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.ps1))) -Uninstall
-```
+=== "Windows"
 
-| You want to | Put after the block |
-|---|---|
-| Install one release by number | `-Version <number>` |
-| Replace a `locus` that this installer did not write | `-Force` |
-| Remove Locus Code | `-Uninstall` |
-| See every option | `-Help` |
+    A line that ends in `| iex` takes no options. To move to a newer
+    release, run the same command again. For the rest, run the script as a
+    block and put the option after it:
+
+    ```powershell
+    & ([scriptblock]::Create((irm https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.ps1))) -Uninstall
+    ```
+
+    | You want to | Put after the block |
+    |---|---|
+    | Install one release by number | `-Version <number>` |
+    | Replace a `locus` that this installer did not write | `-Force` |
+    | Remove Locus Code | `-Uninstall` |
+    | See every option | `-Help` |
+
+    Close the sessions of Locus Code first: the installer does not replace
+    or remove a copy that is running.
 
 Uninstalling removes the program and the command. Your sessions, settings and
-sign-ins in `~/.locus` stay. On Windows, close the sessions of Locus Code
-first: the installer does not replace or remove a copy that is running.
+sign-ins in `~/.locus` stay.
 
 | Variable | Effect |
 |---|---|
 | `LOCUS_CODE_VERSION` | the same as `--version` and `-Version` |
-| `LOCUS_CODE_PREFIX` | where Locus Code goes, in place of the folder above |
-| `LOCUS_CODE_BIN` | where the command goes, in place of the folder above |
+| `LOCUS_CODE_PREFIX` | where Locus Code goes, in place of the folder named for your system |
+| `LOCUS_CODE_BIN` | where the command goes, in place of the folder named for your system |
 | `LOCUS_CODE_DOWNLOADS` | where the releases are fetched from, for a mirror of the downloads |
 | `LOCUS_CODE_NO_MODIFY_PATH` | in PowerShell, `1` leaves your `PATH` and your PowerShell profile as they are |
 
@@ -112,36 +203,6 @@ locus doctor
 `locus doctor` lists what Locus Code runs on: its Python, the Locus SDK, its
 Node.js, the terminal client, the settings files it read, the model and the
 sign-ins. A line that is not `ok` says what is missing.
-
-## Where it runs
-
-| System | Machines | Install with |
-|---|---|---|
-| macOS | Apple silicon, Intel | the one command |
-| Linux (glibc) | x64, ARM | the one command |
-| Linux on musl, such as Alpine | x64, ARM | the Python package, below |
-| Windows 10 and 11 | x64 | the one command, in PowerShell |
-| Windows 11 on ARM | ARM, which runs the x64 download | the one command, in PowerShell |
-
-## On Windows
-
-`locus` starts from PowerShell, from Windows PowerShell 5.1, from the Command
-Prompt and from Windows Terminal. Three things are particular to Windows:
-
-- **The shell the agent's commands run in.** With
-  [Git for Windows](https://gitforwindows.org) on the machine it is Git Bash.
-  Without it, it is PowerShell, so a Windows machine with nothing added still
-  runs commands. [The shell commands run in](permissions.md#the-shell-commands-run-in)
-  has the rule and how to choose.
-- **The sandbox.** The [sandbox for shell commands](permissions.md#sandbox-for-shell-commands)
-  is for macOS and Linux. On Windows the permission rules and the questions
-  are what stand between a command and the machine.
-- **Long paths.** Windows stops at paths of 260 characters. The installer
-  checks that Locus Code fits in its folder and says so when it does not;
-  `LOCUS_CODE_PREFIX` names a shorter one.
-
-In PowerShell 7 on macOS and Linux the PowerShell command installs what the
-`curl` command installs, and puts `locus` on the `PATH` of PowerShell.
 
 ## Other ways to install
 

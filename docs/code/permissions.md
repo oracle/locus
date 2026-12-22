@@ -259,7 +259,7 @@ or not, and no flag or environment variable moves it.
 |---|---|
 | macOS | `/Library/Application Support/LocusCode/managed-settings.json` |
 | Linux | `/etc/locus-code/managed-settings.json` |
-| Windows | `C:\ProgramData\LocusCode\managed-settings.json` |
+| Windows | `C:\Program Files\LocusCode\managed-settings.json` |
 
 ```json
 {
