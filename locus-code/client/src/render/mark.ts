@@ -167,18 +167,26 @@ export function markLines(frame = 0): Line[] {
   return frames[index]!;
 }
 
+/** What a terminal on Windows names itself with, when it is one whose font has the braille cells. */
+const NAMED_ON_WINDOWS = ["WT_SESSION", "TERM_PROGRAM", "TERMINAL_EMULATOR", "TERM"];
+
 /**
  * True when the terminal can draw the mark: it is not a dumb terminal, and
  * its locale is UTF-8 (the one in effect: LC_ALL, else LC_CTYPE, else LANG).
- * A console of Windows has no locale to name: Node writes to it in Unicode
- * whatever its code page, so there the mark is drawn.
+ *
+ * A console of Windows names no locale: Node writes to it in Unicode whatever
+ * its code page, and what decides is the font of the window. Windows Terminal
+ * and the terminals of editors draw braille; the console window of old
+ * (Consolas, Lucida Console) shows a box for every cell. So there the mark is
+ * drawn in a terminal that names itself, and the banner stays compact in a
+ * console that does not.
  */
 export function markSupported(
   env: Record<string, string | undefined> = process.env,
   platform: NodeJS.Platform = process.platform,
 ): boolean {
   if (env["TERM"] === "dumb") return false;
-  if (platform === "win32") return true;
+  if (platform === "win32") return NAMED_ON_WINDOWS.some((name) => Boolean(env[name]));
   const locale = env["LC_ALL"] || env["LC_CTYPE"] || env["LANG"] || "";
   return /utf-?8/i.test(locale);
 }

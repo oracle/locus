@@ -117,13 +117,21 @@ describe("the Locus mark", () => {
     expect(markSupported({ LC_ALL: "de_DE.utf8" }, "linux")).toBe(true);
   });
 
-  it("is drawn in a console of Windows, which names no locale", () => {
-    expect(markSupported({}, "win32")).toBe(true);
-    expect(markSupported({ LANG: "C" }, "win32")).toBe(true);
-    expect(markSupported({ TERM: "dumb" }, "win32")).toBe(false);
-    expect(showsMark({}, 80, 24, "win32")).toBe(true);
-    expect(showsMark({}, 80, 24, "linux")).toBe(false);
-    expect(showsMark({}, MARK_MIN_COLUMNS - 1, 40, "win32")).toBe(false);
+  it("is drawn on Windows by a terminal that names itself, whatever the locale", () => {
+    const terminal = { WT_SESSION: "0c1f4a2e-5b7d-4e8f-9a3b-6d2c1e0f9a8b" };
+    expect(markSupported(terminal, "win32")).toBe(true);
+    expect(markSupported({ ...terminal, LANG: "C" }, "win32")).toBe(true);
+    expect(markSupported({ TERM_PROGRAM: "vscode" }, "win32")).toBe(true);
+    expect(markSupported({ TERMINAL_EMULATOR: "JetBrains-JediTerm" }, "win32")).toBe(true);
+    expect(markSupported({ TERM: "xterm-256color" }, "win32")).toBe(true);
+    expect(markSupported({ ...terminal, TERM: "dumb" }, "win32")).toBe(false);
+    expect(showsMark(terminal, 80, 24, "win32")).toBe(true);
+    expect(showsMark(terminal, 80, 24, "linux")).toBe(false);
+    expect(showsMark(terminal, MARK_MIN_COLUMNS - 1, 40, "win32")).toBe(false);
+    // The console window of old names nothing, and its font has no braille.
+    expect(markSupported({}, "win32")).toBe(false);
+    expect(markSupported({ LANG: "en_US.UTF-8" }, "win32")).toBe(false);
+    expect(showsMark({}, 120, 40, "win32")).toBe(false);
   });
 });
 
@@ -259,10 +267,11 @@ describe("the banner", () => {
     expect(dumb.screen()).toContain("│ ● Locus Code  v0.1.0");
     expect(dumb.screen()).not.toMatch(BRAILLE);
 
+    // A locale that is not UTF-8. Windows names none: there the terminal decides.
     const latin = await startSession({
       columns: 120,
       rows: 40,
-      env: { LANG: "en_US.ISO8859-1", TERM: "xterm" },
+      env: { LANG: "en_US.ISO8859-1", ...(process.platform === "win32" ? {} : { TERM: "xterm" }) },
     });
     expect(latin.screen()).not.toMatch(BRAILLE);
   });

@@ -60,6 +60,10 @@ MOCK = CLIENT / "dist-test" / "mock-engine.js"
 
 # The first row of the Locus mark in the banner (see src/render/mark.ts).
 MARK_TOP = "⣠⠞⠳⣄"
+# On Windows the mark is drawn by a terminal that names itself with one of these.
+NAMES_A_TERMINAL = ("WT_SESSION", "TERM_PROGRAM", "TERMINAL_EMULATOR")
+# The console window of old, in place of a pseudo-console (see conpty.py).
+OLDER_CONSOLE = WINDOWS and os.environ.get("LOCUS_E2E_CONSOLE", "").lower() == "winpty"
 # The banner shows the mark from this size up; under it the banner is compact.
 MARK_MIN = (60, 16)
 
@@ -216,9 +220,14 @@ class Run:
         if WINDOWS:
             # A console of Windows names no terminal and no locale, and the
             # home folder of a person is in a variable of its own.
-            for name in ("TERM", "LANG", "LC_ALL", "LC_CTYPE"):
+            for name in ("TERM", "LANG", "LC_ALL", "LC_CTYPE", *NAMES_A_TERMINAL):
                 env.pop(name, None)
             env["USERPROFILE"] = str(self.root)
+            # A pseudo-console is what Windows Terminal gives a program, and
+            # Windows Terminal says so. The console of the older kind is the
+            # console window, which names nothing: there the banner is compact.
+            if not OLDER_CONSOLE:
+                env["WT_SESSION"] = "5d2f7c1e-8a4b-4c3d-9e6f-0a1b2c3d4e5f"
         else:
             env.update(TERM="xterm-256color", LANG="en_US.UTF-8")
         if not colour:
@@ -306,7 +315,7 @@ class Run:
 
     def banner(self) -> None:
         """The banner carries the Locus mark on a terminal large enough for it."""
-        if self.columns >= MARK_MIN[0] and self.rows >= MARK_MIN[1]:
+        if self.columns >= MARK_MIN[0] and self.rows >= MARK_MIN[1] and not OLDER_CONSOLE:
             self.see(f"│ {' ' * 4}{MARK_TOP}{' ' * 4}  Locus Code  v")
             self.absent("● Locus Code  v")
         else:
@@ -1531,6 +1540,12 @@ def main() -> int:
     )
     parser.add_argument("--cli", type=Path, help="the client bundle to test (default: dist/cli.js)")
     args = parser.parse_args()
+
+    if WINDOWS:
+        # What is printed holds the characters of the screens; a pipe on
+        # Windows takes them only when they are written as UTF-8.
+        for stream in (sys.stdout, sys.stderr):
+            stream.reconfigure(encoding="utf-8", errors="replace")
 
     global CLI
     if args.cli:
