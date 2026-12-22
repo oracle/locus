@@ -130,11 +130,11 @@ Most coding agents write code about anything. This one also knows the harness it
     Skills, hooks, subagents of your own and project instructions a team
     checks in.
 
-- {{ locus_glyph oci-genai }} **[Runs on your models](models.md)**
+- {{ locus_glyph oci-genai }} **[Runs on your models](connect.md)**
 
     ---
-    OCI Generative AI, a hosted provider or an endpoint of your own; pick
-    the model per session and see what it costs.
+    OCI Generative AI, a hosted provider or an endpoint of your own, each
+    connected step by step; pick the model per session.
 
 - {{ locus_glyph cost }} **[Runs without you, too](automation.md)**
 
