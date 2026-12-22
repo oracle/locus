@@ -1008,8 +1008,11 @@ def test_the_terminal_folds_its_sentences_between_words(
 def test_the_store_is_named_from_the_home_folder() -> None:
     from locus_code.cli.signin import _place
 
-    assert _place(Path.home() / ".locus" / "credentials.json") == "~/.locus/credentials.json"
-    assert _place(Path("/somewhere/else/credentials.json")) == "/somewhere/else/credentials.json"
+    # With the slash of the system: ~/.locus/credentials.json, ~\.locus\credentials.json.
+    kept = Path(".locus") / "credentials.json"
+    assert _place(Path.home() / kept) == f"~{os.sep}{kept}"
+    elsewhere = Path("/somewhere/else/credentials.json")
+    assert _place(elsewhere) == str(elsewhere)
 
 
 def test_the_first_run_goes_back_to_the_providers_when_a_question_is_left_empty(

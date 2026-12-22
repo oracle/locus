@@ -62,7 +62,7 @@ def _folded(text: str, *, first: str = "", rest: str = "") -> str:
 def _place(path: Path) -> str:
     """A path the way a person reads it: under the home folder it starts with ``~``."""
     try:
-        return "~/" + path.relative_to(Path.home()).as_posix()
+        return str(Path("~") / path.relative_to(Path.home()))
     except ValueError:
         return str(path)
 
