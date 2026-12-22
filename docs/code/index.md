@@ -81,6 +81,45 @@ Built inside Oracle · Open source (<span class="locus-nowrap">UPL-1.0</span>)
 </div>
 </div>
 
+## Start in three steps
+
+<div class="grid cards locus-feature-cards locus-steps" markdown>
+
+- **Install it**
+
+    ---
+    One line in a terminal. The download brings its own Python and Node.js
+    and needs no administrator.
+
+- **Connect a model**
+
+    ---
+    The first `locus` asks which model to use: an Oracle Cloud profile, an
+    API key, or an endpoint of your own. Nothing is stored until a sign-in
+    works.
+
+- **Ask for something**
+
+    ---
+    "What does this project do?" It reads the code and answers. A change
+    shows its diff and waits for your answer.
+
+</div>
+
+<figure class="locus-term locus-term--center">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>Connect a model with an API key</b></div>
+<picture>
+<source srcset="img/connect-key-poster.png" media="(prefers-reduced-motion: reduce)">
+<source srcset="img/connect-key-animated.avif" type="image/avif">
+<img class="locus-term__screen" src="img/connect-key-poster.png" width="978" height="694" loading="lazy" alt="A terminal. In the Sign in menu the third row, Anthropic, is chosen. A dialog named API key asks to paste the key, says it is not shown and is stored on this machine only, and shows dots as the key is pasted. Then: Connected Anthropic, stored in the credentials file, readable by you only. The interface opens with the model, the mode Ask before changes and the project folder.">
+</picture>
+<figcaption>A recorded sign-in. The key goes into a field that does not show it.</figcaption>
+</figure>
+
+[Quickstart, with a picture of each step →](quickstart.md) ·
+[Connect a model, provider by provider →](connect.md)
+{ .locus-links }
+
 ## One request, a team of agents
 
 Locus Code knows the harness it runs on: the SDK's guide and source are at hand, matched to the installed version. One request can come back as a team of agents built on it.
