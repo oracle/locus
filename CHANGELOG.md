@@ -8,6 +8,8 @@ policy.
 
 ## [Unreleased]
 
+## [6.11.2] - 2026-12-22
+
 ### Added
 
 - **`locus` alone starts Locus Code, where it is installed.** Locus Code, the
