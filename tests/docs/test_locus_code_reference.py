@@ -205,17 +205,24 @@ def _variables() -> list[str]:
         *CLIENT.rglob("*.ts"),
         *CLIENT.rglob("*.tsx"),
         CODE / "install.sh",
+        CODE / "install.ps1",
+        CODE / "scripts" / "standalone-install.ps1",
         *(CODE / "npm" / "bin").glob("*"),
     ]
     found: set[str] = set()
     for path in sources:
         if path.is_file() and ".test." not in path.name:
             found.update(_VARIABLE.findall(path.read_text(encoding="utf-8", errors="ignore")))
-    return sorted(found)
+    return sorted(found - _NOT_SETTINGS)
+
+
+# Written and removed by the PowerShell installer within one run, to say once that PATH changed.
+_NOT_SETTINGS = {"LOCUS_CODE_PATH_NOTICE"}
 
 
 def test_the_source_still_reads_its_variables_where_this_test_looks() -> None:
     assert {"LOCUS_CODE_HOME", "LOCUS_CODE_MODEL", "LOCUS_CODE_VERSION"} <= set(_variables())
+    assert {"LOCUS_CODE_NO_MODIFY_PATH", "LOCUS_CODE_INSTALL_SH"} <= set(_variables())
 
 
 @pytest.mark.parametrize("variable", _variables())
