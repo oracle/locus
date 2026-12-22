@@ -311,6 +311,31 @@ async def test_an_untrusted_folder_can_only_make_the_agent_more_careful(project:
     await session.close()
 
 
+async def test_a_setting_that_turns_a_feature_off_is_named_and_released_by_trust(
+    project: Path,
+) -> None:
+    """``"memory": false`` is held back like any other value.
+
+    Left unnamed, nothing said so and /trust had nothing to release.
+    """
+    settings(project, trusted=False, memory=False, webSearch=False, hooks={}, env={})
+    host = RecordingHost()
+    session = await make_default(project, host)
+    await session.announce()
+
+    (notice,) = [n for n in host.notices if "held back" in n[1]]
+    assert "memory settings" in notice[2] and "web search settings" in notice[2]
+    # An empty value sets nothing, so it is not named.
+    assert "hooks" not in notice[2] and "environment" not in notice[2]
+    assert "trust" in host.command_names
+    assert session.settings.memory.get("enabled") is not False, "not in force before /trust"
+
+    await session.prompt(say("/trust"))
+    assert session.settings.trusted and session.settings.withheld == []
+    assert session.settings.memory.get("enabled") is False
+    await session.close()
+
+
 async def test_trust_puts_the_folders_settings_in_force(project: Path) -> None:
     settings(project, trusted=False, permissions={"allow": ["Bash(touch:*)"]})
     host = RecordingHost()

@@ -64,15 +64,17 @@ compartment and how the profile signs in.
 locus login oci
 ```
 
-1. **Choose the profile.** The profiles of `~/.oci/config` are offered, each
-   marked `browser sign-in` or `API key`. To make one, choose "New browser
-   sign-in", name it (`locus-code` is offered) and choose the region your
-   account is in.
+1. **Choose the profile.** Up to five profiles of `~/.oci/config` are
+   offered, each marked `browser sign-in` or `API key`. A profile that is
+   not shown is typed by its name at "Other…". To make one, choose "New
+   browser sign-in", name it (`locus-code` is offered) and choose the region
+   your account is in.
 2. **Sign in, when the profile uses the browser.** The browser opens on the
    Oracle Cloud sign-in. Finish it there. Locus Code waits up to five
    minutes.
 3. **Choose the region that serves the models.** `us-chicago-1` comes first.
-   Your account's own region is offered as well.
+   Your account's own region is offered as well, and any other region is
+   typed at "Other…".
 4. **Name the compartment.** Paste its OCID, or choose "The tenancy".
 5. **Choose the model** a session starts on. A few are offered, and any
    other id can be typed:
@@ -112,6 +114,10 @@ export OCI_COMPARTMENT_ID=ocid1.compartment.oc1..example
 locus
 ```
 
+The session starts on the default model for OCI Generative AI. To start on
+another, name it: `locus --model oci:<model id>`, or `LOCUS_CODE_MODEL` in
+the environment.
+
 | Variable | Meaning |
 |---|---|
 | `OCI_PROFILE` | the profile in `~/.oci/config`; `LOCUS_OCI_PROFILE` is read first |
@@ -119,8 +125,10 @@ locus
 | `OCI_COMPARTMENT_ID` | the compartment; without it, the profile's tenancy |
 | `OCI_AUTH_TYPE` | `security_token` for a profile that signs in through the browser; `api_key` when unset |
 
-The same values can live in the settings file, under
-[`providers.oci`](models.md#models).
+The same values can live in a [settings file](settings.md#settings-files),
+under [`providers.oci`](models.md#models): `~/.locus/settings.json` for
+every project, or `.locus/settings.json` in one. A project's file is read
+for them once [the folder is trusted](permissions.md#trust).
 
 ### The API behind a model
 
@@ -137,7 +145,7 @@ A Dedicated AI Cluster of OCI Generative AI hosts a model for your tenancy,
 and the model is reached through an endpoint. The sign-in is the Oracle Cloud
 one: the same profile, and the browser where the profile uses it.
 
-### What you need
+### What an endpoint needs
 
 - **An active endpoint** on a cluster. The cluster and its endpoint are made
   in Oracle Cloud: Locus Code creates and changes nothing there.
@@ -145,7 +153,7 @@ one: the same profile, and the browser where the profile uses it.
   endpoints, they are offered by name. Otherwise the endpoint's OCID is
   pasted.
 
-### Steps
+### Steps for an endpoint
 
 ```bash
 locus login dedicated
@@ -322,8 +330,12 @@ Sessions start on gateway:my-model. Other models: /model inside a session.
 | Option | Meaning |
 |---|---|
 | `--key-stdin` | read the key from standard input; the endpoint is taken to speak the OpenAI API unless `--api` says otherwise |
-| `--model` | the model sessions start on |
+| `--model` | the model sessions start on. Needed with `--key-stdin` for every provider but Anthropic and OpenAI, which have a model to start on |
+| `--name` | the name the endpoint is stored under. Needed with `--key-stdin` and `--url` |
 | `--no-check` | store the key without trying it, for an endpoint the script cannot reach |
+
+Where one of these is missing, the sign-in stops with exit status 1, says
+what it would have asked, and stores nothing.
 
 ## Check, switch and sign out
 
@@ -365,11 +377,13 @@ Where a stored key is kept, and what never sees it, is under
 | `The key could not be tried: the endpoint answered 404 to a request for its model list` | the address is not the API's root, or the endpoint lists no models | check the address (most end in `/v1`), or store the key and name the model |
 | `OCI needs the OCI command line ... Neither was found.` | there is neither the `oci` program nor a profile in `~/.oci/config` | install the OCI command line, or add a profile with an API key |
 | `The Oracle Cloud sign-in did not finish` | the browser sign-in was not completed within five minutes | run `locus login oci` again and finish in the browser |
-| `A compartment is named by its OCID, which starts with ocid1.` | a name was pasted in place of the OCID | copy the OCID from the compartment's page |
+| `There is no profile named ... in ...` | the name typed at the profile question is not in the configuration file | choose a profile from the list, or make one with "New browser sign-in" |
+| `A compartment is named by its OCID, which starts with ocid1.` | a name was pasted in place of the OCID, and the sign-in ended | copy the OCID from the compartment's page and run the sign-in again |
 | `No active endpoint was found in <region> with this sign-in.` | the cluster is in another region, its endpoint is not active, or the profile may not list endpoints | choose the cluster's region, or paste the endpoint's OCID |
 | `An endpoint is named by its OCID, which starts with ocid1.generativeaiendpoint.` | something else was pasted at the endpoint question | copy the OCID from the endpoint's page in Oracle Cloud |
 | `The provider did not accept the API key in ...` | the key in that environment variable is wrong | correct it, or unset it and sign in |
 | `signing in asks questions and needs a terminal` | `locus login` ran in a script | pass the key with `--key-stdin` |
+| `nothing was stored, because this could not be asked without a terminal` | a sign-in in a script lacks an answer; the message quotes the question | give it with `--model` or `--name`. When the question is whether to store a key that could not be tried, add `--no-check`. An `http://` address that is not on this machine cannot be stored from a script |
 
 On Oracle Cloud, a sign-in can work and the first message still be refused.
 The usual causes are a model that the chosen region does not serve, and a

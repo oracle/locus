@@ -412,6 +412,7 @@ class Session:
     answer_checked = answers.answer_checked
     _program_tool = staged._program_tool
     _workflows = staged._workflows
+    _note_held_workflows = staged._note_held_workflows
     _workflow_tool = staged._workflow_tool
     _team_prompt = staged._team_prompt
     _workflow_prompt = staged._workflow_prompt

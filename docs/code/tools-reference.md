@@ -4,9 +4,11 @@ description: "Every tool the Locus Code agent can call, by name: files, shell, s
 
 # Tools reference
 
-The tools the agent can call, by the names used in permission rules, hook
-matchers and subagent files. `/status` lists the tools of the session you
-are in: some are offered only where they can work.
+The tools the agent can call, by the names used in hook matchers and
+subagent files. Permission rules have names of their own for file and shell
+tools: see [Naming a tool](#naming-a-tool). `/status` lists the tools of the
+session you are in: some are offered only
+[where they can work](#when-a-tool-is-offered).
 
 How a call is decided depends on the [permission mode](permissions.md#modes)
 and your [rules](permissions.md#rules). The last column says what a tool
@@ -25,6 +27,10 @@ counts as.
 | `write` | creates a file or replaces its contents | a file change |
 | `apply_patch` | applies a patch that can add, update and delete files; given to models that write patches well | a file change |
 | `notebook_edit` | replaces, inserts or deletes a cell of a Jupyter notebook | a file change |
+
+Where ripgrep (`rg`) is installed, `glob` and `grep` leave out the files that
+`.gitignore` names. Without it they search every file outside folders such as
+`.git`, `node_modules` and `.venv`.
 
 ## Shell
 
@@ -55,8 +61,8 @@ counts as.
 | `task_send` | sends a subagent a message | nothing to decide |
 | `task_stop` | ends a background subagent | nothing to decide |
 | `team` | puts a [saved team](working.md#saved-teams-and-workflows) to work | a read; the members' calls are decided one by one |
-| `run_workflow` | runs a [saved workflow](working.md#saved-teams-and-workflows) | a program; each call it makes is decided too |
-| `run_code` | runs a [program that calls tools](working.md#programs-that-call-tools) | a program; each call it makes is decided too |
+| `run_workflow` | runs a [saved workflow](working.md#saved-teams-and-workflows) | a read: it starts without a question, inside the sandbox for programs, and each call it makes is decided like any other. Offered with `"programs": {"unconfined": true}` on a machine with no sandbox, it is asked for, also in `auto` |
+| `run_code` | runs a [program that calls tools](working.md#programs-that-call-tools) | a read: it starts without a question, inside the sandbox for programs, and each call it makes is decided like any other. Offered with `"programs": {"unconfined": true}` on a machine with no sandbox, each program is asked for with its code shown, also in `auto` |
 | `enter_worktree`, `exit_worktree` | moves the session into a [git worktree](interface.md#moving-a-session-that-is-already-running) and back | making a worktree is a command; removing one that holds work is asked every time |
 
 ## Loops and schedules
@@ -74,8 +80,8 @@ See [Loops and scheduled prompts](working.md#loops-and-scheduled-prompts).
 
 | Tool | What it does | Counts as |
 |---|---|---|
-| `web_fetch` | fetches a page and returns its text | a use of the network: asked for, unless a rule allows it |
-| `web_search` | searches the web | a use of the network: asked for, unless a rule allows it |
+| `web_fetch` | fetches a page and returns its text | a use of the network: asked for in the `default`, `accept-edits` and `plan` modes, unless a rule allows it. In `auto` it runs after the second look |
+| `web_search` | searches the web | a use of the network: asked for in the `default`, `accept-edits` and `plan` modes, unless a rule allows it. In `auto` it runs |
 | `locus_docs` | searches the Locus documentation | a read |
 | `browser_open`, `browser_click`, `browser_type` | opens a page, clicks and types in a browser | see [Browser](tools.md#browser) |
 | `browser_read`, `browser_links`, `browser_screenshot`, `browser_tabs` | reads the page that is open, its links, a picture of it, and the open tabs | see [Browser](tools.md#browser) |
@@ -104,7 +110,7 @@ See [What a session produced](interface.md#what-a-session-produced).
 
 | Tool | What it does | Counts as |
 |---|---|---|
-| `lsp` | asks a language server for a definition, references, symbols or diagnostics | a read; starting a server asks first, in every mode but auto |
+| `lsp` | asks a language server for a definition, references, symbols or diagnostics | a read; starting a server asks first, except in the `auto` and bypass modes |
 | `advisor` | puts a question to a second model | a read |
 
 See [Code intelligence](tools.md#code-intelligence) and
@@ -123,22 +129,47 @@ See [Code intelligence](tools.md#code-intelligence) and
 | Tool | What it does | Counts as |
 |---|---|---|
 | `zoom_image` | sends the model a region of a picture at full size | a read |
-| `generate_image`, `generate_speech`, `generate_video` | has a media model make a picture, a clip of speech or a video | billed to your account: asked for in the `default` and `accept-edits` modes. See [Pictures, speech and video made for you](tools.md#pictures-speech-and-video-made-for-you) |
+| `generate_image`, `generate_speech`, `generate_video` | has a media model make a picture, a clip of speech or a video | billed to your account: asked for in the `default` and `accept-edits` modes, and refused in `plan`. See [Pictures, speech and video made for you](tools.md#pictures-speech-and-video-made-for-you) |
 
 ## MCP servers
 
 | Tool | What it does | Counts as |
 |---|---|---|
-| `mcp__<server>__<tool>` | a tool of a connected [MCP server](mcp.md) | asked for, unless a rule allows it |
+| `mcp__<server>__<tool>` | a tool of a connected [MCP server](mcp.md) | asked for in the `default`, `accept-edits` and `plan` modes, unless a rule allows it. In `auto` it runs after the second look |
 | `list_mcp_resources` | lists what the connected servers publish | a read |
 | `read_mcp_resource` | reads one resource of a server | like a tool of that server |
+
+## When a tool is offered
+
+Most tools are in every session. These depend on where the session runs:
+
+| Tool | Offered when |
+|---|---|
+| `ask_user` | somebody can be asked: not in a run with `-p` |
+| `task_output`, `task_send`, `task_stop` | the session has an interface. A run with `-p` waits for every subagent |
+| `continue_later`, `schedule_create`, `schedule_list`, `schedule_delete` | the interface can start a turn for the agent, and `"wake"` is not turned off |
+| `enter_worktree`, `exit_worktree` | the folder is in a git repository |
+| `apply_patch` | the model writes patches well, or `LOCUS_CODE_EDIT_TOOLS` is `patch` or `both` |
+| `edit`, `multi_edit`, `write` | always, unless `LOCUS_CODE_EDIT_TOOLS` is `patch` |
+| `run_code`, `run_workflow` | programs are not turned off with `"programs": false`, and the machine has a sandbox for them or `"programs": {"unconfined": true}` is set |
+| `web_search` | the session's provider can search, or `webSearch.model` names a model that can |
+| the `browser_` tools | a browser is set up; see [Browser](tools.md#browser) |
+| `lsp` | a language server for one of its languages is installed |
+| `advisor` | `advisor.model` names a model |
+| `remember`, `recall`, `forget` | notes are not turned off with `"memory": false` |
+| `zoom_image` | the model can see pictures, and the machine has a program that cuts them |
+| `list_mcp_resources`, `read_mcp_resource` | a connected server publishes resources |
 
 ## Naming a tool
 
 - In a [permission rule](permissions.md#rules), file and shell tools are
-  written with their rule names, as in `Bash(npm test)`, `Read(.env)` and
-  `Edit(infra/**)`. An MCP tool is named in full: `mcp__notes__shout`.
+  written with their rule names: `Bash(npm test)` for `bash`, `Read(.env)`
+  for `read`, `ls`, `glob` and `grep`, `Edit(infra/**)` for every tool that
+  changes a file, `Write(docs/**)` for `write` alone, `WebFetch` and
+  `WebSearch`. Any other tool is named as on this page, and an MCP tool in
+  full: `mcp__notes__shout`.
 - In a [hook matcher](hooks.md#where-hooks-are-set), use the names on this
-  page: `edit|multi_edit|write`.
+  page: `write|edit|multi_edit|apply_patch|notebook_edit` for every tool that
+  changes a file.
 - In a [subagent file](subagents.md#front-matter), names are compared
   without case, `_` and `-`, so `WebFetch` names `web_fetch`.

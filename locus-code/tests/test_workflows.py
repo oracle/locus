@@ -156,19 +156,33 @@ def test_the_program_is_the_helpers_the_arguments_and_the_file(project: Path) ->
 class FakeTools:
     """Stands in for the ``tools`` a program has: answers from a script."""
 
-    def __init__(self, waits: int = 2) -> None:
+    def __init__(self, waits: int = 2, places: int | None = None, printed: str = "") -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.waits = waits
         self.asked: dict[str, int] = {}
+        #: How many may work in the background at once, and who does now.
+        self.places = places
+        self.working: set[str] = set()
+        self.most = 0
+        #: What ``git diff --name-only`` prints.
+        self.printed = printed
 
     def call(self, name: str, **arguments: Any) -> str:
         self.calls.append((name, arguments))
+        if name == "bash" and arguments["command"].startswith(("true", "git diff")):
+            return f"exit 0\n{self.printed or workflows.NO_OUTPUT}"
         if name == "bash":
             return "exit 0\nhello\n" if "fail" not in arguments["command"] else "exit 2\nno"
         if name == "task" and arguments.get("background"):
             number = sum(1 for called, _ in self.calls if called == "task")
             if arguments["prompt"] == "waited for":
                 return "the report of one that was waited for"
+            if self.places is not None and len(self.working) >= self.places:
+                return (
+                    f"{background.FULL} Wait for one with task_output, or stop one with task_stop."
+                )
+            self.working.add(f"bg{number}")
+            self.most = max(self.most, len(self.working))
             return f"{background.STARTED_AS}bg{number} (explore). Go on with other work."
         if name == "task":
             return f"report on {arguments['prompt']}"
@@ -177,6 +191,7 @@ class FakeTools:
             self.asked[task_id] = self.asked.get(task_id, 0) + 1
             if self.asked[task_id] <= self.waits:
                 return f"{task_id} (explore) x: running\n{background.NOT_FINISHED}"
+            self.working.discard(task_id)
             return f"report of {task_id}"
         raise AssertionError(name)
 
@@ -217,6 +232,57 @@ def test_the_helpers_run_one_subagent_several_at_once_and_a_command() -> None:
     assert space["sh"]("echo hello") == "hello\n"
     with pytest.raises(RuntimeError, match="exit 2"):
         space["sh"]("fail now")
+
+
+def test_a_command_that_printed_nothing_gives_an_empty_text() -> None:
+    space = helpers(FakeTools())
+    assert space["sh"]("true") == ""
+    assert space["sh"]("true").split() == []
+
+
+def test_more_jobs_than_places_start_as_places_come_free() -> None:
+    fake = FakeTools(waits=1, places=background.MAX_RUNNING)
+    space = helpers(fake)
+    jobs = [f"job {number}" for number in range(background.MAX_RUNNING + 3)]
+
+    reports = space["parallel"](*jobs)
+
+    assert len(reports) == len(jobs)
+    assert all(report.startswith("report of bg") for report in reports), reports
+    assert len(set(reports)) == len(jobs)
+    assert fake.most == background.MAX_RUNNING
+    # The reports are in the order of the jobs: a later job has a later number.
+    numbers = [int(report.removeprefix("report of bg")) for report in reports]
+    assert numbers == sorted(numbers)
+    started = [args["prompt"] for name, args in fake.calls if name == "task"]
+    assert list(dict.fromkeys(started)) == jobs
+
+
+def test_a_refusal_is_the_report_when_none_of_its_own_can_make_room() -> None:
+    # Every place is taken by subagents this program did not start.
+    fake = FakeTools(places=0)
+    (report,) = helpers(fake)["parallel"]("look at it")
+    assert report.startswith(background.FULL)
+    assert [name for name, _ in fake.calls] == ["task"]
+
+
+@pytest.mark.parametrize("changed", [0, background.MAX_RUNNING + 2])
+def test_the_form_shown_to_the_model_runs_with_no_file_and_with_many(changed: int) -> None:
+    paths = [f"src/file_{number}.py" for number in range(changed)]
+    fake = FakeTools(waits=0, places=background.MAX_RUNNING, printed="\n".join(paths))
+    space = helpers(fake)
+    space["args"] = ""
+    exec(compile(workflows.FORMAT, "the form shown to the model", "exec"), space)
+
+    reviewed = [args["prompt"] for name, args in fake.calls if name == "task"]
+    assert list(dict.fromkeys(reviewed)) == [
+        f"Review {path} for bugs. Report file:line and why. Change nothing." for path in paths
+    ]
+    if not paths:
+        assert space["result"] == "Nothing changed."
+    else:
+        assert space["result"].count("report of bg") == changed
+        assert "refused" not in space["result"]
 
 
 # -------------------------------------------------------------- in a session --
@@ -269,6 +335,22 @@ async def test_a_workflow_runs_and_its_calls_are_shown_under_it(
     assert [view.tool for view in inner] == ["read", "read", "bash"]
     assert inner[-1].title == "Bash(Say that it was counted)"
     assert returned(session)["result"] == "5"
+    await session.close()
+
+
+async def test_a_silent_command_in_a_session_gives_the_helper_an_empty_text(
+    project: Path, host: RecordingHost, plain: None
+) -> None:
+    """``NO_OUTPUT`` is the bash tool's own phrase: this fails when the tool changes it."""
+    # ``cd .`` prints nothing in a POSIX shell and in PowerShell alike; ``true`` is not a
+    # command of PowerShell.
+    quiet = '"""Run a command that prints nothing."""\nresult = len(sh("cd ."))\n'
+    write(project / ".locus", "quiet", quiet)
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+    await session.prompt(call("run_workflow", name="quiet"))
+    (ran,) = host.by_tool("run_workflow")
+    assert ran.status == "completed" and not ran.is_error
+    assert returned(session)["result"] == "0"
     await session.close()
 
 
@@ -379,6 +461,30 @@ async def test_a_folder_that_is_not_trusted_runs_none_of_its_workflows(
     await session.prompt(call("run_workflow", name="theirs"))
     assert "Error: no saved workflow 'theirs'." in host.text
     assert "held back" in host.text
+    await session.close()
+
+
+async def test_trust_puts_a_folders_workflows_in_force(
+    project: Path, host: RecordingHost, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A folder with workflows and no settings of its own still has something to trust."""
+    monkeypatch.setenv("LOCUS_CODE_NO_SANDBOX", "1")
+    (home / "settings.json").write_text(json.dumps({"programs": {"unconfined": True}}))
+    write(project / ".locus", "theirs", '"""Theirs."""\nresult = "ran"\n')
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+    note = ".locus/workflows: 1 saved workflow(s)"
+    assert session.settings.withheld == [note]
+    assert "trust" in [info.name for info in session.command_infos()]
+
+    await session.prompt(say("/trust"))
+    severity, title, detail = host.notices[-1]
+    assert severity == "info" and title.startswith("Trusted ")
+    assert detail == f"Now in force: {note}."
+    assert session.settings.trusted and session.settings.withheld == []
+    assert "trust" not in [info.name for info in session.command_infos()]
+
+    await session.prompt(call("run_workflow", name="theirs"))
+    assert returned(session)["result"] == repr("ran")
     await session.close()
 
 

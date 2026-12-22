@@ -24,6 +24,7 @@ from locus_code.engine import render
 from locus_code.engine.background.base import (
     FOLLOW_UP,
     FOLLOW_UPS,
+    FULL,
     MAX_RUNNING,
     MESSAGE_CHARS,
     MESSAGE_NOTE,
@@ -220,10 +221,7 @@ class Jobs:
         if job.subagent is None:
             return f"{job.id} has finished and cannot be started again."
         if len(self.running()) >= MAX_RUNNING:
-            return (
-                f"refused: {MAX_RUNNING} subagents are already working in the background. "
-                "Wait for one with task_output, or stop one with task_stop."
-            )
+            return f"{FULL} Wait for one with task_output, or stop one with task_stop."
         if job.before is not None:
             try:
                 job.before()

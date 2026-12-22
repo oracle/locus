@@ -83,7 +83,7 @@ Built inside Oracle · Open source (<span class="locus-nowrap">UPL-1.0</span>)
 
 ## One request, a team of agents
 
-Most coding agents write code about anything. This one also knows the harness it runs on: the SDK's guide and source are at hand, matched to the installed version.
+Locus Code knows the harness it runs on: the SDK's guide and source are at hand, matched to the installed version. One request can come back as a team of agents built on it.
 
 <div class="grid cards locus-feature-cards locus-steps" markdown>
 

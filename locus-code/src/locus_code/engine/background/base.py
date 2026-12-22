@@ -26,6 +26,12 @@ NAMES = ("task_output", "task_send", "task_stop")
 MAX_RUNNING = 6
 
 
+#: How a start beyond that many is refused. A saved workflow reads it
+#: (:mod:`locus_code.engine.workflows`): its ``parallel`` waits for one of its
+#: own subagents and starts the next, so it is said in one place.
+FULL = f"refused: {MAX_RUNNING} subagents are already working in the background."
+
+
 #: The longest one ``task_output`` or ``wait_shell`` call waits.
 MAX_WAIT_SECONDS = 600
 

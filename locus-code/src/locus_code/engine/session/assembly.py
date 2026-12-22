@@ -458,6 +458,7 @@ def _finish_tools(
     )
     subagent_pool.extend(t for t in toolset if t.name not in held_back)
     self._subagent_pool = subagent_pool
+    self._note_held_workflows()
     # Made last: a program can call what a subagent could, and not itself.
     program = self._program_tool(subagent_pool)
     if program is not None:

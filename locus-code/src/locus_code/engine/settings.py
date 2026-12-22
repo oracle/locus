@@ -427,6 +427,10 @@ def trust(folder: Path) -> Path:
     return path
 
 
+#: Values of a setting that set nothing, so an untrusted file holding one holds nothing back.
+_SETS_NOTHING: tuple[Any, ...] = (None, "", {}, [])
+
+
 def _restricting_only(data: dict[str, Any], source: str, withheld: list[str]) -> dict[str, Any]:
     """What an untrusted project file may contribute, noting the rest."""
     kept: dict[str, Any] = {}
@@ -437,7 +441,10 @@ def _restricting_only(data: dict[str, Any], source: str, withheld: list[str]) ->
         if allowed:
             withheld.append(f"{source}: {len(allowed)} allow rule(s)")
     for key, label in _WITHHELD_LABELS.items():
-        if data.get(key):
+        # ``false`` turns a feature off, and is held back and named like any other value:
+        # left unnamed, nothing would say so and /trust would have nothing to release.
+        # An empty value sets nothing.
+        if key in data and data[key] not in _SETS_NOTHING:
             withheld.append(f"{source}: {label}")
     return kept
 
