@@ -88,7 +88,8 @@ What to expect afterwards:
   [the sandbox](permissions.md#sandbox-for-shell-commands) on, its commands
   cannot read them.
 - A token or a header value is stored in the settings file, so a server that
-  has one is not offered the file the team shares.
+  has one is not offered the file the team shares. Locus Code closes a
+  settings file it writes a token into to the other users of the machine.
 
 A server that takes only clients registered with it beforehand cannot be
 signed in to this way. Give it a token it accepts instead.

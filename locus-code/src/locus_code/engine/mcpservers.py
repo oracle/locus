@@ -24,6 +24,7 @@ import json
 import os
 import re
 import shlex
+import stat
 import sys
 import urllib.error
 import urllib.request
@@ -167,11 +168,43 @@ def _document(path: Path) -> dict[str, Any]:
     return data
 
 
+def _closed(data: dict[str, Any]) -> bool:
+    """Whether the settings in ``data`` hold a server's token or a variable's value."""
+    servers = data.get("mcpServers")
+    if not isinstance(servers, dict):
+        return False
+    return any(isinstance(spec, dict) and holds_secret(spec) for spec in servers.values())
+
+
 def _keep(path: Path, data: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.new")
-    temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.replace(temporary, path)
+    """Write a settings file whole: beside it, then moved into place.
+
+    A link is followed, so the file it points to is the one written, and a
+    file keeps the mode it had. One that holds a server's token is closed to
+    other users before the token is written into it. ``ValueError`` when the
+    file cannot be written.
+    """
+    real = Path(os.path.realpath(path))
+    closed = _closed(data)
+    temporary = real.with_name(f".{real.name}.{os.getpid()}.new")
+    try:
+        real.parent.mkdir(parents=True, exist_ok=True)
+        mode = stat.S_IMODE(real.stat().st_mode) if real.exists() else None
+        # Created with the mode a new file gets, or closed from the start.
+        handle = os.open(
+            temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600 if closed else 0o666
+        )
+        if closed and sys.platform == "win32":
+            winacl.owner_only(temporary)
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            out.write(json.dumps(data, indent=2) + "\n")
+        if os.name == "posix" and (closed or mode is not None):
+            os.chmod(temporary, 0o600 if closed or mode is None else mode)
+        os.replace(temporary, real)
+    except OSError as exc:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)
+        raise ValueError(f"{path} cannot be written: {exc.strerror or exc}") from exc
 
 
 def add(cwd: Path, place: str, name: str, spec: dict[str, Any]) -> Path:

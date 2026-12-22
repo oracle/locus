@@ -476,6 +476,9 @@ async def test_an_address_that_wants_a_token_is_sent_the_one_that_is_pasted(
     assert asked[4].secret and not asked[3].secret
     assert user_servers(home)["keyed"]["headers"] == {"Authorization": f"Bearer {TOKEN}"}
     assert "mcp__keyed__whisper" in tools
+    if os.name == "posix":
+        # The settings file holds a token now: it is closed to other users.
+        assert stat.S_IMODE((home / "settings.json").stat().st_mode) == 0o600
     assert TOKEN not in host.said() and TOKEN not in json.dumps([q.as_dict() for q in asked])
 
 
@@ -753,6 +756,54 @@ def test_a_settings_file_that_cannot_be_read_is_never_written_over(
     assert kept == {"model": "demo:coder", "mcpServers": {"notes": {"command": "notes"}}}
     with pytest.raises(ValueError, match="starts with a letter"):
         mcpservers.add(project, mcpservers.USER, "9 lives", {"command": "notes"})
+
+
+@pytest.mark.skipif(os.name != "posix", reason="a mode and a link as macOS and Linux have them")
+def test_a_settings_file_keeps_its_mode_and_the_link_that_leads_to_it(
+    project: Path, home: Path, tmp_path: Path
+) -> None:
+    kept = tmp_path / "dotfiles" / "locus-settings.json"
+    kept.parent.mkdir()
+    kept.write_text('{"model": "demo:coder"}\n', encoding="utf-8")
+    kept.chmod(0o640)
+    (home / "settings.json").symlink_to(kept)
+
+    mcpservers.add(project, mcpservers.USER, "notes", {"command": "notes"})
+    assert (home / "settings.json").is_symlink()
+    assert json.loads(kept.read_text(encoding="utf-8"))["mcpServers"] == {
+        "notes": {"command": "notes"}
+    }
+    assert stat.S_IMODE(kept.stat().st_mode) == 0o640
+    assert [path.name for path in kept.parent.iterdir()] == [kept.name]
+
+    # A token closes the file, and it stays closed while the token is in it.
+    token = {"url": "https://mcp.example.com/mcp", "headers": {"Authorization": "Bearer made-up"}}
+    mcpservers.add(project, mcpservers.USER, "tracker", token)
+    assert stat.S_IMODE(kept.stat().st_mode) == 0o600
+    mcpservers.remove(mcpservers.get(project, "notes", trusted=True))  # type: ignore[arg-type]
+    assert stat.S_IMODE(kept.stat().st_mode) == 0o600
+    assert (home / "settings.json").is_symlink()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="a folder closed by its mode")
+@pytest.mark.skipif(getattr(os, "geteuid", lambda: 1)() == 0, reason="no folder is closed to root")
+async def test_a_settings_file_that_cannot_be_written_is_said_and_nothing_breaks(
+    project: Path, home: Path, program: str
+) -> None:
+    host = AskingHost("notes", "A program on this machine", program, "None", EVERY)
+    session = await started(project, host)
+    home.chmod(0o500)
+    try:
+        result = await session.prompt(say("/mcp add"))
+    finally:
+        home.chmod(0o700)
+        await session.close()
+
+    assert result.error is None
+    severity, title, why = host.notices[-1]
+    assert (severity, title) == ("warning", "notes was not added")
+    assert "cannot be written" in why
+    assert not (home / "settings.json").exists()
 
 
 def test_an_address_is_asked_how_it_is_reached(

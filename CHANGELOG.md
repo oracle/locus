@@ -140,7 +140,9 @@ policy.
   the session at once. A server that asks for a sign-in is signed in to in
   the browser (OAuth 2.1, with the answer coming back to this machine),
   with a token or with a header. `/mcp login`, `/mcp logout`, `/mcp tools`,
-  `/mcp reconnect` and `/mcp remove` do the rest.
+  `/mcp reconnect` and `/mcp remove` do the rest. A settings file is written
+  whole and through a link, keeps its mode, and is closed to other users
+  once it holds a server's token.
 - **A sign-in to an MCP server is kept apart, and no session opens a
   browser on its own.** `"oauth": true` in a server's entry marks a server
   signed in to in the browser. What the sign-in returns is kept under
