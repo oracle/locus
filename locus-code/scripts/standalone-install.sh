@@ -113,12 +113,30 @@ say ""
   it is allowed in System Settings, under Privacy & Security."
 say "Installed: $(shown "$COMMAND")"
 
+# The line that puts the command's folder on the PATH, for the shell the person
+# uses. Each shell reads a startup file of its own: zsh, the default on macOS,
+# does not read ~/.profile, and a bash that finds ~/.bash_profile skips it too.
+path_advice() {
+  line="export PATH=\"$BIN:\$PATH\""
+  shell="${SHELL:-}"
+  case "${shell##*/}" in
+    fish) say "    fish_add_path \"$BIN\"" ;;
+    zsh) say "    echo '$line' >> ~/.zshrc" ;;
+    bash)
+      if [ "$(uname -s)" != "Darwin" ]; then say "    echo '$line' >> ~/.bashrc"
+      elif [ -f "$HOME/.bash_profile" ]; then say "    echo '$line' >> ~/.bash_profile"
+      else say "    echo '$line' >> ~/.profile"
+      fi ;;
+    *) say "    echo '$line' >> ~/.profile" ;;
+  esac
+}
+
 case ":$PATH:" in
   *":$BIN:"*) ;;
   *)
     say ""
-    say "$(shown "$BIN") is not on your PATH. Add it, for example:"
-    say "    echo 'export PATH=\"$BIN:\$PATH\"' >> ~/.profile"
+    say "$(shown "$BIN") is not on your PATH. Add it, then open a new terminal:"
+    path_advice
     ;;
 esac
 
