@@ -181,38 +181,51 @@ async def _signed_in(
     return chosen
 
 
-async def _region_and_compartment(
-    prompter: Prompter, chosen: OciProfile
-) -> tuple[str, str] | Outcome:
-    """The region that serves the models, and the compartment they are used in."""
+def _regions(chosen: OciProfile) -> list[str]:
+    """The regions offered: where most models are, the profile's own, then the usual ones."""
     regions = list(dict.fromkeys((OCI_REGIONS[0], *([chosen.region] if chosen.region else []))))
-    regions += [r for r in OCI_REGIONS if r not in regions][: 4 - len(regions)]
-    region = await prompter.choose(
-        "Which region serves the models?",
-        [Option(r, "Where most Generative AI models are" if r == OCI_REGIONS[0] else "")
-         for r in regions],
-        header="Models region",
-    )  # fmt: skip
-    if region is None:
-        return CANCELLED
+    return regions + [r for r in OCI_REGIONS if r not in regions][: 4 - len(regions)]
+
+
+async def _compartment(prompter: Prompter, chosen: OciProfile, question: str) -> str | Outcome:
+    """A compartment's OCID: the one pasted, or the tenancy's."""
     wanted: list[Option] = []
     if chosen.tenancy:
         wanted.append(Option("The tenancy", f"Its root compartment, {_short(chosen.tenancy)}",
                              chosen.tenancy))  # fmt: skip
-    compartment = await prompter.text(
-        "Which compartment are the models used in? Paste its OCID, or take the tenancy.",
-        header="Compartment",
-        options=wanted,
-    )
+    compartment = await prompter.text(question, header="Compartment", options=wanted)
     if compartment is None:
         return CANCELLED
     compartment = compartment.strip()
     if not compartment.startswith("ocid1."):
         return Outcome(None, "A compartment is named by its OCID, which starts with ocid1.")
+    return compartment
+
+
+async def _region_and_compartment(
+    prompter: Prompter, chosen: OciProfile
+) -> tuple[str, str] | Outcome:
+    """The region that serves the models, and the compartment they are used in."""
+    region = await prompter.choose(
+        "Which region serves the models?",
+        [Option(r, "Where most Generative AI models are" if r == OCI_REGIONS[0] else "")
+         for r in _regions(chosen)],
+        header="Models region",
+    )  # fmt: skip
+    if region is None:
+        return CANCELLED
+    compartment = await _compartment(
+        prompter,
+        chosen,
+        "Which compartment are the models used in? Paste its OCID, or take the tenancy.",
+    )
+    if isinstance(compartment, Outcome):
+        return compartment
     return region.strip(), compartment
 
 
-async def _login_oci(prompter: Prompter, *, model: str) -> Outcome:
+async def _signed_profile(prompter: Prompter) -> OciProfile | Outcome:
+    """The Oracle Cloud profile the models use, with a session that is valid now."""
     has_cli = shutil.which("oci") is not None
     profiles = oci_profiles()
     if not profiles and not has_cli:
@@ -224,7 +237,11 @@ async def _login_oci(prompter: Prompter, *, model: str) -> Outcome:
     picked = await _profile(prompter, profiles, has_cli)
     if isinstance(picked, Outcome):
         return picked
-    signed = await _signed_in(prompter, picked[0], fresh=picked[1], has_cli=has_cli)
+    return await _signed_in(prompter, picked[0], fresh=picked[1], has_cli=has_cli)
+
+
+async def _login_oci(prompter: Prompter, *, model: str) -> Outcome:
+    signed = await _signed_profile(prompter)
     if isinstance(signed, Outcome):
         return signed
     chosen = signed

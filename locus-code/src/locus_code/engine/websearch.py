@@ -82,6 +82,9 @@ def search_model(settings: Settings, session_model: str) -> str | None:
     provider = models.kind_of(session_model)
     if provider == "anthropic":
         return session_model
+    if models.endpoint_of(session_model) is not None:
+        # A session on a Dedicated AI Cluster calls no other model unless one is named.
+        return None
     return DEFAULT_MODELS.get(provider)
 
 

@@ -62,7 +62,7 @@ nowhere else.
 | Anthropic | `claude-haiku-5-5` |
 | OpenAI | `gpt-4.1-mini` |
 | OpenRouter | `openai/gpt-4.1-mini` |
-| an endpoint of your own, or another provider | the model the session is on |
+| an endpoint of your own, a Dedicated AI Cluster, or another provider | the model the session is on |
 
 The model is chosen when a session enters `auto` mode: the first in the row
 that answers a practice question. When none answers, the check is off and the

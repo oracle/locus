@@ -228,7 +228,7 @@ else. Its tokens are counted in the session's cost.
 | Anthropic | `claude-haiku-5-5` |
 | OpenAI | `gpt-4.1-mini` |
 | OpenRouter | `openai/gpt-4.1-mini` |
-| an endpoint of your own, or another provider | the model the session is on |
+| an endpoint of your own, a Dedicated AI Cluster, or another provider | the model the session is on |
 
 | Setting | Effect |
 |---|---|

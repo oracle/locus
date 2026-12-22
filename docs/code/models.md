@@ -23,6 +23,7 @@ of a question inside a session.
 | Provider | How it is connected |
 |---|---|
 | OCI Generative AI | an Oracle Cloud profile; a profile with a session signs in through the browser |
+| OCI Dedicated AI Cluster | the same Oracle Cloud profile, and an endpoint chosen from the ones it can see. See [Dedicated AI Clusters](#dedicated-ai-clusters) |
 | Anthropic, OpenAI, OpenRouter and the other hosted providers | an API key |
 | Any other endpoint | its URL and a key: a gateway, a proxy or a local server that speaks the OpenAI or the Anthropic API |
 
@@ -30,6 +31,7 @@ of a question inside a session.
 |---|---|
 | `locus login` | choose from a menu |
 | `locus login anthropic` | connect a provider by name |
+| `locus login dedicated` | connect an endpoint of a Dedicated AI Cluster; its models are written `oci-dedicated:<endpoint>` |
 | `locus login --url https://gateway.example.com/v1 --name gateway` | connect an endpoint; its models are written `gateway:<model>` |
 | `locus login --all` | the menu with every provider the SDK reaches |
 | `locus login --status` | what is signed in, and how |
@@ -115,6 +117,64 @@ The same values can live in the settings, with a list of models for the
   }
 }
 ```
+
+## Dedicated AI Clusters
+
+A Dedicated AI Cluster of OCI Generative AI hosts a model for your tenancy,
+and the model is reached through an endpoint. One sign-in connects the
+endpoints your Oracle Cloud profile can see:
+
+```bash
+locus login dedicated
+```
+
+It is also the second row of the `locus login` menu and of `/login`.
+
+What the sign-in asks:
+
+1. The Oracle Cloud profile, as for OCI Generative AI. A profile with a
+   session signs in through the browser when the session has expired.
+2. The region the cluster is in.
+3. The endpoint sessions start on, from a list of the active endpoints of
+   that region with the model each serves.
+
+What it reads for you:
+
+- The list holds the endpoints of every compartment the profile may look at,
+  so no compartment is asked for.
+- An endpoint that is not listed is pasted by its OCID. Its region is read
+  from the OCID, and its compartment from the endpoint.
+- An endpoint the profile may use and not look at is kept as pasted, and its
+  compartment is asked for.
+
+Every endpoint that was listed is kept with the sign-in, and `/model` offers
+them. Signing in again reads the list again. `locus logout oci-dedicated`
+removes the sign-in; nothing in Oracle Cloud is changed by either.
+
+| Model string | What it names |
+|---|---|
+| `oci-dedicated:<name>` | an endpoint by the name it was listed under |
+| `oci-dedicated:<endpoint OCID>` | an endpoint by its OCID; one that was not listed is asked in the compartment of the endpoint chosen at the sign-in |
+| `oci:<endpoint OCID>` | an endpoint through the OCI Generative AI sign-in, in that sign-in's compartment |
+
+`<name>` and `<endpoint OCID>` stand for your own: the name is the
+endpoint's name in Oracle Cloud, in lower case, with `-` for what a model
+string cannot hold. The same strings work with `--model`, `/model`,
+`LOCUS_CODE_MODEL` and `model` in the settings.
+
+A session on an endpoint differs from one on the shared models:
+
+| What | On an endpoint |
+|---|---|
+| Effort | no level is sent, and `/effort` says the model has no such setting |
+| Pictures | not sent: the session treats the model as one that cannot see |
+| Cost | none is shown, because a cluster is billed by the hour; `prices` in the settings states one |
+| Context window | the hosted model's, where it is known; otherwise 128,000 tokens are assumed |
+| [The check on automatic mode](permissions.md#the-check-on-automatic-mode) and [the check of the answer](working.md#a-check-of-the-answer) | asked of the model the session is on |
+| Web search | off, unless `webSearch` names the model that searches |
+
+Nothing a session on a cluster sends goes to another model unless the
+settings name one: `autoMode.model`, `answerCheck.model` or `webSearch.model`.
 
 ## Reasoning
 
