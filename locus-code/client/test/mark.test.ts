@@ -101,20 +101,37 @@ describe("the Locus mark", () => {
   });
 
   it("is shown only where the terminal is large enough and can draw it", () => {
-    expect(showsMark(UTF8, 80, 24)).toBe(true);
-    expect(showsMark(UTF8, 120, 40)).toBe(true);
-    expect(showsMark(UTF8, MARK_MIN_COLUMNS, MARK_MIN_ROWS)).toBe(true);
-    expect(showsMark(UTF8, 50, 40)).toBe(false);
-    expect(showsMark(UTF8, MARK_MIN_COLUMNS - 1, 40)).toBe(false);
-    expect(showsMark(UTF8, 120, MARK_MIN_ROWS - 1)).toBe(false);
-    expect(showsMark({ ...UTF8, TERM: "dumb" }, 120, 40)).toBe(false);
+    expect(showsMark(UTF8, 80, 24, "linux")).toBe(true);
+    expect(showsMark(UTF8, 120, 40, "linux")).toBe(true);
+    expect(showsMark(UTF8, MARK_MIN_COLUMNS, MARK_MIN_ROWS, "linux")).toBe(true);
+    expect(showsMark(UTF8, 50, 40, "linux")).toBe(false);
+    expect(showsMark(UTF8, MARK_MIN_COLUMNS - 1, 40, "linux")).toBe(false);
+    expect(showsMark(UTF8, 120, MARK_MIN_ROWS - 1, "linux")).toBe(false);
+    expect(showsMark({ ...UTF8, TERM: "dumb" }, 120, 40, "linux")).toBe(false);
     // The locale in effect decides: LC_ALL, else LC_CTYPE, else LANG.
-    expect(markSupported({ LANG: "C" })).toBe(false);
-    expect(markSupported({})).toBe(false);
-    expect(markSupported({ LANG: "en_US.ISO8859-1" })).toBe(false);
-    expect(markSupported({ LANG: "en_US.UTF-8", LC_ALL: "C" })).toBe(false);
-    expect(markSupported({ LANG: "C", LC_CTYPE: "UTF-8" })).toBe(true);
-    expect(markSupported({ LC_ALL: "de_DE.utf8" })).toBe(true);
+    expect(markSupported({ LANG: "C" }, "linux")).toBe(false);
+    expect(markSupported({}, "darwin")).toBe(false);
+    expect(markSupported({ LANG: "en_US.ISO8859-1" }, "linux")).toBe(false);
+    expect(markSupported({ LANG: "en_US.UTF-8", LC_ALL: "C" }, "linux")).toBe(false);
+    expect(markSupported({ LANG: "C", LC_CTYPE: "UTF-8" }, "linux")).toBe(true);
+    expect(markSupported({ LC_ALL: "de_DE.utf8" }, "linux")).toBe(true);
+  });
+
+  it("is drawn on Windows by a terminal that names itself, whatever the locale", () => {
+    const terminal = { WT_SESSION: "0c1f4a2e-5b7d-4e8f-9a3b-6d2c1e0f9a8b" };
+    expect(markSupported(terminal, "win32")).toBe(true);
+    expect(markSupported({ ...terminal, LANG: "C" }, "win32")).toBe(true);
+    expect(markSupported({ TERM_PROGRAM: "vscode" }, "win32")).toBe(true);
+    expect(markSupported({ TERMINAL_EMULATOR: "JetBrains-JediTerm" }, "win32")).toBe(true);
+    expect(markSupported({ TERM: "xterm-256color" }, "win32")).toBe(true);
+    expect(markSupported({ ...terminal, TERM: "dumb" }, "win32")).toBe(false);
+    expect(showsMark(terminal, 80, 24, "win32")).toBe(true);
+    expect(showsMark(terminal, 80, 24, "linux")).toBe(false);
+    expect(showsMark(terminal, MARK_MIN_COLUMNS - 1, 40, "win32")).toBe(false);
+    // The console window of old names nothing, and its font has no braille.
+    expect(markSupported({}, "win32")).toBe(false);
+    expect(markSupported({ LANG: "en_US.UTF-8" }, "win32")).toBe(false);
+    expect(showsMark({}, 120, 40, "win32")).toBe(false);
   });
 });
 
@@ -250,10 +267,11 @@ describe("the banner", () => {
     expect(dumb.screen()).toContain("│ ● Locus Code  v0.1.0");
     expect(dumb.screen()).not.toMatch(BRAILLE);
 
+    // A locale that is not UTF-8. Windows names none: there the terminal decides.
     const latin = await startSession({
       columns: 120,
       rows: 40,
-      env: { LANG: "en_US.ISO8859-1", TERM: "xterm" },
+      env: { LANG: "en_US.ISO8859-1", ...(process.platform === "win32" ? {} : { TERM: "xterm" }) },
     });
     expect(latin.screen()).not.toMatch(BRAILLE);
   });

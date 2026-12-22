@@ -27,6 +27,7 @@ import contextlib
 import json
 import signal
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -175,6 +176,40 @@ def _fail_unfinished(session: Session, result: TurnResult, schema: dict[str, Any
         result.error = "the goal could not be checked"
 
 
+def _on_signals(
+    loop: asyncio.AbstractEventLoop, interrupt: Callable[[], None]
+) -> Callable[[], None]:
+    """Call ``interrupt`` on Ctrl+C and on a request to end. Returns what undoes it.
+
+    The event loop of Windows takes no signal handlers. Left at that, Ctrl+C
+    ends the run where it stands: the turn is not cancelled and the result is
+    never written. There the handler is Python's own, and hands the call on
+    to the loop.
+    """
+    previous: dict[int, Any] = {}
+
+    def handed_on(signum: int, frame: Any) -> None:
+        with contextlib.suppress(RuntimeError):  # the loop has closed
+            loop.call_soon_threadsafe(interrupt)
+
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(signum, interrupt)
+        except NotImplementedError:
+            # Python gives a handler to the main thread only.
+            with contextlib.suppress(ValueError, OSError):
+                previous[signum] = signal.signal(signum, handed_on)
+        except RuntimeError:
+            pass  # not the main thread: no handler, as before
+
+    def undo() -> None:
+        for signum, handler in previous.items():
+            with contextlib.suppress(ValueError, OSError, TypeError):
+                signal.signal(signum, handler)
+
+    return undo
+
+
 async def run_headless(
     prompt: str,
     *,
@@ -230,10 +265,7 @@ async def run_headless(
         if checking is not None:
             checking.cancel()
 
-    for signum in (signal.SIGINT, signal.SIGTERM):
-        # Not every platform or thread can take a signal handler.
-        with contextlib.suppress(NotImplementedError, RuntimeError):
-            loop.add_signal_handler(signum, on_interrupt)
+    undo_signals = _on_signals(loop, on_interrupt)
 
     host._emit(
         type="init",
@@ -265,6 +297,7 @@ async def run_headless(
         unbacked = found.record() if found is not None else None
     finally:
         said = await session.close()
+        undo_signals()
     # A worktree the run moved into: a quiet run says only that one is left.
     for line in said:
         if not quiet or "is kept" in line or line.startswith("  "):

@@ -544,9 +544,10 @@ async def test_models_that_cannot_be_set_up_turn_the_check_off_and_the_status_sa
 
 
 async def test_the_first_check_of_a_session_is_given_more_time() -> None:
-    small = Small(lambda: asyncio.sleep(0.12, CONTRADICTED))
+    # Wide apart: the clock of Windows moves in steps of about 16 ms.
+    small = Small(lambda: asyncio.sleep(0.35, CONTRADICTED))
     made = one(small)
-    made.checker.config = answercheck.Config(model=JUDGE, timeout=0.05)
+    made.checker.config = answercheck.Config(model=JUDGE, timeout=0.2)
 
     # A model's first request is its slowest: three times the limit.
     assert await made.checker.check(ANSWER, PIECES) is not None

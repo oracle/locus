@@ -47,7 +47,7 @@ def _request(
     elif call.tool == "bash":
         command = str(call.arguments.get("command", ""))
         view.text = command
-        offered = always_rule_for_command(command)
+        offered = always_rule_for_command(command, self.language)
         # Offered only when saving it would settle this very line next time.
         if offered is not None and self._would_allow(offered[0], command):
             rule, label = offered
@@ -87,7 +87,8 @@ def _would_allow(self: PermissionGate, rule: str, command: str) -> bool:
         saved = PermissionRules.from_settings({"allow": [rule]}, root=self.cwd)
     except (ValueError, TypeError):
         return False
-    return self._bash_allow(_Views.of(saved, self.cwd), _read(command)) is not None
+    reading = _read(command, self.language)
+    return self._bash_allow(_Views.of(saved, self.cwd), reading) is not None
 
 
 def _screened(self: PermissionGate, result: str, pattern: str) -> str:

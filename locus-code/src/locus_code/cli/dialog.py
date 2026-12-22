@@ -31,9 +31,9 @@ import textwrap
 import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, TextIO
+from typing import Any, Protocol, TextIO
 
-from locus_code import mark
+from locus_code import mark, winconsole
 
 #: The dialog is at most this wide, however wide the terminal is.
 MAX_WIDTH = 100
@@ -459,13 +459,29 @@ def _shown(text: str) -> int:
 
 
 def capable(env: Mapping[str, str] | None = None) -> bool:
-    """Whether the dialog can be drawn: a real terminal both ways, that draws UTF-8."""
+    """Whether the dialog can be drawn: a real terminal both ways, that draws UTF-8.
+
+    On Windows that is a console both ways which gives its keys one by one and
+    obeys escape sequences. It names no locale: it is written to in Unicode.
+    """
+    console = winconsole.system()
+    if console is not None:
+        env = os.environ if env is None else env
+        return (
+            env.get("TERM") != "dumb"
+            and winconsole.attended(console)
+            and shutil.get_terminal_size().columns > MIN_WIDTH
+            and winconsole.keys(console)
+            and winconsole.sequences(console)
+        )
+    if sys.platform == "win32":
+        return False
     try:
         import termios
 
         termios.tcgetattr(sys.stdin.fileno())
         attended = os.isatty(sys.stdin.fileno()) and os.isatty(sys.stdout.fileno())
-    except Exception:  # no terminal settings to read: a pipe, a captured stream, Windows
+    except Exception:  # no terminal settings to read: a pipe, a captured stream
         return False
     wide = shutil.get_terminal_size().columns > MIN_WIDTH
     return attended and wide and mark.supported(env)
@@ -517,45 +533,92 @@ def _read(fd: int) -> bytes:
     return data
 
 
+class _Board(Protocol):
+    """What the keys are read from while a dialog is open."""
+
+    def read(self) -> bytes:
+        """What was typed; nothing when the terminal is gone."""
+
+
+if sys.platform != "win32":
+
+    class _Tty:
+        """A terminal read key by key.
+
+        Keys are read one by one, unechoed, and what was typed ahead is
+        dropped. Ctrl+C arrives as a key, so that leaving is seen by the
+        dialog and the terminal is put back.
+        """
+
+        def __init__(self) -> None:
+            self._fd = sys.stdin.fileno()
+            self._saved: list[Any] | None = None
+
+        def __enter__(self) -> _Tty:
+            import termios
+            import tty
+
+            self._saved = termios.tcgetattr(self._fd)
+            try:
+                tty.setcbreak(self._fd)
+                quiet = termios.tcgetattr(self._fd)
+                quiet[3] &= ~termios.ISIG
+                termios.tcsetattr(self._fd, termios.TCSANOW, quiet)
+            except BaseException:
+                self.__exit__(None, None, None)
+                raise
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            import termios
+
+            # The terminal may be gone by now; there is then nothing to put back.
+            with contextlib.suppress(OSError, termios.error):
+                if self._saved is not None:
+                    termios.tcsetattr(self._fd, termios.TCSADRAIN, self._saved)
+
+        def read(self) -> bytes:
+            return _read(self._fd)
+
+
+def _keyboard() -> contextlib.AbstractContextManager[_Board]:
+    """What the keys are read from: the terminal, or on Windows its console."""
+    console = winconsole.system()
+    if console is not None:
+        return winconsole.Keyboard(console)
+    if sys.platform == "win32":
+        raise OSError("no console to read the keys from")
+    else:
+        return _Tty()
+
+
 def ask(asked: Ask, *, out: TextIO | None = None, paint: Paint | None = None) -> str | None:
     """Put ``asked`` to the person on this terminal. ``None`` when they left."""
-    import termios
-    import tty
-
     out = out or sys.stdout
     paint = paint or Paint(mark.coloured())
-    fd = sys.stdin.fileno()
-    saved: list[Any] = termios.tcgetattr(fd)
     screen, decoder, state = Screen(out), Keys(), start(asked)
-    out.write("\x1b[?2004h")  # a paste arrives marked, so a line break in it is not Enter
-    try:
-        # Keys are read one by one, unechoed, and what was typed ahead is dropped. Ctrl+C
-        # arrives as a key, so that leaving is seen here and the terminal is put back.
-        tty.setcbreak(fd)
-        quiet = termios.tcgetattr(fd)
-        quiet[3] &= ~termios.ISIG
-        termios.tcsetattr(fd, termios.TCSANOW, quiet)
-        while True:
-            size = shutil.get_terminal_size()
-            screen.draw(frame(asked, state, size.columns - 1, paint, size.lines))
-            sent = _read(fd)
-            if not sent:
-                return None  # the terminal was closed: nobody is there to answer
-            for key in decoder.feed(sent):
-                if key.name == "interrupt":
-                    raise KeyboardInterrupt
-                moved = step(asked, state, key)
-                if isinstance(moved, Done):
-                    return moved.answer
-                state = moved
-    finally:
-        # The terminal may be gone by now; there is then nothing to put back.
-        with contextlib.suppress(OSError, termios.error):
-            screen.clear()
-            out.write("\x1b[?2004l")
-            out.flush()
-        with contextlib.suppress(OSError, termios.error):
-            termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+    with _keyboard() as board:
+        out.write("\x1b[?2004h")  # a paste arrives marked, so a line break in it is not Enter
+        try:
+            while True:
+                size = shutil.get_terminal_size()
+                screen.draw(frame(asked, state, size.columns - 1, paint, size.lines))
+                sent = board.read()
+                if not sent:
+                    return None  # the terminal was closed: nobody is there to answer
+                for key in decoder.feed(sent):
+                    if key.name == "interrupt":
+                        raise KeyboardInterrupt
+                    moved = step(asked, state, key)
+                    if isinstance(moved, Done):
+                        return moved.answer
+                    state = moved
+        finally:
+            # The terminal may be gone by now; there is then nothing to take away.
+            with contextlib.suppress(OSError):
+                screen.clear()
+                out.write("\x1b[?2004l")
+                out.flush()
 
 
 __all__ = [

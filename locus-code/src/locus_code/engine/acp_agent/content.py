@@ -9,13 +9,13 @@ prompt's blocks, and an operating-system error as one line.
 from __future__ import annotations
 
 from typing import Any
-from urllib.parse import unquote, urlparse
 
 from acp import schema as s
 
 from locus_code.engine.views import (
     ToolView,
 )
+from locus_code.engine.winpaths import uri_path
 
 
 def _text(text: str) -> s.TextContentBlock:
@@ -62,7 +62,7 @@ def _block(block: Any) -> dict[str, Any] | None:
     if kind == "resource_link":
         uri = str(block.uri)
         if uri.startswith("file://"):
-            return {"type": "file", "path": unquote(urlparse(uri).path), "name": block.name}
+            return {"type": "file", "path": uri_path(uri), "name": block.name}
         return {"type": "text", "text": uri}
     if kind == "resource":
         resource = block.resource
@@ -74,7 +74,7 @@ def _block(block: Any) -> dict[str, Any] | None:
                 return {"type": "image", "data": blob}
             return None
         uri = str(getattr(resource, "uri", "") or "")
-        name = unquote(urlparse(uri).path) if uri.startswith("file://") else uri
+        name = uri_path(uri) if uri.startswith("file://") else uri
         return {"type": "embedded", "name": name or "attachment", "text": text}
     if kind == "image":
         # The type the sender names is not passed on: the bytes say what they are.

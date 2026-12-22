@@ -18,7 +18,7 @@ it asks you to connect a model, and the interface starts.
 - Node.js 22 or later
 - Python 3.11 or later, or [uv](https://docs.astral.sh/uv/), which brings a
   Python of its own
-- macOS or Linux
+- macOS, Linux or Windows
 
 ## Settings of the set-up
 
@@ -34,6 +34,9 @@ it asks you to connect a model, and the interface starts.
 npm uninstall -g locus-code
 rm -rf ~/.locus/engine
 ```
+
+In PowerShell on Windows the second line is
+`Remove-Item -Recurse -Force "$HOME\.locus\engine"`.
 
 `~/.locus` also holds your sessions, settings and sign-ins: remove the whole
 folder only when you want those gone too.

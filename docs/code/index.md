@@ -40,13 +40,22 @@ Built inside Oracle · Open source (<span class="locus-nowrap">UPL-1.0</span>)
 
 <div class="locus-get" markdown>
 
-=== "curl"
+=== "macOS, Linux"
 
     ```bash
     curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
     ```
 
     Recommended. The download brings its own Python and Node.js.
+    { .locus-get__note }
+
+=== "Windows"
+
+    ```powershell
+    irm https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.ps1 | iex
+    ```
+
+    In PowerShell. The download brings its own Python and Node.js.
     { .locus-get__note }
 
 === "npm"
@@ -56,6 +65,7 @@ Built inside Oracle · Open source (<span class="locus-nowrap">UPL-1.0</span>)
     ```
 
     Needs Node.js 22 or later, and Python 3.11 or later or uv.
+    On Windows, Node.js 22.17 or later, or 24.2 or later.
     { .locus-get__note }
 
 === "pipx"
@@ -65,6 +75,7 @@ Built inside Oracle · Open source (<span class="locus-nowrap">UPL-1.0</span>)
     ```
 
     Needs Python 3.11 or later, and Node.js 22 or later for the interface.
+    On Windows, Node.js 22.17 or later, or 24.2 or later.
     { .locus-get__note }
 
 </div>

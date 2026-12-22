@@ -103,6 +103,10 @@ class Lines:
 
 def _unechoed() -> Callable[[], None]:
     """Stop the terminal echoing what is typed. Returns what puts it back."""
+    if sys.platform == "win32":
+        # A console echoes what is typed only while a line is being read from
+        # it, and nothing reads it during a wait: the next dialog drops it.
+        return lambda: None
     try:
         import termios
 

@@ -29,7 +29,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { constants as osConstants, homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -41,6 +41,8 @@ const ENTRY = "locus_code.command";
 /** A set-up that another process began this long ago is taken to be dead. */
 const STALE_LOCK_MS = 15 * 60 * 1000;
 const WAIT_STEP_MS = 500;
+
+const WINDOWS = process.platform === "win32";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -64,16 +66,27 @@ class SetUpError extends Error {
   }
 }
 
-/** The first executable called `name` on PATH, or null. */
+/**
+ * The first executable called `name` on PATH, or null. On Windows a program
+ * has an ending: the ones looked for are those PATHEXT names that Node.js can
+ * start as they are, which leaves out command files (.cmd, .bat).
+ */
 function which(name) {
+  let endings = [""];
+  if (WINDOWS) {
+    const listed = (process.env.PATHEXT || ".COM;.EXE").toLowerCase().split(";");
+    endings = [".exe", ".com"].filter((ending) => listed.includes(ending));
+  }
   for (const folder of (process.env.PATH ?? "").split(delimiter)) {
     if (!folder) continue;
-    const candidate = join(folder, name);
-    try {
-      accessSync(candidate, constants.X_OK);
-      if (statSync(candidate).isFile()) return candidate;
-    } catch {
-      // not here
+    for (const ending of endings) {
+      const candidate = join(folder, `${name}${ending}`);
+      try {
+        accessSync(candidate, constants.X_OK);
+        if (statSync(candidate).isFile()) return candidate;
+      } catch {
+        // not here
+      }
     }
   }
   return null;
@@ -109,7 +122,22 @@ function findPython() {
     const found = which(name);
     if (found && pythonOk(found)) return found;
   }
-  return null;
+  return WINDOWS ? pythonOfLauncher() : null;
+}
+
+/**
+ * On Windows a Python from python.org is often not on PATH: its launcher,
+ * `py`, is, and names the newest Python 3 of the machine.
+ */
+function pythonOfLauncher() {
+  const launcher = which("py");
+  if (!launcher) return null;
+  const asked = spawnSync(launcher, ["-3", "-c", "import sys; print(sys.executable)"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  const found = asked.status === 0 ? asked.stdout.trim() : "";
+  return found && pythonOk(found) ? found : null;
 }
 
 /** The wheel this package carries. */
@@ -126,8 +154,11 @@ function findWheel() {
   return join(folder, wheels[0]);
 }
 
+/** The Python of the environment in `folder`: Windows lays an environment out its own way. */
 function pythonOf(folder) {
-  return join(folder, "venv", "bin", "python");
+  return WINDOWS
+    ? join(folder, "venv", "Scripts", "python.exe")
+    : join(folder, "venv", "bin", "python");
 }
 
 /** What a finished set-up left behind: which wheel it holds. */
@@ -200,8 +231,7 @@ function setUp(folder, wheel, stamp) {
     const install = (more, options) =>
       run(pythonOf(folder), [...pip, ...more, wheel], options).status === 0;
     made =
-      run(python, ["-m", "venv", venv]).status === 0 &&
-      (install(BUILT_ONLY, QUIET) || install([]));
+      run(python, ["-m", "venv", venv]).status === 0 && (install(BUILT_ONLY, QUIET) || install([]));
   } else {
     rmSync(folder, { recursive: true, force: true });
     throw new SetUpError(
@@ -232,8 +262,12 @@ function removeOthers(engines, keep) {
   }
   for (const name of names) {
     if (name === keep || name.endsWith(".lock")) continue;
-    if (existsSync(join(engines, name, "installed.json")))
+    if (!existsSync(join(engines, name, "installed.json"))) continue;
+    try {
       rmSync(join(engines, name), { recursive: true, force: true });
+    } catch {
+      // Windows keeps the files of a session that still runs: the next run removes it.
+    }
   }
 }
 
@@ -273,7 +307,6 @@ function main() {
   const major = Number(process.versions.node.split(".")[0]);
   if (major < MIN_NODE)
     fail(`this is Node.js ${process.versions.node}; version ${MIN_NODE} or newer is needed.`);
-  if (process.platform === "win32") fail("Windows is not supported yet: use macOS or Linux.");
 
   let python;
   try {
@@ -288,8 +321,11 @@ function main() {
   });
   // The terminal sends Ctrl+C to this process too: the session decides what
   // it means, and this one only waits for it.
-  for (const signal of ["SIGINT", "SIGQUIT"]) process.on(signal, () => {});
-  for (const signal of ["SIGTERM", "SIGHUP"]) process.on(signal, () => child.kill(signal));
+  // Windows has no SIGQUIT: only the signals this machine knows are listened for.
+  const known = (signal) => signal in osConstants.signals;
+  for (const signal of ["SIGINT", "SIGQUIT"].filter(known)) process.on(signal, () => {});
+  for (const signal of ["SIGTERM", "SIGHUP"].filter(known))
+    process.on(signal, () => child.kill(signal));
   child.on("error", (error) => {
     fail(`the engine could not be started (${python}): ${error.message}`, 1);
   });

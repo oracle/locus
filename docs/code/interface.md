@@ -27,7 +27,7 @@ less than half a second. A list that takes longer is left out.
 | Key | Action |
 |---|---|
 | Enter | send; while a turn runs the message waits, and the agent reads it at its next step |
-| Shift+Enter | new line; also Alt+Enter, Ctrl+J, or a backslash followed by Enter |
+| Shift+Enter | new line; also Alt+Enter, Ctrl+J, or a backslash followed by Enter. A Windows console hands Shift+Enter over as Enter: use one of the others |
 | Esc | interrupt the running turn, or close a menu |
 | Shift+Tab | cycle the permission modes |
 | Tab, on an empty prompt | put the example shown in grey into the prompt, to edit or send |
@@ -37,7 +37,7 @@ less than half a second. A list that takes longer is left out.
 | Ctrl+L | clear the screen and draw it again |
 | Ctrl+C | clear the input; twice on an empty input quits |
 | Ctrl+D | quit, when the input is empty |
-| Ctrl+Z | suspend; `fg` in the shell brings the session back |
+| Ctrl+Z | suspend; `fg` in the shell brings the session back. Windows has no suspend: the key says so and the session stays |
 | Ctrl+V | paste a picture from the clipboard; Alt+V where the terminal keeps Ctrl+V. A picture file dragged into the terminal is attached too |
 | PgUp, PgDn | scroll a long change in an approval dialog; also Shift+Up and Shift+Down |
 | `@` | [mention a file or a folder](#mentions) |

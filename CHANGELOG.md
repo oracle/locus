@@ -74,6 +74,43 @@ policy.
   apply it to the request, and the skills are in the `/` menu under their
   own names. A skill written by hand is offered from the next message on,
   and a folder that does not load is reported when the session starts.
+- **Locus Code signs in to a Dedicated AI Cluster.** `locus login dedicated`,
+  the second row of the sign-in menu and `/login dedicated` connect the
+  endpoints of a Dedicated AI Cluster of OCI Generative AI with the Oracle
+  Cloud profile the shared models use. The endpoints the profile can see are
+  listed with the model each serves, so an OCID is pasted only for one that
+  is not listed: its region is read from the OCID and its compartment from
+  the endpoint. A model is written `oci-dedicated:<endpoint>`. On an endpoint
+  no effort level and no picture is sent, no cost is shown, and the check on
+  automatic mode and the check of the answer are asked of the session's own
+  model. The OCI Generative AI row of the menu no longer names model
+  families.
+- **Locus Code runs on Windows.** One command in PowerShell installs it on
+  Windows 10 and 11:
+  `irm https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.ps1 | iex`.
+  The download brings its own Python and Node.js, is checked against the
+  release's checksums and needs no administrator. `locus` starts from
+  PowerShell, Windows PowerShell 5.1, the Command Prompt and Windows
+  Terminal; the interface, the sign-in dialogs and the first run are drawn
+  in a Windows console as they are in a terminal elsewhere. A release
+  carries a `windows-x64` download beside the ones for macOS and Linux.
+- **Locus Code: on Windows the agent's commands run in Git Bash, or in
+  PowerShell where there is no Git for Windows.** A Windows machine with
+  nothing added still runs commands. `"shell"` in the settings and
+  `LOCUS_CODE_SHELL` choose `bash` or `powershell` on any system, and
+  `/status` names the shell. In PowerShell the permission check reads a
+  command in PowerShell's own language: a command that only reads runs
+  without a question, a rule written for `rm` covers `Remove-Item`, `del`
+  and `ri`, the never-run list has PowerShell's entries, and a line the
+  check cannot follow is asked about as a whole. PowerShell 7 is used where
+  it is installed, Windows PowerShell 5.1 otherwise.
+- **Locus Code on Windows keeps what it keeps elsewhere.** The sign-ins file
+  is closed to other accounts by an access list. The administrator's
+  settings are read from `Program Files`, where only an administrator
+  writes. A file name that Windows opens as something else (a stream name, a
+  trailing dot or space, a device name) is refused by the file tools. A
+  command that is stopped ends with everything it started. There is no
+  sandbox for shell commands on Windows.
 - **Reference pages for Locus Code.** The Locus Code tab gains a page for
   each thing a person extends or looks up: skills, subagents, hooks, MCP
   servers, instructions and memory, common tasks, the `locus` command line,
@@ -119,6 +156,14 @@ policy.
 
 ### Fixed
 
+- **Locus Code starts on a machine without git.** A session ended with
+  `git was not found on PATH` before it opened. The folder it is started in
+  is now taken as the project.
+- **Locus Code on Windows: the interface is not started on a Node.js that
+  loses keys.** In a Windows console, Node.js before 22.17 hands Shift+Tab
+  over as Tab and drops a paste. The launcher names the versions that work,
+  and `locus doctor` marks the line. The download's own Node.js is not
+  affected.
 - **Locus Code says when a hook fails or refuses.** A hook that ended with an
   error, or that blocked a call, was meant to show a warning and showed
   nothing: the message was started from the thread the hook ran on, and

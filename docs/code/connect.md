@@ -13,6 +13,7 @@ added at any time.
 | You have | Go to |
 |---|---|
 | An Oracle Cloud account with Generative AI | [Oracle Cloud](#oracle-cloud-oci-generative-ai) |
+| A model of your own on a Dedicated AI Cluster of OCI Generative AI | [A Dedicated AI Cluster](#a-dedicated-ai-cluster) |
 | An Anthropic API key | [Anthropic](#anthropic) |
 | An OpenAI API key | [OpenAI](#openai) |
 | A key for OpenRouter or another hosted provider | [OpenRouter and other hosted providers](#openrouter-and-other-hosted-providers) |
@@ -31,9 +32,9 @@ locus login
   choose.
 - **Each question is a dialog.** The arrow keys move, Enter chooses, and Esc
   leaves. Nothing is stored until a sign-in works.
-- **The menu shows the usual five:** OCI Generative AI, Anthropic, OpenAI,
-  OpenRouter and "Another endpoint". Any other provider is typed by name, and
-  `locus login --all` lists them all.
+- **The menu shows the usual six:** OCI Generative AI, OCI Dedicated AI
+  Cluster, Anthropic, OpenAI, OpenRouter and "Another endpoint". Any other
+  provider is typed by name, and `locus login --all` lists them all.
 - **Inside a session** `/login` asks the same questions, then offers to move
   the session to the provider just connected.
 
@@ -120,6 +121,47 @@ locus
 
 The same values can live in the settings file, under
 [`providers.oci`](models.md#models).
+
+## A Dedicated AI Cluster
+
+A Dedicated AI Cluster of OCI Generative AI hosts a model for your tenancy,
+and the model is reached through an endpoint. The sign-in is the Oracle Cloud
+one: the same profile, and the browser where the profile uses it.
+
+### What you need
+
+- **An active endpoint** on a cluster. The cluster and its endpoint are made
+  in Oracle Cloud: Locus Code creates and changes nothing there.
+- **A profile that may use the endpoint.** Where the profile may also list
+  endpoints, they are offered by name. Otherwise the endpoint's OCID is
+  pasted.
+
+### Steps
+
+```bash
+locus login dedicated
+```
+
+1. **Choose the profile,** as for
+   [Oracle Cloud](#oracle-cloud-oci-generative-ai), and sign in where the
+   profile uses the browser.
+2. **Choose the region the cluster is in.**
+3. **Choose the endpoint** sessions start on. The active endpoints of that
+   region are listed, each with the model it serves. The OCID of one that is
+   not listed can be pasted: its region is read from the OCID, and its
+   compartment from the endpoint.
+
+It ends with `Connected OCI Dedicated AI Cluster with the profile <name>`
+and the number of endpoints it kept. A model is written
+`oci-dedicated:<endpoint>`, and `/model` offers every endpoint that was
+listed.
+
+The provider's name is `oci-dedicated`: that is the name
+`locus login --status` shows and `locus logout` takes. At the sign-in and the
+sign-out, `dedicated`, `dac` and `cluster` mean the same.
+
+[Dedicated AI Clusters](models.md#dedicated-ai-clusters) has the model
+strings and what differs in a session on an endpoint.
 
 ## Anthropic
 
@@ -315,6 +357,8 @@ Where a stored key is kept, and what never sees it, is under
 | `OCI needs the OCI command line ... Neither was found.` | there is neither the `oci` program nor a profile in `~/.oci/config` | install the OCI command line, or add a profile with an API key |
 | `The Oracle Cloud sign-in did not finish` | the browser sign-in was not completed within five minutes | run `locus login oci` again and finish in the browser |
 | `A compartment is named by its OCID, which starts with ocid1.` | a name was pasted in place of the OCID | copy the OCID from the compartment's page |
+| `No active endpoint was found in <region> with this sign-in.` | the cluster is in another region, its endpoint is not active, or the profile may not list endpoints | choose the cluster's region, or paste the endpoint's OCID |
+| `An endpoint is named by its OCID, which starts with ocid1.generativeaiendpoint.` | something else was pasted at the endpoint question | copy the OCID from the endpoint's page in Oracle Cloud |
 | `The provider did not accept the API key in ...` | the key in that environment variable is wrong | correct it, or unset it and sign in |
 | `signing in asks questions and needs a terminal` | `locus login` ran in a script | pass the key with `--key-stdin` |
 

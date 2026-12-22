@@ -140,8 +140,14 @@ export function auditRows(audit: AuditResult): Rows {
   ];
 }
 
+/** The keys that do nothing on this system: Windows cannot suspend a program. */
+const NOT_ON_WINDOWS: readonly string[] = ["ctrl+z"];
+
 /** The client's commands, then the engine's that the client has no command of the same name for, then the keys. */
-export function helpRows(engineCommands: readonly CommandInfo[]): Rows {
+export function helpRows(
+  engineCommands: readonly CommandInfo[],
+  platform: NodeJS.Platform = process.platform,
+): Rows {
   const row = (command: { name: string; hint: string; description: string }): [string, string] => [
     `/${command.name}${command.hint ? ` ${command.hint}` : ""}`,
     command.description,
@@ -153,6 +159,6 @@ export function helpRows(engineCommands: readonly CommandInfo[]): Rows {
       .filter((command) => !CLIENT_COMMANDS.some((own) => own.name === command.name))
       .map((command) => row(command)),
     ["Keys", ""],
-    ...HELP_KEYS,
+    ...HELP_KEYS.filter(([key]) => platform !== "win32" || !NOT_ON_WINDOWS.includes(key)),
   ];
 }
