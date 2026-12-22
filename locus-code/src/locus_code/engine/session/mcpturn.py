@@ -16,10 +16,11 @@ from typing import TYPE_CHECKING
 from locus_code.engine import mcpservers
 from locus_code.engine.login import Option
 from locus_code.engine.mcpservers import MANAGED, Server
-from locus_code.engine.session.common import _error_text, _HostPrompter, _many, _short
+from locus_code.engine.session.common import _HostPrompter, _many, _short
 from locus_code.engine.session.mcpadd import _add
 from locus_code.engine.session.mcpstate import (
     _KEPT,
+    Stopped,
     _asks,
     _connected,
     _line,
@@ -27,6 +28,7 @@ from locus_code.engine.session.mcpstate import (
     _servers,
     _state,
     _tools_of,
+    _why,
 )
 from locus_code.engine.views import TurnResult
 
@@ -178,11 +180,18 @@ async def _login(self: Session, name: str) -> None:
     spec = {**server.spec, "oauth": server.spec.get("oauth") or True}
     try:
         tools = await _connected(self, server.name, spec)
+    except Stopped:
+        await _reconnect(self)  # the earlier sign-in is gone: the list says so
+        await self.host.notice(
+            "info",
+            f"The sign-in to {server.name} was stopped",
+            f"/mcp login {server.name} starts it again.",
+        )
+        return
     except Exception as exc:
         mcpservers.sign_out(server.name)
-        await self.host.notice(
-            "warning", f"The sign-in to {server.name} did not finish", _error_text(exc)
-        )
+        await _reconnect(self)
+        await self.host.notice("warning", f"The sign-in to {server.name} did not finish", _why(exc))
         return
     if not server.browser:
         # From now on a session connects it with the sign-in that was stored.

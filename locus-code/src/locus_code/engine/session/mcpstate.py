@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from locus_code.engine import mcpservers
 from locus_code.engine.mcpservers import LOCAL, MANAGED, PROJECT, USER, Server
-from locus_code.engine.session.common import _HostPrompter, _many, _short
+from locus_code.engine.session.common import _error_text, _HostPrompter, _many, _short
 from locus_code.engine.settings import load_settings
 
 if TYPE_CHECKING:
@@ -108,12 +108,48 @@ def _shower(self: Session, name: str) -> Any:
     return show
 
 
+def _why(exc: BaseException) -> str:
+    """Why a server could not be connected, in words a person can act on."""
+    text = _error_text(exc)
+    if "Registration failed" in text or "Registration" in type(exc).__name__:
+        return (
+            "the server does not let a new program register itself, so a sign-in in the "
+            "browser cannot be started from here. Add it with a token it accepts instead"
+        )
+    return text
+
+
+class Stopped(Exception):
+    """The person pressed Esc while a server was being connected or signed in to."""
+
+
 async def _connected(self: Session, name: str, spec: dict[str, Any]) -> list[str]:
-    """Connect the server once, signing in through the browser if its entry says so."""
+    """Connect the server once, signing in through the browser if its entry says so.
+
+    The wait can be long (a sign-in is given five minutes), so Esc stops it:
+    :class:`Stopped` is raised, and nothing half-made is kept.
+    """
     oauth = None
     if mcpservers.wants_browser(spec):
         # A sign-in starts from nothing: the answer comes back to an address
         # of this run, and an earlier registration names another.
         mcpservers.sign_out(name)
         oauth = mcpservers.sign_in(name, spec, show=_shower(self, name))
-    return await mcpservers.tools_of(name, spec, oauth=oauth)
+    work = asyncio.ensure_future(mcpservers.tools_of(name, spec, oauth=oauth))
+    self._own_wait = work
+    try:
+        return await work
+    except asyncio.CancelledError:
+        if oauth is not None:
+            mcpservers.sign_out(name)
+        task = asyncio.current_task()
+        if work.cancelled() and not (task is not None and task.cancelling()):
+            raise Stopped(name) from None  # Esc stopped this wait, and nothing else
+        work.cancel()
+        raise
+    except Exception:
+        if oauth is not None:
+            mcpservers.sign_out(name)  # left unfinished: nothing half-made is kept
+        raise
+    finally:
+        self._own_wait = None

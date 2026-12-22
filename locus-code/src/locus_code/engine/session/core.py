@@ -134,6 +134,10 @@ class _Attended:
 class Session:
     """One conversation. Build with :meth:`create` or :meth:`open`."""
 
+    #: What a command of the session's own waits on while a person is busy
+    #: elsewhere (a sign-in in the browser). Esc stops it.
+    _own_wait: asyncio.Future[Any] | None = None
+
     def __init__(
         self,
         *,

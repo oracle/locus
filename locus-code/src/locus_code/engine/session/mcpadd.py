@@ -22,14 +22,16 @@ from typing import TYPE_CHECKING, Any
 from locus_code.engine import mcpservers
 from locus_code.engine.login import Option
 from locus_code.engine.mcpservers import LOCAL, MANAGED, PROJECT, USER
-from locus_code.engine.session.common import _error_text, _HostPrompter, _many, _short
+from locus_code.engine.session.common import _HostPrompter, _many, _short
 from locus_code.engine.session.mcpstate import (
+    Stopped,
     _asks,
     _connected,
     _left,
     _reconnect,
     _secret,
     _state,
+    _why,
 )
 
 if TYPE_CHECKING:
@@ -186,9 +188,11 @@ async def _tried(
     """The tools the server has, an empty list when it is added untried, ``None`` when left."""
     try:
         return await _connected(self, name, spec)
+    except Stopped:
+        return None
     except Exception as exc:
         keep = await ask.choose(
-            f"{name} could not be connected: {_error_text(exc)}. Add it anyway?",
+            f"{name} could not be connected: {_why(exc)}. Add it anyway?",
             [
                 Option("Cancel", "Store nothing", "no"),
                 Option("Add it anyway", "It is tried again when a session starts", "yes"),

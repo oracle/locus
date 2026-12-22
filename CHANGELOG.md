@@ -150,6 +150,7 @@ policy.
   the agent's file tools and closed to its commands in the sandbox. A
   server with no usable sign-in is reported with the command that signs
   in, at the start of a session and with `-p`.
+  Esc stops the wait for the browser and keeps nothing half-made.
 - **The Locus Code pages say which API an OCI model is reached on.** The
   models page lists the three APIs of OCI Generative AI, which models go
   to which and what stays the same on all three; the page on connecting a

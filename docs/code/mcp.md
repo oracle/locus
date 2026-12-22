@@ -69,7 +69,8 @@ Protocol describes, OAuth 2.1:
 - Locus Code reads from the server where to sign in, and registers itself
   there as "Locus Code".
 - The address to sign in at is also shown in the session, in case the
-  browser does not open. Locus Code waits up to five minutes.
+  browser does not open. Locus Code waits up to five minutes. Esc stops the
+  wait, and nothing is kept.
 - The answer comes back to an address on this machine, `127.0.0.1`, that
   listens for that one request.
 - What the sign-in returns is kept in the `mcp-tokens` folder of the Locus
@@ -92,7 +93,8 @@ What to expect afterwards:
   settings file it writes a token into to the other users of the machine.
 
 A server that takes only clients registered with it beforehand cannot be
-signed in to this way. Give it a token it accepts instead.
+signed in to this way, and Locus Code says so when it meets one. Give it a
+token it accepts instead.
 
 ## The `/mcp` command
 

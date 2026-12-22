@@ -15,6 +15,7 @@ the only part that is stood in for: it follows the address it is given.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -36,7 +37,7 @@ from urllib.parse import parse_qs, urlencode
 
 import pytest
 
-from conftest import RecordingHost, say
+from conftest import RecordingHost, Wire, say
 from locus_code.engine import mcpservers
 from locus_code.engine.session import Session
 from locus_code.engine.settings import trust
@@ -104,6 +105,8 @@ class Authority:
         self.access: set[str] = set()
         self.refresh: set[str] = set()
         self.visits = 0
+        #: Whether a client may register itself. Some servers take only clients they know.
+        self.registers = True
 
     def resource(self) -> dict[str, Any]:
         return {"resource": f"{self.origin}/mcp", "authorization_servers": [self.issuer]}
@@ -219,7 +222,9 @@ class Gate:
             await _answer(send, 200, authority.resource())
         elif path == "/.well-known/oauth-authorization-server/auth":
             await _answer(send, 200, authority.metadata())
-        elif path.startswith("/.well-known/"):
+        elif path.startswith("/.well-known/") or (
+            path == "/auth/register" and not authority.registers
+        ):
             await _answer(send, 404, {"error": "not_found"})
         elif path == "/auth/register":
             await _answer(send, 201, authority.register(json.loads(await _body(receive) or b"{}")))
@@ -566,7 +571,7 @@ async def test_a_session_uses_the_stored_sign_in_and_never_opens_a_browser_by_it
         await session.prompt(say("/mcp add"))
     finally:
         await session.close()
-    assert len(browser.opened) == 1
+    assert len(browser.opened) == 1, (first.notices, [q.question for q in first.asked()])
 
     # The next session connects with what was stored.
     host = AskingHost()
@@ -621,6 +626,70 @@ async def test_signing_out_forgets_the_sign_in_and_login_adds_it_to_an_entry_wit
     assert after["problems"] == [mcpservers.needs_sign_in("gated")]
     assert "mcp__gated__whisper" not in after["tools"]
     assert host.notices[-1][1] == "Nothing to sign out of"
+
+
+async def test_esc_stops_a_login_that_waits_for_the_browser_and_the_list_says_so(
+    project: Path,
+    home: Path,
+    gated_server: Served,
+    browser: Browser,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = AskingHost("gated", "An address", gated_server.url, "In the browser", EVERY)
+    session = await started(project, host)
+    try:
+        await session.prompt(say("/mcp add"))
+        assert mcpservers.signed_in("gated", {"url": gated_server.url})
+
+        # Signing in again, with nobody finishing it in the browser.
+        opened: list[str] = []
+        monkeypatch.setattr(webbrowser, "open", lambda url: opened.append(url) or False)
+        turn = asyncio.create_task(session.prompt(say("/mcp login gated")))
+        for _ in range(500):
+            if opened:
+                break
+            await asyncio.sleep(0.02)
+        assert opened and not turn.done()
+
+        started_at = time.monotonic()
+        session.cancel()  # Esc
+        result = await asyncio.wait_for(turn, 10)
+        assert time.monotonic() - started_at < 5
+        await session.prompt(say("/mcp list"))
+        listed = lines(host)
+        # The session goes on, and can sign in again.
+        monkeypatch.setattr(webbrowser, "open", browser.open)
+        await session.prompt(say("/mcp login gated"))
+        tools = session.status()["tools"]
+    finally:
+        await session.close()
+
+    assert result.stop_reason == "end_turn" and result.error is None
+    titles = [title for _, title, _ in host.notices]
+    assert "The sign-in to gated was stopped" in titles
+    assert listed[0].startswith("gated: needs a sign-in in the browser: /mcp login gated · ")
+    assert titles[-1] == "Signed in to gated: 1 tool" and "mcp__gated__whisper" in tools
+    assert len(list((home / "mcp-tokens").glob("*.json"))) == 1
+
+
+async def test_a_server_that_registers_no_new_client_is_said_in_plain_words(
+    project: Path, home: Path, gated_server: Served, browser: Browser
+) -> None:
+    gated_server.authority.registers = False
+    host = AskingHost("gated", "An address", gated_server.url, "In the browser", "Cancel")
+    session = await started(project, host)
+    try:
+        await session.prompt(say("/mcp add"))
+    finally:
+        await session.close()
+
+    asked = host.asked()[-1]
+    assert asked.header == "Not connected"
+    assert "does not let a new program register itself" in asked.question
+    assert "Add it with a token it accepts instead" in asked.question
+    assert host.notices[-1][1] == "Nothing was changed" and not browser.opened
+    assert not (home / "settings.json").exists()
+    assert not list((home / "mcp-tokens").glob("*.json"))
 
 
 async def test_a_sign_in_that_is_not_finished_stores_nothing(
@@ -877,3 +946,169 @@ async def test_the_agent_s_file_tools_are_refused_on_the_stored_sign_ins(
 
     assert refused.is_error and refused.summary == "Refused"
     assert "at-kept-apart" not in str(host.tools) and "at-kept-apart" not in host.text
+
+
+# ------------------------------------------- over the connection an editor uses --
+
+#: Stands in for the browser of an engine that runs as a process of its own:
+#: it follows the address it is started with, as a person approving would.
+FOLLOWS = """
+import sys, urllib.error, urllib.request
+
+
+class Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+open(sys.argv[1], "a", encoding="utf-8").write(sys.argv[2] + "\\n")
+if sys.argv[3] == "follow":
+    try:
+        urllib.request.build_opener(Stay).open(sys.argv[2], timeout=10)
+    except urllib.error.HTTPError as sent_back:
+        urllib.request.urlopen(sent_back.headers["Location"], timeout=10).read()
+"""
+
+
+def stand_in_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, follow: bool) -> Path:
+    """Name a program as the browser of every process started from here. Returns its record."""
+    script, record = tmp_path / "browser.py", tmp_path / "browser-opened.txt"
+    script.write_text(FOLLOWS, encoding="utf-8")
+    # Forward slashes: the line is split the way a shell splits one, on every system.
+    words = [Path(sys.executable).as_posix(), script.as_posix(), record.as_posix(), "%s"]
+    monkeypatch.setenv("BROWSER", " ".join([*words, "follow" if follow else "stay"]))
+    return record
+
+
+async def over_the_wire(wire: Wire, project: Path) -> str:
+    opened = await wire.request("session/new", {"cwd": str(project), "mcpServers": []})
+    return str(opened["sessionId"])
+
+
+def told(wire: Wire) -> list[tuple[str, str]]:
+    return [(u["title"], u.get("description") or "") for u in wire.of("notice")]
+
+
+async def test_an_editor_that_cannot_be_asked_adds_lists_and_removes_a_server(
+    home: Path,
+    project: Path,
+    program: str,
+    gated_server: Served,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    record = stand_in_browser(tmp_path, monkeypatch, follow=True)
+    wire = await Wire.start(home, "--model", "demo:coder")
+    try:
+        await wire.initialize(ask_user=False)
+        session_id = await over_the_wire(wire, project)
+
+        await wire.prompt(session_id, f"/mcp add notes {program}", timeout=90)
+        assert told(wire)[-1][0] == "Added notes: 1 tool"
+        await wire.prompt(session_id, "/mcp tools notes")
+        assert told(wire)[-1] == ("notes: 1 tool", "mcp__notes__shout")
+        await wire.prompt(session_id, "/mcp login notes")
+        assert told(wire)[-1][0] == "notes is a program on this machine"
+
+        # A server that asks for a sign-in is stored as one, and nothing is opened.
+        await wire.prompt(session_id, f"/mcp add gated {gated_server.url}", timeout=90)
+        title, said = told(wire)[-1]
+        assert title == "Added gated" and "needs a sign-in in the browser" in said
+        await wire.prompt(session_id, "/mcp login gated")
+        assert told(wire)[-1][0] == "Sign in from the interface"
+        await wire.prompt(session_id, "/mcp")
+        title, listed = told(wire)[-1]
+        assert title == "MCP servers"
+        assert listed.split("\n")[0].startswith("gated: needs a sign-in in the browser")
+        assert listed.split("\n")[1].startswith("notes: connected, 1 tool")
+
+        await wire.prompt(session_id, "/mcp remove notes")
+        assert told(wire)[-1][0] == "Removed notes"
+    finally:
+        await wire.close()
+
+    assert user_servers(home) == {"gated": {"url": gated_server.url, "oauth": True}}
+    assert wire.requests == [], "an editor that cannot be asked is asked nothing"
+    assert not record.exists(), "no browser was opened"
+    assert gated_server.authority.visits == 0 and not gated_server.authority.clients
+
+
+async def test_a_sign_in_in_the_browser_through_an_engine_of_its_own(
+    home: Path,
+    project: Path,
+    gated_server: Served,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    record = stand_in_browser(tmp_path, monkeypatch, follow=True)
+    answers = ["gated", "An address", gated_server.url, "In the browser", EVERY]
+    wire = await Wire.start(home, "--model", "demo:coder")
+    wire.handlers["_locus/ask_user"] = lambda asked: {"answers": [answers.pop(0)]}
+    try:
+        await wire.initialize()
+        session_id = await over_the_wire(wire, project)
+        await wire.prompt(session_id, "/mcp add", timeout=120)
+        shown = told(wire)
+        await wire.prompt(session_id, "/mcp tools gated")
+        tools = told(wire)[-1]
+    finally:
+        await wire.close()
+
+    assert [request["questions"][0]["header"] for _, request in wire.requests] == [
+        "Name",
+        "Server",
+        "URL",
+        "Sign-in",
+        "Kept in",
+    ]
+    assert [title for title, _ in shown] == [
+        "Sign in to gated in the browser",
+        "Added gated: 1 tool",
+    ]
+    assert tools == ("gated: 1 tool", "mcp__gated__whisper")
+    assert user_servers(home) == {"gated": {"url": gated_server.url, "oauth": True}}
+    # The browser was started once, on the server's own sign-in page.
+    (opened,) = record.read_text(encoding="utf-8").split()
+    assert opened.startswith(f"{gated_server.origin}/auth/authorize?")
+    assert gated_server.authority.visits == 1
+    assert [c["client_name"] for c in gated_server.authority.clients.values()] == ["Locus Code"]
+    (kept,) = (home / "mcp-tokens").iterdir()
+    assert kept.name.startswith("gated-") and mcpservers.signed_in(
+        "gated", {"url": gated_server.url}
+    )
+
+
+async def test_a_sign_in_stopped_while_the_browser_is_open_keeps_nothing(
+    home: Path,
+    project: Path,
+    gated_server: Served,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    record = stand_in_browser(tmp_path, monkeypatch, follow=False)  # opened, and left there
+    answers = ["gated", "An address", gated_server.url, "In the browser"]
+    wire = await Wire.start(home, "--model", "demo:coder")
+    wire.handlers["_locus/ask_user"] = lambda asked: {"answers": [answers.pop(0)]}
+    try:
+        await wire.initialize()
+        session_id = await over_the_wire(wire, project)
+        turn = asyncio.create_task(wire.prompt(session_id, "/mcp add", timeout=60))
+        await wire.until(lambda: record.exists() and bool(told(wire)), timeout=30)
+        assert told(wire)[-1][0] == "Sign in to gated in the browser"
+        # The server registered the client: the sign-in is under way.
+        assert len(gated_server.authority.clients) == 1
+
+        stopped = time.monotonic()
+        await wire.notify("session/cancel", {"sessionId": session_id})
+        result = await asyncio.wait_for(turn, 15)
+        assert result["stopReason"] == "end_turn" and time.monotonic() - stopped < 5
+        assert told(wire)[-1][0] == "Nothing was changed"
+        # The engine keeps serving, and the server was not added.
+        await wire.prompt(session_id, "/mcp list")
+        assert told(wire)[-1] == ("MCP servers", "None is set. /mcp add adds one.")
+    finally:
+        await wire.close()
+
+    assert not (home / "settings.json").exists()
+    assert not list((home / "mcp-tokens").glob("*.json")), "nothing half-made is kept"
+    assert gated_server.authority.visits == 0
