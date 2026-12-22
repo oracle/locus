@@ -721,6 +721,7 @@ def check(
         raise Stop(f"install.sh failed ({code}): {said.strip()[-600:]}")
     command = bin_dir / "locus"
     try_command(command, number, home, env)
+    second_name(bin_dir / "locus-code", number, said_by)
 
     code, said = said_by([str(command), "doctor"])
     its_own(said, str(app / "standalone"))
@@ -738,10 +739,22 @@ def check(
     say("    moved elsewhere      it still runs")
 
     code, said = said_by(["/bin/sh", str(script), "--uninstall"])
-    if code != 0 or command.exists() or app.exists():
+    if code != 0 or command.exists() or (bin_dir / "locus-code").exists() or app.exists():
         raise Stop(f"install.sh --uninstall left something behind: {said.strip()[-300:]}")
     say("    install.sh --uninstall   nothing left behind")
     one_line(archive_path, number, scratch, env)
+
+
+def second_name(also: Path, number: str, said_by: Callable[[list[str]], tuple[int, str]]) -> None:
+    """``locus-code``, the name that is only Locus Code's, is written and runs, or Stop.
+
+    The Locus SDK's ``locus`` starts Locus Code through it where the two are
+    installed apart.
+    """
+    code, said = said_by([str(also), "--version"])
+    if code != 0 or f"Locus Code {number}" not in said:
+        raise Stop(f"{also.name} does not run ({code}): {said.strip()[-300:]}")
+    say(f"    {also.stem.ljust(21)}the same program, under the name that is only its own")
 
 
 def its_own(said: str, place: str) -> None:
@@ -820,8 +833,11 @@ def one_line(archive_path: Path, number: str, scratch: Path, env: dict[str, str]
     if done.returncode != 0 or f"Locus Code {number}" not in done.stdout:
         raise Stop(f"what the one-line installer installed does not run: {done.stderr[-300:]}")
     say(f"    curl ... | sh        installed in {took:.0f} s, and it runs")
+    also = bin_dir / "locus-code"
+    if not also.exists():
+        raise Stop("the one-line installer did not write locus-code")
     code, said = piped("--uninstall")
-    if code != 0 or (bin_dir / "locus").exists() or app.exists():
+    if code != 0 or (bin_dir / "locus").exists() or also.exists() or app.exists():
         raise Stop(f"the one-line installer's --uninstall left something: {said.strip()[-300:]}")
     say("    ... | sh -s -- --uninstall   nothing left behind")
 
@@ -888,6 +904,7 @@ def check_windows(
             raise Stop(f"install.ps1 failed in {name} ({code}): {said.strip()[-600:]}")
         say(f"  installed by install.ps1 in {name}")
         try_command(command, number, home, env)
+        second_name(bin_dir / "locus-code.cmd", number, said_by)
         code, said = said_by([str(command), "doctor"])
         its_own(said, str(app / "standalone"))
 
@@ -900,7 +917,8 @@ def check_windows(
         say("    moved elsewhere      it still runs")
 
         code, said = said_by([*by_file, str(script), "-Uninstall"])
-        if code != 0 or command.exists() or app.exists():
+        left = command.exists() or (bin_dir / "locus-code.cmd").exists() or app.exists()
+        if code != 0 or left:
             raise Stop(f"install.ps1 -Uninstall left something behind: {said.strip()[-300:]}")
         say("    install.ps1 -Uninstall   nothing left behind")
     say("    the interface is not started here: this check drives no Windows console")
@@ -975,8 +993,11 @@ def one_line_windows(archive_path: Path, number: str, scratch: Path, env: dict[s
         if code != 0 or said_by([str(command), "--version"])[0] != 0:
             raise Stop(f"installing over the first install failed ({code}): {said.strip()[-600:]}")
         say("    installed again      over the first, and it runs")
+        also = bin_dir / "locus-code.cmd"
+        if not also.exists():
+            raise Stop("the one-line installer did not write locus-code.cmd")
         code, said = said_by([*run, f"{block} -Uninstall"])
-        if code != 0 or command.exists() or app.exists():
+        if code != 0 or command.exists() or also.exists() or app.exists():
             raise Stop(f"the one-line installer's -Uninstall left something: {said.strip()[-300:]}")
         say("    ... -Uninstall       nothing left behind")
 

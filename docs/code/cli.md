@@ -28,11 +28,16 @@ Every command and option of `locus`, the command that starts Locus Code.
 | `locus --version` | print the version, and the version of the Locus SDK under it |
 | `locus --help` | print the options |
 
-The Locus SDK has a `locus` command of its own, with subcommands such as
-`locus run` and `locus serve`. The two share the name: a line that starts with
-one of the SDK's subcommands is the SDK's, and everything else is Locus Code.
-`locus code ...` is always Locus Code. See
-[One command, shared with the SDK](install.md#one-command-shared-with-the-sdk).
+The Locus SDK has a `locus` command of its own. The two share the name: a
+line whose first word is one of the SDK's subcommands (`a2a`, `approvals`,
+`audit`, `codex`, `deploy`, `eval`, `mcp`, `policy`, `resume`, `run`, `serve`)
+is the SDK's, and everything else is Locus Code.
+
+- Put a prompt in quotes, so that its first word is not read as a subcommand.
+- `locus code ...` is Locus Code, whatever follows.
+- `locus-code` is the same program under a name that is only its own.
+
+See [One command, shared with the SDK](install.md#one-command-shared-with-the-sdk).
 
 ## Options
 

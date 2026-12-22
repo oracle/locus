@@ -159,7 +159,7 @@ def test_the_version_is_printed_alone_for_a_release_to_compare_with_its_tag(
 def test_the_npm_package_installs_locus_and_is_not_published_by_accident() -> None:
     package = json.loads((ROOT / "npm" / "package.json").read_text(encoding="utf-8"))
 
-    assert package["bin"] == {"locus": "bin/locus.js"}
+    assert package["bin"] == {"locus": "bin/locus.js", "locus-code": "bin/locus-code.js"}
     assert package["private"] is True
     assert package["engines"]["node"] == ">=22"
     assert "engine/*.whl" in package["files"]
@@ -206,6 +206,7 @@ def package(tmp: Path, version: str = "0.1.0", wheel_bytes: bytes | None = b"whe
     root = tmp / f"package-{version}"
     (root / "bin").mkdir(parents=True)
     shutil.copy2(STARTER, root / "bin" / "locus.js")
+    shutil.copy2(STARTER.with_name("locus-code.js"), root / "bin" / "locus-code.js")
     manifest = json.loads((ROOT / "npm" / "package.json").read_text(encoding="utf-8"))
     manifest["version"] = version
     (root / "package.json").write_text(json.dumps(manifest), encoding="utf-8")
@@ -215,10 +216,12 @@ def package(tmp: Path, version: str = "0.1.0", wheel_bytes: bytes | None = b"whe
     return root
 
 
-def start(root: Path, machine: Machine, *args: str, **more: str) -> subprocess.CompletedProcess:
+def start(
+    root: Path, machine: Machine, *args: str, starter: str = "locus.js", **more: str
+) -> subprocess.CompletedProcess:
     assert NODE is not None
     return subprocess.run(
-        [NODE, str(root / "bin" / "locus.js"), *args],
+        [NODE, str(root / "bin" / starter), *args],
         env=machine.env(**more),
         capture_output=True,
         text=True,
@@ -261,6 +264,19 @@ def test_the_arguments_and_the_exit_status_pass_through(machine: Machine, tmp_pa
     assert "args=-m locus_code.command -p two words --model demo:coder" in done.stdout
     # The interface runs on the Node.js that ran the starter, whatever PATH holds.
     assert f"node={NODE}" in done.stdout or "node=/" in done.stdout
+
+
+@needs_node
+def test_the_npm_package_has_locus_code_under_its_own_name(
+    machine: Machine, tmp_path: Path
+) -> None:
+    root = package(tmp_path)
+
+    # The name the Locus SDK's `locus` starts Locus Code through: `locus code ...`.
+    done = start(root, machine, "-p", "two words", starter="locus-code.js", FAKE_STATUS="7")
+
+    assert done.returncode == 7
+    assert "args=-m locus_code.command code -p two words" in done.stdout
 
 
 @needs_node
@@ -423,6 +439,19 @@ def test_the_installer_writes_a_locus_that_runs_the_module(machine: Machine, a_w
     assert ran.returncode == 3
     assert "args=-m locus_code.command -p hello there" in ran.stdout
 
+    # The same program under the name that is only its own: `locus code ...`.
+    also = machine.tmp / "bin" / "locus-code"
+    assert os.access(also, os.X_OK)
+    ran = subprocess.run(
+        [str(also), "-p", "hello there"],
+        env=machine.env(FAKE_STATUS="3"),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ran.returncode == 3
+    assert "args=-m locus_code.command code -p hello there" in ran.stdout
+
 
 def test_the_installer_finds_the_wheel_that_lies_next_to_it(
     machine: Machine, a_wheel: Path
@@ -461,6 +490,31 @@ def test_the_installer_leaves_a_locus_it_did_not_write(machine: Machine, a_wheel
     assert install(machine, "--wheel", str(a_wheel)).returncode == 0
 
 
+def test_the_installer_leaves_a_locus_code_it_did_not_write(
+    machine: Machine, a_wheel: Path
+) -> None:
+    theirs = script(machine.tmp / "bin" / "locus-code", "#!/bin/sh\necho theirs\n")
+
+    # The second name is not what was asked for: the install goes on without it.
+    done = install(machine, "--wheel", str(a_wheel))
+
+    assert done.returncode == 0, done.stderr
+    assert "Left" in done.stdout and "locus-code alone" in done.stdout
+    assert theirs.read_text(encoding="utf-8") == "#!/bin/sh\necho theirs\n"
+    assert os.access(machine.tmp / "bin" / "locus", os.X_OK)
+
+    kept = install(machine, "--uninstall")
+
+    assert theirs.exists()
+    assert not (machine.tmp / "bin" / "locus").exists()
+
+    forced = install(machine, "--wheel", str(a_wheel), "--force")
+
+    assert forced.returncode == 0, forced.stderr
+    assert "locus_code.command code" in theirs.read_text(encoding="utf-8")
+    assert kept.returncode == 0
+
+
 def test_uninstall_removes_what_was_installed_and_nothing_else(
     machine: Machine, a_wheel: Path
 ) -> None:
@@ -472,6 +526,7 @@ def test_uninstall_removes_what_was_installed_and_nothing_else(
 
     assert gone.returncode == 0
     assert not (machine.tmp / "bin" / "locus").exists()
+    assert not (machine.tmp / "bin" / "locus-code").exists()
     assert not (machine.tmp / "app").exists()
     assert sessions.is_dir()
 

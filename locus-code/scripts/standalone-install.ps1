@@ -179,12 +179,13 @@ function Uninstall-LocusCode {
     if ((Test-Path -LiteralPath $Place) -and (Test-InUse $Place)) {
         Fail "Locus Code is running from $(Shown $Place).`n  Close its sessions, then run this again. Nothing was removed."
     }
-    if (Test-Path -LiteralPath $Command) {
-        if (Test-Ours $Command) {
-            Remove-Item -LiteralPath $Command -Force
-            Say "Removed $(Shown $Command)"
+    foreach ($file in $Command, $Also) {
+        if (-not (Test-Path -LiteralPath $file)) { continue }
+        if (Test-Ours $file) {
+            Remove-Item -LiteralPath $file -Force
+            Say "Removed $(Shown $file)"
         } else {
-            Say "Left $(Shown $Command) alone: this installer did not write it."
+            Say "Left $(Shown $file) alone: this installer did not write it."
         }
     }
     if (Test-Path -LiteralPath $Place) {
@@ -235,14 +236,16 @@ function Launcher-From([string]$Folder, [string]$File) {
     return "%~dp0" + ($steps -join "\")
 }
 
-function Write-Command([string]$File, [string]$Folder, [string]$Launcher) {
+function Write-Command([string]$File, [string]$Folder, [string]$Launcher, [string]$First = "") {
     $target = (Launcher-From $Folder $Launcher).Replace("%", "%%").Replace("%%~dp0", "%~dp0")
     if ($target -match "[^\x20-\x7E]") {
         Fail "the command cannot name $Launcher from $Folder.
   Put both on one drive, or choose folders whose names are plain letters, with
   LOCUS_CODE_PREFIX and LOCUS_CODE_BIN."
     }
-    $text = "@echo off`r`nrem $Mark`r`n`"$target`" %*`r`n"
+    $words = ""
+    if ($First -ne "") { $words = " $First" }
+    $text = "@echo off`r`nrem $Mark`r`n`"$target`"$words %*`r`n"
     [IO.File]::WriteAllText($File, $text, (New-Object Text.ASCIIEncoding))
 }
 
@@ -310,6 +313,14 @@ function Install-LocusCode {
     Move-Folder $new $Place
 
     Write-Command $Command $Bin (Join-Path $Place "bin\locus.cmd")
+    # The same program under a name that is only its own: the Locus SDK's
+    # `locus`, found first in a project's environment, starts Locus Code
+    # through it. One that somebody else put there stays, unless -Force.
+    if ((Test-Path -LiteralPath $Also) -and -not (Test-Ours $Also) -and -not $Force) {
+        Say "Left $(Shown $Also) alone: this installer did not write it."
+    } else {
+        Write-Command $Also $Bin (Join-Path $Place "bin\locus.cmd") "code"
+    }
 
     Say ""
     & $Command --version
@@ -356,6 +367,7 @@ $Bin = $env:LOCUS_CODE_BIN
 if (-not $Bin) { $Bin = Join-Path $Prefix "bin" }
 $Bin = Full $Bin
 $Command = Join-Path $Bin "locus.cmd"
+$Also = Join-Path $Bin "locus-code.cmd"
 $Place = Join-Path $Prefix "standalone"
 $KeepPath = $env:LOCUS_CODE_NO_MODIFY_PATH -eq "1"
 
