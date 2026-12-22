@@ -17,10 +17,6 @@
   "engines": {
     "node": ">=22"
   },
-  "os": [
-    "darwin",
-    "linux"
-  ],
   "keywords": [
     "locus",
     "coding-agent",
