@@ -142,11 +142,6 @@ policy.
   preview**, as in "Hooks · Locus Code", which keeps it apart from the SDK
   page of the same name in a search result. The Locus Code landing page is
   described to search engines as an application (`SoftwareApplication`).
-- **Locus Code builds agents that call a real model.** Asked for an agent,
-  a team or a workflow, it uses the model the project is set up for or the
-  one you name. The SDK's scripted test models stay in tests: they are not
-  put in the program you asked for, and an answer the agent is meant to reach
-  is not written into the code. Where no model can be reached, it says so.
 - **The first run of Locus Code lets you step back.** Leaving a question of
   a sign-in (Esc in a dialog, an empty line where there is none) returns to
   the list of providers, where it used to end the first run. Its sentences
