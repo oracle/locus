@@ -202,6 +202,7 @@ async def _started(self: Session, source: str) -> None:
 
 async def _lifecycle(self: Session, event: str, payload: dict[str, Any]) -> str:
     """Run the hooks of a session-level event. Returns the context they add."""
+    self._loop = asyncio.get_running_loop()  # where a hook's notices go: _on_hook_run
     hooks = self._hooks
     if hooks is None:
         return ""
@@ -246,17 +247,39 @@ async def _connect(self: Session) -> None:
 
 
 def _on_hook_run(self: Session, run: Any) -> None:
-    """A hook ran. Say so when it refused something or failed."""
+    """A hook ran. Say so when it refused something or failed.
+
+    The SDK runs a hook's program in a worker thread and reports from there,
+    where no event loop runs. The notice is handed to the session's loop.
+    """
     error = getattr(run, "error", None)
     decision = getattr(run, "decision", None)
     if not error and decision not in ("block", "deny"):
         return
     title = f"Hook failed ({run.event})" if error else f"A hook blocked this ({run.event})"
-    detail = str(error or getattr(run, "reason", "") or "")[:400]
-    with contextlib.suppress(RuntimeError):
-        task = asyncio.get_running_loop().create_task(self.host.notice("warning", title, detail))
+    detail = str(error or getattr(run, "reason", "") or "")
+    printed = str(getattr(run, "stderr", "") or "").strip()
+    if error and printed:
+        detail = f"{detail}: {printed}"  # "exit 7" says little without what the hook printed
+    detail = detail[:400]
+    loop = self._loop
+    if loop is None or loop.is_closed():
+        return
+
+    def say() -> None:
+        task = loop.create_task(self.host.notice("warning", title, detail))
         self._background.add(task)
         task.add_done_callback(self._background.discard)
+
+    try:
+        here: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+    except RuntimeError:
+        here = None
+    if here is loop:
+        say()
+    else:
+        with contextlib.suppress(RuntimeError):  # the loop closed meanwhile
+            loop.call_soon_threadsafe(say)
 
 
 def _box(self: Session) -> None:

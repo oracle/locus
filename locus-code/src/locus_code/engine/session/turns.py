@@ -273,6 +273,8 @@ async def _own_command(self: Session, name: str, arguments: str, text: str) -> T
         return await self._memory_turn(arguments.partition(" ")[0])
     if name == "artifacts":
         return await self._artifacts_turn()
+    if name == "skills":
+        return await self._skills_turn()
     if name == "effort":
         return await self._effort_turn(arguments)
     if name == "sandbox":
@@ -307,6 +309,9 @@ async def _command_prompt(self: Session, name: str, arguments: str) -> str | Tur
     if staged is not None:
         return staged
     elif command is None:
+        by_skill = self._skill_prompt(name, arguments)
+        if by_skill is not None:
+            return by_skill
         await self.host.notice(
             "warning",
             f"Unknown command /{name}",
@@ -484,6 +489,8 @@ async def _prompt(
         # Nothing was said, or nothing but pictures that could not be sent.
         return TurnResult(stop_reason="end_turn")
 
+    with contextlib.suppress(Exception):
+        await self._skills_again(now=True)  # a skill written by hand since the last turn
     invoked = commands_mod.split_command(text)
     sent = text
     if invoked is not None and woke is not None and invoked[0] in _PERSON_ONLY:

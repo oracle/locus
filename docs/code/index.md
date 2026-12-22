@@ -36,23 +36,40 @@ macOS and Linux. The download brings its own Python and Node.js.
 - **[Install](install.md)**: one command, what it does, how to update, pin and remove, and the other ways to install.
 - **[Your first session](first-session.md)**: connect a model, give a task, answer what it asks.
 - **[Signing in, models and cost](models.md)**: providers side by side, choosing a model and how hard it thinks, what a session costs.
+- **[Common tasks](workflows.md)**: recipes for understanding a codebase, fixing a bug, writing tests, planning, reviewing and scripting.
 
 ## Work with it
 
 - **[Building agents on the SDK](building-agents.md)**: what Locus Code knows about Locus, and an agent built and run from one request.
 - **[Working with the agent](working.md)**: background work, subagents, saved teams and workflows, loops, goals, the check of an answer, going back.
 - **[What the agent can reach](tools.md)**: code intelligence, a second opinion, the web, a browser, memory, pictures.
-- **[The interface and sessions](interface.md)**: every key and command, saved sessions, worktrees, what a session produced.
+- **[The interface and sessions](interface.md)**: every key, saved sessions, worktrees, what a session produced.
+- **[Instructions and memory](memory.md)**: the instruction files a project keeps, and the notes the agent keeps between sessions.
+
+## Extend it
+
+- **[Skills](skills.md)**: a procedure in a folder that the agent loads when a task calls for it, and how to add one.
+- **[Subagents](subagents.md)**: the built-in helper types, and how to define one with its own tools, model and instructions.
+- **[Hooks](hooks.md)**: programs of yours that run at fixed points of a session, and can refuse a call or send the agent back.
+- **[MCP servers](mcp.md)**: connect a tracker, a database or another system as tools, over standard input or HTTP.
 
 ## Stay in control
 
 - **[Permissions](permissions.md)**: what runs without asking, what is asked first, what is refused, the sandbox, an administrator's settings, the audit log.
-- **[Project files and settings](configuration.md)**: the files a team checks in, where Locus Code keeps its own, the environment variables it reads.
+- **[Project files and settings](configuration.md)**: the files a team checks in, and where Locus Code keeps its own.
 
-## Automate and extend
+## Automate
 
 - **[Scripts, scoring and editors](automation.md)**: one prompt without the interface, JSON answers, scoring on a set of tasks, driving the engine from an editor.
 - **[The protocol](protocol.md)**: what the client and the engine say to each other, for an editor or another client.
+
+## Reference
+
+- **[CLI reference](cli.md)**: every command and option of `locus`.
+- **[Commands](commands.md)**: every `/` command, by task, and how to add your own.
+- **[Settings](settings.md)**: every key of `settings.json`, and every environment variable.
+- **[Tools reference](tools-reference.md)**: every tool the agent has, and what the permission gate counts it as.
+- **[Troubleshooting](troubleshooting.md)**: what to check when it does not start, does not sign in, refuses a call or runs slowly.
 
 ## How it is built
 

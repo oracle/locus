@@ -1,5 +1,5 @@
 ---
-description: "The Locus Code terminal interface: every key and slash command, saved sessions, a session in a git worktree of its own, and what a session produced."
+description: "The Locus Code terminal interface: every key, the command menu, saved sessions, a session in a git worktree of its own, and what a session produced."
 ---
 
 # The interface and sessions
@@ -41,37 +41,9 @@ less than half a second. A list that takes longer is left out.
 | `!` | run a shell command in the workspace |
 | `/` | commands |
 
-| Command | Action |
-|---|---|
-| `/help` | commands and keys |
-| `/model`, `/mode` | choose the model or the permission mode |
-| `/login [provider]`, `/logout [name]` | sign in to a model provider, or remove a sign-in |
-| `/status`, `/cost` | model, mode, context, tokens, cost and tools |
-| `/compact [instructions]` | summarize the conversation to free context |
-| `/clear`, `/resume` | start a new session, or resume an earlier one |
-| `/rename <title>` | give this session a title |
-| `/fork [title]` | save the conversation so far as a second session |
-| `/rewind [turn]` | go back to before a turn: the conversation, and the files the agent changed |
-| `/tasks`, `/tasks stop [id]`, `/tasks tell <id> <message>` | what runs in the background, ending it, and sending a background subagent a message |
-| `/worktree`, `/worktree enter [name]`, `/worktree exit [keep \| remove \| discard]` | move this session into a git worktree of its own, and back |
-| `/loop [interval] <prompt>`, `/loop stop [id]` | run a prompt again and again; list and end what is scheduled |
-| `/goal <condition>`, `/goal clear` | work until a check says the condition is met; show or drop the goal |
-| `/export [file]` | write the conversation to a Markdown file |
-| `/memory`, `/memory save`, `/memory tidy` | show the notes kept between sessions, look for new ones, put them in order |
-| `/remember <what to keep>` | keep a note for later sessions |
-| `/artifacts` | what this session produced: files, review findings, sources |
-| `/learn [subject]` | turn what was worked out in this conversation into a skill |
-| `/init` | write an `AGENTS.md` for this project |
-| `/review` | review the uncommitted changes, and report the findings as a list |
-| `/autofix-pr [number]` | fix the failing checks and the review comments of this branch's pull request |
-| `/swarm <goal>` | split a goal into parts and work on them with several subagents at once |
-| `/team [<name> <goal>]`, `/team save <name> <what it is for>` | put a saved team of subagents to work; list the teams; write one |
-| `/workflow [<name> [arguments]]`, `/workflow save <name> <what it does>` | run a saved workflow; list them; write one |
-| `/effort [level]` | choose how hard the model thinks: a list without a level; `default` forgets the choice |
-| `/sandbox [on \| off]` | show what the sandbox for shell commands allows, or switch it for the session |
-| `/audit` | verify the session's audit log |
-| `/trust` | put this folder's own settings in force |
-| `/exit` | quit |
+`/` opens the list of commands, and typing narrows it. The list holds the
+built-in commands, the commands of the project and of your `~/.locus`, and
+the skills. [Commands](commands.md) describes each one.
 
 ### While the agent works
 

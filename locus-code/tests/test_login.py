@@ -933,6 +933,103 @@ def test_status_logout_and_doctor_on_the_command_line(capsys: pytest.CaptureFixt
     assert connections.load() == {}
 
 
+def test_login_takes_the_provider_as_a_word(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tried = accepting(monkeypatch, KEY)
+    monkeypatch.setattr("sys.stdin", io.StringIO(KEY))
+
+    assert cli.main(["login", "claude", "--key-stdin"]) == 0, "a usual word for the provider"
+
+    said = capsys.readouterr()
+    assert "Connected Anthropic." in said.out and KEY not in said.out + said.err
+    assert [(api, key) for api, _, key in tried] == [("anthropic", KEY)]
+    assert list(connections.load()) == ["anthropic"]
+
+
+def test_login_is_told_which_api_an_endpoint_speaks(
+    endpoint: Endpoint, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO(KEY))
+
+    code = cli.main(
+        ["login", "--url", f"{endpoint.url}/v1", "--api", "anthropic", "--name", "proxy",
+         "--model", "claude-test", "--key-stdin"]
+    )  # fmt: skip
+    said = capsys.readouterr()
+
+    assert code == 0 and "Sessions start on proxy:claude-test" in said.out
+    made = connections.load()["proxy"]
+    assert (made.api, made.kind) == ("anthropic", "anthropic")
+    path, headers = endpoint.seen[-1]
+    sent = {name.lower(): value for name, value in headers.items()}
+    # Tried the way that API takes a key, not as a bearer token.
+    assert path == "/v1/models?limit=1000"
+    assert sent["x-api-key"] == KEY and "authorization" not in sent
+    assert KEY not in said.out + said.err
+
+
+def test_login_stores_a_key_untried_when_told_not_to_check(
+    endpoint: Endpoint, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wrong = "sk-wrong-key-000000000000"
+    arguments = ["login", "--url", f"{endpoint.url}/v1", "--name", "later", "--model", "m"]
+
+    monkeypatch.setattr("sys.stdin", io.StringIO(wrong))
+    checked = cli.main([*arguments, "--key-stdin"])
+    refused = capsys.readouterr()
+    assert checked == 1 and "did not accept the key" in refused.err
+    assert connections.load() == {} and len(endpoint.seen) == 1
+
+    monkeypatch.setattr("sys.stdin", io.StringIO(wrong))
+    unchecked = cli.main([*arguments, "--key-stdin", "--no-check"])
+    kept = capsys.readouterr()
+    assert unchecked == 0 and "Connected later. The key was stored without being tried." in kept.out
+    assert connections.load()["later"].api_key == wrong
+    assert len(endpoint.seen) == 1, "the endpoint was not asked a second time"
+
+
+def test_login_offers_every_provider_when_asked_for_all_of_them(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    accepting(monkeypatch, KEY)
+    catalog = connections.providers()
+    groq = next(spec for spec in catalog if spec.id == "groq")
+    number = catalog.index(groq) + 1
+    assert number > 5, "not one of the usual five"
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": KEY)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True, raising=False)
+
+    typed = iter([str(number), ""])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(typed))
+    assert cli.main(["login", "--model", "llama-test"]) == 1, "left at the menu"
+    usual = capsys.readouterr().out
+    assert "Type a number from 1 to 5." in usual and f"  {number}. " not in usual
+
+    typed = iter([str(number)])
+    assert cli.main(["login", "--all", "--model", "llama-test"]) == 0
+    every = capsys.readouterr().out
+    assert f"  {number}. {groq.label}" in every and f"  {len(catalog)}. " in every
+    assert f"Connected {groq.label}." in every
+    assert list(connections.load()) == ["groq"]
+
+
+def test_logout_removes_the_sign_in_that_is_named_and_no_other(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    connections.save(Connection("anthropic", "anthropic", api_key=KEY))
+    connections.save(Connection("gateway", "custom", base_url="https://g", default_model="m"))
+
+    assert cli.main(["logout", "gateway"]) == 0
+    assert "Signed out of gateway" in capsys.readouterr().out
+    assert list(connections.load()) == ["anthropic"]
+
+    assert cli.main(["logout", "gateway"]) == 1
+    assert "no stored sign-in called 'gateway'" in capsys.readouterr().out
+    assert list(connections.load()) == ["anthropic"]
+
+
 def test_a_first_run_with_nothing_connected_says_how_to_sign_in(
     project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

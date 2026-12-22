@@ -509,6 +509,56 @@ async def test_a_project_command_expands_with_its_arguments(project: Path) -> No
     await session.close()
 
 
+def sent_to_the_model(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Every prompt the model is sent from now on; it answers ``ok`` to each."""
+    from locus.testing import text
+
+    from locus_code.engine.demo_model import DemoModel
+
+    sent: list[str] = []
+
+    def script(self: Any, request: Any, prompt: str, results: list[str], offered: set[str]) -> Any:
+        sent.append(prompt)
+        return text("ok")
+
+    monkeypatch.setattr(DemoModel, "_script", script)
+    return sent
+
+
+async def test_init_asks_for_an_instructions_file_written_from_the_repository(
+    session: Session, host: RecordingHost, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent = sent_to_the_model(monkeypatch)
+
+    await session.prompt(say("/init keep it under a page"))
+
+    (prompt,) = sent
+    assert prompt.startswith("Analyze this codebase and write an AGENTS.md file at the workspace")
+    assert "how to build, lint, type-check and test it" in prompt
+    assert "If AGENTS.md already exists, improve it in place" in prompt
+    assert prompt.endswith("keep it under a page") and "$ARGUMENTS" not in prompt
+    typed = [e.get("text") for e in session.store.transcript() if e.get("kind") == "user"]
+    assert typed == ["/init keep it under a page"], "the record keeps what the person typed"
+    assert host.text == "ok"
+
+
+async def test_swarm_makes_the_agent_the_lead_of_subagents_on_the_goal(
+    session: Session, host: RecordingHost, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent = sent_to_the_model(monkeypatch)
+
+    await session.prompt(say("/swarm add type hints to every module"))
+
+    (prompt,) = sent
+    assert prompt.startswith("Work on the goal below as the lead of a team of subagents.")
+    assert "Start one subagent per part, all in one step (several task calls together)" in prompt
+    assert "No two subagents may change the same file." in prompt
+    assert prompt.endswith("Goal: add type hints to every module")
+    assert "task" in session.agent.model.offered_tools[-1], "the tool the prompt tells it to use"
+    listed = {c.name: c for c in session.command_infos()}
+    assert listed["swarm"].hint == "<goal>"
+
+
 async def test_switching_the_model_keeps_the_conversation(
     session: Session, host: RecordingHost
 ) -> None:

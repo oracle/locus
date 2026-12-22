@@ -52,6 +52,7 @@ sign-ins in `~/.locus` stay.
 | `LOCUS_CODE_VERSION` | the same as `--version` |
 | `LOCUS_CODE_PREFIX` | where Locus Code goes, in place of `~/.local/share/locus-code` |
 | `LOCUS_CODE_BIN` | where the command goes, in place of `~/.local/bin` |
+| `LOCUS_CODE_DOWNLOADS` | where the releases are fetched from, for a mirror of the downloads |
 
 ## Check the install
 

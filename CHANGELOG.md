@@ -23,11 +23,47 @@ policy.
   permissions, settings, automation, the protocol). The home page opens with
   Locus Code and a recording of a session, and the README files carry the
   install line.
+- **`/skills`, and a skill run by its name, in Locus Code.** `/skills` lists
+  the skills of the session, where each one comes from (built-in, yours, the
+  project's) and any skill folder that did not load, with the reason.
+  `/<skill name> [request]` sends the agent to load that skill first and
+  apply it to the request, and the skills are in the `/` menu under their
+  own names. A skill written by hand is offered from the next message on,
+  and a folder that does not load is reported when the session starts.
+- **Reference pages for Locus Code.** The Locus Code tab gains a page for
+  each thing a person extends or looks up: skills, subagents, hooks, MCP
+  servers, instructions and memory, common tasks, the `locus` command line,
+  every `/` command, every key of `settings.json` with every environment
+  variable, every tool with what the permission gate counts it as, and
+  troubleshooting. The sidebar groups them as Get started, Work with it,
+  Extend it, Stay in control, Automate and Reference.
+- **Tests that keep Locus Code's commands tested and documented.** One test
+  fails when a `/` command, a command of `locus` or one of its options has
+  no test; others fail when a command, an option, a settings key, an
+  environment variable, a hook event or a tool is missing from its
+  reference page. A new CI job runs the engine's lint, type check and
+  tests, which no job ran before.
 
 ### Changed
 
 - **The Locus Code installer shows a folder under your home as `~`.** It
   prints `Installed: ~/.local/bin/locus`, not the full path.
+- **A Locus Code page names the product in its browser title and link
+  preview**, as in "Hooks · Locus Code", which keeps it apart from the SDK
+  page of the same name in a search result. The Locus Code landing page is
+  described to search engines as an application (`SoftwareApplication`).
+
+### Fixed
+
+- **Locus Code says when a hook fails or refuses.** A hook that ended with an
+  error, or that blocked a call, was meant to show a warning and showed
+  nothing: the message was started from the thread the hook ran on, and
+  lost. The warning now reaches the person, and a failure names the exit
+  code with what the hook printed.
+- **Three wordings of the Locus Code command line.** `locus acp --help`
+  shows its usage as `locus acp`; `locus code eval` says `1 tool call`, not
+  `1 tool calls`; and the help of `--debug` says that with `-p` the log goes
+  to standard error.
 
 ## [6.11.1] - 2026-12-18
 

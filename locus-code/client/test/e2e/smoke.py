@@ -640,6 +640,149 @@ def mock_suspend_flow(run: Run) -> None:
     run.check(term.wait_exit(5) is not None, "the shell exits")
 
 
+# What `--at-exit` runs in the options scenario, and the file it leaves in the workspace.
+CLOSED = "closed.marker"
+OPTIONS_ARGV = [
+    *("--model", "oci:xai.grok-code-fast-1"),
+    *("--mode", "plan"),
+    *("--cwd", "src"),
+    *("--at-exit", f"touch {CLOSED}"),
+    "--debug",
+    *("--", "explain", "the", "session", "code"),
+]
+
+
+def without_a_terminal(run: Run, *argv: str, **more: str) -> subprocess.CompletedProcess[str]:
+    """The client started the way a script would: no terminal, only what it prints."""
+    env = {key: value for key, value in os.environ.items() if not key.startswith("LOCUS_")}
+    env.update(LOCUS_CODE_HOME=str(run.home), **more)
+    return subprocess.run(
+        ["node", str(CLI), *argv],
+        cwd=run.workspace,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+
+def mock_options_flow(run: Run) -> None:
+    """Every option of the client itself, on the built bundle."""
+    term = run.term
+    engine = run.settings[0]
+
+    run.step("--version and --help answer and stop")
+    version = without_a_terminal(run, "--version")
+    run.check(version.returncode == 0, f"--version exits 0, got {version.returncode}")
+    number = version.stdout.strip()
+    run.check(
+        re.fullmatch(r"\d+\.\d+\.\d+\S*", number) is not None,
+        f"--version prints the version alone, got {version.stdout!r}",
+    )
+    short = without_a_terminal(run, "-v")
+    run.check(short.stdout == version.stdout, "-v prints what --version prints")
+    usage = without_a_terminal(run, "--help")
+    run.check(usage.returncode == 0, f"--help exits 0, got {usage.returncode}")
+    run.check(usage.stdout.startswith("Usage: locus [prompt...]"), "--help prints the usage")
+    for option in (
+        "--engine",
+        "--cwd",
+        "--model",
+        "--mode",
+        "--resume",
+        "--continue",
+        "--at-exit",
+        "--debug",
+        "--version",
+        "--help",
+    ):
+        run.check(f"\n  {option} " in usage.stdout, f"the usage names {option}")
+    run.check(without_a_terminal(run, "-h").stdout == usage.stdout, "-h prints what --help prints")
+
+    run.step("a command line that cannot be run is refused with 2")
+    refused = [
+        (["--nonsense"], {}, "locus: unknown option: --nonsense\n\nUsage: locus"),
+        (["--engine", engine, "--model"], {}, "locus: --model needs a value\n\nUsage: locus"),
+        ([], {}, "locus: no engine to talk to: pass --engine"),
+        (["--engine", "node 'unfinished"], {}, "locus: cannot read the engine command line"),
+        (["--engine", engine, "--cwd", "no-such-folder"], {}, "locus: not a directory: "),
+        (["--engine", engine], {}, "locus: an interactive terminal is needed"),
+        # The engine named in the environment gets as far as the one named by the option.
+        ([], {"LOCUS_CODE_ENGINE": engine}, "locus: an interactive terminal is needed"),
+    ]
+    for argv, more, said in refused:
+        done = without_a_terminal(run, *argv, **more)
+        shown = " ".join(argv) or "no argument"
+        run.check(done.returncode == 2, f"{shown}: exit status 2, got {done.returncode}")
+        run.check(
+            done.stderr.startswith(said) and done.stdout == "",
+            f"{shown}: expected {said!r} on standard error, got {done.stderr[:120]!r}",
+        )
+    run.check(not (run.workspace / CLOSED).exists(), "nothing was run at exit by a refusal")
+
+    run.step("--model, --mode, --cwd and the prompt are used when the session opens")
+    run.wait("That is the whole fix", where="transcript")
+    run.idle()
+    run.see("> explain the session code", "transcript")
+    run.see(f"v{number}", "transcript")
+    run.see_wrapped("model oci:xai.grok-code-fast-1", "transcript")
+    run.see("~/project/src", "transcript")
+    run.see("plan mode on")
+    run.frame("options")
+
+    run.step("--debug keeps a log of the engine and the wire")
+    logs = sorted((run.home / "logs").glob("client-*.log"))
+    run.check(len(logs) == 1, f"one debug log under {run.home / 'logs'}, found {len(logs)}")
+    written = logs[0].read_text(encoding="utf-8") if logs else ""
+    run.check(f"locus {number} engine=" in written, "the log starts with the client and its engine")
+    run.check('"method":"session/prompt"' in written, "the log holds what was sent to the engine")
+
+    run.step("--at-exit runs once the session has closed")
+    run.check(not (run.workspace / CLOSED).exists(), "nothing was run while the session was open")
+    engine_tree = descendants(term.process.pid)
+    run.submit("/quit")
+    run.finish(engine_tree, 0)
+    run.check((run.workspace / CLOSED).is_file(), f"{CLOSED} was made in the folder it started in")
+
+    last = run
+    for argv, session in (
+        (["--resume", "mock-session-b"], "mock-session-b"),
+        (["-r", "mock-session-b"], "mock-session-b"),
+        (["--continue"], "mock-session-a"),
+        (["-c"], "mock-session-a"),
+    ):
+        last = resumed_with(run, last, argv, session)
+
+    asked = last.successor(["--resume"])
+    try:
+        asked.step("--resume alone opens the list of sessions")
+        asked.wait("Resume a session")
+        asked.see("Fix the flaky login test")
+        asked.see("Add retry to the upload client")
+        asked.term.send(ESC)
+        asked.leave()
+    finally:
+        run.adopt(asked)
+        asked.close()
+
+
+def resumed_with(run: Run, previous: Run, argv: list[str], session: str) -> Run:
+    """A client started after ``previous`` with ``argv``: it opens on the session named."""
+    opened = previous.successor(argv)
+    try:
+        opened.step(f"{' '.join(argv)} opens on {session}")
+        opened.wait("── resumed session ─", where="transcript")
+        opened.see("why does the login test fail on CI?", "transcript")
+        opened.submit("/status")
+        opened.wait(session, where="transcript")
+        opened.leave()
+    finally:
+        run.adopt(opened)
+    return opened
+
+
 # Scenarios against the Python engine with its offline demo model ---------------------
 
 
@@ -1152,6 +1295,7 @@ def main() -> int:
             (" signal", mock_signal_flow, [], {}),
             (" fixes", mock_fixes_flow, [], {}),
             (" suspend", mock_suspend_flow, [], {}),
+            (" options", mock_options_flow, OPTIONS_ARGV, {}),
         ]
     else:
         engine, engine_env = real_engine()

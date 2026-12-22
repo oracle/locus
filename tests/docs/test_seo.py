@@ -148,6 +148,31 @@ def test_article_breadcrumbs_include_sections_with_their_own_page() -> None:
     assert graph[0]["@type"] == "TechArticle"
 
 
+def test_the_locus_code_landing_page_is_a_software_application() -> None:
+    page = _page("Locus Code", "code/")
+    page.file = SimpleNamespace(src_uri="code/index.md")
+    page.meta = {"description": "A coding agent for the terminal."}
+    page.ancestors = [SimpleNamespace(title="Locus Code", children=[page])]
+    graph = seo.structured_data(page, CONFIG)["@graph"]
+    app = graph[0]
+    assert app["@type"] == "SoftwareApplication"
+    assert app["name"] == "Locus Code"
+    assert app["description"] == "A coding agent for the terminal."
+    assert app["applicationCategory"] == "DeveloperApplication"
+    assert app["operatingSystem"] == "macOS, Linux"
+    assert app["offers"] == {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
+    assert app["sameAs"] == "https://github.com/oracle/locus/tree/main/locus-code"
+    assert graph[1]["@type"] == "BreadcrumbList"
+
+
+def test_a_locus_code_page_stays_an_article() -> None:
+    page = _page("Hooks", "code/hooks/")
+    page.file = SimpleNamespace(src_uri="code/hooks.md")
+    graph = seo.structured_data(page, CONFIG)["@graph"]
+    assert graph[0]["@type"] == "TechArticle"
+    assert graph[0]["headline"] == "Hooks · Locus Code"
+
+
 @pytest.mark.parametrize("text", ["</script><script>alert(1)</script>", "a & b"])
 def test_json_ld_cannot_break_out_of_its_script_element(text: str) -> None:
     out = seo._json_ld({"headline": text})
@@ -191,6 +216,15 @@ def _titled(nav_title: str, src_uri: str, /, **meta: str) -> SimpleNamespace:
         ),
         (_titled("Hooks", "concepts/hooks.md", search_title="Agent hooks"), "Agent hooks"),
         (_titled("Hooks", "concepts/hooks.md"), "Hooks"),
+        # A Locus Code page shares its label with a page about the SDK.
+        (_titled("Hooks", "code/hooks.md"), "Hooks · Locus Code"),
+        (_titled("Install", "code/install.md"), "Install · Locus Code"),
+        # A title that names the product already is left as it is.
+        (_titled("Locus Code", "code/index.md", title="Locus Code"), "Locus Code"),
+        (
+            _titled("Install", "code/install.md", title="Install Locus Code"),
+            "Install Locus Code",
+        ),
     ],
 )
 def test_page_search_title_prefers_what_a_search_result_needs(

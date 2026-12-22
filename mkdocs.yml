@@ -200,17 +200,30 @@ nav:
     - Install: code/install.md
     - Your first session: code/first-session.md
     - Signing in, models and cost: code/models.md
+    - Common tasks: code/workflows.md
   - Work with it:
     - Building agents on the SDK: code/building-agents.md
     - Working with the agent: code/working.md
     - What the agent can reach: code/tools.md
     - The interface and sessions: code/interface.md
+    - Instructions and memory: code/memory.md
+  - Extend it:
+    - Skills: code/skills.md
+    - Subagents: code/subagents.md
+    - Hooks: code/hooks.md
+    - MCP servers: code/mcp.md
   - Stay in control:
     - Permissions: code/permissions.md
     - Project files and settings: code/configuration.md
-  - Automate and extend:
+  - Automate:
     - Scripts, scoring and editors: code/automation.md
     - The protocol: code/protocol.md
+  - Reference:
+    - CLI reference: code/cli.md
+    - Commands: code/commands.md
+    - Settings: code/settings.md
+    - Tools reference: code/tools-reference.md
+    - Troubleshooting: code/troubleshooting.md
 - Concepts:
   - concepts/index.md
   - Start here:

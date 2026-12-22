@@ -19,12 +19,14 @@ Three facts, each derived from something the site already has:
   title and link preview take the page's own ``title:`` where it has one, an
   example page drops its sidebar number and leads with the topic, and an API
   reference page says that it is one, which keeps "Tools" the guide and
-  "Tools" the reference apart. ``search_title:`` in the front matter
-  overrides all of it.
+  "Tools" the reference apart. A page of the Locus Code tab names the
+  product, which keeps its "Hooks" and "Permissions" apart from the SDK's.
+  ``search_title:`` in the front matter overrides all of it.
 * **Structured data.** Every page gets a JSON-LD block (rendered by
   overrides/main.html): the home page describes the SDK as
-  ``SoftwareSourceCode``; other pages are a ``TechArticle`` with a
-  ``BreadcrumbList`` from the nav.
+  ``SoftwareSourceCode`` and the Locus Code landing page describes the
+  program as a ``SoftwareApplication``; other pages are a ``TechArticle``.
+  All but the home page carry a ``BreadcrumbList`` from the nav.
 """
 
 from __future__ import annotations
@@ -57,6 +59,11 @@ _TAG = re.compile(r"<[^>]+>")
 #: An example's nav title: "21 · Supervisor and critic loop", maybe with " — start here".
 _EXAMPLE_TITLE = re.compile(r"^\d+ · (?P<topic>.+?)(?: — start here)?$")
 _SPACE = re.compile(r"\s+")
+
+#: The terminal coding agent's tab: its pages, its landing page, its name.
+CODE_PAGES = "code/"
+CODE_LANDING = "code/index.md"
+CODE_NAME = "Locus Code"
 
 #: src_uri → ISO date of the last commit touching docs/<src_uri>.
 _dates: dict[str, str] = {}
@@ -134,6 +141,8 @@ def page_search_title(page: Any) -> str:
     src_uri = page.file.src_uri
     if src_uri.startswith("api/") and src_uri != "api/index.md":
         return f"{title} · API reference"
+    if src_uri.startswith(CODE_PAGES) and CODE_NAME not in title:
+        return f"{title} · {CODE_NAME}"
     return title
 
 
@@ -182,6 +191,9 @@ def structured_data(page: Any, config: Any) -> dict[str, Any]:
         if version:
             data["version"] = version
         return data
+    crumbs = {"@type": "BreadcrumbList", "itemListElement": _breadcrumbs(site_url, page)}
+    if page.file.src_uri == CODE_LANDING:
+        return {"@context": "https://schema.org", "@graph": [_application(page, config), crumbs]}
     article: dict[str, Any] = {
         "@type": "TechArticle",
         "headline": page_search_title(page),
@@ -193,13 +205,31 @@ def structured_data(page: Any, config: Any) -> dict[str, Any]:
     modified = _dates.get(page.file.src_uri)
     if modified:
         article["dateModified"] = modified
-    return {
-        "@context": "https://schema.org",
-        "@graph": [
-            article,
-            {"@type": "BreadcrumbList", "itemListElement": _breadcrumbs(site_url, page)},
-        ],
+    return {"@context": "https://schema.org", "@graph": [article, crumbs]}
+
+
+def _application(page: Any, config: Any) -> dict[str, Any]:
+    """Locus Code as a program a person installs: what it is, where it runs, what it costs."""
+    site_url = (config.get("site_url") or "").rstrip("/")
+    repo_url = (config.get("repo_url") or "").rstrip("/")
+    data: dict[str, Any] = {
+        "@type": "SoftwareApplication",
+        "name": CODE_NAME,
+        "description": (page.meta or {}).get("description") or config.get("site_description", ""),
+        "url": _url(site_url, page),
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "macOS, Linux",
+        "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+        "license": "https://oss.oracle.com/licenses/upl/",
+        "author": {"@type": "Organization", "name": "Oracle", "url": "https://www.oracle.com/"},
+        "isPartOf": {"@type": "WebSite", "name": config.get("site_name"), "url": f"{site_url}/"},
     }
+    if repo_url:
+        data["sameAs"] = f"{repo_url}/tree/main/locus-code"
+    modified = _dates.get(page.file.src_uri)
+    if modified:
+        data["dateModified"] = modified
+    return data
 
 
 def on_config(config: Any) -> Any:

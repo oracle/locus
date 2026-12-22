@@ -106,8 +106,13 @@ other options.
 
 ## Where next
 
+- [Common tasks](workflows.md): recipes for understanding a codebase,
+  fixing a bug, writing tests and reviewing a change.
 - [Building agents on the SDK](building-agents.md): what Locus Code knows
   about the SDK it runs on.
 - [Working with the agent](working.md): background work, subagents, loops
   and goals.
-- [The interface and sessions](interface.md): every key and command.
+- [The interface and sessions](interface.md): every key, and saved sessions.
+- [Commands](commands.md): every `/` command, and how to add your own.
+- [Skills](skills.md): teach it a procedure it loads when a task calls for
+  it.

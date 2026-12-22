@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -608,6 +609,25 @@ async def test_sessions_of_a_run_start_at_the_level_of_its_command_line(
     assert made[0]["effort"] == "high" and made[0]["model"] == OPUS
 
 
+def test_the_engine_for_an_editor_is_started_at_the_level_of_its_command_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started: list[dict[str, Any]] = []
+
+    async def serve(**given: Any) -> int:
+        started.append(given)
+        return 0
+
+    monkeypatch.setattr(acp_agent, "serve", serve)
+
+    assert cli.main(["acp", "--model", OPUS, "--mode", "plan", "--effort", "high"]) == 0
+    assert cli.main(["acp"]) == 0
+    assert started == [
+        {"model": OPUS, "mode": "plan", "effort": "high"},
+        {"model": None, "mode": None, "effort": None},
+    ]
+
+
 def test_the_command_line_takes_the_level() -> None:
     args = cli.build_parser().parse_args(["--effort", "xhigh", "-p", "hello"])
     assert args.effort == "xhigh"
@@ -616,6 +636,30 @@ def test_the_command_line_takes_the_level() -> None:
     assert cli.EFFORT_LEVELS == effort.LEVELS
     with pytest.raises(SystemExit):
         cli.build_parser().parse_args(["--effort", "loud"])
+
+
+def test_the_level_of_the_command_line_reaches_the_session_of_one_prompt(
+    project: Path,
+    claude_key: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    made: list[dict[str, Any]] = []
+
+    async def create(**kwargs: Any) -> Any:
+        made.append(kwargs)
+        raise models.ModelError("stop here")
+
+    monkeypatch.setattr(Session, "create", create)
+    monkeypatch.chdir(project)
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+
+    assert cli.main(["-p", "hello", "-m", OPUS, "--effort", "high"]) == 2
+    assert capsys.readouterr().err == "locus: stop here\n"
+    assert (made[0]["model"], made[0]["effort"]) == (OPUS, "high")
+
+    assert cli.main(["-p", "hello", "-m", OPUS]) == 2
+    assert made[1]["effort"] is None, "left out, the settings and the model decide"
 
 
 async def test_a_run_without_the_interface_reports_the_level_it_ran_at(

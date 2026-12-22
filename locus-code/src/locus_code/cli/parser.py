@@ -108,7 +108,9 @@ def build_parser(sdk: frozenset[str] = frozenset()) -> argparse.ArgumentParser:
         help="work in a git worktree of its own, on its own branch: a new one, or the one named",
     )
     parser.add_argument(
-        "--debug", action="store_true", help="log the engine and the wire to ~/.locus/logs"
+        "--debug",
+        action="store_true",
+        help="log the engine and the wire to ~/.locus/logs; with -p, to standard error",
     )
     parser.add_argument("-v", "--version", action="version", version=version_line())
     return parser

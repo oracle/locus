@@ -188,17 +188,34 @@ The documentation is on the site, under
 
 | Page | What it covers |
 |---|---|
+| **Get started** | |
 | [Install](https://locusagents.ai/code/install/) | The one command, updating, pinning, removing, and the other ways to install. |
 | [Your first session](https://locusagents.ai/code/first-session/) | Connecting a model, giving a task, answering what it asks. |
 | [Signing in, models and cost](https://locusagents.ai/code/models/) | Providers side by side, choosing a model and how hard it thinks, what a session costs. |
+| [Common tasks](https://locusagents.ai/code/workflows/) | Recipes: understand a codebase, fix a bug, write tests, plan, review, script. |
+| **Work with it** | |
 | [Building agents on the SDK](https://locusagents.ai/code/building-agents/) | What Locus Code knows about Locus, and an agent built and run from one request. |
 | [Working with the agent](https://locusagents.ai/code/working/) | Background work, subagents, saved teams and workflows, loops, goals, the check of an answer, going back. |
 | [What the agent can reach](https://locusagents.ai/code/tools/) | Code intelligence, a second opinion, the web, a browser, memory, pictures. |
-| [The interface and sessions](https://locusagents.ai/code/interface/) | Every key and command, saved sessions, worktrees, what a session produced. |
+| [The interface and sessions](https://locusagents.ai/code/interface/) | Every key, saved sessions, worktrees, what a session produced. |
+| [Instructions and memory](https://locusagents.ai/code/memory/) | The instruction files a project keeps, and the notes the agent keeps between sessions. |
+| **Extend it** | |
+| [Skills](https://locusagents.ai/code/skills/) | A procedure in a folder that the agent loads when a task calls for it, and how to add one. |
+| [Subagents](https://locusagents.ai/code/subagents/) | The built-in helper types, and how to define one with its own tools, model and instructions. |
+| [Hooks](https://locusagents.ai/code/hooks/) | Programs of yours that run at fixed points of a session, and can refuse a call or send the agent back. |
+| [MCP servers](https://locusagents.ai/code/mcp/) | Connecting a tracker, a database or another system as tools. |
+| **Stay in control** | |
 | [Permissions](https://locusagents.ai/code/permissions/) | Modes, the check on automatic mode, the sandbox, rules, trust, an administrator's settings, the audit log. |
-| [Project files and settings](https://locusagents.ai/code/configuration/) | The files a project checks in, where Locus Code keeps its own, the environment variables it reads. |
+| [Project files and settings](https://locusagents.ai/code/configuration/) | The files a project checks in, and where Locus Code keeps its own. |
+| **Automate** | |
 | [Scripts, scoring and editors](https://locusagents.ai/code/automation/) | Running without the interface, scoring on a set of tasks, driving the engine from an editor. |
 | [The protocol](https://locusagents.ai/code/protocol/) | What the client and the engine say to each other, for an editor or another client. |
+| **Reference** | |
+| [CLI reference](https://locusagents.ai/code/cli/) | Every command and option of `locus`. |
+| [Commands](https://locusagents.ai/code/commands/) | Every `/` command, by task, and how to add your own. |
+| [Settings](https://locusagents.ai/code/settings/) | Every key of `settings.json`, and every environment variable. |
+| [Tools reference](https://locusagents.ai/code/tools-reference/) | Every tool the agent has, and what the permission gate counts it as. |
+| [Troubleshooting](https://locusagents.ai/code/troubleshooting/) | What to check when it does not start, does not sign in, refuses a call or runs slowly. |
 
 The pages are in this repository under [`docs/code/`](../docs/code/).
 

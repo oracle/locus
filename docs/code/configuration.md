@@ -1,36 +1,28 @@
 ---
-description: "The files a project checks in for Locus Code, where Locus Code keeps its own settings and sessions, and the environment variables it reads."
+description: "The files a project checks in for Locus Code: instructions, settings, commands, subagents, skills, hooks and MCP servers; and where it keeps its own files."
 ---
 
 # Project files and settings
 
-The files a project checks in, where Locus Code keeps its own, and the
-environment variables it reads.
+The files a project checks in, and where Locus Code keeps its own. Each
+kind of file has a page of its own; this page is the map.
 
 ## Project files
 
-| File | Purpose |
-|---|---|
-| `AGENTS.md`, `LOCUS.md` | instructions for the agent, read from the home directory and from the repository root down to the working directory |
-| `.locus/settings.json` | settings the team shares |
-| `.locus/settings.local.json` | settings for one person; keep it out of version control |
-| `.locus/commands/<name>.md` | a custom `/name` command; `$ARGUMENTS` is replaced by what was typed after it |
-| `.locus/agents/<name>.md` | a subagent type: front matter for the settings (`model`, `tools`, `effort` and the like), the body as its prompt |
-| `.locus/skills/<name>/SKILL.md`, `.agents/skills/<name>/SKILL.md` | a skill the agent loads when it is relevant |
+| File | Purpose | Page |
+|---|---|---|
+| `AGENTS.md`, `LOCUS.md` | instructions for the agent, read from the home directory and from the repository root down to the working directory | [Instructions and memory](memory.md) |
+| `.locus/settings.json` | settings the team shares | [Settings](settings.md) |
+| `.locus/settings.local.json` | settings for one person; keep it out of version control | [Settings](settings.md) |
+| `.locus/commands/<name>.md` | a custom `/name` command; `$ARGUMENTS` is replaced by what was typed after it | [Commands of your own](commands.md#commands-of-your-own) |
+| `.locus/agents/<name>.md` | a subagent type: front matter for the settings (`model`, `tools`, `effort` and the like), the body as its prompt | [Subagents](subagents.md) |
+| `.locus/skills/<name>/SKILL.md`, `.agents/skills/<name>/SKILL.md` | a skill the agent loads when it is relevant | [Skills](skills.md) |
 
 The same folders under `~/.locus` apply to every project.
 
-`/learn` writes a skill from what a conversation worked out: the procedure
-that worked, its checks and its dead ends, as `.locus/skills/<name>/SKILL.md`.
-A skill written or changed during a turn is offered from the next message on,
-and one that does not load is reported with the reason.
-
-`/autofix-pr [number]` reads the failing checks and the review comments of
-the branch's pull request with the GitHub CLI (`gh`), fixes what is the
-code's fault, commits and pushes to the pull request's branch, and reports
-what it left for a person. It never force-pushes, merges or closes. Where
-the checks take long it schedules itself to look again, which works while
-the session is open.
+A project's settings travel with its repository. Until you trust the folder
+with `/trust`, they can only make the agent more careful.
+[Settings files](settings.md#settings-files) says what waits for trust.
 
 ### Hooks
 
@@ -47,6 +39,8 @@ JSON on its standard input.
 }
 ```
 
+[Hooks](hooks.md) lists the events, what a hook receives and how it answers.
+
 ### MCP servers
 
 ```json
@@ -59,10 +53,8 @@ JSON on its standard input.
 ```
 
 A server's tools appear as `mcp__<server>__<tool>` and ask before they run.
-
-A server can also offer resources: documents, records, files. The agent lists
-them with `list_mcp_resources`, which asks nobody, and reads one with
-`read_mcp_resource`, which is asked for like a tool of that server.
+A server can also offer resources: documents, records, files.
+[MCP servers](mcp.md) covers both.
 
 ## Where it keeps its files
 
@@ -83,16 +75,6 @@ Everything is under `~/.locus`, or under `LOCUS_CODE_HOME` when that is set.
 
 ## Environment variables
 
-| Variable | Effect |
-|---|---|
-| `LOCUS_CODE_MODEL` | the model to use when `--model` is not given |
-| `LOCUS_CODE_EFFORT` | the effort level to start at when `--effort` is not given |
-| `LOCUS_CODE_HOME` | where settings and sessions are kept, instead of `~/.locus` |
-| `LOCUS_CODE_NODE` | the `node` binary that runs the interface |
-| `LOCUS_CODE_LOG` | log level on standard error: `DEBUG`, `INFO`, `WARNING` or `ERROR` |
-| `LOCUS_CODE_EDIT_TOOLS` | the editing tools the model is given: `replace`, `patch` or `both` |
-| `LOCUS_CODE_OFFLINE` | `1` keeps the Locus documentation to the guide shipped with the SDK |
-| `NO_COLOR` | any value turns colour and text styling off |
-
-Without `LOCUS_CODE_EDIT_TOOLS` the choice follows the model: models that
-write patches well get both sets, the others get the replace set.
+`LOCUS_CODE_MODEL`, `LOCUS_CODE_HOME` and the other variables Locus Code
+reads are listed under
+[Environment variables](settings.md#environment-variables).

@@ -135,30 +135,9 @@ The agent keeps notes from one session to the next: how you like to work,
 where things live, the steps that worked last time. A session starts with the
 list of its notes and reads one in full when the task touches it.
 
-- The agent saves a note with `remember` when you ask it to, when you correct
-  it, and when it worked out something a later session would have to work out
-  again. `/remember <what to keep>` asks for one.
-- `/memory` shows the notes and the folders they are in. A note is a Markdown
-  file you can read, edit and delete.
-- Notes about a project are kept per project. Notes about you come along to
-  every project.
-- A note that reads like a credential is refused. `"memory": false` turns
-  memory off.
-
-The agent is busy with the task, so a second look runs behind it. Every few
-turns, and before `/compact`, a separate model call reads what was said since
-the last look and saves what a later session would want: a correction, a
-preference, a decision and its reason. It says what it kept.
-
-| Command or setting | Effect |
-|---|---|
-| `/memory save` | look through the conversation now |
-| `/memory tidy` | the agent goes through the notes: merges, corrects and deletes |
-| `"memory": {"extract": false}` | no look behind the conversation; the agent still saves notes itself |
-| `"memory": {"every": 6}` | the number of turns between two looks |
-| `"memory": {"model": "<model>"}` | the model that looks; the session's model unless set |
-
-The look costs one model call each time, counted in the session's cost.
+`/memory` shows the notes, and `/remember <what to keep>` asks for one.
+[Instructions and memory](memory.md#notes-between-sessions) covers where the
+notes are kept, the look behind the conversation and the settings.
 
 ## Pictures
 

@@ -292,7 +292,7 @@ def _command(name: str, argv: list[str]) -> int:
     if name == "acp":
         from locus_code.engine.__main__ import main as engine_main
 
-        return engine_main(argv)
+        return engine_main(argv, prog="locus acp")
     if name == "sessions":
         return _sessions(argv)
     if name == "login":

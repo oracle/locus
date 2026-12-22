@@ -72,6 +72,8 @@ download brings its own Python and Node.js.
 → [Locus Code](https://locusagents.ai/code/) · [Install](https://locusagents.ai/code/install/) ·
 [Your first session](https://locusagents.ai/code/first-session/) ·
 [Building agents on the SDK](https://locusagents.ai/code/building-agents/) ·
+[Skills](https://locusagents.ai/code/skills/) ·
+[Commands](https://locusagents.ai/code/commands/) ·
 [`locus-code/` in the repository](locus-code/)
 
 ---
