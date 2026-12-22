@@ -121,6 +121,7 @@ class PermissionGate:
     # Shell lines: ``shell``
     _weighed = shell._weighed
     _leaves_sandbox = shell._leaves_sandbox
+    _names_sign_ins = shell._names_sign_ins
     _bash_limit = shell._bash_limit
     _bash_allow = shell._bash_allow
     _bash_rest = shell._bash_rest

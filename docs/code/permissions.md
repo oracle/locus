@@ -28,7 +28,8 @@ A read-only command is one that only reads or prints: `ls`, `cat`, `grep`,
 `git status`, `git log`, `cd`, an `echo` of plain text, a version check, and
 lines made of those with `;`, `&&` or a pipe. A line that writes a file,
 reaches the network or starts a program the engine cannot read through is
-asked for.
+asked for. So is a line that names
+[where the sign-ins are stored](#where-the-file-tools-reach).
 
 ## Commands that never run
 
@@ -65,14 +66,22 @@ the agent is told so.
 
 - A command is not held to the folder. A read-only command such as
   `cat ~/notes.txt` runs without a question, in every mode, on any file your
-  account can read. With [the sandbox](#sandbox-for-shell-commands) on, what
-  a command reads and writes is confined as well.
+  account can read but the stored sign-ins. With
+  [the sandbox](#sandbox-for-shell-commands) on, what a command reads and
+  writes is confined as well.
 - A skill's own files are read with `skill_file`, wherever the skill is
   installed.
 - The stored sign-ins and the administrator's settings are refused to the
-  file tools in every mode. A command is not held to this: without the
-  sandbox, `cat ~/.locus/credentials.json` is a read-only command and runs.
-  With the sandbox on, a command cannot read the stored sign-ins.
+  file tools in every mode. The sign-ins are refused under any name that
+  leads to them, and a search of a folder that holds them leaves them out.
+- A command that names where the sign-ins are stored is asked for every
+  time, in every mode: `cat ~/.locus/credentials.json`, a pattern that
+  covers the file, or a search of the folder it is in. No rule, no hook
+  and no "don't ask again" answers for you. With the sandbox on nothing is
+  asked, because a command cannot read the stored sign-ins there.
+- That question comes from reading the command line. A command that puts
+  the name together while it runs is not recognised: the mode decides it,
+  as it does any other command.
 - The tools that change a file work on UTF-8 text: a file in another
   encoding, or a binary file, is not changed, and the agent is told to use
   a command for it. A named pipe, a socket or a device is refused to every
@@ -179,8 +188,8 @@ project's files cannot turn it on.
   administrator account is not told apart.
 - Still in force: the never-run list, your `deny` and `ask` rules, your
   hooks, the refusal of the stored sign-ins to the file tools, the question
-  before acting in your own signed-in browser, and the question before a
-  command leaves the sandbox.
+  before a command that names them, the question before acting in your own
+  signed-in browser, and the question before a command leaves the sandbox.
 - The agent cannot switch to this mode itself.
 
 ## The shell commands run in

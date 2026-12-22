@@ -21,8 +21,9 @@ from locus.control import (
     PermissionMatch,
 )
 
-from locus_code.engine import connections, mcpservers, render
+from locus_code.engine import render
 from locus_code.engine import settings as settings_mod
+from locus_code.engine.permissions import signins
 from locus_code.engine.permissions.base import FILE_TOOLS, READ_TOOLS, Decision, Pending
 from locus_code.engine.permissions.rulesets import (
     _decides,
@@ -243,7 +244,8 @@ def _unsafe_target(self: PermissionGate, call: Pending) -> Decision | None:
                     "not try another way: tell the person what you wanted to change and why."
                 ),
             )
-        if connections.is_store(Path(full)):
+        held = signins.which(Path(full))
+        if held == "provider":
             return Decision(
                 "deny",
                 "it is where the sign-ins are stored",
@@ -255,7 +257,7 @@ def _unsafe_target(self: PermissionGate, call: Pending) -> Decision | None:
                     "and /logout."
                 ),
             )
-        if mcpservers.holds_sign_in(Path(full)):
+        if held == "mcp":
             return Decision(
                 "deny",
                 "it is where the sign-ins to MCP servers are stored",

@@ -9,6 +9,7 @@ one.
 from __future__ import annotations
 
 import shlex
+import time
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
@@ -22,8 +23,10 @@ from locus.harness import KIND_EXEC, KIND_READ, classify_command
 from locus.harness import labels as sdk_labels
 
 from locus_code.engine import sandbox, shellguard, shells
+from locus_code.engine.permissions import signins
 from locus_code.engine.permissions.base import (
     _SUBCOMMAND_PROGRAMS,
+    NAMES_SIGN_INS,
     RUNS_OUTSIDE,
     Decision,
     Pending,
@@ -249,9 +252,42 @@ def _weighed(self: PermissionGate, call: Pending) -> Pending:
         reasons = tuple(dict.fromkeys((*reasons, *reading.never)))
     if self._leaves_sandbox(call) and RUNS_OUTSIDE not in tags:
         tags = tags | {RUNS_OUTSIDE}
+    if NAMES_SIGN_INS not in tags and self._names_sign_ins(call, reading):
+        tags = tags | {NAMES_SIGN_INS}
+    if NAMES_SIGN_INS in tags and kind == KIND_READ:
+        # A read that shows nothing private runs unasked. This is not one.
+        kind = KIND_EXEC
     if kind == call.kind and tags == call.tags:
         return call
     return replace(call, kind=kind, tags=tags, reasons=reasons)
+
+
+#: How long what a line was found to name is kept. One call is weighed several
+#: times within a moment, and following a pattern lists a folder each time.
+_NAMED_FOR_SECONDS = 2.0
+_named: dict[tuple[str, str, str, tuple[str, str]], tuple[float, bool]] = {}
+
+
+def _names_sign_ins(self: PermissionGate, call: Pending, reading: _Reading) -> bool:
+    """Whether ``call`` is a command that names the stored sign-ins and could read them.
+
+    Inside the sandbox it cannot: both places are closed to a command there,
+    so nothing is asked.
+    """
+    command = reading.line.source
+    box = self.box
+    if box is not None and box.confines(command) and not sandbox.asks_outside(call.arguments):
+        return False
+    key = (command, reading.language, str(self.cwd), signins.written())
+    now = time.monotonic()
+    kept = _named.get(key)
+    if kept is not None and now - kept[0] < _NAMED_FOR_SECONDS:
+        return kept[1]
+    found = signins.reaches(reading.line, reading.language, self.cwd)
+    if len(_named) > 256:
+        _named.clear()
+    _named[key] = (now, found)
+    return found
 
 
 def _leaves_sandbox(self: PermissionGate, call: Pending) -> bool:
