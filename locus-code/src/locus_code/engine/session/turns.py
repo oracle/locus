@@ -402,9 +402,9 @@ async def _run_agent(self: Session, turn: _Turn, full: str, start: Awaitable[Non
     except Exception as exc:
         # The host is told through a notice and the turn's result; the
         # log keeps the traceback for whoever asks for it.
-        log.info("turn failed: %s", exc)
-        log.debug("turn failure", exc_info=True)
         turn.error = _error_text(exc)
+        log.info("turn failed: %s", turn.error)
+        log.debug("turn failure", exc_info=True)
         hint = (
             self._unsaved_hint(exc)
             or await self._effort_refused(turn.error)

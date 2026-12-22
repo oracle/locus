@@ -9,7 +9,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import shutil
 import sys
+import textwrap
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -28,13 +30,49 @@ def _nothing_connected(cwd: Path) -> bool:
     return not connections.can_start(load_settings(cwd))
 
 
+#: Sentences are folded at the terminal's edge, and no wider than this.
+_WIDEST = 100
+
+
+def _folded(text: str, *, first: str = "", rest: str = "") -> str:
+    """``text`` folded between words at the terminal's edge. An address is never cut."""
+    width = max(40, min(shutil.get_terminal_size().columns, _WIDEST) - 1)
+    return "\n".join(
+        textwrap.fill(
+            line,
+            width=width,
+            initial_indent=first,
+            subsequent_indent=rest,
+            break_long_words=False,
+            break_on_hyphens=False,
+        )
+        or first.rstrip()
+        for line in (text.splitlines() or [""])
+    )
+
+
+def _place(path: Path) -> str:
+    """A path the way a person reads it: under the home folder it starts with ``~``."""
+    try:
+        return "~/" + path.relative_to(Path.home()).as_posix()
+    except ValueError:
+        return str(path)
+
+
 class _Terminal:
     """The sign-in's questions, asked on this terminal."""
 
-    def __init__(self, *, attended: bool = True) -> None:
+    def __init__(self, *, attended: bool = True, back: bool = False) -> None:
         self.attended = attended
+        #: Whether leaving a question after the first one returns to the first
+        #: (the first run), not out of the sign-in.
+        self.back = back
         #: The first question that could not be asked, when nobody is there.
         self.unasked = ""
+        #: How many questions were put to the person.
+        self.asked = 0
+        #: The person ended it with Ctrl+C, or the input ended: nothing more is asked.
+        self.stopped = False
 
     def _line(self, *, secret: bool) -> str | None:
         import getpass
@@ -43,6 +81,7 @@ class _Terminal:
             typed = getpass.getpass("> ") if secret else input("> ")
         except (EOFError, KeyboardInterrupt):
             print()
+            self.stopped = True
             return None
         return typed.strip()
 
@@ -50,14 +89,19 @@ class _Terminal:
         if not self.attended:
             self.unasked = self.unasked or question
             return None
+        self.asked += 1
         print()
-        print(question)
+        print(_folded(question))
         width = max((len(o.label) for o in options), default=0)
         for number, option in enumerate(options, 1):
-            print(f"  {number}. {option.label:<{width}}  {option.description}".rstrip())
+            lead = f"  {number}. {option.label:<{width}}  "
+            print(_folded(option.description, first=lead, rest=" " * len(lead)).rstrip())
+        leave = "go back" if self.back and self.asked > 1 else "cancel"
         if options:
             hint = "A number" + (", or type another." if not must else ".")
-            print(f"  {hint} Leave empty to cancel.")
+            print(f"  {hint} Leave empty to {leave}.")
+        else:
+            print(f"  Leave empty to {leave}.")
         while True:
             typed = self._line(secret=secret)
             if not typed:
@@ -87,7 +131,7 @@ class _Terminal:
         return self._answer(question, options or [], secret=secret, must=False)
 
     async def say(self, text: str, *, problem: bool = False) -> None:
-        print(text, file=sys.stderr if problem else sys.stdout)
+        print(_folded(text), file=sys.stderr if problem else sys.stdout)
 
 
 def _login_parser() -> argparse.ArgumentParser:
@@ -138,7 +182,11 @@ def _login_parser() -> argparse.ArgumentParser:
 
 
 def _told(outcome: Outcome, terminal: _Terminal, settings: Settings) -> tuple[int, str]:
-    """Say how a sign-in ended; the exit code, and ``done``, ``cancelled`` or ``failed``."""
+    """Say how a sign-in ended; the exit code, and ``done``, ``cancelled``, ``left`` or ``failed``.
+
+    ``left`` is a sign-in the person stepped out of after choosing a provider:
+    the first run offers the providers again, where ``cancelled`` ends it.
+    """
     from locus_code.engine import connections
     from locus_code.engine import login as login_mod
 
@@ -153,20 +201,24 @@ def _told(outcome: Outcome, terminal: _Terminal, settings: Settings) -> tuple[in
                 file=sys.stderr,
             )
         else:
-            print(outcome.message, file=sys.stderr)
-        return 1, "cancelled" if outcome is login_mod.CANCELLED else "failed"
-    print(outcome.message)
-    print(f"Stored in {connections.path()}, readable by you only.")
+            print(_folded(outcome.message), file=sys.stderr)
+        if outcome is not login_mod.CANCELLED:
+            return 1, "failed"
+        return 1, "left" if terminal.asked > 1 and not terminal.stopped else "cancelled"
+    print(_folded(outcome.message))
+    print(_folded(f"Stored in {_place(connections.path())}, readable by you only."))
     if outcome.model:
         pinned = os.environ.get("LOCUS_CODE_MODEL") or settings.model
         if pinned and pinned != outcome.model:
-            print(
-                f"Sessions still start on {pinned}, which is named in "
-                f"{'LOCUS_CODE_MODEL' if os.environ.get('LOCUS_CODE_MODEL') else 'the settings'}."
-                f"\nUse this one with:  locus --model {outcome.model}   (or /model inside)"
-            )
+            where = "LOCUS_CODE_MODEL" if os.environ.get("LOCUS_CODE_MODEL") else "the settings"
+            print(_folded(f"Sessions still start on {pinned}, which is named in {where}."))
+            print(f"Use this one with:  locus --model {outcome.model}   (or /model inside)")
         else:
-            print(f"Sessions start on {outcome.model}. Other models: /model inside a session.")
+            print(
+                _folded(
+                    f"Sessions start on {outcome.model}. Other models: /model inside a session."
+                )
+            )
     return 0, "done"
 
 
@@ -174,8 +226,12 @@ def _login(argv: list[str]) -> int:
     return _sign_in(argv)[0]
 
 
-def _sign_in(argv: list[str]) -> tuple[int, str]:
-    """The sign-in. The exit status, and how it ended: ``done``, ``cancelled`` or ``failed``."""
+def _sign_in(argv: list[str], *, back: bool = False) -> tuple[int, str]:
+    """The sign-in. The exit status, and how it ended: see :func:`_told`.
+
+    With ``back``, the questions after the first say that leaving them empty
+    goes back to it.
+    """
     args = _login_parser().parse_args(argv)
 
     from locus_code.engine import connections
@@ -206,7 +262,7 @@ def _sign_in(argv: list[str]) -> tuple[int, str]:
         )
         return 2, "failed"
 
-    terminal = _Terminal(attended=attended)
+    terminal = _Terminal(attended=attended, back=back)
     try:
         outcome = asyncio.run(
             login_mod.login(

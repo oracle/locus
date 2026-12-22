@@ -34,7 +34,8 @@ def _welcome() -> None:
         for text in said:
             print(f"  {text}".rstrip())
     print()
-    print("  To start, connect a model. One sign-in is enough: more are added later with /login.")
+    print("  To start, connect a model. One sign-in is enough:")
+    print("  more are added later with /login.")
     print(f"  {dim}Nothing is sent anywhere until you choose.{reset}")
 
 
@@ -42,7 +43,7 @@ def _first_run() -> int:
     """Nothing is connected yet: welcome the person and sign them in. 0 when a session can start."""
     _welcome()
     for _ in range(FIRST_RUN_TRIES):
-        _, ended = _sign_in([])
+        _, ended = _sign_in([], back=True)
         if ended == "done":
             print()
             print("You are set. Three things to know before the first session:")
@@ -54,9 +55,11 @@ def _first_run() -> int:
             return 0
         if ended == "cancelled":
             break
+        if ended == "left":
+            # Stepped out of one provider's questions: the others are still on offer.
+            print("\nChoose another way to connect, or leave empty to stop.")
+            continue
         print("\nThat did not work, and nothing was stored. Choose again, or leave empty to stop.")
-    print(
-        f"\nNo model is connected. Run `{PROGRAM}` again when you are ready, or look at the "
-        f"interface without a model:  {PROGRAM} --model demo:coder"
-    )
+    print(f"\nNo model is connected. Run `{PROGRAM}` again when you are ready.")
+    print(f"To look at the interface without a model:  {PROGRAM} --model demo:coder")
     return 2
