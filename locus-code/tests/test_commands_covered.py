@@ -90,6 +90,12 @@ ENGINE_COMMANDS: dict[str, list[str]] = {
         f"{LOGIN}::test_login_can_be_left_and_can_stay_on_the_current_model",
     ],
     "/logout": [f"{LOGIN}::test_logout_inside_a_session"],
+    "/mcp": [
+        "tests/test_mcp_command.py::test_mcp_adds_a_program_tries_it_and_its_tools_join_the_session",
+        "tests/test_mcp_command.py::test_mcp_alone_offers_the_servers_and_what_can_be_done_with_one",
+        "tests/test_mcp_command.py::"
+        "test_an_address_that_asks_for_a_sign_in_is_signed_in_to_in_the_browser",
+    ],
     "/loop": [
         "tests/test_wake.py::test_a_loop_runs_now_and_again_at_its_interval",
         "tests/test_wake.py::test_loop_lists_and_ends_what_is_scheduled",

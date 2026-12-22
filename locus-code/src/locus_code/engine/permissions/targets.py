@@ -21,7 +21,7 @@ from locus.control import (
     PermissionMatch,
 )
 
-from locus_code.engine import connections, render
+from locus_code.engine import connections, mcpservers, render
 from locus_code.engine import settings as settings_mod
 from locus_code.engine.permissions.base import FILE_TOOLS, READ_TOOLS, Decision, Pending
 from locus_code.engine.permissions.rulesets import (
@@ -253,6 +253,18 @@ def _unsafe_target(self: PermissionGate, call: Pending) -> Decision | None:
                     "not for the agent to read or change. Nothing was read or changed. Do "
                     "not try another way: a sign-in is managed by the person, with /login "
                     "and /logout."
+                ),
+            )
+        if mcpservers.holds_sign_in(Path(full)):
+            return Decision(
+                "deny",
+                "it is where the sign-ins to MCP servers are stored",
+                by="guard",
+                say=(
+                    f"Refused: {path} holds the person's sign-in to an MCP server and is "
+                    "not for the agent to read or change. Nothing was read or changed. Do "
+                    "not try another way: a sign-in is managed by the person, with /mcp "
+                    "login and /mcp logout."
                 ),
             )
         try:

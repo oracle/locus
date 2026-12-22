@@ -61,6 +61,7 @@ from locus_code.engine.session import (
     forking,
     lifecycle,
     loops,
+    mcpturn,
     media_made,
     overview,
     rewinding,
@@ -132,6 +133,10 @@ class _Attended:
 
 class Session:
     """One conversation. Build with :meth:`create` or :meth:`open`."""
+
+    #: What a command of the session's own waits on while a person is busy
+    #: elsewhere (a sign-in in the browser). Esc stops it.
+    _own_wait: asyncio.Future[Any] | None = None
 
     def __init__(
         self,
@@ -506,3 +511,6 @@ class Session:
     _login_turn = signin._login_turn
     _logout_turn = signin._logout_turn
     _trust_turn = signin._trust_turn
+
+    # The MCP servers, listed, added, signed in to and removed: ``mcpturn``
+    _mcp_turn = mcpturn._mcp_turn

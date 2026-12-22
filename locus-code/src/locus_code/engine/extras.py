@@ -24,6 +24,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from locus_code.engine import mcpservers
 from locus_code.engine.settings import Settings, home
 
 if TYPE_CHECKING:
@@ -239,11 +240,17 @@ def _subject(arguments: dict[str, Any]) -> str:
 async def connect_mcp(
     settings: Settings, gate: PermissionGate, problems: list[str]
 ) -> tuple[list[Tool], list[Any]]:
-    """Connect the configured MCP servers. Returns their gated tools and the clients."""
+    """Connect the configured MCP servers. Returns their gated tools and the clients.
+
+    A server that is signed in to through the browser is connected with the
+    sign-in that is stored. No browser is opened from here: one with no
+    sign-in, or with one that can no longer be renewed, is reported as
+    waiting for ``/mcp login``.
+    """
     if not settings.mcp_servers:
         return [], []
     try:
-        from locus.integrations import MCPClient
+        from locus.integrations import MCPClient  # noqa: F401 - is the client installed
     except ImportError:
         problems.append(
             "mcpServers: the MCP client is not installed (pip install 'locus-code[mcp]')"
@@ -254,33 +261,30 @@ async def connect_mcp(
     clients: list[Any] = []
     for name, spec in settings.mcp_servers.items():
         prefix = f"mcp__{name}__"
+        asked: list[str] = []
+        unusable = mcpservers.needs_rename(name, spec)
+        if unusable:
+            problems.append(f"mcpServers.{name}: {unusable}")
+            continue
         try:
-            if spec.get("command"):
-                command = [str(spec["command"]), *[str(a) for a in spec.get("args") or []]]
-                client = MCPClient(
-                    server_command=command,
-                    env={str(k): str(v) for k, v in (spec.get("env") or {}).items()} or None,
-                    name=name,
-                    prefix=prefix,
-                )
-            elif spec.get("url"):
-                client = MCPClient(
-                    base_url=str(spec["url"]),
-                    headers={str(k): str(v) for k, v in (spec.get("headers") or {}).items()},
-                    name=name,
-                    prefix=prefix,
-                    # The address is the person's own setting, never the
-                    # model's choice: a server on this machine or on the
-                    # office network is the usual case.
-                    allow_private_url=True,
-                )
-            else:
-                problems.append(f'mcpServers.{name}: needs a "command" or a "url"')
+            oauth = None
+            if mcpservers.wants_browser(spec):
+                if not mcpservers.signed_in(name, spec):
+                    problems.append(mcpservers.needs_sign_in(name))
+                    continue
+                oauth = mcpservers.sign_in(name, spec, asked=asked)
+            try:
+                client = mcpservers.client_for(name, spec, oauth=oauth)
+            except ValueError as exc:
+                problems.append(f"mcpServers.{name}: {exc}")
                 continue
             await client.connect()
             made = client.to_locus_tools(await client.list_tools())
         except Exception as exc:
-            problems.append(f"mcpServers.{name}: could not connect: {exc}")
+            if asked:
+                problems.append(mcpservers.needs_sign_in(name))
+            else:
+                problems.append(f"mcpServers.{name}: could not connect: {exc}")
             continue
         clients.append(client)
         for tool in made:
