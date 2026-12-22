@@ -64,11 +64,14 @@ jobs:
       code: ${{ steps.diff.outputs.code }}
       engine: ${{ steps.diff.outputs.engine }}
     steps:
+      # The default checkout: for a pull request, its merge with the base
+      # branch. The script is read from there, so a branch cut before the
+      # script existed still has it, and both ends of the diff are in the
+      # history of that merge.
       # actions/checkout@v6.0.2
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Did Locus Code change, or only what its engine's tests read?
         id: diff
         env:

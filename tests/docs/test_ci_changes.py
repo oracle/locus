@@ -239,6 +239,19 @@ def test_the_sdk_s_workflow_skips_only_what_is_made_from_the_sdk() -> None:
     assert jobs["ci-success"]["if"] == "always()"
 
 
+@pytest.mark.parametrize("name", ["ci.yml", "locus-code.yml"])
+def test_the_script_is_read_from_the_merge_with_the_base_branch(name: str) -> None:
+    """Not from the pull request's own branch: one cut before the script existed lacks it.
+
+    Checked out there, the job that decides would fail, and every job behind it be skipped.
+    """
+    steps = _workflow(name)["jobs"]["changes"]["steps"]
+    checkout = next(
+        step for step in steps if str(step.get("uses", "")).startswith("actions/checkout@")
+    )
+    assert checkout["with"] == {"fetch-depth": 0}, "the whole history, and no ref of its own"
+
+
 def test_a_release_of_locus_code_attaches_nothing_its_checks_did_not_pass() -> None:
     jobs = _workflow("locus-code-release.yml")["jobs"]
     tag = "${{ github.event.release.tag_name || inputs.tag }}"
