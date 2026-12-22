@@ -24,7 +24,15 @@ from locus.control import (
 from locus_code.engine import connections, render
 from locus_code.engine import settings as settings_mod
 from locus_code.engine.permissions.base import FILE_TOOLS, READ_TOOLS, Decision, Pending
-from locus_code.engine.permissions.rulesets import _fold, _ignores_case, _Paths, _strictest, _Views
+from locus_code.engine.permissions.rulesets import (
+    _decides,
+    _fold,
+    _ignores_case,
+    _Paths,
+    _strictest,
+    _Views,
+)
+from locus_code.engine.winpaths import odd_name, on_windows
 
 if TYPE_CHECKING:
     from locus_code.engine.permissions.core import PermissionGate
@@ -143,8 +151,8 @@ def _path_match(self: PermissionGate, paths: _Paths, tool: str, path: str) -> An
     if not len(paths.spelled[0]):
         return None
     names, folded_names = self._names(path)
-    answers = [[rules.match(tool, path=name) for rules in paths.spelled] for name in names]
-    answers += [[rules.match(tool, path=name) for rules in paths.folded] for name in folded_names]
+    answers = [[_decides(rules, tool, name) for rules in paths.spelled] for name in names]
+    answers += [[_decides(rules, tool, name) for rules in paths.folded] for name in folded_names]
     found = _strictest(match for answer in answers for match in answer)
     if found is None:
         allowed = [next((m for m in answer if m is not None), None) for answer in answers]
@@ -212,6 +220,18 @@ def _unsafe_target(self: PermissionGate, call: Pending) -> Decision | None:
             continue
         target = Path(path).expanduser()
         full = str(target if target.is_absolute() else self.cwd / target)
+        odd = odd_name(full) if on_windows() else None
+        if odd:
+            return Decision(
+                "deny",
+                f"{path} is {odd}",
+                by="guard",
+                say=(
+                    f"Refused: {path} is {odd}. Windows would open something else than the "
+                    f"file this name reads as, so {tool} does not take it. Nothing was read "
+                    "or changed. Name the file itself."
+                ),
+            )
         if changes and _is_administrators(Path(full)):
             return Decision(
                 "deny",

@@ -980,7 +980,7 @@ async def test_a_device_is_refused_and_ordinary_files_and_folders_are_not(projec
         decision = session.gate.decide(Pending(tool="read", arguments=args, kind="workspace.read"))
         return decision.outcome, decision.by
 
-    assert read("/dev/null") == ("deny", "guard")
+    assert read(os.devnull) == ("deny", "guard")
     assert read("README.md") == ("allow", "mode")
     assert read("src") == ("allow", "mode")
     assert read("not-there.txt") == ("allow", "mode"), "the tool reports a missing file itself"
@@ -1042,7 +1042,8 @@ async def test_a_patch_that_updates_a_file_that_is_not_utf8_is_refused(project: 
 
 
 async def test_a_utf8_file_with_accents_is_edited_as_before(project: Path) -> None:
-    (project / "utf8.txt").write_text("café au lait\nplain line\n", encoding="utf-8")
+    # Line ends as written here: Windows would write two characters for each.
+    (project / "utf8.txt").write_bytes("café au lait\nplain line\n".encode())
     (project / "new.txt").write_text("old\n", encoding="utf-8")
     session = await make(project, mode="auto")
 

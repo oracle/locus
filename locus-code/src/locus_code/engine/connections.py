@@ -32,12 +32,14 @@ import contextlib
 import json
 import os
 import re
+import sys
 import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from locus_code.engine import winacl
 from locus_code.engine.settings import home
 
 if TYPE_CHECKING:
@@ -50,6 +52,7 @@ VERSION = 1
 HOW_KEY = "key"
 HOW_ENDPOINT = "endpoint"
 HOW_OCI = "oci"
+HOW_DEDICATED = "dedicated"
 
 #: The API an endpoint speaks.
 API_OPENAI = "openai"
@@ -93,15 +96,26 @@ CUSTOM = Provider(
     needs_key=False,
 )
 
+#: A model hosted on a Dedicated AI Cluster of OCI Generative AI. It is reached
+#: through an endpoint of the person's own, with the Oracle Cloud sign-in.
+DEDICATED = Provider(
+    id="oci-dedicated",
+    label="OCI Dedicated AI Cluster",
+    how=HOW_DEDICATED,
+    about="Your own endpoints, with the same sign-in",
+    api=API_OCI,
+)
+
 _LEADING = (
     Provider(
         id="oci",
         label="OCI Generative AI",
         how=HOW_OCI,
-        about="GPT, Codex, Gemini, Grok and Llama models with your Oracle Cloud sign-in",
+        about="Models with an Oracle session or API key",
         api=API_OCI,
         default_model="openai.gpt-4.1",
     ),
+    DEDICATED,
     Provider(
         id="anthropic",
         label="Anthropic",
@@ -131,6 +145,9 @@ ALIASES = {
     "codex": "oci",
     "oracle": "oci",
     "genai": "oci",
+    "dedicated": "oci-dedicated",
+    "dac": "oci-dedicated",
+    "cluster": "oci-dedicated",
     "gpt": "openai",
     "chatgpt": "openai",
     "grok": "xai",
@@ -141,7 +158,9 @@ ALIASES = {
 }
 
 #: Shown first in a menu, in this order; the rest follow by name.
-_FIRST = ("oci", "anthropic", "openai", "openrouter", "custom")
+_FIRST = ("oci", "oci-dedicated", "anthropic", "openai", "openrouter", "custom")
+#: How many providers a menu shows before it is asked for all of them.
+USUAL = len(_FIRST)
 
 _catalog: list[Provider] | None = None
 
@@ -193,6 +212,18 @@ def provider(name: str) -> Provider | None:
 
 
 @dataclass(frozen=True)
+class Endpoint:
+    """An endpoint of a Dedicated AI Cluster, as a connection keeps it."""
+
+    #: Its OCID, which also says the region it is in.
+    id: str
+    #: The compartment it is in: requests to it name that compartment.
+    compartment: str = ""
+    #: The model it serves, as the service names it; empty when that could not be read.
+    model: str = ""
+
+
+@dataclass(frozen=True)
 class Connection:
     """One provider this machine is signed in to."""
 
@@ -210,13 +241,24 @@ class Connection:
     models: tuple[str, ...] = ()
     default_model: str = ""
     added: str = ""
+    #: The endpoints of a Dedicated AI Cluster, by the name each model is written with.
+    endpoints: dict[str, Endpoint] = field(default_factory=dict)
 
     @property
     def kind(self) -> str:
         """The SDK provider that builds this connection's models."""
+        if self.provider == DEDICATED.id:
+            return "oci"
         if self.provider != CUSTOM.id:
             return self.provider
         return "anthropic" if self.api == API_ANTHROPIC else "openai-compatible"
+
+    @property
+    def own(self) -> bool:
+        """Whether it reaches only what the person connected: an endpoint they described, or
+        the endpoints of a Dedicated AI Cluster. A provider's other models are not there.
+        """
+        return self.provider in (CUSTOM.id, DEDICATED.id)
 
     @property
     def label(self) -> str:
@@ -299,6 +341,17 @@ def _strings(value: Any) -> dict[str, str]:
     return {str(k): v for k, v in value.items() if isinstance(v, str) and v}
 
 
+def _endpoints(value: Any) -> dict[str, Endpoint]:
+    found: dict[str, Endpoint] = {}
+    for name, entry in value.items() if isinstance(value, dict) else ():
+        held = _strings(entry)
+        if held.get("id"):
+            found[str(name)] = Endpoint(
+                held["id"], held.get("compartment", ""), held.get("model", "")
+            )
+    return found
+
+
 def _parse(name: str, data: Any) -> Connection | None:
     if not isinstance(data, dict) or valid_name(name) is not None:
         return None
@@ -321,6 +374,7 @@ def _parse(name: str, data: Any) -> Connection | None:
         models=tuple(m for m in listed if isinstance(m, str)) if isinstance(listed, list) else (),
         default_model=text("defaultModel"),
         added=text("added"),
+        endpoints=_endpoints(data.get("endpoints")),
     )
 
 
@@ -341,6 +395,12 @@ def _read() -> tuple[dict[str, Connection], list[str]]:
                 os.chmod(file, 0o600)
             except OSError:
                 problems.append(f"{file} can be read by other users: chmod 600 it")
+    elif sys.platform == "win32" and not winacl.owner_only(file):
+        # No mode there: the file is given an access list of its own.
+        problems.append(
+            f"{file} may be open to other users of this machine, and its permissions "
+            "could not be changed: remove their access under Properties, Security"
+        )
     try:
         data = json.loads(raw)
     except (ValueError, RecursionError):
@@ -398,6 +458,16 @@ def _write(entries: dict[str, Connection]) -> Path:
                 **({"options": c.options} if c.options else {}),
                 **({"models": list(c.models)} if c.models else {}),
                 **({"defaultModel": c.default_model} if c.default_model else {}),
+                **(
+                    {
+                        "endpoints": {
+                            name: {"id": e.id, "compartment": e.compartment, "model": e.model}
+                            for name, e in c.endpoints.items()
+                        }
+                    }
+                    if c.endpoints
+                    else {}
+                ),
                 "added": c.added,
             }
             for c in entries.values()
@@ -407,6 +477,9 @@ def _write(entries: dict[str, Connection]) -> Path:
     # there, and created closed: the key is not readable by others for a moment.
     handle, temporary = tempfile.mkstemp(prefix=".credentials-", dir=str(file.parent))
     try:
+        if sys.platform == "win32":
+            # Before a key is written into it: a new file there is as open as its folder.
+            winacl.owner_only(temporary)
         with os.fdopen(handle, "w", encoding="utf-8") as out:
             json.dump(body, out, indent=2)
             out.write("\n")
@@ -479,6 +552,9 @@ def describe(connection: Connection) -> str:
         parts.append(f"profile {connection.options['profile']}")
     if connection.options.get("region"):
         parts.append(connection.options["region"])
+    if connection.endpoints:
+        many = len(connection.endpoints)
+        parts.append(f"{many} endpoint{'' if many == 1 else 's'}")
     if connection.base_url:
         parts.append(connection.base_url)
     variable = key_in_environment(connection)

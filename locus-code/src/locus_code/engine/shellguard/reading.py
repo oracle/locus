@@ -54,6 +54,17 @@ WRAPPERS = frozenset(
 SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish"})
 
 
+#: Programs of Windows that hand their arguments on to another command language:
+#: ``cmd.exe``, PowerShell, a Linux system under WSL, a new window. The grammar
+#: read here is the POSIX shell's, so what such a program is told to run cannot
+#: be followed: on Windows a line that starts one is not accounted for.
+FOREIGN_SHELLS = frozenset({"cmd", "powershell", "pwsh", "wsl", "winpty", "start"})
+
+
+#: How a reading says that it met one of them.
+UNREAD_LANGUAGE = "which runs commands in a language this check does not read"
+
+
 _FIND_RUNS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
 
 

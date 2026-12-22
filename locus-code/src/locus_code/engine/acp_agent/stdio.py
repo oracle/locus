@@ -14,7 +14,7 @@ from typing import Any, cast
 
 import acp
 
-from locus_code.engine import models
+from locus_code.engine import models, winstdin
 from locus_code.engine.acp_agent.agent import LocusCodeAgent
 from locus_code.engine.acp_agent.base import STDIO_LIMIT_BYTES
 
@@ -63,6 +63,16 @@ def _check_lines(reader: asyncio.StreamReader) -> asyncio.StreamReader:
     return reader
 
 
+def _ending_signals() -> list[int]:
+    """The signals that end the engine, as far as this system has them.
+
+    Windows has no ``SIGHUP``, and its event loop takes no signal handlers at
+    all: there the client ends the engine by closing its input.
+    """
+    names = ("SIGTERM", "SIGHUP", "SIGINT")
+    return [int(getattr(signal, name)) for name in names if hasattr(signal, name)]
+
+
 async def serve(
     *, model: str | None = None, mode: str | None = None, effort: str | None = None
 ) -> int:
@@ -89,10 +99,13 @@ async def serve(
         if serving is not None:
             serving.cancel()
 
-    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+    for signum in _ending_signals():
         with contextlib.suppress(NotImplementedError, ValueError, RuntimeError):
             loop.add_signal_handler(signum, on_signal, signum)
 
+    # On Windows a thread waits on the input from here on, and a program handed
+    # that same pipe would wait with it: what the engine starts gets an empty one.
+    winstdin.withhold()
     reader, writer = await stdio_streams(limit=STDIO_LIMIT_BYTES)
     try:
         # The router finds the protocol's methods on the object by name. The

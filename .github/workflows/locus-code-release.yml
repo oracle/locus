@@ -6,8 +6,11 @@ name: Locus Code release
 # ``locus-code-v<version>``. Publishing one checks the tagged commit the way
 # a pull request is checked (the client, the engine), builds the downloads
 # from it on each kind of machine, and attaches them to the release with
-# their checksums. The one-line installer (locus-code/install.sh) fetches
-# them from there. Nothing is attached unless every one of those passed.
+# their checksums. The one-line installers (locus-code/install.sh, and
+# install.ps1 for PowerShell) fetch them from there. Nothing is attached
+# unless every one of those passed. The last job then installs from the
+# release the way a person does, on each kind of machine: a release whose
+# install line does not work ends red.
 #
 # The SDK's own releases (tags ``v<version>``) are the Release workflow's.
 
@@ -26,7 +29,7 @@ permissions:
 
 jobs:
   # First, and in seconds: the tag has to name the version the tagged tree
-  # says it is. Four machines then build files named after that version.
+  # says it is. Five machines then build files named after that version.
   version:
     name: Version
     if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'locus-code-v')
@@ -105,6 +108,7 @@ jobs:
             "locus-code-$version-linux-arm64.tar.gz" \
             "locus-code-$version-macos-arm64.tar.gz" \
             "locus-code-$version-macos-x64.tar.gz" \
+            "locus-code-$version-windows-x64.zip" \
             "locus-code-$version-installer.tar.gz" \
             "locus-code-$version.tgz" \
             "locus_code-$version-py3-none-any.whl"; do
@@ -129,3 +133,93 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh release upload "$TAG" dist/* --clobber
+
+  # The install line of the documentation, run against the release that was
+  # just filled. The installer is the one of the tagged tree, the downloads
+  # are the attached ones, and the runner's own Python and Node.js are off
+  # the PATH. A job that fails here fails the run: the release is then one
+  # whose install line does not work, and is taken back or fixed.
+  verify:
+    name: "Install line #${{ matrix.platform }}"
+    needs: attach
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-24.04
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+          - platform: macos-arm64
+            runner: macos-15
+          - platform: macos-x64
+            runner: macos-15-intel
+          - platform: windows-x64
+            runner: windows-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      LOCUS_CODE_DOWNLOADS: https://github.com/${{ github.repository }}/releases/download
+    steps:
+      - name: Keep line ends as they are
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      # actions/checkout@v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+      - name: install.sh, piped to sh
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${TAG#locus-code-v}"
+          # The system's own tools, and no Python, Node.js or uv.
+          bare="$RUNNER_TEMP/bare"
+          mkdir -p "$bare"
+          for folder in /usr/bin /bin; do
+            for tool in "$folder"/*; do
+              name="${tool##*/}"
+              case "$name" in python*|node*|npm*|npx*|uv*|pip*) continue ;; esac
+              [ -e "$bare/$name" ] || ln -s "$tool" "$bare/$name"
+            done
+          done
+          home="$RUNNER_TEMP/home"
+          mkdir -p "$home/project"
+          printf '# Project\n\nA small calculator.\n' > "$home/project/README.md"
+          bin="$RUNNER_TEMP/bin"
+          person() {
+            env -i PATH="$bin:$bare" HOME="$home" LANG=en_US.UTF-8 TERM=xterm-256color \
+              LOCUS_CODE_HOME="$home/.locus" LOCUS_CODE_OFFLINE=1 LOCUS_CODE_DEMO_DELAY=0 \
+              LOCUS_CODE_DOWNLOADS="$LOCUS_CODE_DOWNLOADS" \
+              LOCUS_CODE_PREFIX="$RUNNER_TEMP/app" LOCUS_CODE_BIN="$bin" "$@"
+          }
+          person sh < locus-code/install.sh
+          cd "$home/project"
+          said="$(person locus --version)"
+          echo "$said"
+          case "$said" in
+            *"Locus Code $version"*) ;;
+            *) echo "::error::locus --version does not name $version"; exit 1 ;;
+          esac
+          person locus -p "read README.md" -m demo:coder | tee "$RUNNER_TEMP/session.txt"
+          if ! grep -q "README.md" "$RUNNER_TEMP/session.txt"; then
+            echo "::error::the session did not read the file it was asked to read"
+            exit 1
+          fi
+
+      # try-install.ps1 runs install.ps1 as `irm ... | iex` does, starts
+      # `locus` from cmd and from both PowerShells, and uninstalls.
+      - name: install.ps1, in Windows PowerShell
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File locus-code\scripts\try-install.ps1 -Downloads "%LOCUS_CODE_DOWNLOADS%"
+
+      - name: install.ps1, in PowerShell 7
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: pwsh -NoLogo -NoProfile -File locus-code\scripts\try-install.ps1 -Downloads "%LOCUS_CODE_DOWNLOADS%"

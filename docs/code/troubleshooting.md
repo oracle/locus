@@ -20,9 +20,13 @@ mode, the tools, the skills, and every problem found when it started.
 |---|---|---|
 | `No model is connected yet` | nothing is signed in and no model is named | `locus login`, or name a model with `--model`. `--model demo:coder` tries the interface without a model |
 | `'...' is not a model string` | the model is written without its provider | write it as `provider:model`, for example `oci:openai.gpt-5.5` |
+| On Windows, `which loses keys in a Windows console` | the Node.js on the `PATH` is older than 22.17, or is 23, 24.0 or 24.1: in a Windows console those hand Shift+Tab over as Tab and drop a paste | install Node.js 22.17 or newer, or 24.2 or newer, or point `LOCUS_CODE_NODE` at its binary. `locus -p` works without it. The one-line install is not affected: it carries its own Node.js |
 | `Node.js 22 or newer is needed` | the interface needs Node.js, and none or an older one is on the `PATH` | install Node.js 22 or newer, or point `LOCUS_CODE_NODE` at its binary. `locus -p` works without Node.js |
 | `locus` prints the Locus SDK's help, or asks for a subcommand | a Python environment with the SDK is active, and its own `locus` comes first on the `PATH` | see [One command, shared with the SDK](install.md#one-command-shared-with-the-sdk); `locus code` always starts Locus Code where both are installed |
 | `locus: command not found` after installing | `~/.local/bin` is not on the `PATH` | add the line the installer printed to your shell's startup file, and open a new terminal |
+| On Windows, `locus` is not recognized after installing | the window was open before the install, or `LOCUS_CODE_NO_MODIFY_PATH` was set | open a new terminal. If it is still not found, add `%LOCALAPPDATA%\Programs\locus-code\bin` to your `PATH` |
+| On Windows, the installer says the folder is too deep | Windows stops at paths of 260 characters, and Locus Code does not fit under the folder it was given | name a shorter folder with `LOCUS_CODE_PREFIX`, for example `C:\locus-code` |
+| On Windows, the installer says Locus Code is running | a session is open from the copy being replaced or removed | close the sessions of Locus Code and run the installer again |
 | `cannot write to ...` with a note about sessions | the home folder for Locus Code cannot be written | set `LOCUS_CODE_HOME` to a folder you can write to |
 | `The administrator's settings cannot be used` | the machine's managed settings file has an error | nothing runs until the file is corrected; the message names the file and the error |
 
@@ -53,6 +57,10 @@ mode, the tools, the skills, and every problem found when it started.
 | `Needs approval` in a run with `-p` | a run without the interface cannot ask, so a call that would be asked for is refused | choose `--mode accept-edits` or `--mode auto`, or add `allow` rules |
 | A call is refused in every mode | a `deny` rule matches it, or it is on the list of commands that never run unattended | the refusal names the rule. Remove the rule if it is yours and wrong |
 | A command fails inside the sandbox | it needs the network, or a folder outside the project | allow the host or the folder in the `sandbox` settings, or list the command under `excluded`. See [Sandbox for shell commands](permissions.md#sandbox-for-shell-commands) |
+| On Windows, `No command was run` and a note about Git Bash | `"shell": "bash"` is set and Git for Windows is not installed | install [Git for Windows](https://gitforwindows.org), or set `"shell": "powershell"`. See [The shell commands run in](permissions.md#the-shell-commands-run-in) |
+| `No command was run` and a note about PowerShell | `"shell": "powershell"` is set and no PowerShell is on the `PATH` | install PowerShell, or set `LOCUS_CODE_POWERSHELL` to the full path of `pwsh` |
+| A PowerShell command that only reads is asked about | the line has parentheses, braces, a backtick or a character outside ASCII, so the check does not vouch for it | answer it, or write the command plainly. See [The shell commands run in](permissions.md#the-shell-commands-run-in) |
+| With the sandbox on, every PowerShell command is refused | the sandbox confines `sh`, not PowerShell | set `"shell": "bash"`, or turn the sandbox off for that project |
 | Automatic mode asks about a command | the second look held it: the answer says why | answer it, or state what you want in `autoMode.rules`. See [The check on automatic mode](permissions.md#the-check-on-automatic-mode) |
 | A file change is refused with "changed since you last read it" | another session, or you, changed the file meanwhile | nothing: the agent reads the file again and retries |
 
@@ -61,6 +69,8 @@ mode, the tools, the skills, and every problem found when it started.
 | What you see | What to do |
 |---|---|
 | Shift+Enter does not start a new line | use Alt+Enter, Ctrl+J, or a backslash followed by Enter |
+| On Windows, the prompt and the marks show as boxes or question marks | the classic console window draws with a font that lacks those characters. Start Locus Code in Windows Terminal, which Windows 11 opens by default |
+| On Windows, Ctrl+C in a `locus -p` run is followed by `Terminate batch job (Y/N)?` | Windows asks this of every command file, and `locus` is one there (`locus.cmd`). Answer `Y` |
 | Colours are hard to read | `LOCUS_CODE_THEME=light` or `dark` when the terminal's background is guessed wrong; `NO_COLOR=1` turns colour off |
 | Ctrl+V does not paste a picture | the terminal keeps Ctrl+V for itself: use Alt+V, or drag the file into the terminal |
 | The model is not sent a picture | the model cannot see pictures. `/model` marks the ones that can with `vision` |

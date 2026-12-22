@@ -11,6 +11,8 @@ import json
 import os
 import shutil
 import stat
+import subprocess
+import sys
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -21,7 +23,7 @@ import pytest
 
 from conftest import RecordingHost, say
 from locus_code import cli
-from locus_code.engine import connections, login, models
+from locus_code.engine import connections, login, models, winacl
 from locus_code.engine.connections import Connection
 from locus_code.engine.session import Session
 from locus_code.engine.settings import Settings
@@ -141,25 +143,46 @@ class Scripted:
 # ------------------------------------------------------------------ the store --
 
 
+def closed(file: Path) -> bool:
+    """Whether only its owner can open ``file``: by its mode, on Windows by its access list."""
+    if sys.platform == "win32":
+        return winacl.is_owner_only(file)
+    return stat.S_IMODE(file.stat().st_mode) == 0o600
+
+
+def open_to_others(file: Path) -> None:
+    """Let everybody on the machine read ``file``."""
+    if sys.platform == "win32":
+        # S-1-1-0 is everybody, in any language the system speaks.
+        subprocess.run(
+            ["icacls", str(file), "/grant", "*S-1-1-0:R"], check=True, capture_output=True
+        )
+    else:
+        os.chmod(file, 0o644)
+
+
 def test_a_connection_is_stored_in_a_file_only_its_owner_can_read(home: Path) -> None:
     connections.save(Connection("anthropic", "anthropic", api="anthropic", api_key=KEY))
 
     file = home / "credentials.json"
     assert connections.path() == file
-    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+    assert closed(file)
     loaded = connections.load()["anthropic"]
     assert loaded.api_key == KEY and loaded.added
     assert KEY not in repr(loaded), "a key is never part of what gets printed of a connection"
     assert not list(home.glob(".credentials-*")), "nothing is left beside the file"
 
 
+@pytest.mark.skipif(os.name != "posix", reason="a file has no mode to open or close on Windows")
 def test_a_store_others_could_read_is_closed_when_it_is_loaded(home: Path) -> None:
     connections.save(Connection("anthropic", "anthropic", api_key=KEY))
     file = home / "credentials.json"
-    os.chmod(file, 0o644)
+    open_to_others(file)
+    assert not closed(file)
 
     assert "anthropic" in connections.load()
-    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+    assert closed(file)
+    assert connections.problems() == []
 
 
 def test_a_damaged_store_signs_nobody_in_and_says_so(home: Path) -> None:
@@ -202,8 +225,9 @@ def test_a_name_that_cannot_be_a_model_prefix_is_refused(name: str) -> None:
 def test_the_providers_offered_start_with_the_usual_ones_and_know_the_usual_words() -> None:
     catalog = connections.providers()
 
-    assert [spec.id for spec in catalog[:5]] == [
+    assert [spec.id for spec in catalog[: connections.USUAL]] == [
         "oci",
+        "oci-dedicated",
         "anthropic",
         "openai",
         "openrouter",
@@ -212,7 +236,12 @@ def test_the_providers_offered_start_with_the_usual_ones_and_know_the_usual_word
     assert {"groq", "together", "ollama", "gemini"} <= {spec.id for spec in catalog}
     openrouter = connections.provider("OpenRouter")
     assert openrouter is not None and openrouter.base_url == "https://openrouter.ai/api/v1"
-    for word, meant in (("codex", "oci"), ("claude", "anthropic"), ("ANTHROPIC", "anthropic")):
+    for word, meant in (
+        ("codex", "oci"),
+        ("dedicated", "oci-dedicated"),
+        ("claude", "anthropic"),
+        ("ANTHROPIC", "anthropic"),
+    ):
         found = connections.provider(word)
         assert found is not None and found.id == meant
     assert connections.provider("nothing-like-this") is None
@@ -359,8 +388,9 @@ async def test_an_api_key_provider_is_connected_with_its_key(
     assert stored.api_key == KEY and stored.base_url == ""
     question, secret, _ = prompter.asked[1]
     assert secret is True and "console.anthropic.com" in question
-    assert prompter.asked[0][2][:5] == [
+    assert prompter.asked[0][2] == [
         "OCI Generative AI",
+        "OCI Dedicated AI Cluster",
         "Anthropic",
         "OpenAI",
         "OpenRouter",
@@ -947,7 +977,7 @@ def test_the_terminal_asks_with_numbers_and_hides_a_key(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     accepting(monkeypatch, KEY)
-    typed = iter(["9", "2"])
+    typed = iter(["9", "3"])
     hidden: list[str] = []
 
     def secret(prompt: str = "") -> str:
@@ -963,7 +993,7 @@ def test_the_terminal_asks_with_numbers_and_hides_a_key(
     out = capsys.readouterr().out
 
     assert code == 0 and "Connected Anthropic." in out
-    assert "  2. Anthropic" in out and "Type a number from 1 to 5." in out
+    assert "  3. Anthropic" in out and "Type a number from 1 to 6." in out
     assert hidden == ["> "], "the key is read without being echoed"
     assert KEY not in out
 
@@ -993,7 +1023,7 @@ def test_the_terminal_folds_its_sentences_between_words(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     accepting(monkeypatch, KEY)
-    at_a_terminal(monkeypatch, ["2"], [KEY], columns=60)
+    at_a_terminal(monkeypatch, ["3"], [KEY], columns=60)
 
     assert cli.main(["login"]) == 0
     out = capsys.readouterr().out
@@ -1008,8 +1038,11 @@ def test_the_terminal_folds_its_sentences_between_words(
 def test_the_store_is_named_from_the_home_folder() -> None:
     from locus_code.cli.signin import _place
 
-    assert _place(Path.home() / ".locus" / "credentials.json") == "~/.locus/credentials.json"
-    assert _place(Path("/somewhere/else/credentials.json")) == "/somewhere/else/credentials.json"
+    # With the slash of the system: ~/.locus/credentials.json, ~\.locus\credentials.json.
+    kept = Path(".locus") / "credentials.json"
+    assert _place(Path.home() / kept) == f"~{os.sep}{kept}"
+    elsewhere = Path("/somewhere/else/credentials.json")
+    assert _place(elsewhere) == str(elsewhere)
 
 
 def test_the_first_run_goes_back_to_the_providers_when_a_question_is_left_empty(
@@ -1018,7 +1051,7 @@ def test_the_first_run_goes_back_to_the_providers_when_a_question_is_left_empty(
     # Anthropic is chosen, its key is left empty: the providers are offered
     # again, and OpenAI is connected, without starting the program again.
     accepting(monkeypatch, KEY)
-    at_a_terminal(monkeypatch, ["2", "3"], ["", KEY])
+    at_a_terminal(monkeypatch, ["3", "4"], ["", KEY])
 
     assert cli._first_run() == 0
     out = capsys.readouterr().out
@@ -1040,7 +1073,7 @@ def test_the_first_run_ends_at_the_list_of_providers_or_on_ctrl_c(
     assert "No model is connected." in left and "locus --model demo:coder" in left
 
     # Ctrl+C at a later question ends it too: it does not go back to the list.
-    at_a_terminal(monkeypatch, ["2"], [KeyboardInterrupt()])
+    at_a_terminal(monkeypatch, ["3"], [KeyboardInterrupt()])
     assert cli._first_run() == 2
     assert capsys.readouterr().out.count("Which provider do you want to connect?") == 1
     assert connections.load() == {}
@@ -1134,7 +1167,7 @@ def test_login_offers_every_provider_when_asked_for_all_of_them(
     catalog = connections.providers()
     groq = next(spec for spec in catalog if spec.id == "groq")
     number = catalog.index(groq) + 1
-    assert number > 5, "not one of the usual five"
+    assert number > connections.USUAL, "not one of the usual ones"
     monkeypatch.setattr("getpass.getpass", lambda prompt="": KEY)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
     monkeypatch.setattr("sys.stdout.isatty", lambda: True, raising=False)
@@ -1143,7 +1176,7 @@ def test_login_offers_every_provider_when_asked_for_all_of_them(
     monkeypatch.setattr("builtins.input", lambda prompt="": next(typed))
     assert cli.main(["login", "--model", "llama-test"]) == 1, "left at the menu"
     usual = capsys.readouterr().out
-    assert "Type a number from 1 to 5." in usual and f"  {number}. " not in usual
+    assert "Type a number from 1 to 6." in usual and f"  {number}. " not in usual
 
     typed = iter([str(number)])
     assert cli.main(["login", "--all", "--model", "llama-test"]) == 0

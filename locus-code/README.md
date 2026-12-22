@@ -14,6 +14,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-Apple%20silicon%20%C2%B7%20Intel-blue.svg" alt="macOS: Apple silicon and Intel">
   <img src="https://img.shields.io/badge/Linux-x64%20%C2%B7%20ARM-blue.svg" alt="Linux: x64 and ARM">
+  <img src="https://img.shields.io/badge/Windows-x64-blue.svg" alt="Windows: x64">
   <img src="https://img.shields.io/badge/status-pre--release-orange.svg" alt="Status: pre-release">
   <img src="https://img.shields.io/badge/License-UPL--1.0-green.svg" alt="License: UPL-1.0">
 </p>
@@ -40,6 +41,12 @@ macOS and Linux, recommended:
 curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
 ```
 
+Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.ps1 | iex
+```
+
 With npm:
 
 ```bash
@@ -59,20 +66,27 @@ cd your-project
 locus
 ```
 
-With the first command the machine needs no Python and no Node.js, and
+With the first two commands the machine needs no Python and no Node.js, and
 nothing needs an administrator: the download brings both. npm needs Node.js
 22 or later, and Python 3.11 or later or uv; pipx needs Python 3.11 or later.
 
-- **Checked before it runs.** The download, about 90 MB, is compared with the
-  release's checksums. One that does not match is not installed.
-- **Under your home folder.** The program goes into
-  `~/.local/share/locus-code`, about 350 MB, and the command into
-  `~/.local/bin/locus`.
+- **Checked before it runs.** The download is compared with the release's
+  checksums. One that does not match is not installed.
+- **Under your home folder.** On macOS and Linux the program goes into
+  `~/.local/share/locus-code` and the command into `~/.local/bin/locus`. On
+  Windows both go under `%LOCALAPPDATA%\Programs\locus-code`, and its `bin`
+  folder is put on your `PATH`.
 - **Update:** run the same command again.
 - **Remove:** `... | sh -s -- --uninstall`. Your sessions, settings and
   sign-ins in `~/.locus` stay.
 - **A release by number:** `... | sh -s -- --version <number>`. `--help`
   lists the rest.
+- **On Windows** the options are `-Uninstall`, `-Version <number>` and
+  `-Help`, given to the script run as a block:
+  [Install](https://locusagents.ai/code/install/#update-pin-uninstall) has
+  the line.
+- **Commands on Windows** run in Git Bash where Git for Windows is
+  installed, and in PowerShell where it is not.
 
 Each route in detail, and a plain installer for a machine that has Python:
 [other ways to install](#other-ways-to-install).
@@ -212,7 +226,8 @@ The documentation is on the site, under
 |---|---|
 | **Get started** | |
 | [Quickstart](https://locusagents.ai/code/quickstart/) | Install, connect a model, a first question, a first change, a first agent, Git. |
-| [Install](https://locusagents.ai/code/install/) | The one command, updating, pinning, removing, and the routes through npm and pipx. |
+| [Install](https://locusagents.ai/code/install/) | The one command on macOS, Linux and Windows, updating, pinning, removing, and the routes through npm and pipx. |
+| [Connect a model](https://locusagents.ai/code/connect/) | Each way to connect a model, step by step: Oracle Cloud, a Dedicated AI Cluster, a key, a local server, a gateway. |
 | [Signing in, models and cost](https://locusagents.ai/code/models/) | Providers side by side, choosing a model and how hard it thinks, what a session costs. |
 | [Common tasks](https://locusagents.ai/code/workflows/) | Recipes: understand a codebase, fix a bug, write tests, plan, review, script. |
 | **Work with it** | |
@@ -255,21 +270,24 @@ speaks the protocol can drive the same engine.
 
 ## Other ways to install
 
-A release carries the same program in four files, and each gives you the
-`locus` command. The one command at the top installs the first.
+A release carries the same program in five kinds of file, and each gives you
+the `locus` command. The one command at the top installs the first on macOS
+and Linux, and the second on Windows.
 
 | File of a release | Install it with | It needs |
 |---|---|---|
 | `locus-code-<version>-<platform>.tar.gz` | `sh install.sh`, after unpacking | nothing: it carries its own Python and Node.js |
+| `locus-code-<version>-windows-x64.zip` | `install.cmd`, after unpacking | nothing: it carries its own Python and Node.js |
 | `locus-code-<version>-installer.tar.gz` | `sh install.sh`, after unpacking | Python 3.11 or later, or [uv](https://docs.astral.sh/uv/) |
 | `locus-code-<version>.tgz` | `npm install -g` | Node.js 22 or later, and Python 3.11 or later or uv |
 | `locus_code-<version>-py3-none-any.whl` | `pipx install` | Python 3.11 or later |
 
 - The download with everything inside exists for `macos-arm64`, `macos-x64`,
-  `linux-x64` and `linux-arm64`. On a Linux built on musl, such as Alpine,
-  install the wheel.
+  `linux-x64`, `linux-arm64` and `windows-x64`. On a Linux built on musl,
+  such as Alpine, install the wheel.
 - On the last three routes the interface needs Node.js 22 or later on the
-  machine. Without it, one prompt at a time still works: `locus -p "..."`.
+  machine: in a Windows console, 22.17 or later, or 24.2 or later. Without
+  it, one prompt at a time still works: `locus -p "..."`.
 - The wheel installs two commands, `locus` and `locus-code`. The Locus SDK
   installs a `locus` of its own, which hands every line that is not one of
   its subcommands to Locus Code. An SDK release from before that hand-over
@@ -298,7 +316,9 @@ locus doctor
 
 ## Limits in this version
 
-- Windows is not supported.
+- On Windows there is no sandbox for shell commands: the permission rules
+  and the questions are what a command passes. The download is built for
+  x64; Windows 11 on ARM runs it, Windows 10 on ARM does not.
 - A picture is sent as it is: one over 5 MB is refused, not made smaller.
 - "Don't ask again" answers last for the session; write a rule in the
   settings to keep one.
@@ -345,7 +365,7 @@ On GitHub, Locus Code has a pipeline of its own, apart from the SDK's:
 
 | Workflow | Runs for | What it does |
 |---|---|---|
-| `Locus Code` (`locus-code.yml`) | a pull request or a push to `main` that changes this folder, its pages under `docs/code/`, or the SDK source the engine runs on | the client's checks and end-to-end run, the engine's lint, type check and tests, and for a pull request the download on four kinds of machine |
+| `Locus Code` (`locus-code.yml`) | a pull request or a push to `main` that changes this folder, its pages under `docs/code/`, or the SDK source the engine runs on | the client's checks and end-to-end run, the engine's lint, type check and tests, and for a pull request the download on five kinds of machine |
 | `Locus Code release` (`locus-code-release.yml`) | a published release tagged `locus-code-v<version>` | checks the tag against the version in the tree, runs the same checks on the tagged commit, builds the downloads and attaches them with their checksums |
 
 A pull request that changes only Locus Code does not run the SDK's unit
@@ -363,8 +383,8 @@ A release of Locus Code is a GitHub release whose tag is
 `locus-code-v<version>`, cut from `main`:
 
 1. Set the version in `pyproject.toml`, `src/locus_code/__init__.py`, the two
-   `package.json` files and `install.sh`. `python scripts/release.py` stops
-   when they disagree. The npm and pipx install lines of the pages name the
+   `package.json` files, `install.sh` and `install.ps1`.
+   `python scripts/release.py` stops when they disagree. The npm and pipx install lines of the pages name the
    release too; `tests/docs/test_locus_code_install_lines.py` lists the ones
    left behind.
 2. Merge that, then publish the release:
@@ -373,7 +393,9 @@ A release of Locus Code is a GitHub release whose tag is
 3. Publishing starts the `Locus Code release` workflow. It builds the
    download on each kind of machine, tries it there, and attaches the
    downloads, the wheel, the npm package and the installer with their
-   `SHA256SUMS`. The one-line installer fetches from that release.
+   `SHA256SUMS`. The one-line installers fetch from that release.
+4. Its last job runs the install line on each kind of machine against the
+   release it has just filled. A release whose install line fails ends red.
 
 ## License
 

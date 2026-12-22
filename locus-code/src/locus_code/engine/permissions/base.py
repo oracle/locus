@@ -13,10 +13,12 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from locus_code.engine.shellguard.reading import FOREIGN_SHELLS
 from locus_code.engine.views import (
     Diff,
     ToolView,
 )
+from locus_code.engine.winpaths import on_windows, program_name
 
 if TYPE_CHECKING:
     pass
@@ -69,6 +71,19 @@ _NO_PREFIX_PROGRAMS = frozenset(
         "powershell", "pwsh", "find", "awk", "sed", "tee", "source", ".",
     }
 )  # fmt: skip
+
+
+def runs_anything(program: str) -> bool:
+    """Whether "don't ask again" for ``program`` may cover the exact line only.
+
+    On Windows the program is known by its bare name however it is written
+    (``CMD.EXE``), and the programs that start another command language are
+    of this kind too: ``cmd``, ``wsl``, ``winpty``, ``start``.
+    """
+    if not on_windows():
+        return program in _NO_PREFIX_PROGRAMS
+    name = program_name(program)
+    return name in _NO_PREFIX_PROGRAMS or name in FOREIGN_SHELLS
 
 
 #: The tag of a call that acts where the person is signed in (their browser).

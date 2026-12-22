@@ -35,7 +35,16 @@ printf 'args=%s\\n' "$*" > "$LOCUS_CODE_PREFIX.ran"
 printf 'installed by the download\\n'
 """
 
-pytestmark = pytest.mark.skipif(shutil.which("curl") is None, reason="needs curl")
+pytestmark = [
+    pytest.mark.skipif(shutil.which("curl") is None, reason="needs curl"),
+    pytest.mark.skipif(
+        os.name != "posix",
+        reason=(
+            "install.sh is the installer for macOS and Linux, a POSIX shell script tried here "
+            "against made-up downloads for those two: Windows is installed another way"
+        ),
+    ),
+]
 
 
 def here() -> str:

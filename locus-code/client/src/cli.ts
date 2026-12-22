@@ -13,7 +13,7 @@ import { resolve } from "node:path";
 import { parseArgs, USAGE, UsageError, type CliOptions } from "./args";
 import { Client } from "./client";
 import { ShellWordsError, splitCommandLine } from "./input/shellwords";
-import { restoreTerminal } from "./terminal";
+import { noTerminal, restoreTerminal } from "./terminal";
 import { VERSION } from "./version";
 
 const NAME = "locus";
@@ -65,9 +65,7 @@ async function main(): Promise<number> {
   if (engineArgv.length === 0) return fail("the engine command line is empty");
   const cwd = resolve(options.cwd ?? process.cwd());
   if (!isDirectory(cwd)) return fail(`not a directory: ${cwd}`);
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    return fail("an interactive terminal is needed: standard input and output must be a TTY");
-  }
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return fail(noTerminal());
   return new Client(options, engineArgv, cwd).run();
 }
 

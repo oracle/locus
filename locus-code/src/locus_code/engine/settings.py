@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import Any
 
 from locus_code.engine.views import BYPASS, MODE_IDS
+from locus_code.engine.winpaths import program_files
 
 USER_FILE = "settings.json"
 PROJECT_DIR = ".locus"
@@ -61,7 +62,8 @@ def managed_file() -> Path:
     if sys.platform == "darwin":
         return Path("/Library/Application Support/LocusCode") / MANAGED_FILE
     if sys.platform == "win32":
-        return Path(r"C:\ProgramData\LocusCode") / MANAGED_FILE
+        # Not ProgramData: anybody may make a folder there, and would bind the others.
+        return Path(program_files()) / "LocusCode" / MANAGED_FILE
     return Path("/etc/locus-code") / MANAGED_FILE
 
 
@@ -79,6 +81,8 @@ class Settings:
     #: The models offered in the picker, besides the one in use.
     models: list[str] = field(default_factory=list)
     default_mode: str = "default"
+    #: The shell commands run in: "bash" or "powershell". Unset, the system's usual one.
+    shell: str | None = None
     #: The bypass-permissions mode. Offered when the person's own settings
     #: file says ``"permissions": {"allowBypass": true}`` (or the launch asked
     #: for it); never when any settings file says ``"disableBypass": true``.
@@ -257,6 +261,8 @@ def _merge_choices(into: Settings, data: dict[str, Any], source: str) -> None:
     for name in _strings(data.get("models")):
         if name not in into.models:
             into.models.append(name)
+    if isinstance(data.get("shell"), str) and data["shell"].strip():
+        into.shell = data["shell"].strip()
     mode = data.get("defaultMode")
     if isinstance(mode, str):
         if mode in MODE_IDS:
@@ -362,6 +368,7 @@ _WITHHELD_LABELS = {
     "model": "the model",
     "models": "the model list",
     "defaultMode": "the default mode",
+    "shell": "the shell commands run in",
     "hooks": "hooks",
     "providers": "provider settings",
     "mcpServers": "MCP servers",
@@ -451,7 +458,7 @@ def load_settings(cwd: Path, *, trusted: bool | None = None) -> Settings:
         merged.sources.append(str(path))
         whole = data
         if path != user_file and not merged.trusted:
-            shown = str(path.relative_to(cwd)) if path.is_relative_to(cwd) else str(path)
+            shown = path.relative_to(cwd).as_posix() if path.is_relative_to(cwd) else str(path)
             data = _restricting_only(data, shown, merged.withheld)
         _merge(merged, data, str(path))
         _bypass(merged, whole, path == user_file, str(path))
@@ -466,6 +473,7 @@ def load_settings(cwd: Path, *, trusted: bool | None = None) -> Settings:
 _FIXED = {
     "model": "model",
     "defaultMode": "default_mode",
+    "shell": "shell",
     "docs": "docs",
     "webSearch": "web_search",
     "browser": "browser",

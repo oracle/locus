@@ -13,7 +13,7 @@ from pathlib import Path
 
 from locus_code import __version__
 from locus_code.cli.base import MIN_NODE, PRODUCT, home_problem
-from locus_code.cli.node import client_path, find_node
+from locus_code.cli.node import client_path, find_node, keeps_keys, node_version
 
 
 def _doctor(argv: list[str]) -> int:
@@ -43,6 +43,9 @@ def _doctor(argv: list[str]) -> int:
         ok = False
     elif major is not None and major < MIN_NODE:
         line(False, "node", f"v{major} at {node}: version {MIN_NODE}+ is needed")
+        ok = False
+    elif sys.platform == "win32" and not keeps_keys(node_version(node)):
+        line(False, "node", f"v{major} at {node}: 22.17+ or 24.2+ is needed in a Windows console")
         ok = False
     else:
         line(True, "node", f"v{major}  ({node})")

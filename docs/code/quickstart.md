@@ -12,16 +12,14 @@ starts, and using it for the everyday work of a codebase.
 
 You need three things:
 
-- A terminal on macOS or Linux.
+- A terminal on macOS, Linux or Windows.
 - A code project to work in.
 - A model to connect: an Oracle Cloud profile for OCI Generative AI, an API
   key of a hosted provider, or the URL and key of an endpoint of your own.
 
 ## Step 1: Install Locus Code
 
-=== "Native install (recommended)"
-
-    macOS and Linux:
+=== "macOS, Linux"
 
     ```bash
     curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
@@ -31,6 +29,19 @@ You need three things:
     release's checksums and needs no administrator. To move to a newer
     release, run the same command again.
 
+=== "Windows"
+
+    In PowerShell:
+
+    ```powershell
+    irm https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.ps1 | iex
+    ```
+
+    The download brings its own Python and Node.js, is checked against the
+    release's checksums and needs no administrator. The agent's commands run
+    in Git Bash where Git for Windows is installed, and in PowerShell where
+    it is not.
+
 === "npm"
 
     ```bash
@@ -38,8 +49,9 @@ You need three things:
     ```
 
     It needs Node.js 22 or later, and Python 3.11 or later or
-    [uv](https://docs.astral.sh/uv/). The first `locus` sets the engine up
-    once, in about a minute.
+    [uv](https://docs.astral.sh/uv/). On Windows it needs Node.js 22.17 or
+    later, or 24.2 or later. The first `locus` sets the engine up once, in
+    about a minute.
 
 === "pipx"
 
@@ -48,7 +60,7 @@ You need three things:
     ```
 
     It needs Python 3.11 or later. The interface needs Node.js 22 or later
-    on the machine.
+    on the machine: on Windows, 22.17 or later, or 24.2 or later.
 
 To confirm the install, open a new terminal and run:
 

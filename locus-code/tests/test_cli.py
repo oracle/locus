@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -264,7 +265,8 @@ def test_everything_else_under_the_name_is_locus_code(
 def test_both_names_are_installed_by_the_package() -> None:
     import tomllib
 
-    scripts = tomllib.loads((SRC.parent / "pyproject.toml").read_text())["project"]["scripts"]
+    text = (SRC.parent / "pyproject.toml").read_text(encoding="utf-8")
+    scripts = tomllib.loads(text)["project"]["scripts"]
 
     assert scripts == {"locus": "locus_code.cli:locus", "locus-code": "locus_code.cli:main"}
 
@@ -385,6 +387,9 @@ def test_the_welcome_draws_the_mark_where_the_terminal_can(
     monkeypatch.delenv("LC_ALL", raising=False)
     monkeypatch.delenv("LC_CTYPE", raising=False)
     monkeypatch.setenv("NO_COLOR", "1")
+    # On Windows it is the terminal naming itself that decides, not the locale.
+    for name in mark.NAMED_ON_WINDOWS:
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("TERM", "xterm-256color")
     monkeypatch.setattr(firstrun.shutil, "get_terminal_size", lambda: os.terminal_size((100, 30)))
 
@@ -398,6 +403,7 @@ def test_the_welcome_draws_the_mark_where_the_terminal_can(
     assert "Welcome to Locus Code" in narrow and mark.ROWS[2][0] not in narrow
 
     monkeypatch.setenv("LANG", "C")
+    monkeypatch.delenv("TERM")
     monkeypatch.setattr(firstrun.shutil, "get_terminal_size", lambda: os.terminal_size((100, 30)))
     cli._welcome()
     assert mark.ROWS[2][0] not in capsys.readouterr().out
@@ -451,6 +457,48 @@ def test_a_first_run_that_ends_signed_in_starts_the_interface(
 
     monkeypatch.setattr(entry, "_first_run", lambda: 0)
     assert cli.main([]) == 0 and len(started) == 1
+
+
+@pytest.mark.parametrize(
+    ("version", "kept"),
+    [
+        ((22, 0), False),
+        ((22, 16), False),
+        ((22, 17), True),
+        ((22, 24), True),
+        ((23, 11), False),
+        ((24, 0), False),
+        ((24, 2), True),
+        ((25, 0), True),
+        (None, True),
+    ],
+)
+def test_a_node_that_loses_keys_in_a_windows_console_is_told_apart(
+    version: tuple[int, int] | None, kept: bool
+) -> None:
+    from locus_code.cli import node
+
+    assert node.keeps_keys(version) is kept
+
+
+def test_on_windows_a_node_that_loses_keys_does_not_start_the_interface(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from locus_code.cli import node
+
+    client = tmp_path / "cli.js"
+    client.write_text("")
+    monkeypatch.setenv("LOCUS_CODE_CLIENT", str(client))
+    monkeypatch.setattr(node, "find_node", lambda: ("node", 22))
+    monkeypatch.setattr(node, "node_version", lambda _: (22, 12))
+    # Elsewhere the terminal hands the keys over itself.
+    monkeypatch.setattr(node.sys, "platform", "darwin")
+    assert node.interface() == ("node", "")
+    monkeypatch.setattr(node.sys, "platform", "win32")
+    found, why = node.interface()
+    assert found == "" and "Node.js 22.12" in why and "22.17" in why and "locus -p" in why
+    monkeypatch.setattr(node, "node_version", lambda _: (22, 17))
+    assert node.interface() == ("node", "")
 
 
 def test_the_debugger_signal_is_turned_off_where_node_can() -> None:
@@ -678,6 +726,8 @@ def launch(monkeypatch: pytest.MonkeyPatch, project: Path, tmp_path: Path, *argv
         raise Started(command)
 
     monkeypatch.setattr(entry.os, "execv", become)
+    # Windows cannot become the client: there the same command line is run and waited for.
+    monkeypatch.setattr(entry, "_wait_for_client", lambda command: become(command[0], command))
     with pytest.raises(Started) as started:
         cli.main(list(argv))
     command: list[str] = started.value.args[0]
@@ -685,13 +735,17 @@ def launch(monkeypatch: pytest.MonkeyPatch, project: Path, tmp_path: Path, *argv
     return command[3:]
 
 
+def engine_line(*options: str) -> str:
+    """The engine's command line as one word: a path of Windows is quoted in it."""
+    return shlex.join([sys.executable, "-m", "locus_code.engine", *options])
+
+
 def test_the_interface_is_started_on_the_engine_of_this_install(
     home: Path, project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     given = launch(monkeypatch, project, tmp_path)
 
-    engine = f"{sys.executable} -m locus_code.engine"
-    assert given == ["--engine", engine, "--cwd", str(project.resolve())]
+    assert given == ["--engine", engine_line(), "--cwd", str(project.resolve())]
 
 
 def test_the_interface_is_given_every_option_of_the_command_line(
@@ -705,7 +759,7 @@ def test_the_interface_is_given_every_option_of_the_command_line(
         *("--continue", "--debug", "fix", "the", "tests"),
     )
 
-    engine = f"{sys.executable} -m locus_code.engine --model demo:coder --mode plan --effort high"
+    engine = engine_line("--model", "demo:coder", "--mode", "plan", "--effort", "high")
     assert given == [
         *("--engine", engine),
         *("--cwd", str(project.resolve())),
@@ -734,7 +788,7 @@ def test_the_interface_starts_in_bypass_when_permissions_are_skipped(
 ) -> None:
     given = launch(monkeypatch, project, tmp_path, "--dangerously-skip-permissions")
 
-    assert given[:2] == ["--engine", f"{sys.executable} -m locus_code.engine --mode bypass"]
+    assert given[:2] == ["--engine", engine_line("--mode", "bypass")]
     assert given[-2:] == ["--mode", "bypass"]
 
 
@@ -767,4 +821,5 @@ def test_a_worktree_of_the_interface_is_finished_when_the_client_closes(
     made = Path(given[given.index("--cwd") + 1])
     assert made.is_dir() and made.name == "try-it" and made != project.resolve()
     assert given[-2] == "--at-exit"
-    assert given[-1] == f"{sys.executable} -m locus_code worktree finish {made}"
+    finish = [sys.executable, "-m", "locus_code", "worktree", "finish", str(made)]
+    assert given[-1] == shlex.join(finish)

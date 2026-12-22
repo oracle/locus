@@ -106,7 +106,6 @@ async def test_holders_of_the_same_files_in_another_order_do_not_wait_for_ever(
     assert not filelock._TURNS, "nothing is kept once nobody is waiting"
 
 
-@pytest.mark.skipif(filelock.fcntl is None, reason="needs advisory file locks")
 async def test_another_process_changing_the_file_is_waited_for_and_not_for_ever(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

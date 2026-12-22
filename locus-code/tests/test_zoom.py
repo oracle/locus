@@ -31,7 +31,8 @@ CUTTERS = [
     how
     for how in (
         zoom.SIPS if sys.platform == "darwin" and Path(zoom.SIPS).is_file() else None,
-        shutil.which("magick") or shutil.which("convert"),
+        # On Windows "convert" is the system's own program for disks, not ImageMagick's.
+        shutil.which("magick") or (None if sys.platform == "win32" else shutil.which("convert")),
     )
     if how
 ]
