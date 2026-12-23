@@ -38,7 +38,7 @@ A coding agent in your terminal that asks before it changes anything. Sign in wi
 <picture>
 <source srcset="img/locus-code-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="img/locus-code-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="img/locus-code-poster.png" width="1188" height="770" alt="The start screen of Locus Code in a terminal: its name, the model, the mode Ask before changes, the project folder and two recent sessions. A request is typed: add a 10% discount for orders of 100 units or more, and test it. The agent reads the code, shows each change and asks before it makes it, runs the tests, and reports three tests passing.">
+<img class="locus-term__screen" src="img/locus-code-poster.png" width="992" height="652" alt="A terminal. locus -m oci:google.gemini-2.5-pro opens the start screen of Locus Code: its name, the model oci:google.gemini-2.5-pro, the mode Ask before changes, the project folder and one recent session. A request is typed: add a 10% discount for orders of 100 units or more, and test it. The agent reads the code, shows each change and asks before it makes it, runs the tests, and reports two tests passing.">
 </picture>
 </figure>
 
@@ -116,7 +116,7 @@ One line in a terminal. It ends by telling you how to start: `cd your-project &&
 
 <figure class="locus-term lh-crop">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>terminal</b></div>
-<img class="locus-term__screen" src="img/start-poster.png" width="978" height="694" loading="lazy" alt="A terminal after an install. The installer's last lines read: Start it in a project: cd your-project and locus. Then locus --version prints the version of Locus Code and of the Locus SDK under it, and locus opens on Welcome to Locus Code and the sign-in list.">
+<img class="locus-term__screen" src="img/start-poster.png" width="992" height="834" loading="lazy" alt="A terminal after an install. The installer's last lines read: Start it in a project: cd your-project and locus. Then locus --version prints the version of Locus Code and of the Locus SDK, and locus opens a welcome screen and a menu named Sign in that asks which provider to connect.">
 </figure>
 
 The installer's last lines say how to start.
@@ -143,7 +143,7 @@ The first `locus` asks which model to use. Choose your Oracle Cloud profile, a r
 <picture>
 <source srcset="img/oci-signin-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="img/oci-signin-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="img/oci-signin-poster.png" width="978" height="694" loading="lazy" alt="A recorded Oracle Cloud sign-in in a terminal. After locus login oci, a dialog lists the Oracle Cloud profiles, a second offers the region where the models are, and a third lists the models. One is chosen, and the last lines say that OCI Generative AI is connected and name the model sessions start on.">
+<img class="locus-term__screen" src="img/oci-signin-poster.png" width="992" height="652" loading="lazy" alt="A terminal. After locus login oci, a dialog named OCI profile lists the profile locus-code, browser sign-in, us-ashburn-1, and New browser sign-in. The profile locus-code is chosen and checked. A dialog named Models region offers us-chicago-1 first, where most Generative AI models are. The compartment is answered with The tenancy. A dialog named Model offers four models, and openai.gpt-oss-120b is chosen. Then: Connected OCI Generative AI with the profile locus-code. Sessions start on oci:openai.gpt-oss-120b.">
 </picture>
 </figure>
 
@@ -171,7 +171,7 @@ The last line names the model that sessions start on.
 <picture>
 <source srcset="img/first-session-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="img/first-session-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="img/first-session-poster.png" width="978" height="694" loading="lazy" alt="A recorded first session of Locus Code. A question about the project is answered from the code. Then a change is asked for: the agent shows the change as a diff, waits for an answer, makes the change and runs the tests.">
+<img class="locus-term__screen" src="img/first-session-poster.png" width="992" height="652" loading="lazy" alt="A Locus Code session on oci:google.gemini-2.5-pro, from its start screen: a question about the project and its answer, then a request for a discount on large orders. The edit to pricing.py and the new test are shown as diffs and approved, the test suite runs and its two tests pass, and the agent sums up what it changed.">
 </picture>
 </figure>
 
@@ -201,7 +201,7 @@ Reading never asks. A file change shows its diff, a command shows its line, and 
 
 [Permissions](permissions.md){ .lh-go }
 
-<div class="lh-tile__show"><img src="img/first-change.png" width="978" height="678" loading="lazy" alt="A file change in Locus Code, shown as a diff of pricing.py and of its test. Under it the question Do you want to proceed? and three answers: Yes; Yes, and accept edits for the rest of this session; No, and tell the agent what to do instead."></div>
+<div class="lh-tile__show lh-tile__show--shot"><img src="img/first-change.png" width="992" height="652" loading="lazy" alt="A Locus Code session. The call Edit(pricing.py) waits for an answer. A dialog named Edit file shows the change as a diff: two lines added to order_total in green, which take 10% off when the quantity is 100 or more. It asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead."></div>
 
 </div>
 <div class="lh-card lh-tile lh-tile--big" markdown>
@@ -345,7 +345,7 @@ On a real model: the root cause is named, the rollback is held for a person, and
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus</b></div>
-<img class="locus-term__screen" src="img/sign-in-menu.png" width="978" height="588" loading="lazy" alt="The sign-in list of Locus Code, with the question Which provider do you want to connect? OCI Generative AI is first: models with an Oracle session or API key. Then OCI Dedicated AI Cluster, hosted providers with an API key, Another endpoint, and Other.">
+<img class="locus-term__screen" src="img/sign-in-menu.png" width="992" height="652" loading="lazy" alt="The welcome screen of Locus Code and a menu named Sign in: Which provider do you want to connect? Others can be typed by name. OCI Generative AI is first: models with an Oracle session or API key. Then OCI Dedicated AI Cluster, your own endpoints with the same sign-in; hosted providers with an API key; Another endpoint, a URL and a key; and Other.">
 </figure>
 
 </div>
