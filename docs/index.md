@@ -89,7 +89,7 @@ Either way the result is the same: Locus agents in your repository, on the harne
 The coding agent built on the SDK, in your terminal. You do not need to know the SDK to start: say what the workflow must do. It reads the SDK, writes the agents into your repository, asks before each change, and runs them.
 
 [Locus Code](code/index.md){ .lh-btn .lh-btn--primary }
-[Install on Windows](code/install.md){ .lh-btn .lh-btn--ghost .lh-go }
+[All install options](code/install.md){ .lh-btn .lh-btn--ghost .lh-go }
 { .lh-btns }
 
 </div>

@@ -463,7 +463,7 @@ curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/instal
 </div>
 
 [Quickstart](quickstart.md){ .lh-btn .lh-btn--primary }
-[Install on Windows](install.md#windows){ .lh-btn }
+[All install options](install.md){ .lh-btn }
 { .lh-btns }
 
 </div>
