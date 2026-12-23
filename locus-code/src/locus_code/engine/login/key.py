@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from urllib.parse import urlparse
 
 from locus_code.engine import connections
@@ -149,6 +150,38 @@ async def _accepted_key(
     return Outcome(None, "No key was given. Nothing was stored.")
 
 
+async def _refused_beside(
+    spec: Provider, *, called: str, speaks: str, base: str, secret: str, verify: bool
+) -> str:
+    """The mark of another key in the environment that the provider refuses, or ``""``.
+
+    The environment's key is the one used where both are present. One that
+    does not work would make a sign-in that was just accepted fail on the
+    first message, so it is tried here, once, as the pasted key was.
+    """
+    variable = spec.key_env if called == spec.id else ""
+    beside = os.environ.get(variable, "") if variable else ""
+    if not (verify and beside) or beside == secret:
+        return ""
+    tried = await asyncio.to_thread(check, speaks, base, beside)
+    return connections.fingerprint(beside) if tried.ok is False else ""
+
+
+def _about_the_environment(made: Connection) -> str:
+    """What a sign-in says about a key for the same provider in the environment."""
+    if variable := connections.refused_in_environment(made):
+        return (
+            f" {variable} in this shell holds another key, which {made.label} did not accept: "
+            "the stored key is used for as long as the variable holds that key."
+        )
+    if variable := connections.key_in_environment(made):
+        return (
+            f" {variable} is set in this shell and is used instead of the stored key until it "
+            "is unset."
+        )
+    return ""
+
+
 async def _called(prompter: Prompter, spec: Provider, name: str, base: str) -> str | Outcome:
     """The name a connection is stored under: the provider's, or one given for an endpoint."""
     called = name or spec.id
@@ -225,13 +258,10 @@ async def _login_key(
         base_url=base if (custom or base != spec.base_url) else "",
         models=checked.models,
         default_model=start,
+        refused_key=await _refused_beside(
+            spec, called=called, speaks=speaks, base=base, secret=secret, verify=verify
+        ),
     )
     connections.save(made)
     tried = "" if checked.ok else " The key was stored without being tried."
-    variable = connections.key_in_environment(made)
-    shadowed = (
-        f" {variable} is set in this shell and is used instead of the stored key until it is unset."
-        if variable
-        else ""
-    )
-    return Outcome(made, f"Connected {made.label}.{tried}{shadowed}")
+    return Outcome(made, f"Connected {made.label}.{tried}{_about_the_environment(made)}")
