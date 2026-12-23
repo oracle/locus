@@ -1253,18 +1253,19 @@ html .md-content__inner:has(> .lh)::before { display: none; }
   object-position: left bottom;
 }
 /* A screenshot of a terminal, 80 columns wide: drawn at the width that gives
-   its type about 14px, never narrower than its box and never so wide that a
-   line of the change is cut (in a narrow tile, an answer of the dialog), then
-   moved up and cut below to the rows that matter. The two shares are measured on first-change.png (992 by 652), from
-   the call that waits to the lower edge of its dialog: a retake with other
-   rows needs them measured again. */
+   its type about 14px, never narrower than its box and, from a tablet up,
+   never so wide that the longest line of the change is cut, then moved up
+   and cut below to the rows that matter. The three shares are measured on
+   first-change.png (1984 by 1304): the dialog runs from row 62, above its
+   title, to row 1161, under its lower edge, and its longest line ends at
+   0.74 of the width. A retake with other rows needs them measured again. */
 .lh-tile__show--shot { height: auto; container-type: inline-size; }
 .lh-tile__show--shot img {
-  --shot: clamp(100cqw, 34rem, 121cqw);
+  --shot: clamp(100cqw, 34rem, 134cqw);
   width: var(--shot);
   max-width: none;
   height: auto;
-  margin: calc(-0.139 * var(--shot)) 0 calc(-0.072 * var(--shot));
+  margin: calc(-0.031 * var(--shot)) 0 calc(-0.072 * var(--shot));
 }
 .lh-tile__show--draw {
   display: flex;
@@ -1512,7 +1513,6 @@ html .md-content__inner:has(> .lh)::before { display: none; }
 
 /* ---- A laptop narrower than the column ------------------------------------ */
 @media screen and (max-width: 76.234375em) {
-  .lh-tile__show--shot img { --shot: clamp(100cqw, 34rem, 140cqw); }
   .lh { --lh-code: 0.65rem; }
   .lh-row { gap: 2.2rem; }
   /* The hero in one column: the words, then the window as wide as the page,
