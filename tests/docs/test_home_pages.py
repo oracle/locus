@@ -266,6 +266,28 @@ def test_the_moving_strip_stands_still_where_reduced_motion_is_asked_for() -> No
     assert "let paused = reduced.matches;" in script
 
 
+def test_the_run_under_the_hero_plays_once_and_is_then_offered_again() -> None:
+    """One run, then it stands at the answer and the button reads Play again.
+
+    A run that starts over by itself takes the answer away from a reader in the middle of it.
+    """
+    script = _text(HOME_JS)
+    play = script[script.index("function play()") : script.index("function go()")]
+
+    # After the last beat nothing is scheduled: the run is held, at its end.
+    assert re.search(
+        r"if \(at === 0\) \{[^}]*paused = true;\s+ended = true;\s+label\(\);\s+return;\s+\}\s+"
+        r"timer = window\.setTimeout\(play, beats\[at\]\.wait\);",
+        play,
+    )
+    assert 'const words = ended ? "Play again" : paused ? "Play" : "Pause";' in script
+    # No wait is kept for a start that the page no longer makes by itself.
+    table = script[
+        script.index("const WAIT = {") : script.index("};", script.index("const WAIT = {"))
+    ]
+    assert "end:" not in table
+
+
 def _specificity(selector: str) -> tuple[int, int, int]:
     """The weight of a selector: ids, then classes, attributes and pseudo-classes, then elements."""
     selector = re.sub(r"::[\w-]+", " pseudo-element", selector)

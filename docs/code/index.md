@@ -31,7 +31,7 @@ A coding agent in your terminal that asks before it changes anything. Sign in wi
 </div>
 <div class="lh-col" markdown>
 
-<figure class="locus-term">
+<figure class="locus-term" data-seconds="45.2" data-end="img/locus-code-end.avif">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus</b></div>
 <picture>
 <source srcset="img/locus-code-poster.png" media="(prefers-reduced-motion: reduce)">
@@ -39,9 +39,6 @@ A coding agent in your terminal that asks before it changes anything. Sign in wi
 <img class="locus-term__screen" src="img/locus-code-poster.png" width="992" height="652" alt="A terminal. locus -m oci:xai.grok-4.7 opens the start screen of Locus Code: its name, the model oci:xai.grok-4.7, the mode Ask before changes and the project folder. A request is typed: build an incident war room on Locus in war_room.py, on oci:openai.gpt-oss-120b, where three specialists read the logs, the metrics and the deploys in parallel, a commander names the root cause, and the rollback is held for a person; then run it on the telemetry folder. The agent reads the runbook, the telemetry and the SDK, writes war_room.py, and asks before each command and each edit. Its answer gives the root cause, a deploy that cut a connection pool from 32 to 4, the evidence from the logs, the metrics and the deploys, and the rollback held for a person.">
 </picture>
 </figure>
-
-A real session, shortened from two minutes.
-{ .lh-small .lh-caption }
 
 </div>
 </div>
@@ -136,7 +133,7 @@ The first `locus` asks which model to use. Choose your Oracle Cloud profile, a r
 </div>
 <div class="lh-step__show" markdown>
 
-<figure class="locus-term">
+<figure class="locus-term" data-seconds="18.6" data-end="img/oci-signin-end.avif">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>Sign in with Oracle Cloud</b></div>
 <picture>
 <source srcset="img/oci-signin-poster.png" media="(prefers-reduced-motion: reduce)">
@@ -164,7 +161,7 @@ The last line names the model that sessions start on.
 </div>
 <div class="lh-step__show" markdown>
 
-<figure class="locus-term">
+<figure class="locus-term" data-seconds="151.8" data-end="img/first-session-end.avif">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus</b></div>
 <picture>
 <source srcset="img/first-session-poster.png" media="(prefers-reduced-motion: reduce)">

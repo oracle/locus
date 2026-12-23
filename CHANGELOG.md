@@ -46,13 +46,17 @@ policy.
 - **The code on the SDK site's home page runs under its window.** As each
   of the three agents works, its lines in the code are marked and the page
   shows the tools it called and what they returned, then the answer. A
-  press on an agent shows its part, and Pause holds the run. What is shown
-  is one run of `examples/war_room.py`, the whole program, on OCI
+  press on an agent shows its part, and Pause holds the run. The run plays
+  once: at the answer it stands still and the button reads Play again. What
+  is shown is one run of `examples/war_room.py`, the whole program, on OCI
   Generative AI.
-- **A recording that stands still has a Play button over it.** Paused, or
-  where the system asks for reduced motion, a recording shows its first
-  screen with Play in the middle, and the button in the window's bar is
-  there in both cases.
+- **A terminal recording plays once, and a press plays it again.** It
+  starts by itself. At its end it stands on its last frame, with Play again
+  in the window's bar and over the frame. Paused, or where the system asks
+  for reduced motion, it shows its first screen with Play. A recording that
+  comes back into view before its end starts from its first frame. The
+  buttons, and the one that holds the run on the SDK home page, are the red
+  of the page's first button.
 - **The Locus Code site's home page is new.** It opens on a recorded
   session and the install line for each operating system. Then come the
   first three steps, what the agent does, a team of agents built from one

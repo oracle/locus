@@ -386,21 +386,23 @@ html .md-content__inner:has(> .lh)::before { display: none; }
   align-items: center;
   gap: 0.5rem 0.9rem;
 }
+/* The button that holds the run and plays it again: the red of the page's
+   first button, so that it is seen as the thing to press. */
 .lh-pause {
   flex: none;
   min-width: 3.4rem;
+  height: 1.6rem;
   margin-left: auto;
-  height: 1.5rem;
-  padding: 0 0.5rem;
-  border: 1px solid var(--tl-stage-rule);
+  padding: 0 0.6rem;
+  border: 1px solid #A03828;
   border-radius: 0.35rem;
-  background: none;
-  color: var(--tl-stage-mute);
+  background: #C74634;
+  color: #FFFFFF;
   font: 600 0.6rem/1 var(--locus-sans);
   cursor: pointer;
 }
 .lh-pause:hover,
-.lh-pause:focus-visible { border-color: #6C717C; color: #FFFFFF; }
+.lh-pause:focus-visible { background: #A03828; }
 /* The agents take the row; the button stands after them, or under them at
    the right where a phone has no room for both. */
 .lh-pipe { display: flex; flex: 1 1 auto; align-items: center; min-width: 0; }
@@ -1054,8 +1056,6 @@ html .md-content__inner:has(> .lh)::before { display: none; }
   font-size: 0.625rem;
   font-weight: 400;
 }
-.md-typeset .lh .locus-term__toggle { color: var(--tl-stage-mute); font: 500 0.6rem/1.5 var(--locus-mono); }
-.md-typeset .lh .lh-caption { margin-top: 0.6rem; text-align: center; }
 /* A still cut to its first lines: the full width, a part of the height. The
    height follows the width, so the cut falls between the same two rows at
    every size: under the welcome lines of start-poster.png (992 by 834). */
