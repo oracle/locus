@@ -1,4 +1,5 @@
 ---
+table_filter: groups
 description: "Every slash command of Locus Code, by what it is for: sessions, models, permissions, memory, subagents and review, and which ones work in a script."
 ---
 

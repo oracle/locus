@@ -48,8 +48,10 @@
   {% if not page %}
   <meta name="robots" content="noindex">
   {% endif %}
+  {# `table_filter: true` asks for one field over every table of the page;
+     `table_filter: groups` also asks for a button for each group of tables. #}
   {% if page and page.meta and page.meta.table_filter %}
-  <meta name="locus:table-filter" content="page">
+  <meta name="locus:table-filter" content="{{ 'groups' if page.meta.table_filter == 'groups' else 'page' }}">
   {% endif %}
   {# Mobile browser chrome takes the header colour of the active scheme, and
      a home-screen bookmark gets the mark on a plain tile (iOS ignores SVG

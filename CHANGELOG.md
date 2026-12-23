@@ -111,6 +111,9 @@ policy.
   card for each group with its pages as links, after the agent loop and six
   pages to start with. Both are written from the sidebar when the site is
   built, so a page added to the sidebar is on the page that opens its tab.
+- **The Slash commands page of the Locus Code site has a filter field and a
+  button for each group of commands.** Typing narrows the commands of every
+  table, and a button shows one group alone.
 
 ### Fixed
 

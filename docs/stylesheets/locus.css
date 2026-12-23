@@ -2062,6 +2062,39 @@ html {
   font-variant-numeric: tabular-nums;
 }
 
+/* A catalogue in a few groups: a button for each, on a row under the field. */
+.md-typeset .locus-table-filter--groups { flex-wrap: wrap; row-gap: 0.6rem; }
+.md-typeset .locus-table-filter__groups {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.md-typeset .locus-table-filter__group {
+  padding: 0.42rem 0.75rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 999px;
+  background: var(--tl-surface);
+  color: var(--locus-ink);
+  font: 600 0.65rem/1.1 var(--locus-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+}
+.md-typeset .locus-table-filter__group:hover {
+  border-color: var(--tl-red-deep);
+  color: var(--tl-red-deep);
+}
+.md-typeset .locus-table-filter__group:focus-visible {
+  outline: 2px solid var(--tl-accent);
+  outline-offset: 2px;
+}
+.md-typeset .locus-table-filter__group[aria-pressed="true"] {
+  border-color: var(--locus-ink);
+  background: var(--locus-ink);
+  color: var(--tl-bg);
+}
+
 /* Catalogue filter: rows and sections it hides, and a legible placeholder in
    both schemes (the browser default is too faint on the dark surface). */
 .locus-filter-hidden { display: none !important; }
