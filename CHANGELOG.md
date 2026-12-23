@@ -105,6 +105,15 @@ policy.
   `depth=1` over a workspace holding only directories answered `(empty)`, and
   `depth=2` hid every directory two levels down. A directory at the limit is
   now listed by name, unopened.
+- **An approved call is performed when its id was used earlier in the
+  thread.** `resume` counted a call as answered when any tool result in the
+  thread carried its id. The OCI Cohere adapter, the OCI Generic adapter
+  when the model sends no id, and `locus.testing.tool_call` derive the id
+  from the tool name, so a second call to the same tool gets the id of the
+  first. An approved call could be skipped with its approval still
+  `approved` and its hold still in the checkpoint. In a separate case,
+  an `ask_user` answer was folded as a system note. Only results after
+  the latest group of tool calls now answer those calls (#714).
 - **Tool arguments that are one runaway number are malformed arguments, not a
   crash.** A number longer than Python converts (4300 digits by default) makes
   `json.loads` raise a plain `ValueError`, which the OpenAI-compatible model
