@@ -644,3 +644,21 @@ def test_move_takes_the_files_out_of_the_download(tmp_path: Path, standalone: Mo
     assert not (root / "python").exists()
     assert not (root / "node").exists()
     assert (tmp_path / "app" / "standalone" / "python" / "bin" / "python3").is_file()
+
+
+def test_the_download_pins_the_sdk_of_this_repository(standalone: ModuleType) -> None:
+    import tomllib
+
+    project = tomllib.loads(standalone.SDK_PROJECT.read_text(encoding="utf-8"))["project"]
+    assert standalone.sdk_version() == project["version"]
+
+
+def test_a_download_with_another_sdk_stops_the_build(
+    standalone: ModuleType, tmp_path: Path
+) -> None:
+    python = tmp_path / "python"
+    python.write_text("#!/bin/sh\necho 0.0.1\n", encoding="utf-8")
+    python.chmod(0o755)
+    with pytest.raises(standalone.Stop, match=r"locus-sdk 0\.0\.1, not 9\.9\.9"):
+        standalone.check_sdk(python, "9.9.9")
+    standalone.check_sdk(python, "0.0.1")
