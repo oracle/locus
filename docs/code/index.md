@@ -111,7 +111,7 @@ Built inside Oracle · Open source (<span class="locus-nowrap">UPL-1.0</span>)
 <picture>
 <source srcset="img/connect-key-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="img/connect-key-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="img/connect-key-poster.png" width="978" height="694" loading="lazy" alt="A terminal. In the Sign in menu the third row, Anthropic, is chosen. A dialog named API key asks to paste the key, says it is not shown and is stored on this machine only, and shows dots as the key is pasted. Then: Connected Anthropic, stored in the credentials file, readable by you only. The interface opens with the model, the mode Ask before changes and the project folder.">
+<img class="locus-term__screen" src="img/connect-key-poster.png" width="978" height="694" loading="lazy" alt="A terminal. In the Sign in menu the fourth row, OpenAI, is chosen. A dialog named API key asks to paste the key, says it is not shown and is stored on this machine only, and shows dots as the key is pasted. Then: Connected OpenAI, stored in the credentials file, readable by you only. The interface opens with the model openai:gpt-4.1, the mode Ask before changes and the project folder.">
 </picture>
 <figcaption>A recorded sign-in. The key goes into a field that does not show it.</figcaption>
 </figure>

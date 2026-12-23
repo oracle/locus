@@ -108,7 +108,7 @@ press Enter.
 <picture>
 <source srcset="../img/connect-key-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="../img/connect-key-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="../img/connect-key-poster.png" width="978" height="694" loading="lazy" alt="A terminal. In the Sign in menu the third row, Anthropic, is chosen. A dialog named API key asks to paste the key, says it is not shown and is stored on this machine only, and shows dots as the key is pasted. Then: Connected Anthropic, stored in the credentials file, readable by you only. The interface opens with the model, the mode Ask before changes and the project folder.">
+<img class="locus-term__screen" src="../img/connect-key-poster.png" width="978" height="694" loading="lazy" alt="A terminal. In the Sign in menu the fourth row, OpenAI, is chosen. A dialog named API key asks to paste the key, says it is not shown and is stored on this machine only, and shows dots as the key is pasted. Then: Connected OpenAI, stored in the credentials file, readable by you only. The interface opens with the model openai:gpt-4.1, the mode Ask before changes and the project folder.">
 </picture>
 <figcaption>A recorded sign-in. The key goes into a field that does not show it.</figcaption>
 </figure>
@@ -117,7 +117,7 @@ press Enter.
 |---|---|
 | An Oracle Cloud profile in `~/.oci/config` | OCI Generative AI |
 | An endpoint of a Dedicated AI Cluster in Oracle Cloud | OCI Dedicated AI Cluster |
-| An API key of Anthropic, OpenAI or OpenRouter | that provider |
+| An API key of OpenAI, Anthropic or OpenRouter | that provider |
 | An API key of another provider | the provider's name, typed: it is not in the menu |
 | A gateway, a proxy or a local server | Another endpoint: its URL and a key |
 
@@ -141,8 +141,8 @@ what does this project do?
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>A first question</b></div>
-<img class="locus-term__screen" src="../img/first-question.png" width="978" height="694" loading="lazy" alt="A Locus Code session. The agent read README.md and pricing.py, then answered: a small Python project that calculates the price of an order line, including 8% tax, with the function, the tax rate and how the tests are run.">
-<figcaption>The answer to a first question, in a small project that prices orders. The agent read the README and the source first.</figcaption>
+<img class="locus-term__screen" src="../img/first-question.png" width="978" height="546" loading="lazy" alt="A Locus Code session. The agent listed the folder and read README.md, then answered: the project is called orders-service and prices an order line, including tax; the code is in pricing.py, its tests in tests/test_pricing.py, and the tests run with python -m pytest.">
+<figcaption>The answer to a first question, in a small project that prices orders. The agent listed the folder and read the README first.</figcaption>
 </figure>
 
 Then go a level down:
@@ -184,7 +184,7 @@ for your answer before the file changes:
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>A change waits for your answer</b></div>
-<img class="locus-term__screen" src="../img/first-change.png" width="978" height="694" loading="lazy" alt="A Locus Code session. A dialog named Edit file shows the change to pricing.py as a diff, two added lines in green, and asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead.">
+<img class="locus-term__screen" src="../img/first-change.png" width="978" height="588" loading="lazy" alt="A Locus Code session. A dialog named Edit file shows the change to pricing.py as a diff, one line replaced and two lines added in green, and asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead.">
 <figcaption>Asked for a discount on large orders, Locus Code shows the edit as a diff and waits.</figcaption>
 </figure>
 
@@ -195,7 +195,7 @@ Steps 3 and 4 in one session, from the start screen to the tests passing:
 <picture>
 <source srcset="../img/first-session-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="../img/first-session-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="../img/first-session-poster.png" width="978" height="694" loading="lazy" alt="A Locus Code session from its start screen: a question about the project and its answer, then a request for a discount on large orders. The edits to pricing.py and to its test are shown as diffs and approved, the test suite runs and passes, and the agent sums up what it changed.">
+<img class="locus-term__screen" src="../img/first-session-poster.png" width="978" height="604" loading="lazy" alt="A Locus Code session from its start screen: a question about the project and its answer, then a request for a discount on large orders. The edits to pricing.py and to its test are shown as diffs and approved, the test suite runs and passes, and the agent sums up what it changed.">
 </picture>
 <figcaption>A recorded session on a real model. The waits on the model are cut.</figcaption>
 </figure>
