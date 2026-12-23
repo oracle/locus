@@ -56,7 +56,8 @@ What happens to a stored key:
 - A provider key that turns up in what a tool returns is replaced before the
   model or the transcript sees it.
 - A key in the environment is used in place of the stored one for the same
-  provider: it was set for this shell.
+  provider: it was set for this shell. A sign-in tries that key once, and
+  when the provider refuses it the stored key is used.
 
 In a script the key comes on standard input:
 

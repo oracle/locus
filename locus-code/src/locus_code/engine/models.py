@@ -534,9 +534,14 @@ def _send_effort(built: Any, level: str) -> None:
 _REJECTED = re.compile(r"\b401\b|NotAuthenticated|INVALID_AUTHENTICATION|invalid x-api-key", re.I)
 
 
+def sign_in_refused(error: str) -> bool:
+    """Whether ``error`` is a provider saying that it does not accept the sign-in."""
+    return bool(_REJECTED.search(error))
+
+
 def sign_in_hint(model: str, error: str, settings: Settings) -> str:
     """What to do when ``error`` is the provider rejecting the sign-in, else ``""``."""
-    if not _REJECTED.search(error):
+    if not sign_in_refused(error):
         return ""
     prefix = provider_of(model)
     connection = connections.get(prefix)
@@ -554,8 +559,9 @@ def sign_in_hint(model: str, error: str, settings: Settings) -> str:
         variable = spec.key_env if spec.key_env and os.environ.get(spec.key_env) else ""
     if variable:
         return (
-            f"The provider did not accept the API key in {variable}. Correct it, or unset it "
-            f"and sign in with /login {prefix}, then send the message again."
+            f"The provider did not accept the API key in {variable}. Sign in with /login "
+            f"{prefix}, and the key given there is used in its place, or correct the "
+            "variable and start again. Then send the message again."
         )
     return (
         f"The provider did not accept the API key. Sign in again with /login {prefix}, "

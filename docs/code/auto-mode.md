@@ -51,7 +51,8 @@ nowhere else.
 
 The model is chosen when a session enters `auto` mode: the first in the row
 that answers a practice question. When none answers, the check is off and the
-session says so. When a model was only too slow, the check rests for five
+session says so, and says when the provider did not accept the sign-in. When
+a model was only too slow, the check rests for five
 minutes and the choice is made again. The Auto-mode check row of `/status`
 shows which model looks, how many calls it looked at and how many it held.
 

@@ -23,12 +23,16 @@ file tools are refused on the file, and a key that turns up in what a tool
 returns is taken out before the model or the transcript sees it.
 
 A key in the environment (``ANTHROPIC_API_KEY`` and the like) keeps working
-and, where both are present, is the one used: it was set for this shell.
+and, where both are present, is the one used: it was set for this shell. The
+one exception is a key in the environment that the provider refused when the
+sign-in was made: the stored key is used for as long as the environment holds
+that key.
 """
 
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -243,6 +247,9 @@ class Connection:
     added: str = ""
     #: The endpoints of a Dedicated AI Cluster, by the name each model is written with.
     endpoints: dict[str, Endpoint] = field(default_factory=dict)
+    #: The mark of a key in the environment that the provider refused when this
+    #: sign-in was made: :func:`fingerprint`, never the key.
+    refused_key: str = ""
 
     @property
     def kind(self) -> str:
@@ -296,16 +303,42 @@ def api_root(api: str, base_url: str) -> str:
     return url
 
 
-def key_in_environment(connection: Connection) -> str:
-    """The environment variable that holds a key for ``connection`` now, or ``""``.
+#: How much of a key's digest tells the same key again.
+_FINGERPRINT_CHARS = 16
+
+
+def fingerprint(key: str) -> str:
+    """A mark that tells the same key again. The key cannot be read back from it."""
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:_FINGERPRINT_CHARS]
+
+
+def _environment_key(connection: Connection) -> tuple[str, str]:
+    """The provider's variable and the key it holds now, for a connection that answers to it.
 
     Only a connection under its provider's own name answers to that variable:
     one the person named points somewhere of its own.
     """
     spec = provider(connection.provider)
     if spec is None or connection.name != spec.id or not spec.key_env:
-        return ""
-    return spec.key_env if os.environ.get(spec.key_env) else ""
+        return "", ""
+    return spec.key_env, os.environ.get(spec.key_env, "")
+
+
+def refused_in_environment(connection: Connection) -> str:
+    """The environment variable that holds the key the provider refused at sign-in, or ``""``."""
+    variable, key = _environment_key(connection)
+    refused = bool(key) and bool(connection.refused_key)
+    return variable if refused and fingerprint(key) == connection.refused_key else ""
+
+
+def key_in_environment(connection: Connection) -> str:
+    """The environment variable whose key ``connection`` is used with now, or ``""``.
+
+    A key the provider refused when the sign-in was made is not used: the
+    stored one is, until the variable holds another key or is unset.
+    """
+    variable, key = _environment_key(connection)
+    return variable if key and not refused_in_environment(connection) else ""
 
 
 def valid_name(name: str) -> str | None:
@@ -375,6 +408,7 @@ def _parse(name: str, data: Any) -> Connection | None:
         default_model=text("defaultModel"),
         added=text("added"),
         endpoints=_endpoints(data.get("endpoints")),
+        refused_key=text("refusedEnvironmentKey"),
     )
 
 
@@ -468,6 +502,7 @@ def _write(entries: dict[str, Connection]) -> Path:
                     if c.endpoints
                     else {}
                 ),
+                **({"refusedEnvironmentKey": c.refused_key} if c.refused_key else {}),
                 "added": c.added,
             }
             for c in entries.values()
@@ -562,6 +597,8 @@ def describe(connection: Connection) -> str:
         parts.append(f"{variable} in the environment is used instead of the stored key")
     elif connection.api_key:
         parts.append(key_hint(connection.api_key))
+        if refused := refused_in_environment(connection):
+            parts.append(f"{refused} in the environment was not accepted and is not used")
     elif connection.api != API_OCI:
         parts.append("no key")
     return ", ".join(parts)
