@@ -72,12 +72,16 @@ hooks:
 - hooks/release_notes.py
 - hooks/build_metadata.py
 - hooks/search_exclude.py
+# {{ locus_section }} on a section's landing page lists the section as the nav has it.
+- hooks/section_pages.py
 # A link to a page of the Locus Code site, written as a path, becomes its address.
 - hooks/sister_site.py
 # Tabs named in extra.hidden_tabs stay off the tab row; their pages are built.
 - hooks/hidden_tabs.py
 # Page descriptions, sitemap dates and JSON-LD; llms_txt reads the descriptions.
 - hooks/seo.py
+# A pipe in the code of a table cell is shown without the backslash its row needs.
+- hooks/table_code_pipes.py
 - hooks/inline_code_breaks.py
 # After build_metadata so the Markdown twins carry the expanded build facts.
 - hooks/llms_txt.py

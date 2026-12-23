@@ -48,9 +48,26 @@ policy.
   first three steps, what the agent does, a team of agents built from one
   request, the ways to connect a model and the documentation by group.
 - **A home page ends with a footer that lists the pages of both sites.**
+- **The Locus Code site has a page that opens Guides and one that opens
+  Reference.** Each lists its groups in the sidebar's order, with the number
+  of pages in a group and a card for every page. The three guides to start
+  with each show a part of a screenshot of a session. The Reference sidebar
+  is in four groups: Commands, Configuration, What it uses and writes, Help.
+- **The How-to and Concepts pages of the SDK site list what their sidebar
+  lists.** How-to has a card for every guide under its group. Concepts has a
+  card for each group with its pages as links, after the agent loop and six
+  pages to start with. Both are written from the sidebar when the site is
+  built, so a page added to the sidebar is on the page that opens its tab.
+- **The Slash commands page of the Locus Code site has a filter field and a
+  button for each group of commands.** Typing narrows the commands of every
+  table, and a button shows one group alone.
 
 ### Fixed
 
+- **A pipe in a command shown in a table has no backslash in front of it.**
+  Pages of both sites, such as the CLI reference of Locus Code, showed
+  `git diff \| locus -p "review this diff"`, which fails when it is copied
+  into a shell. The pages show the pipe alone.
 - **A gpt-oss model's first change to a file is no longer a call that
   fails, in Locus Code.** These models edit with the replace tools, and the
   instructions still named `apply_patch` among the ways to change a file.

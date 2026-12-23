@@ -2062,6 +2062,39 @@ html {
   font-variant-numeric: tabular-nums;
 }
 
+/* A catalogue in a few groups: a button for each, on a row under the field. */
+.md-typeset .locus-table-filter--groups { flex-wrap: wrap; row-gap: 0.6rem; }
+.md-typeset .locus-table-filter__groups {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.md-typeset .locus-table-filter__group {
+  padding: 0.42rem 0.75rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 999px;
+  background: var(--tl-surface);
+  color: var(--locus-ink);
+  font: 600 0.65rem/1.1 var(--locus-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+}
+.md-typeset .locus-table-filter__group:hover {
+  border-color: var(--tl-red-deep);
+  color: var(--tl-red-deep);
+}
+.md-typeset .locus-table-filter__group:focus-visible {
+  outline: 2px solid var(--tl-accent);
+  outline-offset: 2px;
+}
+.md-typeset .locus-table-filter__group[aria-pressed="true"] {
+  border-color: var(--locus-ink);
+  background: var(--locus-ink);
+  color: var(--tl-bg);
+}
+
 /* Catalogue filter: rows and sections it hides, and a legible placeholder in
    both schemes (the browser default is too faint on the dark surface). */
 .locus-filter-hidden { display: none !important; }
@@ -3329,6 +3362,289 @@ html .md-typeset.md-typeset details > summary:last-child { margin-bottom: 0; }
 }
 .md-typeset .locus-page-foot a { color: inherit; text-decoration: none; }
 .md-typeset .locus-page-foot a:hover { color: var(--tl-red-deep); text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---- Section pages -------------------------------------------------------- */
+/* The page that opens a section. Its groups come from the nav, in the
+   sidebar's order (hooks/section_pages.py): a ruled heading with the number
+   of its pages, a sentence about the group, and a card for every page. */
+.md-typeset .locus-eyebrow {
+  margin: 2.2rem 0 0;
+  color: var(--tl-accent);
+  font: 600 0.6rem/1 var(--locus-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.md-typeset h2[data-pages] {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 3rem 0 0;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--tl-rule);
+}
+.md-typeset h2[data-pages] .headerlink { margin-left: 0; }
+.md-typeset h2[data-pages]::after {
+  content: attr(data-pages);
+  flex: none;
+  margin-left: auto;
+  color: var(--tl-text-mute);
+  font: 600 0.6rem/1 var(--locus-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.md-typeset .locus-gdesc {
+  margin: 0.6rem 0 0;
+  color: var(--tl-text-mute);
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+.md-typeset .locus-pcards > ul,
+.md-typeset .locus-feat > ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.7rem;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.md-typeset .locus-pcards > ul > li,
+.md-typeset .locus-feat > ul > li {
+  position: relative;
+  margin: 0;
+  padding: 0.9rem 1rem 0.95rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.7rem;
+  background: var(--tl-surface);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.md-typeset .locus-pcards li > p,
+.md-typeset .locus-feat li > p { margin: 0; }
+.md-typeset .locus-pcards li > p:first-child,
+.md-typeset .locus-feat li > p:first-child {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.005em;
+}
+.md-typeset .locus-pcards li > p:first-child::after,
+.md-typeset .locus-feat li > p:first-child::after {
+  content: "\2192";
+  flex: none;
+  color: var(--tl-accent);
+  font-weight: 500;
+  transition: transform 0.15s;
+}
+.md-typeset .locus-pcards li > p:first-child > a,
+.md-typeset .locus-feat li > p:first-child > a {
+  color: var(--locus-ink);
+  text-decoration: none;
+  transition: color 0.15s;
+}
+/* The whole card is the link. */
+.md-typeset .locus-pcards li > p:first-child > a::before,
+.md-typeset .locus-feat li > p:first-child > a::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.md-typeset .locus-pcards li > p + p,
+.md-typeset .locus-feat li > p + p {
+  margin-top: 0.3rem;
+  color: var(--tl-text-mute);
+  font-size: 0.7rem;
+  line-height: 1.55;
+}
+.md-typeset .locus-pcards > ul > li:hover,
+.md-typeset .locus-pcards > ul > li:focus-within,
+.md-typeset .locus-feat > ul > li:hover,
+.md-typeset .locus-feat > ul > li:focus-within {
+  border-color: var(--tl-red-deep);
+  box-shadow: var(--locus-shadow-card);
+}
+.md-typeset .locus-pcards li:hover > p:first-child > a,
+.md-typeset .locus-feat li:hover > p:first-child > a { color: var(--tl-red-deep); }
+.md-typeset .locus-pcards li:hover > p:first-child::after,
+.md-typeset .locus-feat li:hover > p:first-child::after { transform: translateX(2px); }
+/* A group that opens on a page of its own: one wide card, then its pages. */
+.md-typeset .locus-pcards--one > ul { grid-template-columns: minmax(0, 1fr); }
+.md-typeset .locus-plinks {
+  margin: 0.7rem 0 0;
+  color: var(--tl-text-mute);
+  font-size: 0.72rem;
+  line-height: 1.95;
+}
+/* `p.` so the line reads the same in a card and in the page's own text,
+   where links in running text are underlined. */
+.md-typeset p.locus-plinks a {
+  color: var(--tl-link);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.md-typeset p.locus-plinks a:hover,
+.md-typeset p.locus-plinks a:focus-visible {
+  color: var(--tl-red-deep);
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+  text-underline-offset: 3px;
+}
+/* A larger section: a card for each group, its pages as a line of links. */
+.md-typeset .locus-gcards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+  margin-top: 1.1rem;
+}
+.md-typeset .locus-gcard {
+  padding: 1.05rem 1.2rem 1.1rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.8rem;
+  background: var(--tl-surface);
+}
+/* An odd card out closes the grid across both columns. */
+.md-typeset .locus-gcard:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.md-typeset .locus-gcard > h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.9rem;
+  letter-spacing: -0.01em;
+}
+.md-typeset .locus-gcard > h3 .headerlink { margin-left: 0; }
+.md-typeset .locus-gcard > h3::after {
+  content: attr(data-pages);
+  flex: none;
+  margin-left: auto;
+  color: var(--tl-text-mute);
+  font: 600 0.55rem/1 var(--locus-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.md-typeset .locus-gcard > p { margin: 0.35rem 0 0; }
+.md-typeset .locus-gcard > p:not(.locus-plinks) {
+  color: var(--tl-text-mute);
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
+.md-typeset .locus-gcard > .locus-plinks {
+  margin-top: 0.7rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--tl-rule);
+}
+/* Where to start: three larger cards, numbered. */
+.md-typeset .locus-feat > ul { counter-reset: locus-feat; gap: 1rem; margin-top: 0.8rem; }
+.md-typeset .locus-feat > ul > li {
+  counter-increment: locus-feat;
+  padding: 1.1rem 1.2rem 1.2rem;
+  border-radius: 0.8rem;
+  box-shadow: var(--locus-shadow-card);
+}
+.md-typeset .locus-feat > ul > li::before {
+  content: "0" counter(locus-feat);
+  display: block;
+  margin-bottom: 0.55rem;
+  color: var(--tl-accent);
+  font: 600 0.6rem/1 var(--locus-mono);
+  letter-spacing: 0.1em;
+}
+.md-typeset .locus-feat li > p:first-child { font-size: 0.9rem; }
+.md-typeset .locus-feat li > p + p { font-size: 0.725rem; }
+/* Where to start, with a picture of the product on each card: a part of a
+   screenshot of a terminal, 80 columns wide, drawn at the width that gives
+   its type 14px, with its right side left out. A card wider than the picture
+   shows the terminal's own background beside it. The picture is written last in the
+   card, so that a card reads title, sentence, picture, and is drawn first.
+   --from is the share of the picture's height above the first row shown. */
+.md-typeset .locus-feat--shots > ul > li {
+  display: flex;
+  flex-direction: column;
+  padding: 0 0 1.1rem;
+  overflow: hidden;
+}
+.md-typeset .locus-feat--shots > ul > li::before { content: none; }
+.md-typeset .locus-feat--shots li > p { padding: 0 1.2rem; }
+.md-typeset .locus-feat--shots li > p:last-child {
+  position: relative;
+  order: -1;
+  height: 10.6rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  overflow: hidden;
+  border-bottom: 1px solid var(--tl-rule);
+  background: #111318;
+  container-type: inline-size;
+}
+.md-typeset .locus-feat--shots li > p:last-child > img {
+  --shot: 33.6rem;
+  display: block;
+  width: var(--shot);
+  max-width: none;
+  height: auto;
+  margin-top: calc(var(--from, 0) * -0.657 * var(--shot));
+}
+/* The row and the column the card cuts through fade out. */
+.md-typeset .locus-feat--shots li > p:last-child::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to bottom, rgba(17, 19, 24, 0) calc(100% - 1.9rem), #111318),
+    linear-gradient(to right, rgba(17, 19, 24, 0) calc(100% - 2.4rem), #111318);
+  pointer-events: none;
+}
+/* The way on, to the section beside this one. */
+.md-typeset .locus-onward {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem 1.4rem;
+  margin-top: 3.2rem;
+  padding: 1.1rem 1.3rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.8rem;
+  background: var(--tl-surface);
+}
+.md-typeset .locus-onward > p { margin: 0; }
+.md-typeset .locus-onward__ask { color: var(--locus-ink); font-size: 0.85rem; font-weight: 600; letter-spacing: -0.01em; }
+.md-typeset .locus-onward .md-button {
+  margin: 0;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--tl-rule-strong);
+  border-radius: 0.6rem;
+  background: var(--tl-bg);
+  color: var(--locus-ink);
+  font-size: 0.75rem;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.md-typeset .locus-onward .md-button:hover,
+.md-typeset .locus-onward .md-button:focus-visible {
+  border-color: var(--tl-red-deep);
+  background: var(--tl-bg);
+  color: var(--tl-red-deep);
+}
+@media screen and (max-width: 76.234375em) {
+  .md-typeset .locus-pcards > ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* The cards of where to start stay three in a row while there is no sidebar
+   beside them; in two columns a card left alone takes the whole row. */
+@media screen and (max-width: 59.984375em) {
+  .md-typeset .locus-gcards { grid-template-columns: minmax(0, 1fr); }
+  .md-typeset .locus-feat > ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .md-typeset .locus-feat > ul > li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media screen and (max-width: 44.984375em) {
+  .md-typeset .locus-pcards > ul,
+  .md-typeset .locus-feat > ul { grid-template-columns: minmax(0, 1fr); }
+  .md-typeset h2[data-pages] { margin-top: 2.2rem; }
+  .md-typeset .locus-onward { flex-direction: column; align-items: flex-start; }
+}
 
 /* ---- Footer --------------------------------------------------------------- */
 .md-footer { background-color: var(--tl-stage); }

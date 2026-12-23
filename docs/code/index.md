@@ -420,21 +420,21 @@ Each thing it does in a session is a part of the SDK, the same part an agent of 
 
 <p class="lh-kick">By subject</p>
 
-### [Guides](overview.md#understand-it)
+### [Guides](guides/index.md)
 
-- [Understand it](how-it-works.md)
-- [Work with it](working.md)
-- [Longer work](background.md)
-- [Extend it](skills.md)
-- [Stay in control](permissions.md)
-- [Automate](automation.md)
+- [Understand it](guides/index.md#understand-it)
+- [Work with it](guides/index.md#work-with-it)
+- [Longer work](guides/index.md#longer-work)
+- [Extend it](guides/index.md#extend-it)
+- [Stay in control](guides/index.md#stay-in-control)
+- [Automate](guides/index.md#automate)
 
 </div>
 <div class="lh-card lh-doc" markdown>
 
 <p class="lh-kick">Look it up</p>
 
-### [Reference](overview.md#reference)
+### [Reference](reference/index.md)
 
 - [CLI reference](cli.md)
 - [Slash commands](commands.md)
