@@ -188,6 +188,9 @@ class CallRecord:
     #: A short label when refused: ``Declined``, ``Denied by rule``.
     label: str = ""
     diffs: list[Diff] = field(default_factory=list)
+    #: How long the call waited before it ran, for the person's answer or for the look
+    #: automatic mode takes. It is not part of how long the call took.
+    waited_ms: float = 0.0
 
 
 def _rule_text(match: Any) -> str:

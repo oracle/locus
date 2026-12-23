@@ -6,9 +6,9 @@
 
 The engine has no crawler and no search key of its own. A search is one
 request to a model whose provider runs the search server-side and cites what
-it read: OCI Generative AI does it for the OpenAI models on its responses
-endpoint, OpenAI has search models of its own, and Anthropic runs it for the
-Claude models.
+it read: OpenAI has search models of its own, Anthropic runs it for the
+Claude models, and OCI Generative AI runs it on its responses endpoint for a
+model that has the search tool.
 """
 
 from __future__ import annotations
@@ -30,8 +30,9 @@ CLAUDE_SEARCH_TOOL = {
     "native": {"anthropic": {"type": "web_search_20260318", "name": "web_search", "max_uses": 3}}
 }
 #: The model that searches when the settings name none, by the session's
-#: provider. A Claude session searches with its own model.
-DEFAULT_MODELS = {"oci": "oci:openai.gpt-4.1", "openai": "openai:gpt-5-search-api"}
+#: provider. A Claude session searches with its own model. A session on OCI
+#: Generative AI searches when the settings name a model for it.
+DEFAULT_MODELS = {"openai": "openai:gpt-5-search-api"}
 
 SEARCH_SECONDS = 90.0
 ANSWER_TOKENS = 1_500

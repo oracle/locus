@@ -82,7 +82,7 @@ export function displayPath(path: string, cwd: string, home: string): string {
   return tildify(path, home);
 }
 
-/** `oci:openai.gpt-4.1` reads as `gpt-4.1`: provider and vendor prefixes are dropped. */
+/** `oci:openai.gpt-oss-120b` reads as `gpt-oss-120b`: provider and vendor prefixes are dropped. */
 export function modelShortName(model: string): string {
   let name = model.trim();
   const colon = name.indexOf(":");

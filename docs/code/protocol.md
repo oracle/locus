@@ -90,7 +90,7 @@ For a model the engine cannot use, the message says what is missing.
 | `effort` | `thought_level` | the levels the current model takes, and `default` |
 
 Each entry of `options` is `{value, name, description}`. For `model`, `value`
-is a model string such as `oci:openai.gpt-4.1`.
+is a model string such as `oci:openai.gpt-oss-120b`.
 
 `effort` is absent on a model without the setting, and is sent again with
 every change of model. Its current value is the level in force, or `default`
@@ -286,7 +286,7 @@ Requests the **client** sends (all take `sessionId`):
 The status object:
 
 ```json
-{"model": "oci:openai.gpt-4.1", "mode": "default", "cwd": "/abs", "branch": "main",
+{"model": "oci:openai.gpt-oss-120b", "mode": "default", "cwd": "/abs", "branch": "main",
  "worktree": null, "goal": null,
  "workspace": "your machine, in the project directory", "sandbox": null,
  "contextUsed": 1234, "contextSize": 1047576,

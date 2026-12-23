@@ -51,8 +51,37 @@ policy.
   notes. New pages say how Locus Code works, how to get good results from
   it, and how its security layers fit together.
 
+### Changed
+
+- **Locus Code names the models on Oracle's list.** A session signed in to
+  OCI Generative AI starts on `oci:openai.gpt-oss-120b`. The sign-in and
+  the `/model` menu offer `openai.gpt-oss-120b`, `google.gemini-2.5-pro`,
+  `xai.grok-4.7` and `meta.llama-4-maverick-17b-128e-instruct-fp8`, all of
+  them on the
+  [list of pretrained models](https://docs.oracle.com/en-us/iaas/Content/generative-ai/pretrained-models.htm).
+  Any other model id the account reaches can still be typed, and a model
+  named in the settings is kept.
+- **The gpt-oss models edit with the replace tools in Locus Code.** Offered
+  the patch tool as well, `openai.gpt-oss-120b` got its first edit calls
+  wrong in every run tried. A gpt-oss model is now given `edit`,
+  `multi_edit` and `write`, as other open-weight models are.
+- **The checks of a Locus Code session on OCI Generative AI are read by
+  Llama models.** The second look in automatic mode asks
+  `meta.llama-3.3-70b-instruct`, then
+  `meta.llama-4-maverick-17b-128e-instruct-fp8`, which also reads the
+  answer check. `autoMode.model` and `answerCheck.model` name another.
+- **Web search in a Locus Code session on OCI Generative AI needs a model
+  named for it.** No model is assumed to search there.
+  `"webSearch": {"model": "provider:model"}` names one, at any provider you
+  are signed in to.
+
 ### Fixed
 
+- **The time beside a finished command in Locus Code is the time it ran.**
+  A call that waited for your answer showed the wait as part of its time:
+  a test run of a hundredth of a second read `exit 0 · 17.6s`. The wait for
+  an answer, and for the second look in automatic mode, is no longer
+  counted.
 - **A command that names the stored sign-ins of Locus Code asks first.**
   Without the sandbox, a read-only command such as
   `cat ~/.locus/credentials.json` ran without a question, in every mode. A

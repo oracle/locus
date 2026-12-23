@@ -48,7 +48,7 @@ Try:
 - `think about it` shows reasoning before the answer
 - `slow` runs a long command, to try Esc
 
-For real work, pick a model: `/model`, or start with `--model oci:openai.gpt-4.1`.
+For real work, pick a model: `/model`, or start with `--model oci:openai.gpt-oss-120b`.
 """
 
 THOUGHT = (
