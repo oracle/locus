@@ -10,6 +10,15 @@ policy.
 
 ### Added
 
+- **`locus upgrade`, and a line when a newer release is out.** The
+  `locus` command looks up the latest `locus-sdk` release on GitHub at most
+  once a day, in a process of its own so that no command waits for it, and
+  says on standard error when a newer one is out. `locus upgrade` installs
+  it into the Python that runs the command (`--check` only reports,
+  `--version` picks one). Locus Code does the same for itself, and upgrades
+  the way it was installed. Off in CI, outside a terminal, and with
+  `LOCUS_NO_UPDATE_CHECK=1`.
+
 - **`/mcp` in Locus Code.** `/mcp` lists the MCP servers of a session and
   where each one stands. `/mcp add` asks for a name and then for a command
   line or an address, tries the server and stores it, and its tools join

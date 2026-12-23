@@ -170,8 +170,25 @@ command installs, and puts `locus` on the `PATH` of PowerShell.
 
 ## Update, pin, uninstall
 
-Locus Code does not look for a newer release by itself. To upgrade, on
-every route, run the install again.
+When a newer release is out, Locus Code says so in one line as a session
+opens (and on standard error with `-p`). Upgrade with:
+
+```bash
+locus upgrade
+```
+
+It goes the way Locus Code was installed: the install line of the new
+release, `npm install -g` of its package, or `pipx` or `pip` of its wheel.
+`locus upgrade --check` only says whether a newer release is out, and
+`locus upgrade --version <number>` installs that release. On Windows it prints
+the PowerShell line to run. A copy run from a clone of the repository is
+updated with git.
+
+Locus Code reads the releases from GitHub at most once a day, in a process of
+its own, so a session never waits for it. The check is off in CI, and
+`LOCUS_NO_UPDATE_CHECK=1` turns it off everywhere.
+
+Running the install again upgrades too, on every route:
 
 === "macOS, Linux"
 

@@ -22,6 +22,7 @@ what should hold every time belongs in a [settings file](settings.md), whose
 | `LOCUS_CODE_COMMAND` | set by Locus Code itself: it hands a command to the shell in this variable, and the shell removes it before the command runs. Setting it does nothing |
 | `LOCUS_CODE_LOG` | the level of the engine's log: `DEBUG`, `INFO`, `WARNING` or `ERROR`. With `-p` the log goes to standard error, at `ERROR` when unset. In the interface it is kept only with `--debug`, at `WARNING` when unset. See [Debug logs](troubleshooting.md#debug-logs) |
 | `LOCUS_CODE_EDIT_TOOLS` | the editing tools the model is given: `replace`, `patch` or `both` |
+| `LOCUS_NO_UPDATE_CHECK` | `1` stops Locus Code and the SDK from looking for a newer release. It is off in CI already |
 | `LOCUS_CODE_OFFLINE` | `1` keeps the Locus documentation to the guide shipped with the SDK |
 | `LOCUS_CODE_NO_SANDBOX` | `1` leaves programs that call tools without their sandbox, so `run_code` is offered only with `"programs": {"unconfined": true}` |
 | `LOCUS_CODE_IN_SANDBOX` | `1` says the session runs in a container made for it, which lets an administrator account use the bypass-permissions mode |
