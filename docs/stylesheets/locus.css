@@ -3504,6 +3504,15 @@ html.tl-dia-open body {
   display: inline-block;
   white-space: nowrap;
 }
+/* On the narrowest phones a link longer than the line wraps inside itself,
+   in two lines of about the same length. */
+@media (max-width: 22.4375em) {
+  .md-typeset .locus-links a {
+    max-width: 100%;
+    white-space: normal;
+    text-wrap: balance;
+  }
+}
 
 /* Docstring example fallback paragraphs match the code size and never
    break an identifier or ligate an arrow. */
