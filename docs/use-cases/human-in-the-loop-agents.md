@@ -25,7 +25,7 @@ from locus.agent import Agent
 from locus.core.events import InterruptEvent
 
 agent = Agent(
-    model="oci:openai.gpt-5.5",
+    model="oci:openai.gpt-oss-120b",
     tools=[lookup_order, issue_refund],
     completion_mode="explicit",  # registers the ask_user tool
     system_prompt="Always call ask_user for approval before issue_refund.",
@@ -70,7 +70,7 @@ refund = gate_tool(
     trail=AuditTrail(),
 )
 agent = Agent(
-    model="oci:openai.gpt-5.5",
+    model="oci:openai.gpt-oss-120b",
     tools=[lookup_order, refund],
     checkpointer=FileCheckpointer("checkpoints"),
 )

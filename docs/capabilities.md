@@ -328,7 +328,7 @@ answer and reports the decision.
 
 | Provider | Models | Surface |
 |---|---|---|
-| OCI Generative AI | OpenAI, Meta Llama, xAI Grok, Mistral, Google Gemini and Cohere models served on OCI (on-demand or Dedicated AI Cluster) | `locus.models.providers.oci` · [OCI Generative AI](concepts/providers/oci.md) |
+| OCI Generative AI | OpenAI, Meta Llama, xAI Grok, Google Gemini and Cohere models served on OCI (on-demand or Dedicated AI Cluster) | `locus.models.providers.oci` · [OCI Generative AI](concepts/providers/oci.md) |
 | OpenAI | All commercial models (gpt-5.5, o-series, etc) | `locus.models.native.openai` · [OpenAI](concepts/providers/openai.md) |
 | Anthropic | Claude 5.x (e.g. `claude-sonnet-5-5`) — direct API | `locus.models.native.anthropic` · [Anthropic](concepts/providers/anthropic.md) |
 | OpenAI-compatible endpoints | Groq, Together, OpenRouter, DeepSeek, Mistral, xAI, Fireworks, Ollama, vLLM, LM Studio and any other endpoint that speaks the OpenAI API, each by prefix | `locus.models.registry` · [OpenAI-compatible providers](concepts/providers/openai-compatible.md) |

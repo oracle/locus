@@ -1,12 +1,12 @@
 ---
 title: AI agents on OCI Generative AI
-description: "Build Python AI agents on OCI Generative AI: GPT, Claude, Llama, Gemini, Grok and Cohere through one OCI profile, with no per-provider API keys."
+description: "Build Python AI agents on OCI Generative AI: OpenAI, Llama, Gemini, Grok and Cohere models through one OCI profile, with no per-provider API keys."
 ---
 
 # AI agents on OCI Generative AI
 
-OCI Generative AI serves models from OpenAI, Anthropic, Meta, Google, xAI,
-Mistral and Cohere through Oracle Cloud. The SDK treats it as its primary
+OCI Generative AI serves models from OpenAI, Meta, Google, xAI and Cohere
+through Oracle Cloud. The SDK treats it as its primary
 provider: one model string per model, authentication through your OCI
 profile or workload identity, and billing through your tenancy instead of a
 separate API key for each vendor.
@@ -29,7 +29,7 @@ export OCI_REGION=us-chicago-1  # optional; this is the default
 ```python
 from locus.agent import Agent
 
-agent = Agent(model="oci:openai.gpt-5.5", system_prompt="You are concise.")
+agent = Agent(model="oci:openai.gpt-oss-120b", system_prompt="You are concise.")
 print(agent.run_sync("Summarise the last deploy in one line.").message)
 ```
 
@@ -37,7 +37,7 @@ Switching model family is a change of string:
 
 ```python
 agent = Agent(model="oci:meta.llama-3.3-70b-instruct")  # Meta Llama
-agent = Agent(model="oci:anthropic.claude-sonnet")      # Claude, no Anthropic key
+agent = Agent(model="oci:google.gemini-2.5-pro")        # Gemini, no Google key
 agent = Agent(model="oci:cohere.command-a-03-2025")     # Cohere, over the OCI SDK
 ```
 

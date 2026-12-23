@@ -107,7 +107,7 @@ from locus.tenancy import ProfileAuth, Tenancy
 europe = Tenancy("europe", ProfileAuth("EUROPE"), genai_region="eu-frankfurt-1")
 
 agent = Agent(
-    model=europe.model("openai.gpt-4.1"),
+    model=europe.model("openai.gpt-oss-120b"),
     system_prompt="Answer in one short sentence.",
 )
 print(agent.run_sync("What is 20 plus 22?").message)
@@ -138,7 +138,7 @@ registry = TenancyRegistry(
 
 
 async def greet(tenancy: Tenancy) -> str:
-    agent = Agent(model=tenancy.model("openai.gpt-4.1"))
+    agent = Agent(model=tenancy.model("openai.gpt-oss-120b"))
     result = await asyncio.to_thread(agent.run_sync, f"Say hello from {tenancy.name}.")
     return result.message
 
@@ -194,7 +194,7 @@ from locus.tenancy import ProfileAuth, Tenancy, TenancyMismatchError
 
 americas = Tenancy("americas", ProfileAuth("AMERICAS"), genai_region="us-chicago-1")
 europe = Tenancy("europe", ProfileAuth("EUROPE"), genai_region="eu-frankfurt-1")
-european_model = europe.model("openai.gpt-4.1")
+european_model = europe.model("openai.gpt-oss-120b")
 
 with americas.active():
     try:

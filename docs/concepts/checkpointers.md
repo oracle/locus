@@ -426,7 +426,7 @@ cp = oracle_checkpointer(
     wallet_password=os.environ.get("ORACLE_WALLET_PASSWORD", ""),
     table_name="locus_checkpoints",
 )
-agent = Agent(model="oci:openai.gpt-5.5", checkpointer=cp)
+agent = Agent(model="oci:openai.gpt-oss-120b", checkpointer=cp)
 agent.run_sync("My name is Alice.", thread_id="t1")
 agent.run_sync("What's my name?", thread_id="t1")   # resumes from the database
 ```
