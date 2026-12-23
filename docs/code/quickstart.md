@@ -72,7 +72,7 @@ It prints the version of Locus Code and of the Locus SDK under it.
 [Install](install.md) has every route step by step, with updating, pinning
 and removing.
 
-<figure class="locus-term">
+<figure class="locus-term" data-seconds="22.7">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>Install and first start</b></div>
 <picture>
 <source srcset="../img/start-poster.png" media="(prefers-reduced-motion: reduce)">
@@ -103,7 +103,7 @@ stored until a sign-in works.
 With an Oracle Cloud profile, the sign-in asks for the profile, the region
 that serves the models, the compartment and the model:
 
-<figure class="locus-term">
+<figure class="locus-term" data-seconds="18.6">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>Sign in with Oracle Cloud</b></div>
 <picture>
 <source srcset="../img/oci-signin-poster.png" media="(prefers-reduced-motion: reduce)">
@@ -116,7 +116,7 @@ that serves the models, the compartment and the model:
 With an API key that is three steps: choose the provider, paste the key,
 press Enter.
 
-<figure class="locus-term">
+<figure class="locus-term" data-seconds="15.2">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>Connect a model with an API key</b></div>
 <picture>
 <source srcset="../img/connect-key-poster.png" media="(prefers-reduced-motion: reduce)">
@@ -204,7 +204,7 @@ for your answer before the file changes:
 Steps 3 and 4 in one session, from the start screen to the tests and the linter
 passing:
 
-<figure class="locus-term">
+<figure class="locus-term" data-seconds="151.8">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>A first session</b></div>
 <picture>
 <source srcset="../img/first-session-poster.png" media="(prefers-reduced-motion: reduce)">
