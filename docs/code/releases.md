@@ -12,6 +12,24 @@ The install line again moves an install to the newest release.
 [Update, pin, uninstall](install.md#update-pin-uninstall) says how to stay on
 one version.
 
+## 0.1.4
+
+Released 23 December 2026. A pre-release.
+
+**Fixed: a gpt-oss model's first read of a file.** A gpt-oss model asks the
+`read` tool for `line_start` to `line_end`, numbered from one. That call
+failed, and the model tried again with the tool's own `offset` and `limit`:
+once in every session.
+
+- `read` now accepts `line_start` and `line_end` and reads that range.
+- The tool's schema is unchanged: a model is still offered `path`, `offset`
+  and `limit`, and those win when a call carries both.
+
+Nothing in your settings or your sign-ins changes. The
+[tools reference](tools-reference.md) lists every tool the agent has.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v0.1.4)
+
 ## 0.1.3
 
 Released 23 December 2026. A pre-release.
