@@ -53,11 +53,14 @@
   {% if page and page.meta and page.meta.table_filter %}
   <meta name="locus:table-filter" content="{{ 'groups' if page.meta.table_filter == 'groups' else 'page' }}">
   {% endif %}
-  {# Mobile browser chrome takes the header colour of the active scheme, and
-     a home-screen bookmark gets the mark on a plain tile (iOS ignores SVG
-     favicons for this and fills a transparent PNG with black). #}
-  <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)">
+  {# A phone's browser bar takes the page's background. The tag opens on the
+     dark scheme, which a first visit gets, and a script in the header keeps
+     it on the scheme that is shown. A browser takes the first such tag, so
+     the one Material adds, which reads a header that has no background of
+     its own in this frame, is never used. A home-screen bookmark gets the
+     mark on a plain tile (iOS ignores SVG favicons for this and fills a
+     transparent PNG with black). #}
+  <meta name="theme-color" content="#0E0F12">
   <link rel="apple-touch-icon" sizes="180x180" href="{{ 'img/apple-touch-icon.png' | url }}">
   <meta property="og:type" content="{{ 'article' if page and not page.is_homepage else 'website' }}">
   <meta property="og:site_name" content="Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK">
