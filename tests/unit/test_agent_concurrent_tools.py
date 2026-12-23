@@ -596,13 +596,14 @@ async def slow_sibling_tool(idx: int) -> str:
 
 
 @pytest.mark.asyncio
-async def test_interrupt_cancels_in_flight_siblings() -> None:
-    """An interrupt mid-batch cancels in-flight siblings before they execute.
+async def test_a_pause_lets_the_calls_running_beside_it_finish() -> None:
+    """A call that pauses the turn does not cut short the calls already running.
 
-    Pre-#210-follow-up behaviour: siblings completed in parallel under
-    ``gather`` and only the post-batch fold was halted — sibling side
-    effects still landed. The streaming refactor uses the executor's
-    finally-cancel to propagate the interrupt to in-flight tasks.
+    Before #210's follow-up the siblings completed and their results were
+    dropped. That follow-up cancelled them instead, which left a call that
+    had started its work with nothing to show for it, and a resume that ran
+    it again or answered it with the person's words (#663). They now finish,
+    once, and the turn pauses with their results.
     """
     _SiblingBodyCount.interrupt_calls = 0
     _SiblingBodyCount.sibling_calls = 0
@@ -622,12 +623,11 @@ async def test_interrupt_cancels_in_flight_siblings() -> None:
         termination=MaxIterations(2),
         max_iterations=5,
     )
-    await _run_collect(agent, "interrupt cancels siblings")
+    await _run_collect(agent, "a pause lets siblings finish")
 
     assert _SiblingBodyCount.interrupt_calls == 1
     assert _SiblingBodyCount.siblings_started == 2
-    # The siblings were running (their sleep had started) but got cancelled
-    # before completing — their body's increment must not have fired.
-    assert _SiblingBodyCount.sibling_calls == 0, (
-        f"sibling bodies executed despite interrupt: {_SiblingBodyCount.sibling_calls}"
+    # The siblings were running when the pause came, and each finished once.
+    assert _SiblingBodyCount.sibling_calls == 2, (
+        f"siblings cut short by the pause: {_SiblingBodyCount.sibling_calls} of 2 finished"
     )

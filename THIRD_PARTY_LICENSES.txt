@@ -72,6 +72,13 @@ License: MIT
 Home: https://github.com/modelcontextprotocol/python-sdk
 Copyright (c) Anthropic, PBC
 
+fastmcp
+-------
+License: Apache-2.0
+Home: https://github.com/PrefectHQ/fastmcp
+Authors: Jeremiah Lowin, Nate Nowack
+Note: The license file carries no copyright line; authors as declared in PyPI metadata.
+
 ================================================================================
 TRANSITIVE DEPENDENCIES (auto-installed with optional extras)
 ================================================================================

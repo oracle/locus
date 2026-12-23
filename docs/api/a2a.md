@@ -1,3 +1,7 @@
+---
+description: "API reference for locus.a2a: the Agent-to-Agent (A2A) protocol, so one agent calls another over HTTP across process and organisation boundaries."
+---
+
 # A2A
 
 `locus.a2a` implements the Agent-to-Agent protocol: one agent calls another

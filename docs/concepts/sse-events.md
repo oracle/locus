@@ -1,4 +1,5 @@
 ---
+description: "The SSE event catalogue: every event the SDK publishes on its EventBus, with its fields, for dashboards and telemetry consumers."
 table_filter: true
 ---
 
@@ -30,6 +31,8 @@ from the in-memory history buffer.
 This page is the **wire-format contract**. A browser renderer, the
 JSON log adapter, and any downstream OTEL bridge consume from it. If you
 add a new emission site, list it here.
+
+{{ locus_diagram eventbus-queues }}
 
 [Notebook 63 — Event catalogue](../notebooks/notebook_63_event_catalogue.md)
 prints this catalogue from the installed module, then the `composition.*`

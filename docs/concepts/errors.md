@@ -1,3 +1,7 @@
+---
+description: "The SDK's exception hierarchy: every class in locus.core.errors subclasses LocusError and carries a stable kind, so one handler routes them."
+---
+
 # Errors
 
 Every exception class in `locus.core.errors` subclasses a single root — `LocusError`. One handler catches
@@ -27,6 +31,7 @@ except LocusError as exc:
 | Every credential in a `CredentialPoolModel` is cooling down | `ModelAuthError` (its `kind` is `model_pool_exhausted`) |
 | `get_model` or `get_checkpointer` was given a provider that is not registered, or a model string without a `provider:` prefix | `UnknownProviderError` (carries `.provider` and `.available`; also a `ConfigError` and a `ValueError`) |
 | A safety check rejected input — `safe_resolve` (path), `validate_url` (URL), or `MCPClient.connect()` (server URL or launch package) | `ValidationError` |
+| `GuardrailsHook` or `ContentFilterHook` blocked the prompt, a tool or its arguments | `GuardrailError` (carries `.rule`, `.location` and `.tool_name`; also a `ValueError`). The run stops and the blocked tool never runs |
 | `Agent.resume(..., perform_dangling=True)` while the [held approval](interrupts.md#a-hold-that-pauses-the-run) is still undecided | `ApprovalPendingError` (carries `.thread_id`, `.interrupt_id`, `.question` and `.metadata`; the thread stays paused) |
 | Provider auth, quota or rate-limit failure | The provider SDK's own exception — it is not wrapped. [`classify`](providers/resilience.md#classifying-an-error) maps it to a `FailoverReason` |
 | A tool raised | Nothing — the loop returns the error to the model as the tool's result; `result.metrics.tool_errors` counts them |

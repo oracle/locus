@@ -1,3 +1,7 @@
+---
+description: "Use OpenAI models with the Locus agent SDK: connect to api.openai.com, choose a model and configure tools, reasoning and structured output."
+---
+
 # OpenAI
 
 The OpenAI provider connects the SDK directly to OpenAI's API (`api.openai.com`). It's what you reach

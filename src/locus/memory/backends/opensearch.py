@@ -143,7 +143,7 @@ class OpenSearchBackend(BaseModel):
             except ImportError as e:
                 raise ImportError(
                     "OpenSearchBackend requires the 'opensearch-py' package. "
-                    "Install with: pip install locus[opensearch]"
+                    "Install with: pip install 'locus-sdk[opensearch]'"
                 ) from e
 
             auth = None

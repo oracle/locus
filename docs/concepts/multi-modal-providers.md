@@ -1,3 +1,7 @@
+---
+description: "Providers beyond the model: web search, page fetching, image and speech services an agent can use, each behind a pluggable interface."
+---
+
 # Multi-modal providers
 
 The model is only one provider an agent depends on. A support agent

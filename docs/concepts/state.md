@@ -1,3 +1,7 @@
+---
+description: "AgentState holds everything an agent run has seen: messages, tool calls and results, confidence and metadata, typed and serialisable."
+---
+
 # State
 
 `AgentState` is everything one agent run has seen so far — every

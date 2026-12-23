@@ -56,14 +56,35 @@
       sections.set(list, block);
     }
 
+    // A line under the box says how many entries are left, and says so when
+    // none are: without it a filter that matches nothing leaves an empty page.
+    const box = filter.closest(".notebook-filter") || filter;
+    const status = document.createElement("p");
+    status.className = "notebook-filter__status";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    status.hidden = true;
+    box.insertAdjacentElement("afterend", status);
+
     function apply() {
       const q = filter.value.trim().toLowerCase();
       const alive = new Set();
+      let shown = 0;
       for (const entry of entries) {
         const match = !q || entry.text.includes(q);
         entry.el.style.display = match ? "" : "none";
-        if (match) alive.add(entry.list);
+        if (match) {
+          alive.add(entry.list);
+          shown += 1;
+        }
       }
+      status.hidden = !q;
+      status.classList.toggle("notebook-filter__status--empty", Boolean(q) && !shown);
+      status.textContent = !q
+        ? ""
+        : shown
+          ? shown + " of " + entries.length + " examples"
+          : "No examples match. Clear the filter to see all " + entries.length + ".";
       for (const [list, block] of sections) {
         const show = alive.has(list);
         for (const el of block) el.style.display = show ? "" : "none";

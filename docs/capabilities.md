@@ -1,3 +1,7 @@
+---
+description: "Every capability of the Locus agent SDK in one table: multi-agent shapes, tools, memory, RAG, guardrails, observability, providers and where each is documented."
+---
+
 # Capabilities
 
 Everything the SDK ships, what it
@@ -69,7 +73,7 @@ records each decision on the `AuditTrail` passed to it.
 
 | Feature | What it does | Surface |
 |---|---|---|
-| **Agent** + `AgentConfig` + `AgentResult` | The Think → Execute → Reflect → Terminate loop | `locus.agent` · [Agent loop](concepts/agent-loop.md) |
+| **Agent** + `AgentConfig` + `AgentResult` | The Think → Execute → Reflect → Terminate loop | `locus.agent` · [The Agent](concepts/agent.md) · [Agent loop](concepts/agent-loop.md) |
 | **Termination algebra** | Stop conditions compose with `&` and <code>&#124;</code> into one Python expression — a refund run ends once `ToolCalled("issue_refund") & ConfidenceMet(0.9)` holds, on `TextMention("ESCALATE")`, or at `MaxIterations(10)` | `locus.core.termination` · [Termination](concepts/termination.md) |
 | **Idempotent tools** | `@tool(idempotent=True)` reuses results for identical calls in the documented run/checkpoint scope | `locus.tools.decorator` · [Idempotency](concepts/idempotency.md) |
 | **Reflexion** | Self-evaluation node in the ReAct cycle; rewrites the next turn when the last one was wrong | `Agent(reflexion=True)` · [Reasoning](concepts/reasoning.md) |
@@ -81,6 +85,12 @@ records each decision on the `AuditTrail` passed to it.
 | **Structured output** | Pass `output_schema=` (Pydantic), final answer is parsed into a typed instance | `locus.agent.config`, `locus.core.structured` · [Structured output](concepts/structured-output.md) |
 | **Hooks** | before/after × invocation × tool × model lifecycle observation + steering | `locus.hooks.provider` · [Hooks](concepts/hooks.md) |
 | **Plugins** | Bundle hooks + tools as one drop-in unit | `locus.hooks.plugin` · [Hooks](concepts/hooks.md) |
+| **DeepAgent** | `create_deepagent(...)` builds a deep-research agent in one call, with planning, reflexion and grounding, and it stays a plain `Agent` you can extend | `locus.deepagent` · [DeepAgent](concepts/deepagent.md) |
+| **State** | `AgentState` holds everything a run has seen: messages, tool calls and results, confidence and metadata, typed and serialisable | `locus.core.state` · [State](concepts/state.md) |
+| **Prompts** | What the model sees on each iteration, what belongs in the system prompt, and prompt caching | [Prompts](concepts/prompts.md) |
+| **Errors** | Every class in `locus.core.errors` subclasses `LocusError` and carries a stable `kind`, so one handler routes them | `locus.core.errors` · [Errors](concepts/errors.md) |
+| **Typed decisions** | Ask a model a question with a fixed list of answers and get a probability for every answer from one forward pass | `locus.decision` · [Typed decisions](decision.md) |
+| **Test doubles** | `ScriptedModel` and `FunctionModel` script the model's replies and `AgentTestClient` asserts on what the agent did, so unit tests run offline | `locus.testing` · [Testing agents](concepts/testing.md) |
 
 ## Multi-agent — operational shapes
 
@@ -101,6 +111,9 @@ is isolated, or a record is deleted — route that side effect through
 | **StateGraph** | Infra: re-run a DB migration until the schema is healthy, conditional rollback edges | `locus.multiagent.graph` · [StateGraph](concepts/multi-agent/graph.md) |
 | **Functional API** | Cloud: map a config audit over N instances, reduce to one posture verdict | `locus.multiagent.functional` · [Functional](concepts/multi-agent/functional.md) |
 | **A2A** | Cross-process handoff to a remote payouts, IR, or threat-intel service | `locus.a2a` · [A2A](concepts/multi-agent/a2a.md) |
+| **Cognitive router** | The model fills in a typed goal frame, and the router picks the shape and compiles the graph deterministically | `locus.router` · [Benchmark the router](how-to/router-benchmark.md) |
+
+[Multi-agent shapes](concepts/multi-agent.md) compares the shapes and helps you choose one. [Production-readiness](concepts/multi-agent/production.md) lists what a multi-agent workflow needs before it serves real traffic: typed outputs, idempotent tools, durable memory, grounding, streaming, observability and guardrails.
 
 ```python
 # Orchestrator over fraud-check, risk-score and settlement: the desk's model
@@ -138,8 +151,12 @@ What it cannot do is gate a side effect that never passes through it, or classif
 | **Policy + approval** | Weigh an action against evidence, verification, and a `ControlPolicy` → allow / hold / deny (`allow` / `require_human` / `deny` in the API) | `approve(action, policy=…)` · [The control layer](concepts/control-layer.md) |
 | **Admission gate** | Run a side-effecting action only if it clears the chain; `admit(trail=...)` records the decision to the audit trail you pass; else raises `AdmissionError` | `admit(...)` · [The control layer](concepts/control-layer.md) |
 | **Audit trail** | Hash-chained, tamper-evident record of every entry written to it, including each decision `admit(trail=...)` makes; exports JSONL for a SIEM | `AuditTrail` · [Observability](concepts/observability.md) |
-| **Cloud posture (read-only)** | Spec-driven OCI auditing — `describe_oci` introspects the OCI SDK; `use_oci` runs read-only calls, writes refused by default | `locus.tools.oci` (`describe_oci`, `use_oci`) · [OCI tools](api/tools.md#oci-tools) |
+| **Cloud posture (read-only)** | Spec-driven OCI auditing — `describe_oci` introspects the OCI SDK; `use_oci` runs read-only calls, writes refused by default | `locus.tools.oci` (`describe_oci`, `use_oci`) · [OCI tools](concepts/oci-tools.md) · [API](api/tools.md#oci-tools) |
 | **Governed agent** | An `Agent` with grounding + guardrails + audit trail on by default | `governed_agent(...)` · [The control layer](concepts/control-layer.md) |
+| **Policy as a file** | `ControlPolicy.load(...)` reads the policy from YAML or JSON, `PolicyWatcher` re-reads it when the file changes, and `locus policy lint` and `locus policy explain` check it before it ships | `locus.control` · [Writing a policy that holds](concepts/policy-authoring.md) |
+| **Tool-call judge** | `ToolCallJudge` weighs the arguments of a proposed tool call against the intent and the per-tool guidance you write | `locus.control` · [Guidance for the judge](concepts/policy-authoring.md#guidance-for-the-judge) |
+
+[First controlled action](how-to/first-controlled-action.md) runs a refund example that needs no credentials and shows all three admission outcomes with their audit record.
 
 ```python
 # A finding only exists above the GSAR bar — else it abstains. ground_finding never
@@ -176,6 +193,34 @@ except AdmissionError as e:
     print(e.decision.outcome)   # "require_human": the refund did not run
 ```
 
+## OCI tenancies
+
+| Feature | What it does | Surface |
+|---|---|---|
+| **`Tenancy`** | Names one OCI tenancy and how to sign for it; `tenancy.model()`, `tenancy.embedder()` and `tenancy.client()` build resources bound to it | `locus.tenancy` · [Multi-tenancy on OCI](concepts/tenancy.md) |
+| `TenancyRegistry` | The tenancies a process may work in, registered in code or read from a file with `TenancyRegistry.from_file(...)` | `locus.tenancy` · [Multi-tenancy on OCI](concepts/tenancy.md#keep-the-registry-in-a-file) |
+| `across_tenancies()` | Runs an async function once per tenancy, each call inside its own tenancy | `locus.tenancy` · [Multi-tenancy on OCI](concepts/tenancy.md#run-the-same-work-across-tenancies) |
+| Tenant isolation guard | Inside `across_tenancies()` or `with tenancy.active():`, a resource of another tenancy refuses to run and raises `TenancyMismatchError` | `locus.tenancy` · [Multi-tenancy on OCI](concepts/tenancy.md#tenant-isolation-the-guard) |
+
+## The coding harness
+
+| Feature | What it does | Surface |
+|---|---|---|
+| **Harness tools** | `build_harness(...)` gives a coding agent read, write, edit, search and shell tools, written once against a workspace protocol | `locus.harness` · [The coding harness](harness.md) |
+| Sandbox backends | The host, an in-memory workspace, any host over SSH, OCI Container Instances, E2B and Daytona, each chosen by name with `open_sandbox(SandboxSpec(backend=...))` | `locus.harness` · [Sandbox backends](harness/backends.md) |
+| OCI GenAI Sandboxes | `OCISandboxBackend` runs the tools in a managed, temporary Linux workspace in your OCI tenancy | `locus.harness` · [OCI GenAI Sandboxes](harness/oci-sandbox.md) |
+| NVIDIA OpenShell | `OpenShellBackend` runs the tools in a container that a gateway starts and confines | `locus.harness` · [NVIDIA OpenShell](harness/openshell.md) |
+| Box runner | `locus-runner` runs one agent's loop inside an OpenShell sandbox for one run, started and supervised by a gateway | `locus.runner` · [The box runner](runner.md) |
+
+## Command line and deployment
+
+| Feature | What it does | Surface |
+|---|---|---|
+| **`locus` command** | Runs, resumes and serves an agent from the shell, and works with approvals, policies, evaluations, A2A cards and MCP servers | `locus.cli` · [The `locus` command](how-to/command-line.md) |
+| **`locus deploy`** | One values file generates Terraform for OKE, Container Instances or Functions, builds the server image and applies the target you chose | `locus.deploy` · [Deploy to OCI](how-to/deploy-oci.md) |
+| Deploy anywhere | `AgentServer` is a FastAPI service: containerise it, configure the provider and run it anywhere FastAPI runs | `locus.server` · [Deploy](how-to/deploy.md) |
+| **Codex skill** | A skill that teaches OpenAI Codex the SDK, `locus codex` to start it sandboxed, a first-agent specification and a gateway to run it on OCI | `locus.codex` · [Build it with Codex](how-to/codex.md) |
+
 ## Observability
 
 | Feature | What it does | Surface |
@@ -209,7 +254,7 @@ answer and reports the decision.
 
 | Feature | What it does | Surface |
 |---|---|---|
-| `@tool` decorator | Function → JSON-Schema-typed tool the model can call | `locus.tools.decorator` · [Tools](concepts/tools.md) |
+| `@tool` decorator | Function → JSON-Schema-typed tool the model can call | `locus.tools.decorator` · [Tools](concepts/tools.md) · [Build a custom tool](how-to/custom-tools.md) |
 | Idempotent dedup | `@tool(idempotent=True)` skips repeat calls (same args) in the loop | `locus.tools.decorator` · [Idempotency](concepts/idempotency.md) |
 | **Sequential executor** | Run tool calls one at a time | `locus.tools.executor` · [Executors](concepts/executors.md) |
 | **Concurrent executor** | Run tool calls in parallel | `locus.tools.executor` · [Executors](concepts/executors.md) |
@@ -217,8 +262,11 @@ answer and reports the decision.
 | Result-store offload | Move large tool results to object storage; agent sees a pointer | `locus.tools.result_storage` |
 | Path / URL safety | Validate filesystem and network access from tool args | `locus.tools.path_safety`, `locus.tools.url_safety` · [Safety](concepts/safety.md) |
 | **MCP — client + server** | Talk to / be talked to by Anthropic-spec MCP servers | `locus.integrations.fastmcp` · [MCP](concepts/mcp.md) |
+| Capability providers | Web search, page fetching, image and speech services an agent can use, each behind a pluggable interface | `locus.providers` · [Multi-modal providers](concepts/multi-modal-providers.md) |
 
 ## Memory — checkpointer backends
+
+[Memory](concepts/memory.md) explains the three memories of an agent and what backs each, and [Persist conversations](how-to/persist-conversations.md) resumes a thread across runs, restarts and deploys.
 
 | Backend | Best for | Surface |
 |---|---|---|
@@ -230,7 +278,9 @@ answer and reports the decision.
 | `PostgreSQLBackend` | Production DB with metadata queries | `locus.memory.backends.postgresql` |
 | `MySQLBackend` | Production MySQL with official async Connector/Python | `locus.memory.backends.mysql` |
 | `OpenSearchBackend` | Full-text search across past runs | `locus.memory.backends.opensearch` |
-| `OracleCheckpointSaver` / `oracle_checkpointer()` | Oracle Database 26ai — durable threads, versioned history and time travel | `locus.memory.backends.oracle_versioned` · `locus.memory.backends.adapters` |
+| `OracleCheckpointSaver` / `oracle_checkpointer()` | Oracle Database 26ai — durable threads, versioned history and time travel | `locus.memory.backends.oracle_versioned` · `locus.memory.backends.adapters` · [Oracle Database 26ai](concepts/oracle-26ai.md) |
+| `PgCheckpointer` | Multi-tenant conversation threads in Postgres, with per-message retention | `locus.memory.backends` · [PgCheckpointer](pg-checkpointer.md) |
+| Your own backend | Subclass `BaseCheckpointer`, implement `save`, `load` and `list_checkpoints`, and declare its capabilities | `locus.memory.checkpointer` · [Add a checkpointer backend](how-to/custom-checkpointer.md) |
 
 ## Memory — context management
 
@@ -240,6 +290,7 @@ answer and reports the decision.
 | `SummarizingManager` | LLM rollup of older turns | `locus.memory.conversation` |
 | **`LLMCompactor`** | Budget-aware compaction with head + tail protection | `locus.memory.compactor` |
 | Long-term key-value store | Cross-run user prefs / results with optimistic-locking `version` counter | `locus.memory.store` |
+| `LLMMemoryManager` | Extracts facts from conversations, stores them and recalls them in later sessions | `locus.memory` · [Long-term memory](concepts/memory-manager.md) |
 
 ## Hooks (built-in)
 
@@ -280,8 +331,14 @@ answer and reports the decision.
 | OCI Generative AI | OpenAI, Meta Llama, xAI Grok, Mistral, Google Gemini and Cohere models served on OCI (on-demand or Dedicated AI Cluster) | `locus.models.providers.oci` · [OCI Generative AI](concepts/providers/oci.md) |
 | OpenAI | All commercial models (gpt-5.5, o-series, etc) | `locus.models.native.openai` · [OpenAI](concepts/providers/openai.md) |
 | Anthropic | Claude 5.x (e.g. `claude-sonnet-5-5`) — direct API | `locus.models.native.anthropic` · [Anthropic](concepts/providers/anthropic.md) |
-| Auto-routing | `get_model("anthropic:…")` picks the transport from the provider prefix; the rest of the string is the provider's model id | `locus.models.registry.get_model` |
+| OpenAI-compatible endpoints | Groq, Together, OpenRouter, DeepSeek, Mistral, xAI, Fireworks, Ollama, vLLM, LM Studio and any other endpoint that speaks the OpenAI API, each by prefix | `locus.models.registry` · [OpenAI-compatible providers](concepts/providers/openai-compatible.md) |
+| OCI Responses API | `OCIResponsesModel` calls the OCI Generative AI Responses API, alongside the chat transports | `locus.models.providers.oci` · [OCI Responses API](concepts/oci-responses.md) |
+| OCI Dedicated AI Clusters | Endpoint OCIDs routed to the right transport | `locus.models.providers.oci` · [Dedicated AI Clusters](how-to/oci-dac.md) |
+| LiteLLM gateway | Agents routed through a LiteLLM proxy to reach the providers behind it on one OpenAI-compatible endpoint | `litellm:` prefix · [LiteLLM gateway](how-to/litellm-gateway.md) |
+| Auto-routing | `get_model("anthropic:…")` picks the transport from the provider prefix; the rest of the string is the provider's model id | `locus.models.registry.get_model` · [Model providers](concepts/models.md) |
 | Resilience helpers | Failover classification, credential pooling, prompt-cache breakpoints, rate-limit buckets | `locus.models.failover` · `locus.models.pooled` · `locus.models.caching` · `locus.models.rate_limits` · [Resilience](concepts/providers/resilience.md) |
+
+[Configure a model provider](how-to/configure-providers.md) says where each provider's credentials and endpoint come from. [OCI GenAI models](how-to/oci-models.md) covers the three OCI transports and the model ids of each family, and [Environment variables](how-to/environment-variables.md) lists every variable the SDK reads.
 
 ## Skills + Playbooks
 
@@ -300,9 +357,11 @@ answer and reports the decision.
 | `EvalRunner` | Runs a list of cases against an agent, returns `EvalReport` | `locus.evaluation` |
 | `EvalResult` | Per-case pass / score / duration + diagnostic checks | `locus.evaluation` |
 | `EvalReport` | Aggregate stats with `summary()` + JSON serialisation | `locus.evaluation` |
+| `locus eval` | Cases in a file, a separate judge model, a saved report, a diff against the last good run and a gate on the exit code | `locus eval run`, `diff`, `gate`, `summary`, `trend` · [Evaluate an agent in CI](how-to/evaluate-in-ci.md) |
 
 ## Where to next
 
 - **For first-time visitors**: [Quickstart](how-to/quickstart.md) ships a working agent in five minutes.
+- **For installing**: [Install extras](how-to/install-extras.md) says which pip extra enables which part of the SDK.
 - **For architecture**: [Agent loop](concepts/agent-loop.md) is the canonical reference.
 - **For depth on any feature**: every row in this matrix links to its concept page. Source lives at [`src/locus/`](https://github.com/oracle/locus/tree/main/src/locus); canonical entry is [`src/locus/__init__.py`](https://github.com/oracle/locus/blob/main/src/locus/__init__.py).

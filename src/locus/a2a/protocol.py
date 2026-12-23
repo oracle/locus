@@ -32,7 +32,11 @@ next message on the same task resumes the run through ``Agent.resume``.
 Security model
 --------------
 Every route — including the well-known card — requires a bearer
-token when ``api_key`` / ``LOCUS_A2A_API_KEY`` is set. With no key,
+token when ``api_key`` / ``LOCUS_A2A_API_KEY`` is set.
+``public_card=True`` serves the Agent Card (``/.well-known/agent-card.json``
+and the ``/agent-card`` alias) without the token, so a peer can read the
+``securitySchemes`` it advertises before it authenticates; every other
+route still requires the token. With no key,
 the server refuses to bind to anything other than loopback unless
 ``allow_unauthenticated=True`` is passed explicitly. The agent's tool
 inventory is exposed only via skills that the operator declared at
@@ -387,6 +391,12 @@ class A2AServer(A2AV1ServerMixin):
             falls back to ``LOCUS_A2A_API_KEY``.
         allow_unauthenticated: Bind to non-loopback without a key.
             Use only behind an upstream proxy that terminates auth.
+        public_card: Serve the Agent Card without the bearer token when
+            ``api_key`` is set, so peers that resolve the card before
+            authenticating (the A2A Python SDK does) can discover the
+            ``bearerAuth`` scheme. Every other route still requires the
+            token. The card holds what the operator declared: name,
+            description, skills, URL and interfaces.
         transports: The protocol bindings to serve and advertise:
             ``"JSONRPC"``, ``"HTTP+JSON"`` (both on the FastAPI app) and
             ``"GRPC"`` (on ``grpc_port``; needs the ``a2a-grpc`` extra).
@@ -445,6 +455,7 @@ class A2AServer(A2AV1ServerMixin):
         grpc_url: str | None = None,
         push_notifications: PushNotificationSettings | bool | None = None,
         approvals: Any | None = None,
+        public_card: bool = False,
     ) -> None:
         self._agent = agent
         self._name = name
@@ -455,6 +466,7 @@ class A2AServer(A2AV1ServerMixin):
         self._version = version
         self._api_key = api_key or os.environ.get("LOCUS_A2A_API_KEY") or None
         self._allow_unauthenticated = allow_unauthenticated
+        self._public_card = public_card
         self._app: Any = None
         self._store = _TaskStore()
 
@@ -549,8 +561,12 @@ class A2AServer(A2AV1ServerMixin):
                     "type": "http",
                     "scheme": "bearer",
                     "description": (
-                        "Bearer token required on every route. "
-                        "Set via the ``api_key=`` constructor argument or "
+                        (
+                            "Bearer token required on every route except the Agent Card. "
+                            if self._public_card
+                            else "Bearer token required on every route. "
+                        )
+                        + "Set via the ``api_key=`` constructor argument or "
                         "the ``LOCUS_A2A_API_KEY`` environment variable."
                     ),
                 }
@@ -1211,13 +1227,20 @@ class A2AServer(A2AV1ServerMixin):
 
             auth_dep = Depends(_anon)
 
+        async def _public() -> str:
+            return "anon"
+
+        # ``public_card=True`` lifts auth from the card routes only, so a peer
+        # can read the advertised ``securitySchemes`` before it authenticates.
+        card_dep = Depends(_public) if self._public_card else auth_dep
+
         # ----- Agent Card -------------------------------------------------
         @app.get("/.well-known/agent-card.json")
-        async def well_known_card(_: str = auth_dep) -> dict[str, Any]:
+        async def well_known_card(_: str = card_dep) -> dict[str, Any]:
             return self._build_card().model_dump(exclude_none=True)
 
         @app.get("/agent-card")
-        async def legacy_card(_: str = auth_dep) -> dict[str, Any]:
+        async def legacy_card(_: str = card_dep) -> dict[str, Any]:
             # Backwards-compat alias. Matches the old flat shape so
             # peers that still expect ``skills: list[str]`` keep
             # parsing — we re-emit just id/name/description per skill.

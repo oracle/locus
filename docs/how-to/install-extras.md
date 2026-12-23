@@ -1,6 +1,6 @@
 ---
 title: Install extras
-description: "Which pip extra enables which part of the SDK: model providers, serving and observability, checkpoint backends and memory, RAG stores and rerankers, the coding harness, durable runs, control, and the bundles."
+description: "Which pip extra enables which part of the SDK: model providers, serving, observability, checkpoint backends, memory, RAG stores, the coding harness and more."
 ---
 
 # Install extras
@@ -35,7 +35,7 @@ Each table names the extra, what it enables, and the packages it adds.
 | `deploy` | `locus deploy`, which reads a YAML values file | `pyyaml` |
 | `functions` | `AgentServer` behind an OCI Function (the Fn FDK) | `fdk` |
 | `telemetry` | `TelemetryHook`: OpenTelemetry traces and metrics with the OTLP exporter | `opentelemetry-api`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp` |
-| `mcp` | MCP servers as tools | `mcp` |
+| `mcp` | MCP servers as tools (`MCPClient`), and your tools or agent served over MCP (`LocusMCPServer`, `locus mcp serve`) | `mcp`, `fastmcp` |
 
 ## Checkpoints, stores and long-term memory
 

@@ -165,7 +165,7 @@ class PostgreSQLBackend(BaseModel):
             except ImportError as e:
                 raise ImportError(
                     "PostgreSQLBackend requires the 'asyncpg' package. "
-                    "Install with: pip install locus[postgresql]"
+                    "Install with: pip install 'locus-sdk[postgresql]'"
                 ) from e
 
             # Stamp the loop before creating: the pool built below belongs to

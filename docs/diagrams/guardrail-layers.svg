@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Where each guardrail layer acts in a run, per docs/concepts/safety.md.
+    GuardrailsHook                 locus/hooks/builtin/guardrails.py: on the prompt, before each
+                                   tool call, and on each tool result (block or redact by rule)
+    OutputFilterHook               locus/hooks/builtin/guardrails.py: scans the model's output
+    SteeringHook                   a second model judges each tool call: proceed, guide, interrupt
+    schema validation              locus/tools/executor.py: arguments that are not valid JSON for
+                                   the tool's schema are refused and the tool does not run
+    gate_tool                      locus/control: wraps the tool body, so it runs only for a call
+                                   the hooks let through; the policy allows, holds or denies
+  The three checks before a tool call are drawn as a group, not a sequence.
+  Styled by the .tl-dia classes in docs/stylesheets/locus.css; see docs/diagrams/README.md.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 404" role="img" aria-labelledby="title desc">
+  <title id="title">Where each guardrail layer acts</title>
+  <desc id="desc">The prompt passes GuardrailsHook before the model sees it. When the model calls a tool, three checks run before the tool: schema validation of the arguments, GuardrailsHook, which blocks or redacts by rule, and SteeringHook, a second model's opinion. A call that passes reaches gate_tool, where your policy decides; only an allowed call runs the tool. The tool's result passes GuardrailsHook again on its way back to the model. The model's final answer passes OutputFilterHook before it is returned.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+  <!-- the checks before a tool call -->
+  <g class="lane"><rect x="24" y="136" width="330" height="218" rx="12"/><text class="lane-title" x="36" y="158">BEFORE EACH TOOL CALL</text></g>
+  <!-- top row -->
+  <path class="edge" marker-end="url(#ah)" d="M134,68 L168,68"/>
+  <path class="edge" marker-end="url(#ah)" d="M350,68 L384,68"/>
+  <path class="edge" marker-end="url(#ah)" d="M506,68 L540,68"/>
+  <path class="edge" marker-end="url(#ah)" d="M722,68 L756,68"/>
+  <!-- model -> checks -->
+  <path class="edge" marker-end="url(#ah)" d="M416,96 L416,118 L189,118 L189,134"/>
+  <rect class="label-bg" x="262" y="108" width="76" height="20" rx="4"/>
+  <text class="label" x="300" y="118">tool calls</text>
+  <!-- checks -> gate -> tool -->
+  <path class="edge" marker-end="url(#ah)" d="M354,256 L428,256"/>
+  <rect class="label-bg" x="360" y="220" width="62" height="20" rx="4"/>
+  <text class="label" x="391" y="230">passed</text>
+  <path class="edge" marker-end="url(#ah)" d="M600,256 L661,256"/>
+  <rect class="label-bg" x="604" y="206" width="54" height="20" rx="4"/>
+  <text class="label" x="631" y="216">allow</text>
+  <!-- tool -> result check -> model -->
+  <path class="edge" marker-end="url(#ah)" d="M718,228 L718,184"/>
+  <path class="edge" marker-end="url(#ah)" d="M618,156 L476,156 L476,98"/>
+  <rect class="label-bg" x="520" y="146" width="56" height="20" rx="4"/>
+  <text class="label" x="548" y="156">result</text>
+  <!-- nodes -->
+  <g class="node"><rect x="24" y="40" width="110" height="56" rx="12"/><text x="79" y="58">Prompt</text><text class="sub" x="79" y="79">from the user</text></g>
+  <g class="node"><rect x="170" y="40" width="180" height="56" rx="12"/><text x="260" y="58">GuardrailsHook</text><text class="sub" x="260" y="79">on the prompt</text></g>
+  <g class="node"><rect x="386" y="40" width="120" height="56" rx="12"/><text x="446" y="58">Model</text><text class="sub" x="446" y="79">decides</text></g>
+  <g class="node"><rect x="542" y="40" width="180" height="56" rx="12"/><text x="632" y="58">OutputFilterHook</text><text class="sub" x="632" y="79">on the answer</text></g>
+  <g class="node end"><rect x="758" y="48" width="100" height="40" rx="20"/><text x="808" y="72">Answer</text></g>
+  <g class="node"><rect x="44" y="170" width="290" height="52" rx="12"/><text x="189" y="186">Schema validation</text><text class="sub" x="189" y="207">malformed arguments refused</text></g>
+  <g class="node"><rect x="44" y="228" width="290" height="52" rx="12"/><text x="189" y="244">GuardrailsHook</text><text class="sub" x="189" y="265">blocks or redacts by rule</text></g>
+  <g class="node"><rect x="44" y="286" width="290" height="52" rx="12"/><text x="189" y="302">SteeringHook</text><text class="sub" x="189" y="323">a second model's opinion</text></g>
+  <g class="node primary"><rect x="430" y="228" width="170" height="56" rx="12"/><text x="515" y="246">gate_tool</text><text class="sub" x="515" y="267">your policy decides</text></g>
+  <g class="node"><rect x="663" y="228" width="110" height="56" rx="12"/><text x="718" y="246">Tool</text><text class="sub" x="718" y="267">the body runs</text></g>
+  <g class="node"><rect x="618" y="130" width="200" height="52" rx="12"/><text x="718" y="146">GuardrailsHook</text><text class="sub" x="718" y="167">on each tool result</text></g>
+  <text class="note" x="440" y="376">Schema validation is always on; every other layer is a hook or a wrapper you add.</text>
+  <text class="note" x="440" y="394">Hooks block, redact or advise. Only gate_tool runs your policy in code: a held or denied call never reaches the tool.</text>
+</svg>

@@ -201,10 +201,24 @@ class BeforeToolCallEvent(ProtectedEvent):
             it for anything that must reach the tool but must not be
             persisted: a confirmation token, a per-user credential.
         cancel: Set True (or a string reason) to skip this tool call.
+        interrupt: Set to a question (or ``{"question": ..., "metadata": {...}}``)
+            to hold this call for a person. The agent pauses the run on the
+            call and yields an ``InterruptEvent`` with the question and the
+            options ``["approve", "deny"]``. ``agent.resume("approve")``
+            performs the call; any other response declines it, and the model
+            reads that response as the call's result. Setting it also sets
+            ``cancel`` (unless a hook already cancelled), so a dispatcher that
+            cannot pause a run — code mode, a hand-written one — refuses the
+            call instead of running it. A hook that sets ``cancel`` itself
+            outranks the hold: the call is refused and nobody is asked.
 
     Read-only fields:
         tool_name: Name of the tool being called.
         tool_call_id: ID of the tool call.
+        approved: True when a person approved this call after a hook held it
+            and the runtime is now performing it. A hook that holds calls
+            lets an approved one through; ``interrupt`` is ignored on it,
+            while ``cancel`` still refuses it.
 
     Example:
         async def on_before_tool_call(self, event):
@@ -212,16 +226,26 @@ class BeforeToolCallEvent(ProtectedEvent):
                 event.cancel = "Blocked by security policy"
             if event.tool_name == "book":
                 event.secret_arguments = {"confirm_token": mint_token(event.run)}
+            if event.tool_name == "issue_refund" and not event.approved:
+                event.interrupt = f"Approve a refund of {event.arguments['amount']}?"
     """
 
-    _writable = {"arguments", "secret_arguments", "cancel"}
+    _writable = {"arguments", "secret_arguments", "cancel", "interrupt"}
     _redacted = frozenset({"secret_arguments"})
+
+    #: The responses ``InterruptEvent.options`` offers for a held call.
+    HOLD_OPTIONS: tuple[str, str] = ("approve", "deny")
 
     tool_name: str
     tool_call_id: str
     arguments: dict[str, Any]
     secret_arguments: dict[str, Any]
     cancel: bool | str
+    interrupt: str | dict[str, Any] | None
+    approved: bool
+    #: The refusal ``interrupt`` set on ``cancel``; a different value there is a
+    #: hook's own cancel, which outranks the hold.
+    _hold_cancel: str | None
 
     def __init__(
         self,
@@ -230,13 +254,57 @@ class BeforeToolCallEvent(ProtectedEvent):
         arguments: dict[str, Any],
         *,
         run: Any = None,
+        approved: bool = False,
     ) -> None:
         self._init("tool_name", tool_name)
         self._init("tool_call_id", tool_call_id)
         self._init("arguments", arguments)
         self._init("secret_arguments", {})
         self._init("cancel", False)
+        self._init("interrupt", None)
+        self._init("approved", approved)
+        self._init("_hold_cancel", None)
         self._bind_run(run)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        super().__setattr__(name, value)
+        # A held call is a refused call to anything that cannot pause for it.
+        if name == "interrupt" and value is not None and not self.cancel:
+            refusal = f"REQUIRES APPROVAL: {self.hold_question()}"
+            object.__setattr__(self, "cancel", refusal)
+            object.__setattr__(self, "_hold_cancel", refusal)
+
+    def hold_question(self) -> str:
+        """The question ``interrupt`` asks; ``""`` when the call is not held."""
+        held = self.interrupt
+        if held is None:
+            return ""
+        question = held.get("question") if isinstance(held, dict) else held
+        return str(question or f"Approve the call to {self.tool_name}?")
+
+    def hold_payload(self) -> dict[str, Any] | None:
+        """The interrupt marker for a held call, or ``None`` when it is not held.
+
+        The shape the agent loop pauses on (the same one ``ask_user`` and a
+        gated tool return), with ``metadata["held_by"] == "hook"``, the tool's
+        name and the arguments it was called with. ``None`` on an approved
+        call (the person has already answered) and on one a hook cancelled
+        outright (a refused call is nobody's to approve).
+        """
+        held = self.interrupt
+        if held is None or self.approved:
+            return None
+        if self.cancel and self.cancel != self._hold_cancel:
+            return None
+        extra = held.get("metadata") if isinstance(held, dict) else None
+        metadata = dict(extra) if isinstance(extra, dict) else {}
+        metadata.update(held_by="hook", tool=self.tool_name, arguments=self.arguments)
+        return {
+            "__interrupt__": True,
+            "question": self.hold_question(),
+            "options": list(self.HOLD_OPTIONS),
+            "metadata": metadata,
+        }
 
     @property
     def integrity(self) -> ToolCallSigner | None:

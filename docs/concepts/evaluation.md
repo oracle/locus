@@ -1,3 +1,7 @@
+---
+description: "Agent evaluation: turn regressions into failing tests with EvalCase and EvalRunner, built-in checks, path scoring and LLM-as-judge rubrics."
+---
+
 # Evaluation
 
 An agent that worked yesterday may not work today — the model
@@ -26,6 +30,9 @@ case's budget, grades what came back against the checks the case
 declares, and folds one `EvalResult` per case into an `EvalReport`:
 
 {{ locus_diagram evaluation-flow }}
+
+!!! example "Use case"
+    [Testing AI agents in Python](../use-cases/testing-ai-agents.md): where evals sit next to unit and adversarial tests.
 
 ## When to reach for an eval suite
 

@@ -1,3 +1,7 @@
+---
+description: "How tool calls run: sequential or parallel execution of the tool calls a model returns in one turn, with timeouts and limits."
+---
+
 # Tool execution
 
 The `Execute` node is where tool calls actually fire. The agent's

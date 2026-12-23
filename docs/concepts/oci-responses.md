@@ -1,3 +1,7 @@
+---
+description: "Use the OCI Generative AI Responses API from the Locus SDK with OCIResponsesModel, alongside the chat transports, and when to choose it."
+---
+
 # OCI Responses API — when to use it, what changes
 
 The Oracle Generative AI – Multi-Agent Locus SDK exposes the OCI Generative

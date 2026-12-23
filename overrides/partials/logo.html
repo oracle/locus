@@ -1,0 +1,11 @@
+{#-
+  Material's logo partial, plus width and height. The mark is square and the
+  stylesheet sets its displayed height (width: auto), so these attributes only
+  give the browser its aspect ratio before the SVG loads.
+-#}
+{% if config.theme.logo %}
+  <img src="{{ config.theme.logo | url }}" alt="logo" width="56" height="56">
+{% else %}
+  {% set icon = config.theme.icon.logo or "material/library" %}
+  {% include ".icons/" ~ icon ~ ".svg" %}
+{% endif %}

@@ -127,7 +127,7 @@ def serve(
     try:
         import fastmcp  # noqa: F401
     except ImportError as exc:
-        raise MCPServeError("serving over MCP needs fastmcp: pip install fastmcp") from exc
+        raise MCPServeError("serving over MCP needs fastmcp: pip install 'locus-sdk[mcp]'") from exc
     server = build_server(spec, name=name)
     kwargs: dict[str, Any] = {"show_banner": False}
     if transport == "stdio":

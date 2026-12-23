@@ -1,3 +1,7 @@
+---
+description: "Use OCI Generative AI models from Python agents: the three transports, how the oci: prefix picks one, and model ids for each family."
+---
+
 # OCI GenAI models
 
 The Oracle Generative AI – Multi-Agent Locus SDK connects to OCI Generative
@@ -43,6 +47,9 @@ empty delta and ends with `finish_reason: "tool_calls"` and no tool call.
 structured turn, asks once more without streaming and yields the JSON as a
 single chunk, so `StructuredStream` and `Agent.run()` behave the same on
 every model; the OpenAI family streams the JSON token by token.
+
+!!! example "Use case"
+    [AI agents on OCI Generative AI](../use-cases/oci-generative-ai-agents.md): a first agent, model families and auth from laptop to production.
 
 ## V1 transport — `OCIChatCompletionsModel`
 

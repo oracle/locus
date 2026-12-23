@@ -1,6 +1,18 @@
 {% extends "base.html" %}
 
 {#
+  Inter and JetBrains Mono as variable fonts. Material asks Google Fonts for
+  three weights (300, 400, 700); the design sets its type at 550, 650 and 750
+  as well, which a browser would otherwise round up to bold. The privacy
+  plugin downloads the files at build time and the site serves them itself.
+#}
+{% block fonts %}
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,300..800;1,300..800&amp;family=JetBrains+Mono:ital,wght@0,400..700;1,400..700&amp;display=fallback">
+  <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+{% endblock %}
+
+{#
   Decouples the browser tab / HTML <title> from `site_name`. `site_name`
   drives the header wordmark (the logo); the header slogan carries the full
   product name and the tab the approved short name (PR Legal, 2026-11-05).
@@ -8,7 +20,10 @@
 {% block htmltitle %}
   {% set tab_title = "Oracle Generative AI – Multi-Agent Locus SDK" %}
   {% if page and page.title and not page.is_homepage %}
-    <title>{{ page.title | striptags }} - {{ tab_title }}</title>
+    <title>{{ (page.meta.search_title or page.title) | striptags }} - {{ tab_title }}</title>
+  {% elif config.extra.home_title %}
+    {# The Locus Code site (mkdocs.code.yml) names its landing page. #}
+    <title>{{ config.extra.home_title }} - {{ tab_title }}</title>
   {% else %}
     <title>{{ tab_title }}</title>
   {% endif %}
@@ -24,21 +39,30 @@
   matches the brand assets the team designed.
 #}
 {% block extrahead %}
-  {% set page_title = page.title | striptags if page and page.title and not page.is_homepage else "Multi-agent workflows built for production" %}
+  {% set page_title = (page.meta.search_title or page.title) | striptags if page and page.title and not page.is_homepage else (config.extra.home_headline or "Multi-agent workflows built for production") %}
   {% set page_desc = page.meta.description if page and page.meta and page.meta.description else config.site_description %}
   {% set page_url = page.canonical_url if page and page.canonical_url else config.site_url %}
   {% set og_image = (config.site_url ~ "/img/og-card.png") | replace("//img/", "/img/") %}
 
-  {% if page and page.meta and page.meta.table_filter %}
-  <meta name="locus:table-filter" content="page">
+  {# The not-found page is served for every missing URL; keep it out of the index. #}
+  {% if not page %}
+  <meta name="robots" content="noindex">
   {% endif %}
-  {# Mobile browser chrome takes the header colour of the active scheme, and
-     a home-screen bookmark gets the mark on a plain tile (iOS ignores SVG
-     favicons for this and fills a transparent PNG with black). #}
-  <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)">
+  {# `table_filter: true` asks for one field over every table of the page;
+     `table_filter: groups` also asks for a button for each group of tables. #}
+  {% if page and page.meta and page.meta.table_filter %}
+  <meta name="locus:table-filter" content="{{ 'groups' if page.meta.table_filter == 'groups' else 'page' }}">
+  {% endif %}
+  {# A phone's browser bar takes the page's background. The tag opens on the
+     dark scheme, which a first visit gets, and a script in the header keeps
+     it on the scheme that is shown. A browser takes the first such tag, so
+     the one Material adds, which reads a header that has no background of
+     its own in this frame, is never used. A home-screen bookmark gets the
+     mark on a plain tile (iOS ignores SVG favicons for this and fills a
+     transparent PNG with black). #}
+  <meta name="theme-color" content="#0E0F12">
   <link rel="apple-touch-icon" sizes="180x180" href="{{ 'img/apple-touch-icon.png' | url }}">
-  <meta property="og:type" content="website">
+  <meta property="og:type" content="{{ 'article' if page and not page.is_homepage else 'website' }}">
   <meta property="og:site_name" content="Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK">
   <meta property="og:title" content="{{ page_title }}">
   <meta property="og:description" content="{{ page_desc }}">
@@ -46,11 +70,60 @@
   <meta property="og:image" content="{{ og_image }}">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
-  <meta property="og:image:alt" content="Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK · pip install locus-sdk · Built inside Oracle · github.com/oracle/locus">
+  <meta property="og:image:alt" content="locus · Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK · pip install locus-sdk · github.com/oracle/locus">
 
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="{{ page_title }}">
   <meta name="twitter:description" content="{{ page_desc }}">
   <meta name="twitter:image" content="{{ og_image }}">
-  <meta name="twitter:image:alt" content="Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK · pip install locus-sdk · Built inside Oracle · github.com/oracle/locus">
+  <meta name="twitter:image:alt" content="locus · Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK · pip install locus-sdk · github.com/oracle/locus">
+
+  {% if page and page.is_homepage %}
+  {% if config.extra.google_site_verification %}<meta name="google-site-verification" content="{{ config.extra.google_site_verification | e }}">{% endif %}
+  {% if config.extra.bing_site_verification %}<meta name="msvalidate.01" content="{{ config.extra.bing_site_verification | e }}">{% endif %}
+  {% endif %}
+
+  {# Structured data, built by hooks/seo.py and already escaped for a script element. #}
+  {% if page and page.meta and page.meta.jsonld %}
+  <script type="application/ld+json">{{ page.meta.jsonld }}</script>
+  {% endif %}
+{% endblock %}
+
+{#
+  On a phone or a tablet the sidebar and the table of contents are in the
+  drawer. This bar under the header says where the page is (the tab and the
+  group; a press opens the drawer) and holds the page's own headings.
+  It is part of the container, so instant navigation renews it with the page.
+#}
+{% block hero %}
+  {% if page and not page.is_homepage %}
+    {% set hide = page.meta.hide if page.meta and page.meta.hide else [] %}
+    {% set trail = page.ancestors | reverse | list %}
+    {% set toc = page.toc %}
+    {% set first = toc | first %}
+    {% if first and first.level == 1 %}
+      {% set toc = first.children %}
+    {% endif %}
+    <div class="locus-pagebar">
+      <label class="locus-pagebar__where" for="__drawer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M4 12h11M4 17.5h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span>{% for nav_item in trail[:2] %}{{ nav_item.title }}{% if not loop.last %} &middot; {% endif %}{% else %}Menu{% endfor %}</span>
+      </label>
+      {% if toc and "toc" not in hide %}
+        <details class="locus-pagebar__toc">
+          <summary>On this page <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
+          <ol>
+            {% for toc_item in toc %}
+              <li><a href="{{ toc_item.url }}">{{ toc_item.title }}</a></li>
+            {% endfor %}
+          </ol>
+        </details>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+  {{ super() }}
+  {% include "partials/page-end.html" %}
 {% endblock %}

@@ -1,3 +1,7 @@
+---
+description: "Choose a model with one string: oci:, openai:, anthropic: or an OpenAI-compatible prefix such as ollama: or vllm:, and switch without code changes."
+---
+
 # Model providers
 
 A model is a string. The prefix before the colon names the provider —

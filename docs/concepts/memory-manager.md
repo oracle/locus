@@ -1,3 +1,7 @@
+---
+description: "Long-term memory for AI agents: extract facts from conversations, store them and recall them in later sessions with the memory manager."
+---
+
 # Long-term memory
 
 An agent built with the SDK is stateless
@@ -14,9 +18,14 @@ on every agent invocation:
 | `on_session_start` | Before the first model call | Retrieve stored memories → inject into system prompt |
 | `on_session_end` | After the agent stops | Extract durable facts from the conversation → persist to store |
 
+{{ locus_diagram memory-manager-lifecycle }}
+
 The result: a support agent accumulates standing rules, pricing
 exceptions, and customer preferences across cases — without the
 context window ever filling up with raw history.
+
+!!! example "Use case"
+    [AI agents with long-term memory](../use-cases/agent-memory.md): remember each user across conversations, scoped per user, kept in one database.
 
 ## Where memories live
 

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  A run that survives its process, per docs/concepts/checkpointers.md.
+    Agent(checkpointer=...)              saves AgentState after tool-calling iterations
+                                         (every iteration unless checkpoint_every_n_iterations),
+                                         before an interrupt, and when the run ends
+    run with the same thread_id          loads the newest checkpoint before the first model call
+    agent.resume(invocation_id, thread_id)  continues a crashed turn
+    tool-effect ledger                   with durability "async" or "exit" (or tool_ledger=True),
+                                         executed calls are recorded and replayed on resume
+  Styled by the .tl-dia classes in docs/stylesheets/locus.css; see docs/diagrams/README.md.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 352" role="img" aria-labelledby="title desc">
+  <title id="title">A run that survives its process</title>
+  <desc id="desc">In the first process, a run with a thread_id works through its iterations and the checkpointer saves the agent's state after each one. The process then dies, from a crash or a redeploy. Later, a second process runs the agent with the same thread_id, or resumes the turn. The newest checkpoint is loaded before the first model call, and the run continues from there.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+  <g class="lane"><rect x="24" y="16" width="672" height="96" rx="12"/><text class="lane-title" x="36" y="36">PROCESS 1</text></g>
+  <g class="lane"><rect x="24" y="196" width="672" height="96" rx="12"/><text class="lane-title" x="36" y="216">PROCESS 2 · ANY TIME LATER</text></g>
+  <!-- process 1 -->
+  <path class="edge" marker-end="url(#ah)" d="M284,72 L318,72"/>
+  <path class="edge dashed" marker-end="url(#ah)" d="M480,72 L514,72"/>
+  <!-- save and load -->
+  <path class="edge" marker-end="url(#ah)" d="M400,100 L400,126"/>
+  <rect class="label-bg" x="300" y="114" width="44" height="20" rx="4"/>
+  <text class="label" x="322" y="124">save</text>
+  <path class="edge" marker-end="url(#ah)" d="M400,178 L400,226"/>
+  <rect class="label-bg" x="250" y="168" width="120" height="20" rx="4"/>
+  <text class="label" x="310" y="178">newest checkpoint</text>
+  <!-- process 2 -->
+  <path class="edge" marker-end="url(#ah)" d="M284,256 L318,256"/>
+  <path class="edge" marker-end="url(#ah)" d="M480,256 L514,256"/>
+  <!-- nodes -->
+  <g class="node"><rect x="44" y="44" width="240" height="56" rx="12"/><text x="164" y="62">run_sync(…)</text><text class="sub" x="164" y="83">thread_id="case-4821"</text></g>
+  <g class="node"><rect x="320" y="44" width="160" height="56" rx="12"/><text x="400" y="62">Iteration</text><text class="sub" x="400" y="83">tools run</text></g>
+  <g class="node"><rect x="516" y="44" width="160" height="56" rx="12"/><text x="596" y="62">Process dies</text><text class="sub" x="596" y="83">crash · redeploy</text></g>
+  <g class="store"><path d="M370,136 C370,128 430,128 430,136 L430,170 C430,178 370,178 370,170 Z M370,136 C370,144 430,144 430,136"/></g>
+  <rect class="label-bg" x="440" y="146" width="96" height="20" rx="4"/>
+  <text class="label" x="488" y="156">checkpointer</text>
+  <g class="node"><rect x="44" y="228" width="240" height="56" rx="12"/><text x="164" y="246">Same thread_id</text><text class="sub" x="164" y="267">run_sync() or resume()</text></g>
+  <g class="node primary"><rect x="320" y="228" width="160" height="56" rx="12"/><text x="400" y="246">State loaded</text><text class="sub" x="400" y="267">before the model call</text></g>
+  <g class="node end"><rect x="516" y="236" width="160" height="40" rx="20"/><text x="596" y="260">Run continues</text></g>
+  <text class="note" x="360" y="320">The same code, the same thread_id: a different process, container or day.</text>
+  <text class="note" x="360" y="338">With the tool-effect ledger, resume() replays recorded tool results instead of running the tools again.</text>
+</svg>

@@ -1,4 +1,5 @@
 ---
+description: "Persist agent conversations: pass a checkpointer and the same thread_id to resume a conversation across runs, restarts and deploys."
 title: Persist conversations
 ---
 

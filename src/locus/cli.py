@@ -36,6 +36,9 @@ import importlib
 import importlib.util
 import json
 import os
+import shutil
+import signal
+import subprocess
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -43,7 +46,7 @@ from typing import TYPE_CHECKING, Any
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Sequence
+    from collections.abc import AsyncIterator, Callable, Sequence
 
     from locus.agent import Agent
 
@@ -299,6 +302,46 @@ def _cmd_policy(args: argparse.Namespace) -> int:
     return 0 if args.expect is None or explanation.decision.outcome == args.expect else 1
 
 
+def _cmd_upgrade(args: argparse.Namespace) -> int:
+    from locus import __version__, update  # noqa: PLC0415
+
+    target = args.to_version or update.latest_version(refresh=True)
+    if target is None:
+        print(
+            f"locus: could not find the latest release on {update.RELEASES_PAGE}",
+            file=sys.stderr,
+        )
+        return 1
+    if update.parse_version(target) is None:
+        raise CLIError(f"not a release number: {target}")
+    if not args.to_version and not update.is_newer(target, __version__):
+        print(f"locus-sdk {__version__} is the latest release.")
+        return 0
+    if args.check:
+        print(f"locus-sdk {target} is available (this is {__version__}). Run: locus upgrade")
+        return 0
+    command = update.upgrade_command(target)
+    print(f"Upgrading locus-sdk {__version__} -> {target}: {' '.join(command)}", flush=True)
+    code = update.run_upgrade(target)
+    if code == 0:
+        print(f"locus-sdk {target} is installed.")
+    return code
+
+
+def _update_notice(command: str | None) -> None:
+    """Tell the person on standard error when a newer SDK is out."""
+    if command == "upgrade":
+        return
+    try:
+        from locus import __version__, update  # noqa: PLC0415
+
+        line = update.notice(__version__)
+    except Exception:  # noqa: BLE001 - a notice never fails a command
+        return
+    if line:
+        print(line, file=sys.stderr)
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     from locus.server import AgentServer  # noqa: PLC0415
 
@@ -485,6 +528,11 @@ def _cmd_eval_trend(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     """The argument parser for ``locus``."""
+    return _parser()[0]
+
+
+def _parser() -> tuple[argparse.ArgumentParser, frozenset[str]]:
+    """The argument parser for ``locus``, and the names of its subcommands."""
     from locus import __version__  # noqa: PLC0415
 
     parser = argparse.ArgumentParser(
@@ -726,7 +774,16 @@ def build_parser() -> argparse.ArgumentParser:
     from locus.deploy.cli import add_deploy_command  # noqa: PLC0415
 
     add_deploy_command(commands)
-    return parser
+
+    upgrade = commands.add_parser(
+        "upgrade", help="upgrade locus-sdk in this environment to the latest release"
+    )
+    upgrade.add_argument(
+        "--check", action="store_true", help="only say whether a newer release is out"
+    )
+    upgrade.add_argument("--version", dest="to_version", help="install this version instead")
+    upgrade.set_defaults(handler=_cmd_upgrade)
+    return parser, frozenset(commands.choices)
 
 
 def _add_gate_arguments(parser: argparse.ArgumentParser) -> None:
@@ -754,10 +811,76 @@ def _split_codex_args(argv: list[str]) -> tuple[list[str], list[str]]:
     return argv, []
 
 
+#: Locus Code under a name that is only its own. Every way of installing it
+#: puts this command on the PATH beside ``locus``.
+CODING_AGENT_COMMAND = "locus-code"
+
+
+def _coding_agent() -> Callable[[list[str]], int | None] | None:
+    """The entry point of Locus Code, when Locus Code is installed.
+
+    Locus Code (the ``locus-code`` package) is the coding agent for the terminal
+    built on this SDK. It answers to the same ``locus`` command.
+
+    In this environment it is its package. Installed apart, as its one-line
+    installer does it, it is the ``locus-code`` command on the PATH: in a
+    project's environment the ``locus`` that is found first is this one, and
+    Locus Code is still what a line that is no subcommand is for.
+    """
+    try:
+        if importlib.util.find_spec("locus_code") is None:
+            return _coding_agent_apart()
+        entry = getattr(importlib.import_module("locus_code.cli"), "locus", None)
+    except Exception:  # noqa: BLE001 — a broken install of it does not take this command down
+        return None
+    return entry if callable(entry) else None
+
+
+def _coding_agent_apart() -> Callable[[list[str]], int | None] | None:
+    """Locus Code installed outside this environment, as a command to start.
+
+    Only the name ``locus-code`` is looked for. Another ``locus`` further down
+    the PATH is not: a mistyped subcommand must not start a program this
+    command knows nothing about.
+    """
+    command = shutil.which(CODING_AGENT_COMMAND)
+    if command is None:
+        return None
+
+    def start(line: list[str]) -> int:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        if os.name != "nt":
+            # Locus Code takes this process's place: the terminal, the signals
+            # and the exit status are then its own.
+            os.execv(command, [command, *line])  # noqa: S606 — the person's own command line
+        # Windows has no such replacement. Locus Code runs below this process,
+        # and Ctrl+C is left for it to read.
+        interrupt = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        try:
+            return subprocess.call([command, *line])  # noqa: S603 — the person's own command line
+        finally:
+            signal.signal(signal.SIGINT, interrupt)
+
+    return start
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """Entry point for the ``locus`` command."""
-    parser = build_parser()
-    own, codex_args = _split_codex_args(list(sys.argv[1:] if argv is None else argv))
+    """Entry point for the ``locus`` command.
+
+    With Locus Code installed, in this environment or on the PATH as
+    ``locus-code``, a line that does not start with one of this command's
+    subcommands (no argument, an option, a prompt) is Locus Code's: ``locus``
+    alone starts it. Lines that start with a subcommand stay here, and
+    without Locus Code every line does.
+    """
+    line = list(sys.argv[1:] if argv is None else argv)
+    parser, own_commands = _parser()
+    if not line or line[0] not in own_commands:
+        coding_agent = _coding_agent()
+        if coding_agent is not None:
+            return int(coding_agent(line) or 0)
+    own, codex_args = _split_codex_args(line)
     args = parser.parse_args(own)
     if codex_args:
         args.codex_args = codex_args
@@ -766,6 +889,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except CLIError as exc:
         print(f"locus: error: {exc}", file=sys.stderr)
         return 2
+    _update_notice(getattr(args, "command", None))
     return code
 
 

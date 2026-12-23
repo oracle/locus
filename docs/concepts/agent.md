@@ -1,3 +1,7 @@
+---
+description: "The Agent class: give it a model, tools and a system prompt, then add reflexion, memory, structured output or guardrails as you need them."
+---
+
 # Agent
 
 `Agent` is the unit you build everything else from in
@@ -10,6 +14,8 @@ stops.
 
 The same class is what multi-agent shapes (orchestrators, swarms,
 handoff desks) instantiate: the SDK has a single agent abstraction.
+
+{{ locus_diagram agent-loop }}
 
 {{ locus_model_tabs }}
 
@@ -29,6 +35,9 @@ agent = Agent(
     max_iterations=20,
 )
 ```
+
+!!! example "Use case"
+    [Control AI agent costs](../use-cases/agent-cost-control.md): token, cost and time budgets, and what each stop reason means for the bill.
 
 ## Running the agent
 

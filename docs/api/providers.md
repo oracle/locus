@@ -1,3 +1,7 @@
+---
+description: "API reference for capability providers: web search, web fetch, image generation, text-to-speech and speech recognition, each registered as an agent tool."
+---
+
 # Capability providers
 
 Non-LLM provider Protocols — web search, web fetch, image generation,

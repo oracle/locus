@@ -1,0 +1,129 @@
+# Copyright (c) 2026 Oracle and/or its affiliates.
+# Licensed under the Universal Permissive License v1.0 as shown at
+# https://oss.oracle.com/licenses/upl/
+
+"""A command line as the guard reads it: its limits, the words it knows, and what a reading
+found.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+#: Longer than this, a line is not read: parsing cost grows faster than the
+#: line, and nobody types ten thousand characters to list a directory.
+MAX_LINE = 10_000
+
+
+#: Substitutions inside substitutions are followed this deep for candidates.
+MAX_DEPTH = 4
+
+
+MAX_COMMANDS = 200
+
+
+KEYWORDS = frozenset(
+    {
+        "if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case",
+        "esac", "select", "function", "coproc", "in", "[[", "]]", "{", "}",
+    }
+)  # fmt: skip
+
+
+#: Words in front of a pipeline that leave what it runs unchanged.
+PREFIXES = frozenset({"time", "!"})
+
+
+#: Builtins that evaluate text in this shell or change what a later word runs.
+REDEFINING = frozenset({"eval", "source", ".", "alias", "trap"})
+
+
+#: Programs that run the command given as their arguments. A deny or ask rule
+#: for ``touch`` is tested against ``nice touch x`` with the wrapper taken off.
+WRAPPERS = frozenset(
+    {
+        "command", "builtin", "exec", "env", "nohup", "nice", "ionice", "timeout", "gtimeout",
+        "sudo", "doas", "su", "runuser", "xargs", "stdbuf", "setsid", "chrt", "taskset",
+        "caffeinate", "watch", "strace", "ltrace", "unbuffer", "flock", "chroot", "arch",
+        "noglob", "parallel",
+    }
+)  # fmt: skip
+
+
+SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish"})
+
+
+#: Programs of Windows that hand their arguments on to another command language:
+#: ``cmd.exe``, PowerShell, a Linux system under WSL, a new window. The grammar
+#: read here is the POSIX shell's, so what such a program is told to run cannot
+#: be followed: on Windows a line that starts one is not accounted for.
+FOREIGN_SHELLS = frozenset({"cmd", "powershell", "pwsh", "wsl", "winpty", "start"})
+
+
+#: How a reading says that it met one of them.
+UNREAD_LANGUAGE = "which runs commands in a language this check does not read"
+
+
+_FIND_RUNS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+
+
+#: How many words of a wrapper's arguments are tried as the start of a command.
+MAX_SUFFIXES = 8
+
+
+_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=")
+
+
+_SIMPLE_PARAMETER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!-]")
+
+
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+#: Where a run of ordinary characters ends, outside quotes.
+_SPECIAL = re.compile(r"""[ \t\n\\'"$`#;&|()<>]""")
+
+
+_SPECIAL_IN_DOUBLE = re.compile(r'["\\$`]')
+
+
+_PLACEHOLDER = "\x00substitution\x00"
+
+
+@dataclass(frozen=True)
+class Line:
+    """What the scan can say about one command line."""
+
+    source: str
+    too_long: bool = False
+    #: What on the line is outside the grammar, in the order found.
+    opaque: tuple[str, ...] = ()
+    #: What is understood but must not be approved automatically.
+    barred: tuple[str, ...] = ()
+    #: The words of each simple command, as written, quotes removed.
+    commands: tuple[tuple[str, ...], ...] = ()
+    #: Each command found, as a line of its own: bare program name first.
+    candidates: tuple[str, ...] = ()
+    #: ``(program, arguments)`` of each command: what the read-only check reads.
+    programs: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    #: What the commands on the line are fed: the file each ``<`` reads from and
+    #: the text each ``<<<`` hands over, as written, quotes removed.
+    inputs: tuple[str, ...] = ()
+
+    @property
+    def accountable(self) -> bool:
+        """Whether every command on the line was found."""
+        return not self.too_long and not self.opaque
+
+    @property
+    def plain(self) -> bool:
+        """Accountable, and nothing on it bars automatic approval."""
+        return self.accountable and not self.barred
+
+    @property
+    def why(self) -> str:
+        """The first reason the line is not plain, for a person to read."""
+        if self.too_long:
+            return f"it is longer than {MAX_LINE:,} characters"
+        return next(iter((*self.opaque, *self.barred)), "")

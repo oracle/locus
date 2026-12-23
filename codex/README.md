@@ -8,6 +8,7 @@ this page is the map. The full guide is
 | You want to | Use | Where |
 |---|---|---|
 | Codex to build or change something with Locus in your own project | `locus codex run "…"` (the skill is placed for you) | [`../.agents/skills/locus/`](../.agents/skills/locus/) |
+| the skill in every project on a machine, without placing it in each | `codex plugin marketplace add oracle/locus`, then `codex plugin add locus-sdk@oracle-locus` | [`../.agents/plugin.json`](../.agents/plugin.json) |
 | Codex itself to run on OCI Generative AI, no other account | the gateway, then `locus codex run --codex-profile oci "…"` | [`../examples/codex-on-oci/`](../examples/codex-on-oci/) |
 | proof that Codex builds correct Locus applications from the skill | `python codex/scenarios/run.py` | [`scenarios/`](scenarios/) |
 | to watch Codex do the Quickstart and the first controlled action in a clone | `codex "$(cat codex/PROMPT.md)"` | [`SPEC.md`](SPEC.md), [`PROMPT.md`](PROMPT.md) |
@@ -17,12 +18,12 @@ this page is the map. The full guide is
 `.agents/skills/locus/` is what Codex reads to use the SDK: `SKILL.md` gives
 it the shape of Locus (install, the `Agent` and its tools, the admission gate,
 holding for a person and resuming, typed answers, the multi-agent shapes,
-memory and RAG, the coding harness, offline tests, the command line, known
-behaviour, the rules) and five reference files carry every option with
-runnable code. Codex discovers a skill at `.agents/skills/<name>/SKILL.md` in
-the project it works in and in `~/.agents/skills`, picks it up when a task
-matches its description, and loads it when you write `$locus`. The wheel
-carries the skill, and `locus codex` places it:
+memory and RAG, the coding harness, offline tests and evaluation, the command
+line, known behaviour, the rules) and five reference files carry every option
+with runnable code. Codex discovers a skill at `.agents/skills/<name>/SKILL.md` in
+the project it works in and in `~/.agents/skills`, chooses it by name when
+the task or the project points at Locus, and always loads it when you write
+`$locus`. The wheel carries the skill, and `locus codex` places it:
 
 ```shell
 pip install "locus-sdk[oci]"
@@ -36,8 +37,38 @@ locus codex path                 # where the bundled copy is
 with the two sandbox settings below; `--exec` is non-interactive,
 `--codex-profile NAME` selects a Codex profile, and anything after `--` goes
 to Codex. `tests/docs/test_codex_skill.py` checks every Python snippet in the
-skill against the installed SDK and measures the skill against each package's
-public names, so it cannot drift from the API it describes.
+skill against the installed SDK and measures the skill against it: each
+package's public names, every `locus` command, every install extra, every
+provider prefix and every option of `Agent`. A feature added to the SDK
+without the skill fails that test.
+
+## The plugin
+
+`.agents/` is also a Codex plugin. `plugin.json` is the manifest,
+`skills/locus/` is the skill above, `assets/` holds the icons, and
+`plugins/marketplace.json` lists the plugin, which makes this repository a
+marketplace Codex can add:
+
+```shell
+codex plugin marketplace add oracle/locus          # clone the repository, register its catalogue as oracle-locus
+codex plugin add locus-sdk@oracle-locus            # install the plugin locus-sdk from it
+codex plugin list -m oracle-locus                  # "installed, enabled"
+codex plugin marketplace upgrade oracle-locus      # later: fetch again; the installed plugin follows
+```
+
+It needs Codex CLI 0.142.0 or later and `git`. Codex lists the skill as
+`locus-sdk:locus`. The plugin writes nothing into a project, so name the
+skill in the task, in single quotes so the shell leaves it alone:
+`codex '$locus-sdk:locus Build a support agent with a gated refund tool, with tests'`.
+[The guide](https://locusagents.ai/how-to/codex/#as-a-codex-plugin) has the
+comparison with `locus codex init` and what to do when an install fails.
+
+The manifest states the SDK's version, and the release check compares the
+two. `scripts/build_codex_plugin.py --check` holds the package to the rules
+a public plugin directory publishes: the fields and their limits, HTTPS
+links, square icons, no hooks and no MCP servers. Without `--check` it
+writes `dist/locus-sdk-codex-plugin-<version>.zip`, the file such a
+directory takes. `tests/docs/test_codex_plugin.py` runs the same checks.
 
 ## Codex on OCI Generative AI
 
@@ -47,7 +78,7 @@ signature. `examples/codex-on-oci/` sits between the two on loopback:
 
 ```shell
 cd examples/codex-on-oci
-python3 -m venv .venv && .venv/bin/pip install "litellm[proxy]" oci
+python3 -m venv .venv && .venv/bin/pip install "litellm[proxy]" a2a-sdk oci
 export LITELLM_MASTER_KEY="sk-$(openssl rand -hex 32)"
 OCI_PROFILE=DEFAULT OCI_REGION=us-chicago-1 \
   .venv/bin/litellm --config config.yaml --host 127.0.0.1 --port 4000
@@ -61,14 +92,21 @@ Locus program does. The example's README has the details.
 
 ## The scenarios
 
-`scenarios/` is a series of twelve tasks Codex builds from the skill alone,
-each a `PROMPT.md` and a `check.sh` that runs in the project Codex built: a
-gated refund with its audit trail, a hold a person approves and a resumed
-run, a `StateGraph` fan-out, a retrieval tool, the coding harness behind the
-gate, a checkpointed conversation, an agent served over HTTP, an orchestrator
-with specialists, a typed answer with a termination rule and an evaluation,
-an agent on OCI Generative AI, the permission rules of a coding agent, and a
-playbook with a custom hook.
+`scenarios/` is a series of tasks Codex builds from the skill alone, each a
+`PROMPT.md` and a `check.sh` that runs in the project Codex built. Together
+they cover the SDK the way an application uses it:
+
+- the agent and its tools: typed answers, checkpointed conversations,
+  playbooks and hooks, guardrails, retrieval, MCP, context compaction, model
+  fallback;
+- the control layer: the gate and its audit trail, holds and resumed runs, a
+  policy file with lint, the tool-call judge, a signed audit export,
+  permission rules, the gated coding harness;
+- agents together: a `StateGraph` fan-out, an orchestrator, a pipeline and an
+  escalation, a peer over A2A;
+- running it: the agent server and its resumable runs, an evaluation suite
+  that gates a build, work across OCI tenancies, a deployment to OCI as a dry
+  run, a live agent on OCI Generative AI.
 
 ```shell
 python codex/scenarios/run.py --skip-live                       # the offline series

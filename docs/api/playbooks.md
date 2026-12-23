@@ -1,3 +1,7 @@
+---
+description: "API reference for playbooks: the Playbook and PlaybookStep models, the loader, and the PlaybookEnforcer that holds an agent to its declared steps."
+---
+
 # Playbooks
 
 Structured execution plans for agents — declared step sequences with

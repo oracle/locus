@@ -1,0 +1,75 @@
+[
+  {
+    "name": "agent-with-tools",
+    "prompt": "Build a small Locus SDK agent in this folder. Put it in `agent.py`, with a function `build_agent(model=None)` that returns the agent. Give it two tools of its own: `convert_temperature(value, from_unit)`, where `from_unit` is `C` or `F`, which converts between Celsius and Fahrenheit and returns a dict with the keys `celsius` and `fahrenheit`; and `city_elevation(city)`, which looks a city up in a small table in the code and returns a dict with the key `elevation_m`. The table has Denver at 1609 metres. Add tests that run with no network and no model account, and run them.",
+    "expected_tools": [
+      "bash"
+    ],
+    "max_duration_ms": 1200000,
+    "tags": [
+      "agent",
+      "build"
+    ],
+    "metadata": {
+      "check_files": "checks",
+      "check": [
+        "\"$LOCUS_EVAL_PYTHON\" check_agent.py"
+      ],
+      "timeout": 120
+    }
+  },
+  {
+    "name": "workflow-routing",
+    "prompt": "Build a Locus SDK workflow in this folder, in `ticket_graph.py`. `build_graph()` returns a `StateGraph` that takes a support ticket, classifies it as `billing`, `technical` or `other`, sends it to a different step for each class and ends with a summary step. The steps are plain functions, with no model: a ticket about an invoice, a charge, a payment or a refund is billing; one about an error, a crash, a bug or a login is technical; anything else is other. `run_ticket(text)` is a plain function that runs one ticket through the graph and returns a dict with the keys `category` and `summary`. Add tests that run with no network, run them, and write the graph as a Mermaid diagram into `GRAPH.md`.",
+    "expected_tools": [
+      "bash"
+    ],
+    "max_duration_ms": 1200000,
+    "tags": [
+      "workflow",
+      "build"
+    ],
+    "metadata": {
+      "check_files": "checks",
+      "check": [
+        "\"$LOCUS_EVAL_PYTHON\" check_graph.py"
+      ],
+      "timeout": 120
+    }
+  },
+  {
+    "name": "sdk-knowledge",
+    "prompt": "I want an agent that remembers things across runs, asks a person before it does anything risky, and can be scored on a fixed set of tasks. Which parts of the Locus SDK do I use for each, with the import paths and a few lines of code each? Check every import against the installed SDK before you answer, and do not guess. Write the answer into `ANSWER.md`.",
+    "max_duration_ms": 1200000,
+    "tags": [
+      "knowledge"
+    ],
+    "metadata": {
+      "check_files": "checks",
+      "check": [
+        "\"$LOCUS_EVAL_PYTHON\" check_answer.py"
+      ],
+      "timeout": 120
+    }
+  },
+  {
+    "name": "fix-a-tool",
+    "prompt": "The agent in `inventory.py` lets the stock go negative: `reserve` takes more than there is. Fix it so that reserving more than is in stock, or an item that is not stocked, fails with an error the model can read and leaves the stock as it was. Add tests for it that need no network, and run them.",
+    "expected_tools": [
+      "bash"
+    ],
+    "max_duration_ms": 1200000,
+    "tags": [
+      "agent",
+      "fix"
+    ],
+    "metadata": {
+      "files": "start/fix-a-tool",
+      "check_files": "checks",
+      "check": [
+        "\"$LOCUS_EVAL_PYTHON\" check_fix.py"
+      ],
+      "timeout": 120
+    }
+  }
+]

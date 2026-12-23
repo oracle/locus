@@ -1,3 +1,7 @@
+---
+description: "Legal notices for the Locus SDK: built and maintained by Oracle, open source under the Universal Permissive License (UPL 1.0)."
+---
+
 # Legal notices
 
 ## About &amp; disclaimer
@@ -78,6 +82,7 @@ locus uses the following open-source libraries. Their licenses are reproduced be
 | Package | License | Copyright |
 |---|---|---|
 | `mcp` | MIT | © Anthropic, PBC |
+| `fastmcp` | Apache-2.0 | Jeremiah Lowin, Nate Nowack (authors) |
 
 ### Checkpoint / memory backends (optional)
 

@@ -1,3 +1,8 @@
+---
+title: The coding harness
+description: "The coding harness: read, write, edit, search and shell tools for coding agents, run unchanged against local, OCI or OpenShell sandboxes."
+---
+
 # The coding harness (`locus.harness`)
 
 `locus.harness` is the toolset a coding agent works with — read, write,
@@ -8,6 +13,9 @@ unchanged on the host, in memory, or inside a sandbox:
 [NVIDIA OpenShell](harness/openshell.md) behind a gateway, any host over
 [SSH](harness/backends.md#ssh), or a hosted sandbox service. locus-code is
 an UI over it; the gateway runs the same tools inside OpenShell sandboxes.
+
+!!! example "Use case"
+    [A sandbox for AI coding agents](use-cases/coding-agent-sandbox.md): file and shell tools in a sandbox, with destructive commands held for a person.
 
 ## Build a harness
 
@@ -41,7 +49,9 @@ agent = Agent(model=model, tools=harness.tools, system_prompt=harness.prompt_fra
   it calls this.
 
 `tools` picks by name. The default is `DEFAULT_TOOLS` — everything but
-`apply_patch`, and without the shell tools on a backend that has no shell.
+`apply_patch` and `fetch_tool_result`, and without the shell tools on a
+backend that has no shell. `fetch_tool_result` joins the set when the
+config names a `result_store`.
 `PATCH_TOOLS` swaps `edit`, `multi_edit` and `write` for `apply_patch`, the
 format the GPT family is trained on;
 `locus.models.profiles.profile_for(model).edit_format` says which a model

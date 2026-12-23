@@ -17,9 +17,12 @@ What this notebook covers:
 - Most fields on hook event objects are read-only. Mutating
   `event.tool_name` raises `AttributeError`; that is the framework
   protecting the agent's invariants (and your change log).
-- `event.arguments`, `event.cancel` and `event.secret_arguments` *are*
-  writable; the last carries extra input that is merged into the tool
-  invocation only and is never checkpointed.
+- `event.arguments`, `event.cancel`, `event.interrupt` and
+  `event.secret_arguments` *are* writable; the last carries extra input
+  that is merged into the tool invocation only and is never checkpointed.
+- `event.interrupt` holds a call until a person answers and is not
+  exercised here — see
+  [A hook that holds a call](../concepts/interrupts.md#a-hook-that-holds-a-call).
 - Setting `event.cancel = "<reason>"` in `on_before_tool_call` skips the
   call and feeds the reason back as the tool's result — here, blocking a
   `delete_namespace` call during an active change freeze.
@@ -90,7 +93,7 @@ Response: This is a mock response for testing purposes.
 
 arguments (writable): {'replicas': 3}
 cancel (writable): blocked pending change-approval ticket
-tool_name (read-only): Cannot set 'tool_name' on BeforeToolCallEvent — read-only. Writable fields: arguments, cancel, secret_arguments
+tool_name (read-only): Cannot set 'tool_name' on BeforeToolCallEvent — read-only. Writable fields: arguments, cancel, interrupt, secret_arguments
 
 === Part 3: Hook ordering ===
 

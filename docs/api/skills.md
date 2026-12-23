@@ -1,3 +1,7 @@
+---
+description: "API reference for skills: AgentSkills.io-compatible SKILL.md bundles that an agent loads on demand through progressive disclosure."
+---
+
 # Skills
 
 [AgentSkills.io](https://agentskills.io)-compatible packaged instruction bundles (`SKILL.md`

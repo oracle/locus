@@ -1,3 +1,7 @@
+---
+description: "How a Locus agent runs: the Think, Execute, Reflect loop, the termination check on every iteration and the optional grounding pass."
+---
+
 # The agent loop
 
 Every agent runs the same
@@ -78,7 +82,7 @@ behaviours make it different from a "just run the function" callback:
    cached result is returned; the body never runs. The model can
    retry the same call, or loop, without firing the tool a second time.
    Implementation:
-   [`find_matching_execution()` `tools/executor.py:23`](https://github.com/oracle/locus/blob/main/src/locus/tools/executor.py#L23) — called from `_maybe_cached_idempotent_result` in [`agent/runtime_loop.py`](https://github.com/oracle/locus/blob/main/src/locus/agent/runtime_loop.py).
+   [`find_matching_execution()` `tools/executor.py:25`](https://github.com/oracle/locus/blob/main/src/locus/tools/executor.py#L25) — called from `_maybe_cached_idempotent_result` in [`agent/runtime_loop.py`](https://github.com/oracle/locus/blob/main/src/locus/agent/runtime_loop.py).
 
 2. **Parallel dispatch.** Tool calls returned in the same model
    response fire concurrently. Execute awaits them all before the
