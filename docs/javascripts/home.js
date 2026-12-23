@@ -151,7 +151,7 @@
       timer = window.setTimeout(play, beats[at].wait);
     }
     function go() {
-      if (timer || paused || !inView) return;
+      if (timer || paused || !inView || document.hidden) return;
       timer = window.setTimeout(play, Math.min(beats[at].wait, 400));
     }
     function hold() {
@@ -200,6 +200,17 @@
       mark(run.dataset.endLines);
     }
     label();
+
+    // In a tab behind another the run would play to its end unseen.
+    function shown() {
+      if (!run.isConnected) {
+        document.removeEventListener("visibilitychange", shown);
+        return;
+      }
+      if (document.hidden) hold();
+      else go();
+    }
+    document.addEventListener("visibilitychange", shown);
 
     if ("IntersectionObserver" in window) {
       new IntersectionObserver(

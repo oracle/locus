@@ -335,7 +335,7 @@ def test_a_recording_that_stands_still_can_be_started() -> None:
     # The controls are added whatever the system asks for.
     set_up = script[script.index("function setUp(figure)") : script.index("function state()")]
     assert "reduced.matches) return" not in set_up
-    assert 'if (reduced.matches) standStill();\n    else set("playing");' in script
+    assert "if (reduced.matches) standStill();\n    else run();" in script
     assert 'play.className = "locus-term__play";' in script
     # Play takes the still out of the picture's choice, so the recording is what shows.
     assert 'source.media = "not all";' in script
@@ -369,8 +369,31 @@ def test_a_recording_plays_once_and_is_then_offered_again() -> None:
     assert 'if (!length || !seen || state() !== "playing") return;' in script
     # Each start is asked for with an address of its own: a browser starts an
     # animated image again only when its address is new.
-    assert 'moving.srcset = address + "#play-" + plays;' in script
-    assert script.count("plays += 1;") == 1
+    assert 'moving.srcset = address + "#play-" + LOAD + "-" + starts;' in script
+    assert script.count("starts += 1;") == 1
+
+
+def test_a_recording_plays_on_every_load_of_its_page() -> None:
+    """A browser may keep an animated image where it left it.
+
+    One that has played to its end then shows its last frame, standing still,
+    on the next page that names the same address: a reload, the page come back
+    to, or the other site's home page. So the address a page is written with
+    is never the one shown: the first start asks for an address of its own too.
+    """
+    script = _recording_script()
+    set_up = script.index("function setUp(figure)")
+
+    # The first start is a start like any other, with a new address.
+    assert "if (reduced.matches) standStill();\n    else run();" in script
+    run = script[script.index("function run()") : script.index("function look()")]
+    assert "starts += 1;" in run
+    assert "if (" not in run
+    # The mark is new on every page load, and its count goes on over the page
+    # changes that keep the document: an address is never asked for twice.
+    assert "const LOAD = Date.now().toString(36);" in script[:set_up]
+    assert "let starts = 0;" in script[:set_up]
+    assert "starts = 0" not in script[set_up:]
 
 
 def test_a_recording_back_in_view_before_its_end_is_started_again() -> None:

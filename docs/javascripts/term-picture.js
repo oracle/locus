@@ -21,6 +21,12 @@
 // A browser may also play an animated image slower than it was made, so at
 // the recording's end the still of its last frame takes the picture's place:
 // what stands under Play again never moves.
+//
+// A browser may also keep an animated image where it left it: one that has
+// played to its end then shows its last frame on the next page that names the
+// same address, and does not move. So the address the page was written with
+// is never the one shown. Every start, the first on a page included, asks for
+// the recording by an address of its own, and the file is still fetched once.
 // Re-runs on Material's instant-navigation page changes.
 
 (function () {
@@ -30,6 +36,11 @@
   const SLACK = 300; // milliseconds after the recording's length before it counts as ended
   const AHEAD = 5000; // the still of the last frame is fetched this long before the end
   const UNCOVER = 400; // a picture started again is shown after this wait at the latest
+
+  // The mark after the # of a recording's address: this page load, then the
+  // number of the start, counted over every recording and every page change.
+  const LOAD = Date.now().toString(36);
+  let starts = 0;
   const FRESH = 300; // a picture loaded this short a time ago has not played unseen
 
   function setUp(figure) {
@@ -63,8 +74,6 @@
     const first = image.getAttribute("src");
     const last = figure.dataset.end || ""; // none: the file itself stands on its last frame
     const stills = {}; // the first screen and the last frame, each made when first needed
-    let chosen = !reduced.matches; // the recording is what the picture shows
-    let plays = 0;
     let timer = 0;
     let fetch = 0;
     let uncovering = 0;
@@ -164,11 +173,8 @@
       // An animated image has no start button: given its address anew, with a
       // mark of its own after the #, it is played from its first frame, and
       // the file is not fetched a second time.
-      if (chosen) {
-        plays += 1;
-        moving.srcset = address + "#play-" + plays;
-      }
-      chosen = true;
+      starts += 1;
+      moving.srcset = address + "#play-" + LOAD + "-" + starts;
       away = false;
       set("playing");
       window.clearTimeout(uncovering);
@@ -210,7 +216,7 @@
     });
 
     if (reduced.matches) standStill();
-    else set("playing");
+    else run();
 
     document.addEventListener("visibilitychange", look);
     if (inView) {
