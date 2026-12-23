@@ -141,7 +141,7 @@ harness this page describes.
 <p align="center">
   <picture>
     <source srcset="https://raw.githubusercontent.com/oracle/locus/main/docs/code/img/locus-code-animated.avif" type="image/avif">
-    <img src="https://raw.githubusercontent.com/oracle/locus/main/docs/img/locus-code.gif" width="680" alt="A terminal session of Locus Code on a model in Oracle Cloud. It is asked to build an incident war room on the SDK in war_room.py: three specialists read the logs, the metrics and the deploys in parallel, a commander names the root cause, and the rollback is held for a person. It reads the SDK, writes the file and its tests, asks before each command and each edit, and runs it. Its answer gives the root cause, the evidence of each specialist, and the rollback held for a person.">
+    <img src="https://raw.githubusercontent.com/oracle/locus/main/docs/img/locus-code.gif" width="680" alt="A terminal session of Locus Code on a model in Oracle Cloud. It is asked to build an incident war room on the SDK in war_room.py: three specialists read the logs, the metrics and the deploys in parallel, a commander names the root cause, and the rollback is held for a person. It reads the SDK, writes the file, asks before each command and each edit, and runs it. Its answer gives the root cause, the evidence of each specialist, and the rollback held for a person.">
   </picture>
 </p>
 

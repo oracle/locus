@@ -36,7 +36,7 @@
 </p>
 
 <p align="center">
-  <sub>A real session, shortened from six minutes.</sub>
+  <sub>A real session, shortened from two minutes.</sub>
 </p>
 
 ---
