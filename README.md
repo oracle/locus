@@ -428,8 +428,11 @@ The site, [locusagents.ai](https://locusagents.ai/), is grouped the way this lis
 - **[Notebooks](https://locusagents.ai/notebooks/).** Every example with a diagram, the key lines
   and the output
 - **[API reference](https://locusagents.ai/api/).** Classes and functions, generated from the source
-- **[Locus Code](https://locusagents.ai/code/).** The coding agent: install, connect a model,
-  guides, reference
+- **[Locus Code](https://locusagents.ai/code/).** The coding agent:
+  [install](https://locusagents.ai/code/install/),
+  [connect a model](https://locusagents.ai/code/connect/),
+  [guides](https://locusagents.ai/code/guides/),
+  [reference](https://locusagents.ai/code/reference/)
 
 ---
 
