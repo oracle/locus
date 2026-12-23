@@ -13,8 +13,6 @@ description: "Oracle's open-source Python SDK for multi-agent workflows: one Age
 
 <p class="lh-legal">Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK</p>
 
-[**New** Locus Code builds the agents you describe <i aria-hidden="true">→</i>](code/index.md){ .lh-pill }
-
 # Multi-agent workflows built for <span class="accent">production.</span>
 
 One `Agent` class, eight ways to combine agents, Oracle Cloud underneath. Around the model, the agentic harness; around the code an agent writes, an OCI GenAI Sandbox in your tenancy.
@@ -69,57 +67,6 @@ print(result.final_output)
 </div>
 </section>
 
-<section class="lh-after" markdown>
-<div class="lh-wrap" markdown>
-<div class="lh-anchors" markdown>
-<div class="lh-anchor" markdown>
-
-<span class="lh-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7.5 3v5.2c0 4.4-3 8.1-7.5 9.8-4.5-1.7-7.5-5.4-7.5-9.8V6L12 3z"/><path d="M8.8 12.2l2.2 2.2 4.2-4.6"/></svg></span>
-
-## The agentic harness
-
-Tools, memory, RAG, observability, guardrails. `admit()` in front of every consequential action, on a hash-chained audit trail.
-
-[The control layer](concepts/control-layer.md){ .lh-go }
-
-</div>
-<div class="lh-anchor" markdown>
-
-<span class="lh-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M7.5 10l2.8 2.3L7.5 14.6M12.5 15h4"/></svg></span>
-
-## The coding harness, sandboxed
-
-Read, write, edit, search, a shell, on the host or inside an OCI GenAI Sandbox. Every call gated, every command recorded.
-
-[The coding harness](harness.md){ .lh-go }
-
-</div>
-<div class="lh-anchor" markdown>
-
-<span class="lh-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="9.5" width="5.5" height="5" rx="1.5"/><rect x="15.5" y="3.5" width="5.5" height="5" rx="1.5"/><rect x="15.5" y="15.5" width="5.5" height="5" rx="1.5"/><path d="M8.5 12h3.5m0 0V6h3.5M12 12v6h3.5"/></svg></span>
-
-## Eight multi-agent shapes
-
-Pipelines, fan-out, orchestrator, swarm, handoff, graphs, debate, A2A, each running the same `Agent`.
-
-[Multi-agent shapes](concepts/multi-agent.md){ .lh-go }
-
-</div>
-<div class="lh-anchor" markdown>
-
-<span class="lh-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.2 18.5a4.2 4.2 0 0 1-.6-8.36A5.6 5.6 0 0 1 17.4 9.3a4.6 4.6 0 0 1-.4 9.2H7.2z"/></svg></span>
-
-## Oracle Cloud, native
-
-OCI Generative AI on day 0, Dedicated AI Clusters, Oracle Database 26ai for vectors, threads, memory.
-
-[Oracle Cloud](concepts/providers/oci.md){ .lh-go }
-
-</div>
-</div>
-</div>
-</section>
-
 <section class="lh-band lh-band--sand" id="two-ways-to-build" markdown>
 <div class="lh-wrap" markdown>
 <div class="lh-head lh-head--center" markdown>
@@ -141,14 +88,6 @@ Either way the result is the same: Locus agents in your repository, on the harne
 
 The coding agent built on the SDK, in your terminal. You do not need to know the SDK to start: say what the workflow must do. It reads the SDK, writes the agents into your repository, asks before each change, and runs them.
 
-<div class="lh-cmd lh-cmd--wrap" markdown>
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
-```
-
-</div>
-
 [Locus Code](code/index.md){ .lh-btn .lh-btn--primary }
 [Install on Windows](code/install.md){ .lh-btn .lh-btn--ghost .lh-go }
 { .lh-btns }
@@ -167,6 +106,14 @@ curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/instal
 
 A real session, shortened from six minutes.
 { .lh-small .lh-caption }
+
+<div class="lh-cmd lh-cmd--wrap" markdown>
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
+```
+
+</div>
 
 </div>
 </div>
@@ -216,6 +163,57 @@ print(agent.run_sync("What happened to order ORD-7842?").text)
 ```
 
 </div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="lh-after" markdown>
+<div class="lh-wrap" markdown>
+<div class="lh-anchors" markdown>
+<div class="lh-anchor" markdown>
+
+<span class="lh-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7.5 3v5.2c0 4.4-3 8.1-7.5 9.8-4.5-1.7-7.5-5.4-7.5-9.8V6L12 3z"/><path d="M8.8 12.2l2.2 2.2 4.2-4.6"/></svg></span>
+
+## The agentic harness
+
+Tools, memory, RAG, observability, guardrails. `admit()` in front of every consequential action, on a hash-chained audit trail.
+
+[The control layer](concepts/control-layer.md){ .lh-go }
+
+</div>
+<div class="lh-anchor" markdown>
+
+<span class="lh-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M7.5 10l2.8 2.3L7.5 14.6M12.5 15h4"/></svg></span>
+
+## The coding harness, sandboxed
+
+Read, write, edit, search, a shell, on the host or inside an OCI GenAI Sandbox. Every call gated, every command recorded.
+
+[The coding harness](harness.md){ .lh-go }
+
+</div>
+<div class="lh-anchor" markdown>
+
+<span class="lh-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="9.5" width="5.5" height="5" rx="1.5"/><rect x="15.5" y="3.5" width="5.5" height="5" rx="1.5"/><rect x="15.5" y="15.5" width="5.5" height="5" rx="1.5"/><path d="M8.5 12h3.5m0 0V6h3.5M12 12v6h3.5"/></svg></span>
+
+## Eight multi-agent shapes
+
+Pipelines, fan-out, orchestrator, swarm, handoff, graphs, debate, A2A, each running the same `Agent`.
+
+[Multi-agent shapes](concepts/multi-agent.md){ .lh-go }
+
+</div>
+<div class="lh-anchor" markdown>
+
+<span class="lh-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.2 18.5a4.2 4.2 0 0 1-.6-8.36A5.6 5.6 0 0 1 17.4 9.3a4.6 4.6 0 0 1-.4 9.2H7.2z"/></svg></span>
+
+## Oracle Cloud, native
+
+OCI Generative AI on day 0, Dedicated AI Clusters, Oracle Database 26ai for vectors, threads, memory.
+
+[Oracle Cloud](concepts/providers/oci.md){ .lh-go }
+
 </div>
 </div>
 </div>
