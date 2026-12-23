@@ -70,7 +70,7 @@ A recorded session on a model in Oracle Cloud. The six minutes between the reque
 === "npm"
 
     ```bash
-    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v0.1.4/locus-code-0.1.4.tgz
+    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v0.1.5/locus-code-0.1.5.tgz
     ```
 
     Needs Node.js 22 or later, and Python 3.11 or later or uv.
@@ -80,7 +80,7 @@ A recorded session on a model in Oracle Cloud. The six minutes between the reque
 === "pipx"
 
     ```bash
-    pipx install https://github.com/oracle/locus/releases/download/locus-code-v0.1.4/locus_code-0.1.4-py3-none-any.whl
+    pipx install https://github.com/oracle/locus/releases/download/locus-code-v0.1.5/locus_code-0.1.5-py3-none-any.whl
     ```
 
     Needs Python 3.11 or later, and Node.js 22 or later for the interface.
