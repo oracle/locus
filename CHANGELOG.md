@@ -10,6 +10,14 @@ policy.
 
 ### Changed
 
+- **The README is organized the way the documentation site is.** It opens
+  on installing the SDK and a first agent with a tool. Then come what the
+  SDK does, the multi-agent shapes, Locus Code, the guides by task, Oracle
+  Cloud, the harness, the notebooks and the documentation by group. Its
+  examples name models on Oracle's list, read credentials from the
+  environment and name their numbers. Every picture and link is a full
+  address, so each works on the package's page on PyPI, and the table of
+  notebooks lists the benchmarks.
 - **The two documentation sites have a new page frame.** The header is one
   row: the name, the tabs, search, the version, GitHub, light or dark,
   Oracle. The tabs are shown in full at every window width, and the search
