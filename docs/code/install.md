@@ -31,13 +31,13 @@ and Python:
 === "npm"
 
     ```bash
-    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v0.1.2/locus-code-0.1.2.tgz
+    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v0.1.3/locus-code-0.1.3.tgz
     ```
 
 === "pipx"
 
     ```bash
-    pipx install https://github.com/oracle/locus/releases/download/locus-code-v0.1.2/locus_code-0.1.2-py3-none-any.whl
+    pipx install https://github.com/oracle/locus/releases/download/locus-code-v0.1.3/locus_code-0.1.3-py3-none-any.whl
     ```
 
 Then start it in a project:
@@ -282,7 +282,7 @@ inside.
 ### With npm
 
 ```bash
-npm install -g https://github.com/oracle/locus/releases/download/locus-code-v0.1.2/locus-code-0.1.2.tgz
+npm install -g https://github.com/oracle/locus/releases/download/locus-code-v0.1.3/locus-code-0.1.3.tgz
 locus
 ```
 
@@ -310,7 +310,7 @@ whole folder only when you want those gone too.
 ### With pipx
 
 ```bash
-pipx install https://github.com/oracle/locus/releases/download/locus-code-v0.1.2/locus_code-0.1.2-py3-none-any.whl
+pipx install https://github.com/oracle/locus/releases/download/locus-code-v0.1.3/locus_code-0.1.3-py3-none-any.whl
 ```
 
 A copy of the file installs the same way:

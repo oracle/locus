@@ -12,6 +12,38 @@ The install line again moves an install to the newest release.
 [Update, pin, uninstall](install.md#update-pin-uninstall) says how to stay on
 one version.
 
+## 0.1.3
+
+Released 23 December 2026. A pre-release.
+
+**Changed: the Oracle Cloud models named. Fixed: the time beside a command.**
+This release names the models on Oracle's public list wherever Locus Code
+names a model of OCI Generative AI, and shows how long a command ran without
+the wait for your answer.
+
+- A session signed in to OCI Generative AI starts on
+  `oci:openai.gpt-oss-120b`. The sign-in and the `/model` menu offer
+  `openai.gpt-oss-120b`, `google.gemini-2.5-pro`, `xai.grok-4.7` and
+  `meta.llama-4-maverick-17b-128e-instruct-fp8`. Any other model id your
+  account reaches can still be typed.
+- A gpt-oss model edits with `edit`, `multi_edit` and `write`. It is no
+  longer offered the patch tool, which it called wrongly.
+- On OCI Generative AI the second look in automatic mode asks
+  `meta.llama-3.3-70b-instruct`, then
+  `meta.llama-4-maverick-17b-128e-instruct-fp8`, which also reads the answer
+  check.
+- Web search on OCI Generative AI runs with the model the settings name. No
+  model is assumed to search there.
+- The time beside a finished command is the time it ran. The wait for your
+  answer, and for the second look in automatic mode, is no longer counted.
+
+A sign-in you already have keeps the model it starts on: `locus login oci`
+again, or `/model`, moves it. [Models and providers](models.md) has the
+models, and [Web search](tools.md#web-search) says how to name the one that
+searches.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v0.1.3)
+
 ## 0.1.2
 
 Released 23 December 2026. A pre-release.
