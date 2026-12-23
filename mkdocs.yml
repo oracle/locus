@@ -51,7 +51,7 @@ theme:
       name: Switch to system preference
   features:
   - navigation.instant
-  - navigation.sections
+  - navigation.path
   - navigation.tabs
   - navigation.tabs.sticky
   - navigation.indexes
@@ -59,7 +59,6 @@ theme:
   - navigation.footer
   - toc.follow
   - content.action.edit
-  - content.action.view
   - content.code.copy
   - content.code.annotate
   - content.tabs.link
@@ -89,7 +88,8 @@ extra_css:
 - stylesheets/locus.css
 
 extra_javascript:
-- javascripts/header-home.js
+- javascripts/search-key.js
+- javascripts/page-bar.js
 - javascripts/copy-page.js
 - javascripts/diagram-zoom.js
 - javascripts/mobile-tables.js
@@ -99,10 +99,13 @@ extra_javascript:
 - javascripts/sidebar-filter.js
 - javascripts/term-picture.js
 
-copyright: <span class="footer-brand"><span class="footer-brand__o" aria-hidden="true"></span><span class="footer-brand__text">Oracle Generative AI</span></span><br><span class="footer-copy">Copyright &copy; 2025–2026 <span class="oracle-mark" role="img" aria-label="Oracle"></span> and/or its affiliates &middot; <a href="/legal/">Legal</a> &middot; <a href="https://github.com/oracle/locus/discussions">Discussions</a> &middot; <a href="/release-notes/">Release notes</a></span>
+copyright: <span class="footer-copy">Copyright &copy; 2025–2026 Oracle and/or its affiliates &middot; <a href="/legal/">Legal</a> &middot; <a href="https://github.com/oracle/locus/discussions">Discussions</a> &middot; <a href="/release-notes/">Release notes</a></span>
 
 extra:
   homepage: https://locusagents.ai/
+  # The product's full name, under the wordmark in the header
+  # (overrides/partials/header.html).
+  product_name: Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK
   # The two sites built from this repository, and which one this config
   # builds (hooks/sister_site.py). The Locus Code site is mkdocs.code.yml.
   site: sdk
@@ -181,12 +184,15 @@ markdown_extensions:
 - tables
 - toc:
     permalink: true
+    title: On this page
 
 plugins:
 - search
 # The privacy plugin self-hosts every external asset. The header's version
 # pill is rendered by hooks/build_metadata.py from the SDK this build was made
-# with (config.extra.sdk_version), so nothing in the header is fetched live.
+# with (config.extra.sdk_version) and, on the Locus Code site, from the
+# version in locus-code/pyproject.toml (config.extra.code_version), so nothing
+# in the header is fetched live.
 - privacy
 - mkdocstrings:
     default_handler: python

@@ -3,6 +3,7 @@
 # https://oss.oracle.com/licenses/upl/
 
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -11,11 +12,22 @@ from hooks import build_metadata
 
 def test_on_config_records_the_installed_sdk_version(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(build_metadata, "_sdk_version", lambda: "9.8.7")
+    monkeypatch.setattr(build_metadata, "_code_version", lambda: "1.2.3")
     monkeypatch.delenv("LOCUS_SDK_DIR", raising=False)
     config = {"extra": {"generator": False}}
 
     assert build_metadata.on_config(config) is config
-    assert config["extra"] == {"generator": False, "sdk_version": "9.8.7", "sdk_checkout": None}
+    assert config["extra"] == {
+        "generator": False,
+        "sdk_version": "9.8.7",
+        "code_version": "1.2.3",
+        "sdk_checkout": None,
+    }
+
+
+def test_the_header_of_the_locus_code_site_shows_the_version_in_the_tree() -> None:
+    pyproject = Path(build_metadata.__file__).resolve().parents[1] / "locus-code" / "pyproject.toml"
+    assert f'version = "{build_metadata._code_version()}"' in pyproject.read_text(encoding="utf-8")
 
 
 def test_page_tokens_expand_from_the_build_and_provider_registry(

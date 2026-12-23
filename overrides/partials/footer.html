@@ -1,0 +1,15 @@
+{#-
+  The footer: one dark row with the copyright line and the Oracle wordmark.
+  The links to the previous and the next page are part of the page
+  (partials/page-end.html), not of the footer.
+-#}
+<footer class="md-footer locus-footer">
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      {% include "partials/copyright.html" %}
+      <a class="locus-footer__oracle" href="https://www.oracle.com/" aria-label="Oracle">
+        <img src="{{ 'img/oracle-black.svg' | url }}" alt="" width="77" height="13">
+      </a>
+    </div>
+  </div>
+</footer>

@@ -75,6 +75,17 @@ def _sdk_version() -> str:
     return str(sdk.__version__)
 
 
+def _code_version() -> str:
+    """The version of Locus Code in this checkout, for the header of its site."""
+    pyproject = Path(__file__).resolve().parents[1] / "locus-code" / "pyproject.toml"
+    match = re.search(
+        r'^version\s*=\s*"([^"]+)"', pyproject.read_text(encoding="utf-8"), re.MULTILINE
+    )
+    if match is None:  # pragma: no cover - build misconfiguration
+        raise RuntimeError(f"No version in {pyproject}")
+    return match.group(1)
+
+
 def _provider_table() -> str:
     providers = import_module("locus.models.providers")
     return str(providers.provider_table())
@@ -295,6 +306,7 @@ def render_model_tabs(block: str, tabs: list[dict[str, str]]) -> str:
 def on_config(config: Any) -> Any:
     extra = dict(config.get("extra", {}))
     extra["sdk_version"] = _sdk_version()
+    extra["code_version"] = _code_version()
     checkout = _sdk_checkout(config)
     extra["sdk_checkout"] = str(checkout) if checkout else None
     config["extra"] = extra
