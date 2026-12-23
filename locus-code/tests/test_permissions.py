@@ -518,6 +518,42 @@ def test_an_open_weight_gpt_model_edits_with_the_replace_tools() -> None:
         assert "apply_patch" not in _edit_tools(models.info(name).edit_format)
 
 
+def test_the_prompt_names_the_patch_tool_only_where_it_is_offered() -> None:
+    from locus_code.engine import prompt
+
+    for said, _ in prompt.PATCH_WORDS:
+        assert prompt.CORE.count(said) == 1, (
+            f"the sentence that is swapped is in the prompt: {said}"
+        )
+    told = prompt.without_patch_tool(prompt.CORE)
+
+    # A gpt-oss model that reads the tool's name calls it, and the call fails.
+    assert "There is no apply_patch tool here: do not call it." in told
+    assert told.count("apply_patch") == 1, "named once, to say that it is not there"
+    assert "edit, multi_edit or write to change" in told
+    assert "use bash (`rm`, `git mv`)" in told
+
+
+async def test_a_session_is_told_of_the_patch_tool_only_when_its_model_is_offered_it(
+    project: Path, host: RecordingHost, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("LOCUS_CODE_EDIT_TOOLS", raising=False)
+    replacing = await Session.create(cwd=project, host=host, model="demo:coder")
+    try:
+        assert "There is no apply_patch tool here" in replacing.system_prompt
+        assert "apply_patch when it is offered" not in replacing.system_prompt
+    finally:
+        await replacing.close()
+
+    monkeypatch.setenv("LOCUS_CODE_EDIT_TOOLS", "both")
+    patching = await Session.create(cwd=project, host=host, model="demo:coder")
+    try:
+        assert "edit, write or apply_patch to change" in patching.system_prompt
+        assert "There is no apply_patch tool here" not in patching.system_prompt
+    finally:
+        await patching.close()
+
+
 def test_a_model_without_a_profile_gets_a_window_to_plan_with() -> None:
     from locus_code.engine import models
 

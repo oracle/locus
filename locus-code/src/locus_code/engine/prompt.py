@@ -548,6 +548,29 @@ def environment_block(
     return "\n".join(lines)
 
 
+#: What the prompt says of ``apply_patch``, and what it says in its place to a
+#: model that is not offered that tool. A model that writes patches by habit
+#: reads the name of the tool as an offer of it, and its first change to every
+#: file is a call that fails.
+PATCH_WORDS: tuple[tuple[str, str], ...] = (
+    (
+        "edit, write or apply_patch to change.",
+        "edit, multi_edit or write to change. There is no apply_patch tool here: do not call it.",
+    ),
+    (
+        "use apply_patch when it is offered, otherwise bash (`rm`, `git mv`).",
+        "use bash (`rm`, `git mv`).",
+    ),
+)
+
+
+def without_patch_tool(text: str) -> str:
+    """``text`` as a model that is not offered ``apply_patch`` is to read it."""
+    for said, instead in PATCH_WORDS:
+        text = text.replace(said, instead)
+    return text
+
+
 def system_prompt(
     *,
     cwd: Path,
@@ -559,10 +582,14 @@ def system_prompt(
     shell: shells.Choice | None = None,
     instructions: list[Instruction],
     extra: str = "",
+    patch_tool: bool = True,
 ) -> str:
-    """Assemble the system prompt for a session."""
+    """Assemble the system prompt for a session.
+
+    ``patch_tool`` is whether the session's model is offered ``apply_patch``.
+    """
     parts = [
-        CORE.rstrip(),
+        (CORE if patch_tool else without_patch_tool(CORE)).rstrip(),
         environment_block(
             cwd=cwd,
             model=model,
