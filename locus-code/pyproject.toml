@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "locus-code"
-version = "0.1.5"
+version = "1.0.0"
 description = "Locus Code: a terminal coding agent built on the Locus SDK, for OCI Generative AI and every model the SDK reaches."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,7 +12,7 @@ license = "UPL-1.0"
 authors = [{ name = "Oracle" }]
 keywords = ["locus", "coding-agent", "terminal", "oci", "generative-ai", "agent-client-protocol"]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 5 - Production/Stable",
   "Environment :: Console",
   "Intended Audience :: Developers",
   "Programming Language :: Python :: 3",
