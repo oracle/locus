@@ -214,9 +214,24 @@ def build(
     )
 
 
+#: How far back along what caused an error its reason is looked for.
+_CAUSES = 8
+
+
+def _not_signed_in(exc: BaseException | None) -> bool:
+    """Whether ``exc``, or what caused it, is the provider refusing the sign-in."""
+    for _ in range(_CAUSES):
+        if exc is None:
+            return False
+        if models.sign_in_refused(str(exc)):
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
 def _out_of_time(exc: BaseException | None) -> bool:
     """Whether ``exc``, or what caused it, says that an answer did not come in time."""
-    for _ in range(8):
+    for _ in range(_CAUSES):
         if exc is None:
             return False
         if isinstance(exc, TimeoutError) or "timeout" in type(exc).__name__.lower():
