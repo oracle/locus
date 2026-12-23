@@ -82,6 +82,10 @@ policy.
 
 ### Fixed
 
+- **A pipe in a command shown in a table has no backslash in front of it.**
+  Pages of both sites, such as the CLI reference of Locus Code, showed
+  `git diff \| locus -p "review this diff"`, which fails when it is copied
+  into a shell. The pages show the pipe alone.
 - **A provider whose package is missing says what to install.** Model
   providers are extras, so `pip install locus-sdk` alone has no provider
   client, and the errors for that named a module or denied the provider:
@@ -95,10 +99,6 @@ policy.
   `OpenAIModel`, `OCIChatCompletionsModel` and `AnthropicModel` name their
   extra the same way when their client package is missing. It is still a
   `ModuleNotFoundError`, so `except ImportError` callers are unaffected.
-- **A pipe in a command shown in a table has no backslash in front of it.**
-  Pages of both sites, such as the CLI reference of Locus Code, showed
-  `git diff \| locus -p "review this diff"`, which fails when it is copied
-  into a shell. The pages show the pipe alone.
 - **A gpt-oss model's first change to a file is no longer a call that
   fails, in Locus Code.** These models edit with the replace tools, and the
   instructions still named `apply_patch` among the ways to change a file.
