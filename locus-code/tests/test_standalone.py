@@ -654,11 +654,12 @@ def test_the_download_pins_the_sdk_of_this_repository(standalone: ModuleType) ->
 
 
 def test_a_download_with_another_sdk_stops_the_build(
-    standalone: ModuleType, tmp_path: Path
+    standalone: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    python = tmp_path / "python"
-    python.write_text("#!/bin/sh\necho 0.0.1\n", encoding="utf-8")
-    python.chmod(0o755)
+    (tmp_path / "locus").mkdir()
+    (tmp_path / "locus" / "__init__.py").write_text('__version__ = "0.0.1"\n', encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    python = Path(sys.executable)
     with pytest.raises(standalone.Stop, match=r"locus-sdk 0\.0\.1, not 9\.9\.9"):
         standalone.check_sdk(python, "9.9.9")
     standalone.check_sdk(python, "0.0.1")
