@@ -3556,9 +3556,9 @@ html .md-typeset.md-typeset details > summary:last-child { margin-bottom: 0; }
 .md-typeset .locus-feat li > p:first-child { font-size: 0.9rem; }
 .md-typeset .locus-feat li > p + p { font-size: 0.725rem; }
 /* Where to start, with a picture of the product on each card: a part of a
-   screenshot of a terminal, 80 columns wide, drawn at a width its type can be
-   read at with its right side left out. A card wider than the picture shows
-   the terminal's own background beside it. The picture is written last in the
+   screenshot of a terminal, 80 columns wide, drawn at the width that gives
+   its type 14px, with its right side left out. A card wider than the picture
+   shows the terminal's own background beside it. The picture is written last in the
    card, so that a card reads title, sentence, picture, and is drawn first.
    --from is the share of the picture's height above the first row shown. */
 .md-typeset .locus-feat--shots > ul > li {
@@ -3572,7 +3572,7 @@ html .md-typeset.md-typeset details > summary:last-child { margin-bottom: 0; }
 .md-typeset .locus-feat--shots li > p:last-child {
   position: relative;
   order: -1;
-  height: 9.6rem;
+  height: 10.6rem;
   margin: 0 0 1rem;
   padding: 0;
   overflow: hidden;
@@ -3581,7 +3581,7 @@ html .md-typeset.md-typeset details > summary:last-child { margin-bottom: 0; }
   container-type: inline-size;
 }
 .md-typeset .locus-feat--shots li > p:last-child > img {
-  --shot: min(30rem, 190cqw);
+  --shot: 33.6rem;
   display: block;
   width: var(--shot);
   max-width: none;
