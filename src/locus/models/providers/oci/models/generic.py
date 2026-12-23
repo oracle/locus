@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from typing import Any
 
 from locus.core.messages import Message, Role, ToolCall
@@ -274,7 +275,7 @@ class GenericProvider(OCIModelProvider):
 
                 # Handle None values with fallbacks - name is required
                 tc_name = getattr(tc, "name", None) or "unknown_tool"
-                tc_id = getattr(tc, "id", None) or f"call_{tc_name}"
+                tc_id = getattr(tc, "id", None) or f"call_{tc_name}_{uuid.uuid4().hex[:12]}"
 
                 tool_calls.append(
                     ToolCall(
@@ -312,7 +313,7 @@ class GenericProvider(OCIModelProvider):
 
             # Handle None values with fallbacks - name is required
             tc_name = tc.get("name") or "unknown_tool"
-            tc_id = tc.get("id") or f"call_{tc_name}"
+            tc_id = tc.get("id") or f"call_{tc_name}_{uuid.uuid4().hex[:12]}"
 
             tool_calls.append(
                 ToolCall(

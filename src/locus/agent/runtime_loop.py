@@ -565,6 +565,22 @@ UNFINISHED_CALL_ERROR = (
 )
 
 
+def answered_call_ids(state: AgentState) -> set[str]:
+    """IDs of the calls answered after the last assistant message with calls.
+
+    Only results that follow that message count: a provider or a test double
+    may reuse a call ID from an earlier turn (``call_<tool>``), and counting
+    the earlier turn's result would take the new call for answered.
+    """
+    answered: set[str] = set()
+    for msg in reversed(state.messages):
+        if msg.role == Role.ASSISTANT and msg.tool_calls:
+            break
+        if msg.role == Role.TOOL and msg.tool_call_id:
+            answered.add(msg.tool_call_id)
+    return answered
+
+
 def close_unfinished_calls(state: AgentState) -> AgentState:
     """Answer the last assistant message's calls that have no result yet.
 
@@ -573,7 +589,7 @@ def close_unfinished_calls(state: AgentState) -> AgentState:
     already performed. The error result keeps the conversation valid and
     tells the model what is known: nothing about the outcome.
     """
-    answered = {m.tool_call_id for m in state.messages if m.role == Role.TOOL and m.tool_call_id}
+    answered = answered_call_ids(state)
     for msg in reversed(state.messages):
         if msg.role == Role.ASSISTANT and msg.tool_calls:
             for tc in msg.tool_calls:

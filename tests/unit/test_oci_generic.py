@@ -463,7 +463,7 @@ class TestGenericProvider:
 
         content, tool_calls, stop_reason = provider.parse_response(mock_response)
 
-        assert tool_calls[0].id == "call_search"
+        assert tool_calls[0].id.startswith("call_search_")
 
     def test_parse_stream_chunk_text(self, provider):
         """Test parsing text stream chunk."""
