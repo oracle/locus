@@ -39,6 +39,7 @@ export interface StartOptions {
   model?: string | null;
   mode?: string | null;
   prompt?: string | undefined;
+  notice?: string | undefined;
 }
 
 export interface ControllerOptions {

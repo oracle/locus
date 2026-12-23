@@ -8,7 +8,29 @@ policy.
 
 ## [Unreleased]
 
+### Changed
+
+- **The README is organized the way the documentation site is.** It opens
+  on installing the SDK and a first agent with a tool. Then come what the
+  SDK does, the multi-agent shapes, Locus Code, the guides by task, Oracle
+  Cloud, the harness, the notebooks and the documentation by group. Its
+  examples name models on Oracle's list, read credentials from the
+  environment and name their numbers. Every picture and link is a full
+  address, so each works on the package's page on PyPI, and the table of
+  notebooks lists the benchmarks.
+
+## [6.12.0] - 2026-12-23
+
 ### Added
+
+- **`locus upgrade`, and a line when a newer release is out.** The
+  `locus` command looks up the latest `locus-sdk` release on GitHub at most
+  once a day, in a process of its own so that no command waits for it, and
+  says on standard error when a newer one is out. `locus upgrade` installs
+  it into the Python that runs the command (`--check` only reports,
+  `--version` picks one). Locus Code does the same for itself, and upgrades
+  the way it was installed. Off in CI, outside a terminal, and with
+  `LOCUS_NO_UPDATE_CHECK=1`.
 
 - **`/mcp` in Locus Code.** `/mcp` lists the MCP servers of a session and
   where each one stands. `/mcp add` asks for a name and then for a command
@@ -74,14 +96,6 @@ policy.
   named for it.** No model is assumed to search there.
   `"webSearch": {"model": "provider:model"}` names one, at any provider you
   are signed in to.
-- **The README is organized the way the documentation site is.** It opens
-  on installing the SDK and a first agent with a tool. Then come what the
-  SDK does, the multi-agent shapes, Locus Code, the guides by task, Oracle
-  Cloud, the harness, the notebooks and the documentation by group. Its
-  examples name models on Oracle's list, read credentials from the
-  environment and name their numbers. Every picture and link is a full
-  address, so each works on the package's page on PyPI, and the table of
-  notebooks lists the benchmarks.
 
 ### Fixed
 

@@ -236,6 +236,7 @@ export class Client {
         model: options.model,
         mode: options.mode,
         prompt: options.prompt || undefined,
+        notice: options.notice ?? undefined,
       })
       .catch(async (error: unknown) => {
         // A closed pipe is seen before the exit of the process behind it: give
