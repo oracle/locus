@@ -43,7 +43,7 @@ object carries it as `structuredOutput`. See
 
 | Key | Meaning |
 |---|---|
-| `result` | the agent's answer, as text |
+| `result` | the agent's answer, as text. For a command that only reports, such as `/mcp list`, what it reported |
 | `stopReason` | why the turn ended: `end_turn`, `cancelled`, `max_turn_requests` at the step, time or cost limit, `max_tokens` when the conversation no longer fits the model |
 | `isError`, `error` | whether the run failed, and with what |
 | `sessionId` | the session, to go on with `-r` |

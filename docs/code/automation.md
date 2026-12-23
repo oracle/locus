@@ -32,6 +32,9 @@ locus -p "fix the failing test" --mode auto --output-format json
   the whole prompt on standard input, which is read to its end.
 - The answer goes to standard output. In the text format, each tool call is
   noted on standard error as it ends; `--quiet` leaves the notes out.
+- A command that only reports, such as `/mcp list` or `/skills`, prints what
+  it reported as the answer. See
+  [Commands](commands.md#in-a-script).
 - `-c` takes up the most recent session of the folder and `-r <id>` a named
   one, so a script can ask a second question in the same conversation.
 
