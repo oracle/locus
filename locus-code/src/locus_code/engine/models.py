@@ -43,7 +43,7 @@ DEMO_MODEL = "demo:coder"
 
 #: What each provider starts on when nothing names a model.
 PROVIDER_DEFAULTS: dict[str, str] = {
-    "oci": "oci:openai.gpt-4.1",
+    "oci": "oci:openai.gpt-oss-120b",
     "openai": "openai:gpt-4.1",
     "anthropic": "anthropic:claude-opus-5-5",
 }
@@ -51,10 +51,10 @@ PROVIDER_DEFAULTS: dict[str, str] = {
 #: Offered in the picker next to the configured models, per provider in use.
 SUGGESTED: dict[str, tuple[str, ...]] = {
     "oci": (
-        "oci:openai.gpt-4.1",
-        "oci:openai.gpt-5.5",
+        "oci:openai.gpt-oss-120b",
         "oci:google.gemini-2.5-pro",
-        "oci:xai.grok-code-fast-1",
+        "oci:xai.grok-4.7",
+        "oci:meta.llama-4-maverick-17b-128e-instruct-fp8",
     ),
     "openai": ("openai:gpt-4.1", "openai:gpt-5.5"),
     "anthropic": (
@@ -217,7 +217,7 @@ def choose_model(settings: Settings, requested: str | None = None) -> str:
         raise ModelError(
             "No model is connected yet. Sign in to a provider with `locus login`, or name "
             "a model with --model, the LOCUS_CODE_MODEL environment variable, or "
-            '"model" in ~/.locus/settings.json: for example oci:openai.gpt-4.1. '
+            '"model" in ~/.locus/settings.json: for example oci:openai.gpt-oss-120b. '
             f"To try the interface without a model, use --model {DEMO_MODEL}."
         )
     name = validate(chosen)
@@ -242,7 +242,7 @@ def validate(model: str) -> str:
     if not provider or not name.split(":", 1)[1]:
         raise ModelError(
             f"{model!r} is not a model string. Write it as provider:model, "
-            "for example oci:openai.gpt-4.1."
+            "for example oci:openai.gpt-oss-120b."
         )
     known = sorted(list_providers())
     if provider not in known and connections.get(provider) is None:
@@ -271,6 +271,12 @@ def validate(model: str) -> str:
     return name
 
 
+#: Open-weight models of a family that writes patches. They are not trained on the
+#: patch envelope: offered ``apply_patch``, they get its arguments or its prefixes
+#: wrong before they get them right. They edit with the replace tools.
+_NO_PATCH = re.compile(r"gpt-oss")
+
+
 def info(model: str) -> ModelInfo:
     """Capabilities of ``model`` as the SDK's profiles describe them."""
     if provider_of(model) == "demo":
@@ -282,12 +288,15 @@ def info(model: str) -> ModelInfo:
     window, output = profile.context_window, profile.max_output_tokens
     if kind == "anthropic" and _CLAUDE_5.match(model.partition(":")[2]):
         window, output = window or _CLAUDE_5_WINDOW, output or _CLAUDE_5_OUTPUT
+    edit_format = profile.edit_format or "str_replace"
+    if _NO_PATCH.search((held.model if held is not None and held.model else model).lower()):
+        edit_format = "str_replace"
     return ModelInfo(
         name=model,
         provider=kind,
         context_window=window,
         max_output_tokens=output,
-        edit_format=profile.edit_format or "str_replace",
+        edit_format=edit_format,
         # The transport that reaches an endpoint sends a message's text and nothing else.
         vision=bool(profile.vision) and held is None,
     )

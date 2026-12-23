@@ -45,7 +45,7 @@ You need three things:
 === "npm"
 
     ```bash
-    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v0.1.2/locus-code-0.1.2.tgz
+    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v0.1.3/locus-code-0.1.3.tgz
     ```
 
     It needs Node.js 22 or later, and Python 3.11 or later or
@@ -56,7 +56,7 @@ You need three things:
 === "pipx"
 
     ```bash
-    pipx install https://github.com/oracle/locus/releases/download/locus-code-v0.1.2/locus_code-0.1.2-py3-none-any.whl
+    pipx install https://github.com/oracle/locus/releases/download/locus-code-v0.1.3/locus_code-0.1.3-py3-none-any.whl
     ```
 
     It needs Python 3.11 or later. The interface needs Node.js 22 or later
@@ -231,7 +231,7 @@ the SDK from the SDK's own guide and source, then runs it:
 
 ```text
 Build a Locus agent in agent.py with an order-status lookup tool on
-oci:openai.gpt-5.5, then run it: where is order A-1042?
+oci:openai.gpt-oss-120b, then run it: where is order A-1042?
 ```
 
 This step needs two things the earlier ones did not:
@@ -317,7 +317,7 @@ conversation and the files to before a turn.
 | `locus -p "query"` | one prompt, one answer, no interface | `locus -p "list the public functions with no test"` |
 | `locus -c` | continues the most recent session of this folder | `locus -c` |
 | `locus -r` | resumes a saved session, chosen from a list | `locus -r` |
-| `locus -m <model>` | starts on another model | `locus -m oci:openai.gpt-4.1` |
+| `locus -m <model>` | starts on another model | `locus -m oci:google.gemini-2.5-pro` |
 | `locus login` | adds a sign-in | `locus login` |
 | `locus doctor` | checks what Locus Code runs on | `locus doctor` |
 

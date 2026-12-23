@@ -271,19 +271,22 @@ def test_cited_pages_are_listed_once_without_tracking_tags() -> None:
 
 def test_the_search_model_follows_the_provider_and_the_settings(home: Path, project: Path) -> None:
     settings = load_settings(project)
-    assert websearch.search_model(settings, "oci:google.gemini-2.5-flash") == "oci:openai.gpt-4.1"
+    assert websearch.search_model(settings, "openai:gpt-5") == "openai:gpt-5-search-api"
+    # No model is assumed on Oracle Cloud: a session there searches with the one the settings name.
+    assert websearch.search_model(settings, "oci:openai.gpt-oss-120b") is None
     assert websearch.search_model(settings, "demo:coder") is None
     claude = "anthropic:claude-opus-5-5"
     assert websearch.search_model(settings, claude) == claude, "a Claude session searches itself"
 
     (home / "settings.json").write_text(
-        json.dumps({"webSearch": {"model": "oci:openai.gpt-5-mini"}})
+        json.dumps({"webSearch": {"model": "openai:gpt-5-search-api"}})
     )
-    assert websearch.search_model(load_settings(project), "demo:coder") == "oci:openai.gpt-5-mini"
+    named = load_settings(project)
+    assert websearch.search_model(named, "oci:openai.gpt-oss-120b") == "openai:gpt-5-search-api"
 
     (home / "settings.json").write_text(json.dumps({"webSearch": False, "docs": {"online": False}}))
     off = load_settings(project)
-    assert websearch.search_model(off, "oci:openai.gpt-4.1") is None
+    assert websearch.search_model(off, "openai:gpt-5") is None
     assert off.docs["online"] is False
 
 

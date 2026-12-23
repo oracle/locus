@@ -33,7 +33,7 @@ a practice question inside the time limit:
 The session's provider      The model that looks
 ==========================  ===============================================
 OCI Generative AI           a small Llama model, read by its probabilities;
-                            then a small GPT model, read by its letter
+                            then a Llama 4 model, read by its letter
 Anthropic                   the small Claude model, read by its letter
 OpenAI, OpenRouter          a small GPT model, by probabilities, then letter
 an endpoint the person      the model the session is on, by probabilities,

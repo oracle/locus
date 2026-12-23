@@ -176,8 +176,8 @@ The same values can live in the settings, with a list of models for the
 
 ```json
 {
-  "model": "oci:openai.gpt-4.1",
-  "models": ["oci:openai.gpt-4.1", "oci:meta.llama-3.3-70b-instruct"],
+  "model": "oci:openai.gpt-oss-120b",
+  "models": ["oci:openai.gpt-oss-120b", "oci:meta.llama-3.3-70b-instruct"],
   "providers": {
     "oci": {"profile": "DEFAULT", "region": "us-chicago-1", "compartment_id": "ocid1.compartment..."}
   }
@@ -197,7 +197,7 @@ follows the same rule.
 | The model | The API | Why |
 |---|---|---|
 | an id that starts `cohere.`, or the endpoint of a [Dedicated AI Cluster](#dedicated-ai-clusters) | the Generative AI chat API, called through the OCI SDK | OCI serves these on its own chat API only |
-| the Codex family, the `-pro` models, and the GPT-5.6 and GPT-6 families | the Responses API, `/openai/v1/responses` | the Chat Completions API does not serve them, or refuses tools while they reason |
+| a model the Chat Completions API does not serve, or one that refuses tools there while it reasons | the Responses API, `/openai/v1/responses` | it is the API that serves them with tools |
 | every other model | the Chat Completions API, `/openai/v1/chat/completions` | it is where OCI serves the rest |
 
 What is the same on all three:
@@ -328,8 +328,8 @@ Which models have the setting:
 
 - Claude models from 4.6 on. Opus 4.6 and Sonnet 4.6 have no `xhigh`.
 - OpenAI's reasoning models: the GPT-5 family, the GPT-6 family and the
-  o-series, reached directly, through OCI Generative AI, through OpenRouter or
-  through a compatible endpoint. The older ones stop at `high` or `xhigh`.
+  o-series, reached directly, through OpenRouter or through a compatible
+  endpoint. The older ones stop at `high` or `xhigh`.
 - Other models have none, and `/effort` says so.
 
 What to expect:
@@ -376,10 +376,11 @@ its cache price. Subagents, web searches and the advisor are included.
 ```json
 {
   "prices": {
-    "oci:openai.gpt-5.5": {"input": 1.25, "output": 10, "cacheRead": 0.125}
+    "oci:openai.gpt-oss-120b": {"input": 0.15, "output": 0.6}
   }
 }
 ```
 
-The numbers are US dollars per million tokens. `cacheRead` and `cacheWrite`
-are optional. A price in the settings also replaces a list price.
+The numbers are US dollars per million tokens, and the ones above are an
+example: take yours from your price list. `cacheRead` and `cacheWrite` are
+optional. A price in the settings also replaces a list price.
