@@ -24,7 +24,8 @@
   <a href="https://locusagents.ai/code/quickstart/">Quickstart</a> ·
   <a href="https://locusagents.ai/code/install/">Install</a> ·
   <a href="https://locusagents.ai/code/connect/">Connect a model</a> ·
-  <a href="https://locusagents.ai/code/building-agents/">Building agents</a> ·
+  <a href="https://locusagents.ai/code/guides/">Guides</a> ·
+  <a href="https://locusagents.ai/code/reference/">Reference</a> ·
   <a href="https://locusagents.ai/code/releases/">Release notes</a>
 </p>
 
@@ -57,8 +58,10 @@ irm https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.ps1 |
 
 The machine needs no Python and no Node.js, and nothing needs an
 administrator: the download brings both and goes under your home folder. It
-is compared with the release's checksums before anything from it runs. The
-same command again moves an install to the newest release.
+is compared with the release's checksums before anything from it runs.
+
+When a newer release is out, Locus Code says so in one line as a session
+opens, and `locus upgrade` installs it.
 
 <details>
 <summary><strong>With npm or pipx, a release by number, uninstall</strong></summary>
@@ -76,7 +79,9 @@ With pipx, which needs Python 3.11 or later:
 pipx install https://github.com/oracle/locus/releases/download/locus-code-v1.0.0/locus_code-1.0.0-py3-none-any.whl
 ```
 
-- **Update:** run the install line again.
+- **Update:** `locus upgrade`, the way Locus Code was installed: the install
+  line, npm or pipx. `locus upgrade --check` only says whether a newer
+  release is out. Running the install line again upgrades too.
 - **A release by number:** `... | sh -s -- --version <number>`. `--help`
   lists the rest.
 - **Remove:** `... | sh -s -- --uninstall`.
@@ -234,6 +239,7 @@ locus -c                             # continue the most recent session here
 locus -m oci:google.gemini-2.5-pro   # another model for this run
 locus --mode plan                    # change nothing until the plan is approved
 locus -p "summarize the last commit" # one prompt, no interface, for scripts
+locus upgrade                        # install the newest release
 ```
 
 The [CLI reference](https://locusagents.ai/code/cli/) has every option, and
@@ -250,18 +256,35 @@ has the table.
 ## Documentation
 
 The documentation is on the site, under
-[Locus Code](https://locusagents.ai/code/):
+[Locus Code](https://locusagents.ai/code/), in three parts.
 
-| Part | Pages |
+### Get started
+
+[Overview](https://locusagents.ai/code/overview/) · [Quickstart](https://locusagents.ai/code/quickstart/) · [Install](https://locusagents.ai/code/install/) · [Connect a model](https://locusagents.ai/code/connect/) · [Signing in, models and cost](https://locusagents.ai/code/models/) · [Common tasks](https://locusagents.ai/code/workflows/)
+
+### Guides
+
+The [Guides](https://locusagents.ai/code/guides/) page opens this part.
+
+| Group | Pages |
 |---|---|
-| **Get started** | [Overview](https://locusagents.ai/code/overview/) · [Quickstart](https://locusagents.ai/code/quickstart/) · [Install](https://locusagents.ai/code/install/) · [Connect a model](https://locusagents.ai/code/connect/) · [Signing in, models and cost](https://locusagents.ai/code/models/) · [Common tasks](https://locusagents.ai/code/workflows/) |
 | **Understand it** | [How Locus Code works](https://locusagents.ai/code/how-it-works/) · [Building agents on the SDK](https://locusagents.ai/code/building-agents/) · [Getting good results](https://locusagents.ai/code/best-practices/) |
 | **Work with it** | [Working with the agent](https://locusagents.ai/code/working/) · [The interface](https://locusagents.ai/code/interface/) · [Sessions](https://locusagents.ai/code/sessions/) · [Worktrees](https://locusagents.ai/code/worktrees/) · [Long conversations](https://locusagents.ai/code/context/) · [Going back](https://locusagents.ai/code/rewind/) · [Instructions and memory](https://locusagents.ai/code/memory/) · [What the agent can reach](https://locusagents.ai/code/tools/) |
 | **Longer work** | [Background work](https://locusagents.ai/code/background/) · [Goals](https://locusagents.ai/code/goals/) · [The check of an answer](https://locusagents.ai/code/answer-check/) · [Loops and schedules](https://locusagents.ai/code/schedules/) · [Teams and workflows](https://locusagents.ai/code/teams/) |
 | **Extend it** | [Skills](https://locusagents.ai/code/skills/) · [Subagents](https://locusagents.ai/code/subagents/) · [Commands of your own](https://locusagents.ai/code/custom-commands/) · [Hooks](https://locusagents.ai/code/hooks/) · [MCP servers](https://locusagents.ai/code/mcp/) |
 | **Stay in control** | [Permissions](https://locusagents.ai/code/permissions/) · [Permission modes](https://locusagents.ai/code/permission-modes/) · [Automatic mode](https://locusagents.ai/code/auto-mode/) · [Sandbox](https://locusagents.ai/code/sandbox/) · [Security](https://locusagents.ai/code/security/) · [What leaves the machine](https://locusagents.ai/code/privacy/) · [Audit log](https://locusagents.ai/code/audit/) · [For administrators](https://locusagents.ai/code/administrators/) · [Project files and settings](https://locusagents.ai/code/configuration/) |
 | **Automate** | [Scripts and pipelines](https://locusagents.ai/code/automation/) · [Scoring on a set of tasks](https://locusagents.ai/code/eval/) · [In an editor](https://locusagents.ai/code/editors/) |
-| **Reference** | [CLI reference](https://locusagents.ai/code/cli/) · [Slash commands](https://locusagents.ai/code/commands/) · [Keyboard shortcuts](https://locusagents.ai/code/keys/) · [Settings](https://locusagents.ai/code/settings/) · [Environment variables](https://locusagents.ai/code/env/) · [Permission rules](https://locusagents.ai/code/permission-rules/) · [Hooks reference](https://locusagents.ai/code/hooks-reference/) · [Tools reference](https://locusagents.ai/code/tools-reference/) · [Output formats](https://locusagents.ai/code/output/) · [Files and folders](https://locusagents.ai/code/files/) · [The protocol](https://locusagents.ai/code/protocol/) · [Troubleshooting](https://locusagents.ai/code/troubleshooting/) · [Glossary](https://locusagents.ai/code/glossary/) · [Release notes](https://locusagents.ai/code/releases/) |
+
+### Reference
+
+The [Reference](https://locusagents.ai/code/reference/) page opens this part.
+
+| Group | Pages |
+|---|---|
+| **Commands** | [CLI reference](https://locusagents.ai/code/cli/) · [Slash commands](https://locusagents.ai/code/commands/) · [Keyboard shortcuts](https://locusagents.ai/code/keys/) |
+| **Configuration** | [Settings](https://locusagents.ai/code/settings/) · [Environment variables](https://locusagents.ai/code/env/) · [Permission rules](https://locusagents.ai/code/permission-rules/) · [Hooks reference](https://locusagents.ai/code/hooks-reference/) |
+| **What it uses and writes** | [Tools reference](https://locusagents.ai/code/tools-reference/) · [Output formats](https://locusagents.ai/code/output/) · [Files and folders](https://locusagents.ai/code/files/) · [The protocol](https://locusagents.ai/code/protocol/) |
+| **Help** | [Troubleshooting](https://locusagents.ai/code/troubleshooting/) · [Glossary](https://locusagents.ai/code/glossary/) · [Release notes](https://locusagents.ai/code/releases/) |
 
 The pages are in this repository under [`docs/code/`](../docs/code/).
 

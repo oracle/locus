@@ -13,6 +13,9 @@ The first `locus` sets up the engine: a Python environment of its own in
 otherwise. That is done once for each version and takes about a minute. Then
 it asks you to connect a model, and the interface starts.
 
+`locus upgrade` installs a newer release the same way, and Locus Code says
+when one is out. The documentation is at <https://locusagents.ai/code/>.
+
 ## What it needs
 
 - Node.js 22 or later
