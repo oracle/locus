@@ -7,6 +7,7 @@
  * shell in the state the shell expects, then the whole process group (the
  * engine and what it runs included) is stopped, as the terminal would have
  * done in line mode. SIGCONT (`fg`) takes the terminal again and redraws.
+ * Windows has no job control: there the key says so and nothing is stopped.
  */
 import type { ReleaseTerminal } from "./ui/App";
 
@@ -27,10 +28,13 @@ export class Suspender {
   constructor(
     private readonly isLeaving: () => boolean,
     private readonly hint: (text: string) => void,
+    private readonly platform: NodeJS.Platform = process.platform,
   ) {}
 
   /** Listens for the signals that stop and continue the process. */
   install(): void {
+    // Windows stops no process and continues none: there is nothing to listen for.
+    if (this.platform === "win32") return;
     process.on("SIGTSTP", this.onStopSignal);
     process.on("SIGCONT", () => {
       this.onContinue();
@@ -43,6 +47,11 @@ export class Suspender {
   }
 
   async suspend(): Promise<void> {
+    if (this.platform === "win32") {
+      // The terminal is not let go of for a stop that cannot come.
+      if (!this.isLeaving()) this.hint("Cannot suspend on Windows");
+      return;
+    }
     if (this.isLeaving() || this.held || this.releasing || !this.release) return;
     this.releasing = true;
     try {

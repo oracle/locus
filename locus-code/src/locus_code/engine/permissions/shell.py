@@ -8,6 +8,8 @@ one.
 
 from __future__ import annotations
 
+import shlex
+import time
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
@@ -20,19 +22,23 @@ from locus.control import (
 from locus.harness import KIND_EXEC, KIND_READ, classify_command
 from locus.harness import labels as sdk_labels
 
-from locus_code.engine import sandbox, shellguard
+from locus_code.engine import sandbox, shellguard, shells
+from locus_code.engine.permissions import signins
 from locus_code.engine.permissions.base import (
-    _NO_PREFIX_PROGRAMS,
     _SUBCOMMAND_PROGRAMS,
+    NAMES_SIGN_INS,
     RUNS_OUTSIDE,
     Decision,
     Pending,
     _rule_text,
+    runs_anything,
 )
 from locus_code.engine.permissions.rulesets import _strictest, _Views
+from locus_code.engine.shellguard import powershell as powershell_guard
 from locus_code.engine.views import (
     BYPASS,
 )
+from locus_code.engine.winpaths import on_windows
 
 if TYPE_CHECKING:
     from locus_code.engine.permissions.core import PermissionGate
@@ -49,13 +55,43 @@ class _Reading:
     reads: bool = False
     #: Why a command found on a line that is not vouched for is never run.
     never: tuple[str, ...] = ()
+    #: The language the line was read as: that of the shell that runs it.
+    language: str = shells.BASH
 
 
-def _read(command: str) -> _Reading:
-    """Read ``command`` both ways. A line over the limit is not parsed at all."""
+def _read(command: str, language: str = shells.BASH) -> _Reading:
+    """Read ``command`` in the language of the shell that runs it.
+
+    A POSIX line is read both ways, here and by the SDK. A line over the
+    limit is not parsed at all.
+    """
     if len(command) > shellguard.MAX_LINE:
-        return _Reading(shellguard.inspect(command))
+        return _Reading(shellguard.inspect(command), language=language)
+    if language == shells.POWERSHELL:
+        return _read_powershell(command)
     return _read_cached(command)
+
+
+@lru_cache(maxsize=128)
+def _read_powershell(command: str) -> _Reading:
+    """Read a line that PowerShell runs. The SDK's parser reads POSIX, so it is not asked.
+
+    The never-run list is PowerShell's own for the commands only it has, and
+    the SDK's for each program of the system found on the line.
+    """
+    line = powershell_guard.inspect(command)
+    never = powershell_guard.never(line)
+    for candidate in powershell_guard.native_candidates(line):
+        judged = classify_command(candidate)
+        if judged.never:
+            never.extend(judged.reasons)
+    return _Reading(
+        line=line,
+        vouched=line.plain,
+        reads=powershell_guard.reads_only(line),
+        never=tuple(dict.fromkeys(never)),
+        language=shells.POWERSHELL,
+    )
 
 
 def _sdk_reads(simple: Any) -> bool:
@@ -100,9 +136,11 @@ def _read_cached(command: str) -> _Reading:
     parsed = parse_command(command)
     vouched = line.plain and shellguard.agrees(line, parsed)
     never: list[str] = []
-    if not vouched:
+    if not vouched or on_windows():
         # The SDK judges the floor by the programs its parser found. Where the
-        # two readings differ, judge the commands this one found as well.
+        # two readings differ, judge the commands this one found as well. On
+        # Windows they always may: the SDK does not know ``RM.EXE`` for ``rm``,
+        # and the candidates carry the bare name.
         for candidate in line.candidates:
             judged = classify_command(candidate)
             if judged.never:
@@ -134,7 +172,23 @@ def _exact_rule(command: str) -> tuple[str, str] | None:
     return rule, "this exact command"
 
 
-def always_rule_for_command(command: str) -> tuple[str, str] | None:
+def _powershell_rule(reading: _Reading, exact: tuple[str, str] | None) -> tuple[str, str] | None:
+    """The "don't ask again" rule for a line that PowerShell runs."""
+    line = reading.line
+    written = list(powershell_guard.written(line))
+    if not reading.vouched or len(line.commands) != 1 or len(written) != 1:
+        return exact
+    program, arguments = written[0]
+    if any(mark in program for mark in "/\\=*:") or runs_anything(program.lower()):
+        return exact
+    if program.lower() in _SUBCOMMAND_PROGRAMS:
+        if not arguments or arguments[0].startswith("-") or "*" in arguments[0]:
+            return exact
+        return f"Bash({program} {arguments[0]}:*)", f"{program} {arguments[0]} commands"
+    return f"Bash({program}:*)", f"{program} commands"
+
+
+def always_rule_for_command(command: str, language: str = shells.BASH) -> tuple[str, str] | None:
     """The allow rule "don't ask again" adds for ``command``, and how to say it.
 
     A single plain command gets a prefix rule: its program, plus the
@@ -144,10 +198,12 @@ def always_rule_for_command(command: str) -> tuple[str, str] | None:
     gets a rule for the exact line only. ``None`` when no rule can stand for
     the line: it is too long to read, or holds a ``*``.
     """
-    reading = _read(command)
+    reading = _read(command, language)
     if reading.line.too_long:
         return None
     exact = _exact_rule(command)
+    if language == shells.POWERSHELL:
+        return _powershell_rule(reading, exact)
     parsed = parse_command(command)
     if not reading.vouched or parsed.has_substitution or len(parsed.commands) != 1:
         return exact
@@ -156,7 +212,7 @@ def always_rule_for_command(command: str) -> tuple[str, str] | None:
     if not argv or simple.redirects or simple.wrappers or list(simple.words) != argv:
         return exact
     program = argv[0]
-    if "/" in program or program in _NO_PREFIX_PROGRAMS or "=" in program or "*" in program:
+    if "/" in program or runs_anything(program) or "=" in program or "*" in program:
         return exact
     if program in _SUBCOMMAND_PROGRAMS:
         if len(argv) < 2 or argv[1].startswith("-"):
@@ -180,7 +236,7 @@ def _weighed(self: PermissionGate, call: Pending) -> Pending:
     """
     if call.tool != "bash":
         return call
-    reading = _read(str(call.arguments.get("command", "")))
+    reading = _read(str(call.arguments.get("command", "")), self.language)
     kind, tags, reasons = call.kind, call.tags, call.reasons
     if kind == KIND_READ and not reading.reads:
         kind = KIND_EXEC
@@ -196,9 +252,42 @@ def _weighed(self: PermissionGate, call: Pending) -> Pending:
         reasons = tuple(dict.fromkeys((*reasons, *reading.never)))
     if self._leaves_sandbox(call) and RUNS_OUTSIDE not in tags:
         tags = tags | {RUNS_OUTSIDE}
+    if NAMES_SIGN_INS not in tags and self._names_sign_ins(call, reading):
+        tags = tags | {NAMES_SIGN_INS}
+    if NAMES_SIGN_INS in tags and kind == KIND_READ:
+        # A read that shows nothing private runs unasked. This is not one.
+        kind = KIND_EXEC
     if kind == call.kind and tags == call.tags:
         return call
     return replace(call, kind=kind, tags=tags, reasons=reasons)
+
+
+#: How long what a line was found to name is kept. One call is weighed several
+#: times within a moment, and following a pattern lists a folder each time.
+_NAMED_FOR_SECONDS = 2.0
+_named: dict[tuple[str, str, str, tuple[str, str]], tuple[float, bool]] = {}
+
+
+def _names_sign_ins(self: PermissionGate, call: Pending, reading: _Reading) -> bool:
+    """Whether ``call`` is a command that names the stored sign-ins and could read them.
+
+    Inside the sandbox it cannot: both places are closed to a command there,
+    so nothing is asked.
+    """
+    command = reading.line.source
+    box = self.box
+    if box is not None and box.confines(command) and not sandbox.asks_outside(call.arguments):
+        return False
+    key = (command, reading.language, str(self.cwd), signins.written())
+    now = time.monotonic()
+    kept = _named.get(key)
+    if kept is not None and now - kept[0] < _NAMED_FOR_SECONDS:
+        return kept[1]
+    found = signins.reaches(reading.line, reading.language, self.cwd)
+    if len(_named) > 256:
+        _named.clear()
+    _named[key] = (now, found)
+    return found
 
 
 def _leaves_sandbox(self: PermissionGate, call: Pending) -> bool:
@@ -238,9 +327,19 @@ def _bash_allow(self: PermissionGate, views: _Views, reading: _Reading) -> Any:
     bare = views.grants.match("bash")
     if bare is not None:
         return bare
-    if reading.vouched:
+    if not reading.vouched:
+        return None
+    if reading.language != shells.POWERSHELL:
         return views.grants.match("bash", command=line.source)
-    return None
+    # The SDK matches a line by its own POSIX reading of it. Each command is
+    # handed over on its own, quoted so that it reads the words found here.
+    first: Any = None
+    for program, arguments in powershell_guard.written(line):
+        match = views.grants.match("bash", command=shlex.join([program, *arguments]))
+        if match is None:
+            return None
+        first = first or match
+    return first
 
 
 def _bash_rest(self: PermissionGate, call: Pending, reading: _Reading) -> Decision:

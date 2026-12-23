@@ -39,6 +39,18 @@ INDEX = {
 }
 
 
+#: The index of Locus Code's own pages, which are a site in the folder ``code/``.
+CODE_INDEX = {
+    "docs": [
+        {
+            "location": "permissions/#commands-that-never-run",
+            "title": "Commands that never run",
+            "text": "<p>A short list of commands is refused in every mode, bypass included.</p>",
+        }
+    ]
+}
+
+
 def call(tool: str, **args: Any) -> list[dict[str, Any]]:
     return say("json " + json.dumps({"tool": tool, "args": args}))
 
@@ -67,6 +79,21 @@ def test_text_that_names_locus_is_recognised() -> None:
     assert not knowledge.about_locus("refocus the allocus")
 
 
+def test_what_is_built_for_the_user_calls_a_real_model() -> None:
+    """The note on Locus keeps the SDK's scripted test models out of what the user asked for."""
+    from locus_code.engine import prompt
+
+    class Skill:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+    note = prompt.skills_note([Skill("locus")])
+    assert "calls a real model" in note
+    assert "`locus.testing`" in note and "belong in tests only" in note
+    assert "an answer the agent is meant to" in note
+    assert "locus.testing" not in prompt.skills_note([Skill("other")])
+
+
 def test_a_project_that_depends_on_the_sdk_is_recognised(project: Path) -> None:
     assert not knowledge.project_uses_locus(project)
     (project / "pyproject.toml").write_text('[project]\ndependencies = ["locus-sdk[oci]>=6"]\n')
@@ -84,6 +111,29 @@ async def test_the_site_is_searched_from_its_index_kept_on_disk(tmp_path: Path) 
         "a guide comes before a release note that only repeats the word"
     )
     assert "Wrap a tool so every call passes the admission gate" in found
+
+
+async def test_the_pages_of_locus_code_are_searched_with_the_site(tmp_path: Path) -> None:
+    """Locus Code's pages are a site of their own in ``code/``, with an index of their own."""
+    docs = seeded(tmp_path, online=False)
+    docs._kept("search_index-code.json").write_text(json.dumps(CODE_INDEX))
+
+    found = await docs.search("which commands never run in bypass mode")
+    section = await docs.page("code/permissions/#commands-that-never-run")
+
+    assert "Commands that never run — code/permissions/#commands-that-never-run" in found, found
+    assert "https://locusagents.ai/code/permissions/#commands-that-never-run" in section
+    assert "refused in every mode" in section
+
+
+async def test_a_site_without_the_pages_of_locus_code_still_answers(tmp_path: Path) -> None:
+    """A mirror may carry the main site alone: the rest of the documentation is as it was."""
+    docs = seeded(tmp_path, online=False)
+
+    found = await docs.search("how does gate_tool work")
+
+    assert "concepts/control/#gate_tool" in found
+    assert "code/" not in found
 
 
 async def test_a_section_is_read_with_its_code_kept_as_code(tmp_path: Path) -> None:
@@ -221,19 +271,22 @@ def test_cited_pages_are_listed_once_without_tracking_tags() -> None:
 
 def test_the_search_model_follows_the_provider_and_the_settings(home: Path, project: Path) -> None:
     settings = load_settings(project)
-    assert websearch.search_model(settings, "oci:google.gemini-2.5-flash") == "oci:openai.gpt-4.1"
+    assert websearch.search_model(settings, "openai:gpt-5") == "openai:gpt-5-search-api"
+    # No model is assumed on Oracle Cloud: a session there searches with the one the settings name.
+    assert websearch.search_model(settings, "oci:openai.gpt-oss-120b") is None
     assert websearch.search_model(settings, "demo:coder") is None
     claude = "anthropic:claude-opus-5-5"
     assert websearch.search_model(settings, claude) == claude, "a Claude session searches itself"
 
     (home / "settings.json").write_text(
-        json.dumps({"webSearch": {"model": "oci:openai.gpt-5-mini"}})
+        json.dumps({"webSearch": {"model": "openai:gpt-5-search-api"}})
     )
-    assert websearch.search_model(load_settings(project), "demo:coder") == "oci:openai.gpt-5-mini"
+    named = load_settings(project)
+    assert websearch.search_model(named, "oci:openai.gpt-oss-120b") == "openai:gpt-5-search-api"
 
     (home / "settings.json").write_text(json.dumps({"webSearch": False, "docs": {"online": False}}))
     off = load_settings(project)
-    assert websearch.search_model(off, "oci:openai.gpt-4.1") is None
+    assert websearch.search_model(off, "openai:gpt-5") is None
     assert off.docs["online"] is False
 
 

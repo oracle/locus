@@ -42,6 +42,10 @@ it has the last word:
 In a folder that is not in a git repository, the files of that folder are
 read. `/status` lists the instruction files of the session.
 
+The files are read when a session starts, and again when the model is
+changed or the folder is trusted. After you edit one, start a new session to
+be sure; `locus --continue` keeps the conversation.
+
 ### Write one
 
 `/init` reads the codebase and writes an `AGENTS.md`: how to build, lint and
@@ -99,6 +103,7 @@ The look costs one model call each time, counted in the session's cost.
 | What you see | What to check |
 |---|---|
 | An instruction is not followed | `/status` lists the file; the instruction is specific; the file is not over the size where it is cut |
+| An instruction added a moment ago is not followed | the session was started before the file was saved; start a new one |
 | A file in a subfolder is not read | the session was started above that folder: files are read from the top of the repository down to the folder the session works in |
 | You do not know what was saved | `/memory` shows every note and where it is |
 | A note is wrong | edit or delete the file, or ask the agent to forget it |

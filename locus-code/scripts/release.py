@@ -18,6 +18,10 @@ two things people install from are that wheel with a way to put it in place:
                                           ``install.sh``
 =====================================  =====================================
 
+It runs on Windows too. ``install.sh`` is a shell script, so there the wheel
+is installed with pip in its place, and ``--standalone`` builds the Windows
+download, whose installers are PowerShell.
+
 ::
 
     python scripts/release.py            build all three into dist/
@@ -68,6 +72,7 @@ IN_THE_WHEEL = (
     "locus_code/suites/locus-sdk/cases.json",
 )
 SCRIPTS = {"locus": "locus_code.cli:locus", "locus-code": "locus_code.cli:main"}
+WINDOWS = os.name == "nt"
 
 
 class Stop(Exception):
@@ -78,16 +83,30 @@ def say(text: str = "") -> None:
     print(text, flush=True)
 
 
+def tool(name: str) -> str:
+    """The program ``name`` as this machine starts it: on Windows npm is ``npm.cmd``."""
+    return shutil.which(name) or name
+
+
 def run(command: list[str], *, cwd: Path = ROOT, env: dict[str, str] | None = None) -> None:
     say(f"  $ {' '.join(command)}")
-    done = subprocess.run(command, cwd=cwd, env=env, check=False)
+    done = subprocess.run([tool(command[0]), *command[1:]], cwd=cwd, env=env, check=False)
     if done.returncode != 0:
         raise Stop(f"{command[0]} ended with status {done.returncode}")
 
 
 def output(command: list[str], *, cwd: Path, env: dict[str, str]) -> tuple[int, str]:
     done = subprocess.run(
-        command, cwd=cwd, env=env, check=False, capture_output=True, text=True, timeout=900
+        [tool(command[0]), *command[1:]],
+        cwd=cwd,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+        # What a session prints is UTF-8, whatever the machine's own encoding is.
+        encoding="utf-8",
+        errors="replace",
+        timeout=900,
     )
     return done.returncode, done.stdout + done.stderr
 
@@ -97,19 +116,21 @@ def output(command: list[str], *, cwd: Path, env: dict[str, str]) -> tuple[int, 
 
 def versions() -> dict[str, str]:
     """The version each part says it is."""
-    package = (ROOT / "src" / "locus_code" / "__init__.py").read_text(encoding="utf-8")
-    found = re.search(r'^__version__ = "([^"]+)"', package, re.MULTILINE)
-    one_line = (ROOT / "install.sh").read_text(encoding="utf-8")
-    named = re.search(r'^VERSION="([^"]+)"', one_line, re.MULTILINE)
+
+    def text(*parts: str) -> str:
+        return ROOT.joinpath(*parts).read_text(encoding="utf-8")
+
+    found = re.search(r'^__version__ = "([^"]+)"', text("src", "locus_code", "__init__.py"), re.M)
+    named = re.search(r'^VERSION="([^"]+)"', text("install.sh"), re.M)
+    named_there = re.search(r'^\s*\$LocusCodeVersion = "([^"]+)"', text("install.ps1"), re.M)
     return {
-        # The release the one-line installer fetches.
+        # The release the one-line installers fetch.
         "install.sh": named.group(1) if named else "",
+        "install.ps1": named_there.group(1) if named_there else "",
         "src/locus_code/__init__.py": found.group(1) if found else "",
-        "pyproject.toml": tomllib.loads((ROOT / "pyproject.toml").read_text())["project"][
-            "version"
-        ],
-        "client/package.json": json.loads((CLIENT / "package.json").read_text())["version"],
-        "npm/package.json": json.loads((NPM / "package.json").read_text())["version"],
+        "pyproject.toml": tomllib.loads(text("pyproject.toml"))["project"]["version"],
+        "client/package.json": json.loads(text("client", "package.json"))["version"],
+        "npm/package.json": json.loads(text("npm", "package.json"))["version"],
     }
 
 
@@ -179,7 +200,12 @@ def build_npm(number: str, wheel: Path) -> Path:
         raise Stop(f"npm pack did not write {packed.name}")
     with tarfile.open(packed) as archive:
         names = set(archive.getnames())
-    for needed in ("package/bin/locus.js", f"package/engine/{wheel.name}", "package/LICENSE.txt"):
+    for needed in (
+        "package/bin/locus.js",
+        "package/bin/locus-code.js",
+        f"package/engine/{wheel.name}",
+        "package/LICENSE.txt",
+    ):
         if needed not in names:
             raise Stop(f"{packed.name} lacks {needed}")
     return packed
@@ -207,8 +233,14 @@ def clean_env(home: Path, **more: str) -> dict[str, str]:
         LOCUS_CODE_HOME=str(home / ".locus"),
         LOCUS_CODE_OFFLINE="1",
         LOCUS_CODE_DEMO_DELAY="0",
-        **more,
     )
+    if WINDOWS:
+        # Where Windows programs look for the home folder and keep their own files.
+        roaming, local = home / "AppData" / "Roaming", home / "AppData" / "Local"
+        for folder in (roaming, local):
+            folder.mkdir(parents=True, exist_ok=True)
+        env.update(USERPROFILE=str(home), APPDATA=str(roaming), LOCALAPPDATA=str(local))
+    env.update(more)
     return env
 
 
@@ -261,6 +293,27 @@ def check_installer(bundle: Path, number: str, scratch: Path) -> None:
     say("    install.sh --uninstall   nothing left behind")
 
 
+def check_wheel_installs(wheel: Path, number: str, scratch: Path) -> None:
+    """On Windows, in the place of ``install.sh``: the wheel, installed with pip.
+
+    The Locus SDK names a ``locus`` too, and the two share the name in one
+    environment. pip installs a package after what it depends on, so the
+    ``locus`` that stays is this package's; that is what ``pipx install`` does.
+    """
+    say(f"Trying {wheel.name}, installed with pip in an environment of its own")
+    home = scratch / "wheel-home"
+    home.mkdir()
+    env = clean_env(home)
+    venv = scratch / "venv"
+    python = venv / "Scripts" / "python.exe"
+    pip = [str(python), "-m", "pip", "install", "--quiet", "--disable-pip-version-check"]
+    for command in ([sys.executable, "-m", "venv", str(venv)], [*pip, str(wheel)]):
+        code, said = output(command, cwd=scratch, env=env)
+        if code != 0:
+            raise Stop(f"the wheel could not be installed ({code}): {said.strip()[-600:]}")
+    try_command(venv / "Scripts" / "locus.exe", number, home, env)
+
+
 def check_npm(packed: Path, number: str, scratch: Path) -> None:
     say(f"Trying {packed.name}")
     home = scratch / "npm-home"
@@ -275,7 +328,8 @@ def check_npm(packed: Path, number: str, scratch: Path) -> None:
     )  # fmt: skip
     if code != 0:
         raise Stop(f"npm install failed ({code}): {said.strip()[-600:]}")
-    command = prefix / "bin" / "locus"
+    # npm puts a package's commands beside the prefix on Windows, and in bin/ elsewhere.
+    command = prefix / "locus.cmd" if WINDOWS else prefix / "bin" / "locus"
     code, said = output([str(command), "--version"], cwd=scratch, env=env)
     if code != 0 or "Setting up Locus Code" not in said:
         raise Stop(f"the first run did not set the engine up ({code}): {said.strip()[-600:]}")
@@ -288,11 +342,15 @@ def check_npm(packed: Path, number: str, scratch: Path) -> None:
 
 
 def check(artifacts: dict[str, Path], number: str) -> None:
-    scratch = Path(tempfile.mkdtemp(prefix="locus-code-release-")).resolve()
+    # A short name on Windows, where a path ends at 260 characters.
+    scratch = Path(tempfile.mkdtemp(prefix="lc-" if WINDOWS else "locus-code-release-")).resolve()
     try:
         check_wheel(artifacts["wheel"])
         say(f"{artifacts['wheel'].name} holds the client and names both commands")
-        check_installer(artifacts["installer"], number, scratch)
+        if WINDOWS:
+            check_wheel_installs(artifacts["wheel"], number, scratch)
+        else:
+            check_installer(artifacts["installer"], number, scratch)
         check_npm(artifacts["npm"], number, scratch)
         if "standalone" in artifacts:
             standalone.check(

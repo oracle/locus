@@ -99,6 +99,7 @@ def command_infos(self: Session) -> list[CommandInfo]:
             commands_mod.FORK,
             commands_mod.LOGIN,
             commands_mod.LOGOUT,
+            commands_mod.MCP,
             commands_mod.MEMORY,
             commands_mod.RENAME,
             commands_mod.REWIND,

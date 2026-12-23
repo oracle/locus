@@ -56,7 +56,12 @@ def _paragraphs(text: str) -> list[tuple[int, int, str]]:
             out.append((start, len(words), " ".join(words[:7])))
         para.clear()
 
+    # Front matter is settings, not prose, however many lines it has.
+    in_front_matter = text.startswith("---\n")
     for number, line in enumerate(text.splitlines(), start=1):
+        if in_front_matter:
+            in_front_matter = number == 1 or line.strip() != "---"
+            continue
         if _FENCE.match(line):
             flush()
             in_fence = not in_fence

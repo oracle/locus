@@ -51,6 +51,7 @@ import logging
 import os
 import shutil
 import signal
+import stat
 import sys
 import tempfile
 import time
@@ -69,9 +70,10 @@ from locus.evaluation import (
     load_cases,
 )
 
-from locus_code.engine import models
+from locus_code.engine import models, winproc
 from locus_code.engine.session import Session
 from locus_code.engine.views import NullHost, ToolView, UsageView
+from locus_code.engine.winpaths import on_windows
 
 log = logging.getLogger(__name__)
 
@@ -371,14 +373,32 @@ def _python_for(folder: Path) -> str:
     return sys.executable
 
 
-async def _shell(command: str, folder: Path, timeout: float) -> Checked:
-    """Run ``command`` in ``folder``. It passes when it exits with 0 in time."""
-    env = {
-        **os.environ,
-        "LOCUS_PYTHON": sys.executable,
-        "LOCUS_EVAL_PYTHON": _python_for(folder),
-    }
-    started = time.perf_counter()
+def discard(folder: Path) -> None:
+    """Remove ``folder`` and all in it. What cannot be removed is left, and nothing is said.
+
+    git keeps what it stores in files that may not be written, and Windows
+    does not delete such a file until it may be: the folder of a case stayed
+    behind there.
+    """
+
+    def writable(remove: Callable[..., Any], path: str, _: object) -> None:
+        with contextlib.suppress(OSError):
+            os.chmod(path, stat.S_IWRITE)
+            remove(path)
+
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(folder, onexc=writable)
+    else:
+        shutil.rmtree(folder, onerror=writable)
+
+
+async def _in_sh(
+    command: str, folder: Path, env: dict[str, str], timeout: float
+) -> tuple[bytes, int | None, bool]:
+    """Run ``command`` in the system's shell.
+
+    Returns what it printed, its exit status, and whether it ran out of time.
+    """
     process = await asyncio.create_subprocess_shell(
         command,
         cwd=folder,
@@ -390,20 +410,69 @@ async def _shell(command: str, folder: Path, timeout: float) -> Checked:
     )
     try:
         raw, _ = await asyncio.wait_for(process.communicate(), timeout)
-        note = ""
     except (TimeoutError, asyncio.CancelledError) as exc:
         # The command and what it started: they share a process group.
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, signal.SIGKILL)
+        if sys.platform != "win32":
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
         with contextlib.suppress(Exception):
             await process.wait()
         if isinstance(exc, asyncio.CancelledError):
             raise
-        raw, note = b"", f"still running after {timeout:g} seconds"
+        return b"", process.returncode, True
+    return raw, process.returncode, False
+
+
+async def _in_git_bash(
+    command: str, folder: Path, env: dict[str, str], timeout: float
+) -> tuple[bytes, int | None, bool]:
+    """The same on Windows, in the shell the agent's own commands run in.
+
+    A suite's commands are written for a POSIX shell (``test -f made.txt``),
+    and ``cmd.exe`` reads such a line as something else. What ran out of time
+    is ended through its job, with everything it started.
+    """
+    try:
+        proc, job = winproc.start(command, cwd=folder, env=env, stdin=False)
+    except winproc.CommandNotStarted as exc:
+        return str(exc).encode("utf-8"), None, False
+
+    def collect() -> bytes:
+        printed, _ = proc.communicate()
+        return printed or b""
+
+    reading = asyncio.ensure_future(asyncio.to_thread(collect))
+    try:
+        finished, _ = await asyncio.wait({reading}, timeout=timeout)
+    except asyncio.CancelledError:
+        winproc.kill_tree(proc.pid, job)
+        raise
+    late = not finished
+    if late:
+        winproc.kill_tree(proc.pid, job)
+    raw = b""
+    with contextlib.suppress(Exception):
+        raw = await reading
+    if job is not None:
+        winproc.ended(job)
+    return (b"" if late else raw), proc.returncode, late
+
+
+async def _shell(command: str, folder: Path, timeout: float) -> Checked:
+    """Run ``command`` in ``folder``. It passes when it exits with 0 in time."""
+    env = {
+        **os.environ,
+        "LOCUS_PYTHON": sys.executable,
+        "LOCUS_EVAL_PYTHON": _python_for(folder),
+    }
+    started = time.perf_counter()
+    run = _in_git_bash if on_windows() else _in_sh
+    raw, code, late = await run(command, folder, env, timeout)
+    note = f"still running after {timeout:g} seconds" if late else ""
     printed = raw.decode("utf-8", "replace").strip()
-    passed = not note and process.returncode == 0
+    passed = not note and code == 0
     if not passed and not note:
-        note = f"exit {process.returncode}"
+        note = f"exit {code}" if code is not None else "not started"
     kept = "" if passed else "\n".join(part for part in (printed[-OUTPUT_KEPT:], note) if part)
     return Checked(command, passed, kept, time.perf_counter() - started)
 
@@ -516,7 +585,7 @@ class SessionTarget:
             else:
                 _forget(run.records)
                 run.records = None
-                shutil.rmtree(folder, ignore_errors=True)
+                discard(folder)
             self.runs.append(run)
             self._tell(name, run)
         return run

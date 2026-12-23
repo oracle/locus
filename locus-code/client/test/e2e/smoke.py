@@ -14,12 +14,19 @@ the screen through the small emulator in vt.py. Standard library only.
     python3 test/e2e/smoke.py --debug          keep the client's debug log and say where it is
     python3 test/e2e/smoke.py --cli PATH       test another copy of the bundle (the packaged one)
 
+On Windows the client runs in a console of its own (conpty.py; `pip install
+pywinpty` where the run happens). What only POSIX has is left out there: a
+signal that asks the client to end, and suspending under a shell with job
+control. In their place the console window is closed in the middle of a turn,
+and the client is started from cmd and from PowerShell.
+
 The exit status is 0 when every check passed.
 """
 
 from __future__ import annotations
 
 import argparse
+import faulthandler
 import json
 import os
 import re
@@ -35,7 +42,17 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from vt import CTRL_C, DOWN, ENTER, ESC, SHIFT_TAB, TAB, UP, Terminal, alive  # noqa: E402
+from vt import CTRL_C, DOWN, ENTER, ESC, SHIFT_TAB, TAB, UP  # noqa: E402
+
+# Windows has no pseudo-terminal: there the client runs in a console of its
+# own (conpty.py), and the processes it started are found another way.
+WINDOWS = os.name == "nt"
+if WINDOWS:
+    import conpty as host
+else:
+    import vt as host
+Terminal = host.Terminal
+alive = host.alive
 
 CLIENT = HERE.parents[1]
 REPO = CLIENT.parent
@@ -44,6 +61,10 @@ MOCK = CLIENT / "dist-test" / "mock-engine.js"
 
 # The first row of the Locus mark in the banner (see src/render/mark.ts).
 MARK_TOP = "⣠⠞⠳⣄"
+# On Windows the mark is drawn by a terminal that names itself with one of these.
+NAMES_A_TERMINAL = ("WT_SESSION", "TERM_PROGRAM", "TERMINAL_EMULATOR")
+# The console window of old, in place of a pseudo-console (see conpty.py).
+OLDER_CONSOLE = WINDOWS and os.environ.get("LOCUS_E2E_CONSOLE", "").lower() == "winpty"
 # The banner shows the mark from this size up; under it the banner is compact.
 MARK_MIN = (60, 16)
 
@@ -54,6 +75,37 @@ JOB_CONTROL_SHELL = (
     "os.execv('/bin/bash', ['bash', '--norc', '--noprofile', '-i'])\n"
 )
 SHELL_PROMPT = "SHELL$"
+
+# The shells of Windows a person starts the client from, each with the prompt above.
+_POWERSHELL = [
+    "-NoLogo",
+    "-NoProfile",
+    "-NoExit",
+    "-Command",
+    f"function prompt {{ '{SHELL_PROMPT} ' }}",
+]
+WINDOWS_SHELLS = {
+    "cmd": ["cmd.exe", "/D"],
+    "powershell": ["powershell.exe", *_POWERSHELL],
+    "pwsh": ["pwsh.exe", *_POWERSHELL],
+}
+# What a console keeps for the programs in it, printed by a program run in it:
+# asked before the client is started from a shell and after it has left.
+MODES = "modes.py"
+MODES_LINE = r"console input=0x[0-9a-f]+ output=0x[0-9a-f]+"
+CONSOLE_MODES = """import ctypes
+from ctypes import wintypes
+
+kernel = ctypes.windll.kernel32
+kernel.GetStdHandle.restype = wintypes.HANDLE
+kernel.GetConsoleMode.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+found = []
+for which in (-10, -11):
+    mode = wintypes.DWORD()
+    kernel.GetConsoleMode(kernel.GetStdHandle(which), ctypes.byref(mode))
+    found.append(mode.value)
+print("console input=%#06x output=%#06x" % tuple(found))
+"""
 
 # A 1x1 PNG, and the marks a terminal puts around pasted text.
 PNG = bytes.fromhex(
@@ -70,6 +122,11 @@ CALC = """def add(a, b):
 def subtract(a, b):
     return a - b
 """
+
+
+#: The seconds one run is given, by engine. The runs of the mock engine take
+#: about ten; a model answers the real one, in its own time.
+FLOW_LIMIT = {"mock": 180, "real": 1800}
 
 
 class Stop(Exception):
@@ -103,6 +160,27 @@ def descendants(pid: int) -> list[int]:
     return found
 
 
+if WINDOWS:
+    command_of = host.command_of
+    descendants = host.descendants
+
+
+#: A pause. On Windows it is not ``time.sleep``, and the console driver says why: ``conpty.nap``.
+nap = host.nap
+
+
+def named(pids: list[int]) -> list[str]:
+    """Each process with the program it runs: what a failed check has to say."""
+    return [f"{pid} ({command_of(pid).strip() or 'no name'})" for pid in pids]
+
+
+def dragged(path: Path) -> str:
+    """What a terminal types for a file dragged into it: its path, as one word."""
+    if WINDOWS:
+        return f'"{path}"'
+    return str(path).replace(" ", "\\ ")
+
+
 class Run:
     """One client process in one terminal size, with its checks."""
 
@@ -118,7 +196,7 @@ class Run:
         debug: bool,
         argv: list[str] | None = None,
         root: Path | None = None,
-        shell: bool = False,
+        shell: str = "",
     ) -> None:
         self.label = label
         self.columns = columns
@@ -141,6 +219,8 @@ class Run:
             (self.workspace / "src" / "calc.py").write_text(CALC)
             (self.workspace / "README.md").write_text("# Project\n\nA small calculator.\n")
         self.home = self.root / ".locus"
+        #: How the client shows the workspace: under the home folder, with the system's slash.
+        self.shown = "~\\project" if WINDOWS else "~/project"
 
         # The terminal of a person, wherever this runs. On a build server the
         # interface would otherwise draw nothing that changes: with CI or
@@ -151,16 +231,24 @@ class Run:
             for key, value in os.environ.items()
             if not key.startswith(dropped) and key not in ("CI", "CONTINUOUS_INTEGRATION")
         }
-        env.update(
-            HOME=str(self.root),
-            LOCUS_CODE_HOME=str(self.home),
-            TERM="xterm-256color",
-            LANG="en_US.UTF-8",
-        )
-        if colour:
-            env["COLORTERM"] = "truecolor"
+        env.update(HOME=str(self.root), LOCUS_CODE_HOME=str(self.home))
+        if WINDOWS:
+            # A console of Windows names no terminal and no locale, and the
+            # home folder of a person is in a variable of its own.
+            for name in ("TERM", "LANG", "LC_ALL", "LC_CTYPE", *NAMES_A_TERMINAL):
+                env.pop(name, None)
+            env["USERPROFILE"] = str(self.root)
+            # A pseudo-console is what Windows Terminal gives a program, and
+            # Windows Terminal says so. The console of the older kind is the
+            # console window, which names nothing: there the banner is compact.
+            if not OLDER_CONSOLE:
+                env["WT_SESSION"] = "5d2f7c1e-8a4b-4c3d-9e6f-0a1b2c3d4e5f"
         else:
+            env.update(TERM="xterm-256color", LANG="en_US.UTF-8")
+        if not colour:
             env["NO_COLOR"] = "1"
+        elif not WINDOWS:
+            env["COLORTERM"] = "truecolor"
         env.update(engine_env)
         command = [
             "node",
@@ -173,7 +261,9 @@ class Run:
         self.debug = debug
         # Under a shell the client is started by typing this line at its prompt.
         self.client_command = shlex.join(command)
-        if shell:
+        if shell in WINDOWS_SHELLS:
+            command = self.under_windows_shell(shell, env, engine)
+        elif shell:
             env["PS1"] = f"{SHELL_PROMPT} "
             env["BASH_SILENCE_DEPRECATION_WARNING"] = "1"
             # A bash of version 5.1 or later turns bracketed paste on at every
@@ -184,6 +274,23 @@ class Run:
             env["INPUTRC"] = str(inputrc)
             command = [sys.executable, "-c", JOB_CONTROL_SHELL]
         self.term = Terminal(command, columns, rows, env=env, cwd=str(self.workspace))
+
+    def under_windows_shell(self, shell: str, env: dict[str, str], engine: str) -> list[str]:
+        """The command of a Windows shell, in which the client is then typed.
+
+        The line typed has to read the same in cmd and in PowerShell, whose
+        quoting differs: the engine goes in the environment, and what is left
+        is a program and one path between double quotes.
+        """
+        env["LOCUS_CODE_ENGINE"] = engine
+        self.client_command = f'node "{CLI}"'
+        env["PROMPT"] = f"{SHELL_PROMPT.replace('$', '$$')}$S"
+        env["POWERSHELL_UPDATECHECK"] = "Off"
+        env["POWERSHELL_TELEMETRY_OPTOUT"] = "1"
+        # The program that prints the console modes, run as `python ..\modes.py`.
+        env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
+        (self.root / MODES).write_text(CONSOLE_MODES, encoding="utf-8")
+        return WINDOWS_SHELLS[shell]
 
     # Checks --------------------------------------------------------------------
 
@@ -223,7 +330,7 @@ class Run:
 
     def banner(self) -> None:
         """The banner carries the Locus mark on a terminal large enough for it."""
-        if self.columns >= MARK_MIN[0] and self.rows >= MARK_MIN[1]:
+        if self.columns >= MARK_MIN[0] and self.rows >= MARK_MIN[1] and not OLDER_CONSOLE:
             self.see(f"│ {' ' * 4}{MARK_TOP}{' ' * 4}  Locus Code  v")
             self.absent("● Locus Code  v")
         else:
@@ -285,10 +392,13 @@ class Run:
         self.check(code == expected_code, f"exit status {expected_code}, got {code}")
         deadline = time.monotonic() + 4
         while time.monotonic() < deadline and any(alive(pid) for pid in engine_tree):
-            time.sleep(0.1)
-        left = [pid for pid in engine_tree if alive(pid)]
+            nap(0.1)
+        left = named([pid for pid in engine_tree if alive(pid)])
         self.check(not left, f"no engine process remains, still running: {left}")
-        self.check(term.terminal_restored(), "the terminal is back in line mode")
+        if not WINDOWS:
+            # A console keeps its modes where only a program in it can read them:
+            # windows_shell_flow starts the client from a shell and asks there.
+            self.check(term.terminal_restored(), "the terminal is back in line mode")
         self.check(term.screen.cursor_visible, "the cursor is visible again")
         self.check(not term.screen.bracketed_paste, "bracketed paste is switched off")
         self.check(
@@ -297,7 +407,9 @@ class Run:
         )
         longest = max((len(line) for line in term.screen.transcript().split("\n")), default=0)
         self.check(longest <= self.columns, f"the longest line has {longest} characters")
-        if not self.colour:
+        # A console of the older kind writes its own drawing of the screen,
+        # styles included: what the client wrote cannot be read there.
+        if not self.colour and getattr(term, "kind", "") != "winpty":
             styled = re.findall(r"\x1b\[[0-9;]*m", term.raw)
             self.check(
                 not styled, f"NO_COLOR: no colour or style sequence is written, got {styled[:3]}"
@@ -345,7 +457,7 @@ def mock_flow(run: Run) -> None:
     run.step("banner")
     run.wait("/help for commands")
     run.see("Locus Code")
-    run.see("~/project")
+    run.see(run.shown)
     run.see("model oci:openai.gpt-4.1")
     run.banner()
     run.frame("banner")
@@ -498,8 +610,9 @@ def mock_fixes_flow(run: Run) -> None:
     run.step("a picture file dragged into the terminal is sent as a picture")
     shot = run.workspace / "shot of the bug.png"
     shot.write_bytes(PNG)
-    # What a terminal types for a dragged file: its path, spaces escaped, as a paste.
-    term.send(PASTE_START + str(shot).replace(" ", "\\ ") + " " + PASTE_END)
+    # What a terminal types for a dragged file: its path as one word (spaces
+    # escaped; on Windows, between double quotes), as a paste.
+    term.send(PASTE_START + dragged(shot) + " " + PASTE_END)
     run.wait("[Image #1]")
     run.absent("shot of the bug.png")
     term.type("what is this")
@@ -569,19 +682,29 @@ def mock_fixes_flow(run: Run) -> None:
     run.frame("after quitting during a turn")
 
 
+def shell_prompts(run: Run) -> int:
+    """How many prompts the shell above the client has written."""
+    return run.text("transcript").count(SHELL_PROMPT)
+
+
+def wait_for_shell(run: Run, seen: int, what: str, timeout: float = 8.0) -> None:
+    """Waits for a prompt of the shell after the ``seen`` ones; the step cannot go on without it."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline and shell_prompts(run) <= seen:
+        run.term.pump(0.05)
+    if not run.check(shell_prompts(run) > seen, what):
+        raise Stop(what)
+
+
 def mock_suspend_flow(run: Run) -> None:
     """Under a shell with job control: ctrl+z stops the client, fg brings it back."""
     term = run.term
 
     def prompts() -> int:
-        return run.text("transcript").count(SHELL_PROMPT)
+        return shell_prompts(run)
 
     def back_at_shell(seen: int, what: str) -> None:
-        deadline = time.monotonic() + 8
-        while time.monotonic() < deadline and prompts() <= seen:
-            term.pump(0.05)
-        if not run.check(prompts() > seen, what):
-            raise Stop(what)
+        wait_for_shell(run, seen, what)
 
     run.step("shell")
     run.wait(SHELL_PROMPT, 10)
@@ -640,13 +763,136 @@ def mock_suspend_flow(run: Run) -> None:
     run.check(term.wait_exit(5) is not None, "the shell exits")
 
 
+# Windows only -------------------------------------------------------------------
+
+# The exit status of a client that left because its terminal went away.
+HUNG_UP = 129
+
+
+def mock_window_flow(run: Run) -> None:
+    """The console window is closed in the middle of a turn: the client cleans up and ends."""
+    term = run.term
+    run.step("banner")
+    run.wait("/help for commands")
+
+    run.step("the window is closed while a turn runs")
+    run.submit("slow")
+    run.wait("esc to interrupt")
+    client = term.process.pid
+    engine_tree = descendants(client)
+    run.check(len(engine_tree) >= 1, "the client has an engine process")
+    term.close_window()
+    # Windows ends what is left in a closed console after some seconds: a
+    # client that had not left by itself would end with another status.
+    code = term.process.wait(20)
+    run.check(code == HUNG_UP, f"the client leaves with exit status {HUNG_UP}, got {code}")
+    deadline = time.monotonic() + 4
+    while time.monotonic() < deadline and any(alive(pid) for pid in engine_tree):
+        nap(0.1)
+    left = named([pid for pid in engine_tree if alive(pid)])
+    run.check(not left, f"no engine process remains, still running: {left}")
+
+
+def console_modes(run: Run) -> str:
+    """What the console keeps for its programs now, asked from the shell."""
+    term = run.term
+
+    def answers() -> list[str]:
+        return re.findall(MODES_LINE, run.text("transcript"))
+
+    seen = len(answers())
+    term.type(f"python ..{os.sep}{MODES}", 0.002)
+    term.send(ENTER)
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline and len(answers()) <= seen:
+        term.pump(0.05)
+    if not run.check(len(answers()) > seen, "the console modes are printed"):
+        raise Stop(MODES)
+    return answers()[-1]
+
+
+def windows_shell_flow(run: Run) -> None:
+    """Started from a shell of Windows: the keys arrive, the console is handed back as it was."""
+    term = run.term
+
+    run.step("shell")
+    run.wait(SHELL_PROMPT, 40)
+    before = console_modes(run)
+    term.type(run.client_command, 0.002)
+    term.send(ENTER)
+
+    run.step("banner")
+    run.wait("/help for commands", 30)
+    run.see(run.shown)
+    run.banner()
+    run.frame("banner under the shell")
+    clients = [pid for pid in term.children() if command_of(pid).lower() == "node.exe"]
+    if not run.check(len(clients) == 1, f"one client process under the shell, got {clients}"):
+        raise Stop("client")
+    client = clients[0]
+    engine_tree = descendants(client)
+    run.check(len(engine_tree) >= 1, "the client has an engine process")
+
+    run.step("ctrl+z says that Windows does not suspend")
+    term.type("a draft")
+    term.send("\x1a")
+    run.wait("Cannot suspend on Windows", 5)
+    run.see("│ > a draft")
+    run.check(alive(client), "the client goes on running")
+    term.type(" that goes on")
+    term.send(ENTER)
+    run.wait("> a draft that goes on", where="transcript")
+    run.idle()
+
+    run.step("/help lists the commands and the keys")
+    run.submit("/help")
+    run.wait("clear the input; twice on an empty input quits", where="transcript")
+    run.see("/status", "transcript")
+    run.see("shift+tab", "transcript")
+    run.absent("fg in the shell", "transcript")
+    run.frame("help")
+
+    run.step("exit")
+    seen = shell_prompts(run)
+    term.send(CTRL_C)
+    run.wait("Press Ctrl+C again to exit", 5)
+    term.send(CTRL_C)
+    wait_for_shell(run, seen, "the shell prompt comes back after the client exits", 15)
+    run.check(not alive(client), "the client process is gone")
+    left = named([pid for pid in engine_tree if alive(pid)])
+    run.check(not left, f"no engine process remains, still running: {left}")
+    run.check(term.screen.cursor_visible, "the cursor is visible again")
+    run.check(not term.screen.bracketed_paste, "bracketed paste is switched off")
+
+    run.step("the console is handed back as it was")
+    after = console_modes(run)
+    run.check(after == before, f"the console modes are as before ({before}), got {after}")
+    term.type("echo shell-is-usable")
+    term.send(ENTER)
+    # Once where it was typed, once where the shell printed it.
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and run.text("transcript").count("shell-is-usable") < 2:
+        term.pump(0.05)
+    run.check(
+        run.text("transcript").count("shell-is-usable") == 2, "the shell echoes and runs a line"
+    )
+    run.frame("back in the shell")
+    term.type("exit")
+    term.send(ENTER)
+    run.check(term.wait_exit(10) is not None, "the shell exits")
+
+
 # What `--at-exit` runs in the options scenario, and the file it leaves in the workspace.
 CLOSED = "closed.marker"
+# Windows has no `touch`: Node, which is there wherever the client runs, makes the file.
+MAKE_CLOSED = f"touch {CLOSED}"
+if WINDOWS:
+    MAKE_CLOSED = f"node -e \"require('fs').writeFileSync('{CLOSED}','')\""
 OPTIONS_ARGV = [
     *("--model", "oci:xai.grok-code-fast-1"),
     *("--mode", "plan"),
     *("--cwd", "src"),
-    *("--at-exit", f"touch {CLOSED}"),
+    *("--at-exit", MAKE_CLOSED),
     "--debug",
     *("--", "explain", "the", "session", "code"),
 ]
@@ -728,7 +974,7 @@ def mock_options_flow(run: Run) -> None:
     run.see("> explain the session code", "transcript")
     run.see(f"v{number}", "transcript")
     run.see_wrapped("model oci:xai.grok-code-fast-1", "transcript")
-    run.see("~/project/src", "transcript")
+    run.see(f"{run.shown}{os.sep}src", "transcript")
     run.see("plan mode on")
     run.frame("options")
 
@@ -789,7 +1035,7 @@ def resumed_with(run: Run, previous: Run, argv: list[str], session: str) -> Run:
 
 
 def real_engine() -> tuple[str, dict[str, str]]:
-    python = REPO / ".venv" / "bin" / "python"
+    python = REPO / ".venv" / ("Scripts/python.exe" if WINDOWS else "bin/python")
     if not python.exists():
         raise SystemExit(
             f"no Python environment at {python}; create it before running with --engine real"
@@ -894,7 +1140,7 @@ def real_flow(run: Run) -> None:
     run.wait("/help for commands", 30)
     run.see("Locus Code")
     run.see("model demo:coder")
-    run.see("~/project")
+    run.see(run.shown)
     run.banner()
     run.frame("banner")
 
@@ -991,7 +1237,7 @@ def real_flow(run: Run) -> None:
     run.idle()
     run.see("Interrupted", "transcript")
     run.frame("after interrupt")
-    time.sleep(0.3)
+    nap(0.3)
     sleepers = [pid for pid in descendants(term.process.pid) if "sleep 30" in command_of(pid)]
     run.check(
         not sleepers, f"the interrupted command is not running any more, still there: {sleepers}"
@@ -1051,7 +1297,7 @@ def real_more_flow(run: Run) -> None:
     run.wait("● Status", where="transcript")
     run.wait("Client        locus-code-cli", where="transcript")
     run.see("Model         demo:coder", "transcript")
-    run.see("Directory     ~/project", "transcript")
+    run.see(f"Directory     {run.shown}", "transcript")
 
     run.step("/audit")
     run.submit("/audit")
@@ -1259,6 +1505,34 @@ def real_crash_flow(run: Run) -> None:
 # Entry point --------------------------------------------------------------------------
 
 
+# The shell a scenario runs the client under, by the suffix of its label.
+SHELL_OF = {" suspend": "bash", **{f" from {shell}": shell for shell in WINDOWS_SHELLS}}
+
+
+def mock_flows() -> list[tuple[str, object, list[str], dict[str, str]]]:
+    """The scenarios against the mock engine, for the system this runs on."""
+    if not WINDOWS:
+        return [
+            ("", mock_flow, [], {}),
+            (" crash", mock_crash_flow, [], {}),
+            (" signal", mock_signal_flow, [], {}),
+            (" fixes", mock_fixes_flow, [], {}),
+            (" suspend", mock_suspend_flow, [], {}),
+            (" options", mock_options_flow, OPTIONS_ARGV, {}),
+        ]
+    # No signal asks a Windows program to end and no shell suspends one: the
+    # window is closed instead, and the client is started from each shell.
+    shells = [shell for shell, command in WINDOWS_SHELLS.items() if shutil.which(command[0])]
+    return [
+        ("", mock_flow, [], {}),
+        (" crash", mock_crash_flow, [], {}),
+        (" window", mock_window_flow, [], {}),
+        (" fixes", mock_fixes_flow, [], {}),
+        *((f" from {shell}", windows_shell_flow, [], {}) for shell in shells),
+        (" options", mock_options_flow, OPTIONS_ARGV, {}),
+    ]
+
+
 def parse_size(value: str) -> tuple[int, int]:
     columns, _, rows = value.partition("x")
     return int(columns), int(rows)
@@ -1282,6 +1556,15 @@ def main() -> int:
     parser.add_argument("--cli", type=Path, help="the client bundle to test (default: dist/cli.js)")
     args = parser.parse_args()
 
+    if WINDOWS:
+        # What is printed holds the characters of the screens; a pipe on
+        # Windows takes them only when they are written as UTF-8.
+        for stream in (sys.stdout, sys.stderr):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    # Each line is written when it is printed: a run that is ended from
+    # outside, or by the limit below, has still said how far it got.
+    sys.stdout.reconfigure(line_buffering=True)
+
     global CLI
     if args.cli:
         CLI = args.cli.resolve()
@@ -1291,14 +1574,7 @@ def main() -> int:
         if not MOCK.exists():
             raise SystemExit(f"{MOCK} is missing: run `npm run build:test` first")
         engine, engine_env = f"node {shlex.quote(str(MOCK))} --delay 5", {}
-        flows = [
-            ("", mock_flow, [], {}),
-            (" crash", mock_crash_flow, [], {}),
-            (" signal", mock_signal_flow, [], {}),
-            (" fixes", mock_fixes_flow, [], {}),
-            (" suspend", mock_suspend_flow, [], {}),
-            (" options", mock_options_flow, OPTIONS_ARGV, {}),
-        ]
+        flows = mock_flows()
     else:
         engine, engine_env = real_engine()
         flows = [
@@ -1323,6 +1599,10 @@ def main() -> int:
     for columns, rows, colour, suffix, flow, argv, extra in plan:
         label = f"{args.engine}{suffix} {columns}x{rows}{' colour' if colour else ''}"
         started = time.monotonic()
+        # A run that stops moving says where it stands and ends with a failure:
+        # no wait in it is longer than a part of this, so only a run that is
+        # stuck outside its own waits gets here.
+        faulthandler.dump_traceback_later(FLOW_LIMIT[args.engine], exit=True)
         run = Run(
             label,
             columns,
@@ -1333,7 +1613,7 @@ def main() -> int:
             args.frames,
             args.debug,
             argv,
-            shell=flow is mock_suspend_flow,
+            shell=SHELL_OF.get(suffix, ""),
         )
         try:
             flow(run)
@@ -1348,6 +1628,7 @@ def main() -> int:
         state = "ok" if not run.failures else f"{len(run.failures)} FAILED"
         print(f"{label}: {run.passed} checks passed, {state} ({time.monotonic() - started:.1f}s)")
 
+    faulthandler.cancel_dump_traceback_later()
     for failure in failures:
         print(f"FAIL {failure}")
     shown_sizes = ", ".join(f"{c}x{r}" for c, r in sizes)

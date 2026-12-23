@@ -9,15 +9,20 @@ one and lost in the other. The rules:
 
 * A tab is its landing page followed by named groups. No page sits loose
   between groups.
-* Locus Code, How-to and API reference: the sidebar's groups are the landing
-  page's ``##`` sections, with the same names in the same order, and each
-  group holds the pages its section links, in the same order. A group with
-  a landing page of its own is linked as a whole.
-* Concepts: the landing page links every page of the tab, and its cards
-  come in the order the sidebar reaches the first page each one links.
+* How-to and Concepts: the landing page is written from the sidebar when the
+  site is built (``hooks/section_pages.py``), so the two cannot differ. What
+  is left to hold here is that the page asks for it, and that a group the
+  page presents in its own words has every page linked, in the group's order.
+* API reference: the sidebar's groups are the landing page's ``##``
+  sections, with the same names in the same order, and each group holds the
+  pages its section links, in the same order.
 
-So a page added to a tab has to be placed in a group and given a line on
-the landing page, in the same position in both.
+So a page added to a tab has to be placed in a group, and a group added to a
+tab has to be given a sentence on the landing page.
+
+A tab can also be the address of the other site built from this repository
+(Locus Code); ``tests/docs/test_two_sites.py`` holds that site to the same
+idea.
 """
 
 from __future__ import annotations
@@ -34,22 +39,26 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
 
-#: Tabs whose sidebar groups are the landing page's sections, one for one.
+#: Tabs whose landing page is written by hand, its sections the sidebar's groups one for one.
 SECTIONED = {
-    "Locus Code": "code/index.md",
-    "How-to": "how-to/index.md",
     "API reference": "api/index.md",
 }
 
+#: Tabs whose landing page is written from the sidebar, and the layout each asks for.
+GENERATED = {
+    "How-to": ("how-to/index.md", "{{ locus_section }}"),
+    "Concepts": ("concepts/index.md", "{{ locus_section groups }}"),
+}
+
 _LINK = re.compile(r"\]\(([^)#\s]+\.md)(?:#[^)]*)?\)")
-_CARD = re.compile(r"^- \{\{ locus_glyph [\w-]+ \}\} \*\*\[[^\]]+\]\(([^)#]+\.md)\)\*\*")
 
 
 def _nav() -> dict[str, list[Any]]:
     text = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
     # The config carries !!python/name tags; the nav below them is plain YAML.
     nav = yaml.safe_load(text[text.index("\nnav:") :])["nav"]
-    return {name: items for tab in nav for name, items in tab.items()}
+    # A tab that is an address, not a list of pages, leads to the other site.
+    return {name: items for tab in nav for name, items in tab.items() if isinstance(items, list)}
 
 
 def _pages(node: Any) -> list[str]:
@@ -121,7 +130,7 @@ def test_a_page_is_listed_once_in_the_groups_below_start_here(tab: str) -> None:
     assert twice == []
 
 
-# ------------------------------------------- How-to and API reference: one for one
+# ------------------------------------------------- API reference: one for one
 
 
 @pytest.mark.parametrize("tab", sorted(SECTIONED))
@@ -139,31 +148,37 @@ def test_the_sidebar_groups_are_the_sections_of_the_landing_page(tab: str) -> No
         assert linked == expected, f"{tab} / {name}: the landing page and the sidebar differ"
 
 
-# ------------------------------------------------------------------- Concepts
+# ------------------------------------- How-to and Concepts: from the sidebar
 
 
-def test_the_concepts_landing_page_links_every_page_of_the_tab() -> None:
-    landing = "concepts/index.md"
-    items = _nav()["Concepts"]
-    text = (DOCS / landing).read_text(encoding="utf-8")
-    linked = {page for line in text.splitlines() for page in _links(line, landing)}
-    missing = [page for page in dict.fromkeys(_pages(items)) if page not in linked | {landing}]
-    assert missing == []
+def _front_matter(page: str) -> tuple[dict[str, Any], str]:
+    _, settings, body = (DOCS / page).read_text(encoding="utf-8").split("---\n", 2)
+    return yaml.safe_load(settings), body
 
 
-def test_the_concept_cards_come_in_sidebar_order() -> None:
-    """A card is placed by the first page it links that a group below ``Start here`` holds."""
-    landing = "concepts/index.md"
-    _, groups, _ = _split(_nav()["Concepts"])
-    order = [page for name, children in groups if name != "Start here" for page in _pages(children)]
-    cards: list[list[str]] = []
-    for line in (DOCS / landing).read_text(encoding="utf-8").splitlines():
-        if _CARD.match(line):
-            cards.append([])
-        if cards:
-            cards[-1].extend(page for page in _links(line, landing) if page in order)
-    assert len(cards) >= 2, "the landing page has cards"
-    assert all(cards), "every card links a page of the tab"
-    leads = [card[0] for card in cards]
-    positions = [order.index(lead) for lead in leads]
-    assert positions == sorted(positions), leads
+@pytest.mark.parametrize("tab", sorted(GENERATED))
+def test_the_landing_page_is_written_from_the_sidebar(tab: str) -> None:
+    landing, token = GENERATED[tab]
+    before, _, _ = _split(_nav()[tab])
+    assert before == [landing]
+    _, body = _front_matter(landing)
+    assert body.splitlines().count(token) == 1
+
+
+@pytest.mark.parametrize("tab", sorted(GENERATED))
+def test_a_group_the_page_presents_itself_has_every_page_linked_in_order(tab: str) -> None:
+    """``section_skip`` leaves a group out of what is written; the page then owes its pages."""
+    landing, token = GENERATED[tab]
+    settings, body = _front_matter(landing)
+    _, groups, _ = _split(_nav()[tab])
+    by_name = dict(groups)
+    above = body[: body.index(token)]
+    linked = [page for line in above.splitlines() for page in _links(line, landing)]
+    for name in settings.get("section_skip") or []:
+        pages = _pages(by_name[name])
+        assert [page for page in linked if page in pages] == pages, name
+
+
+def test_concepts_presents_its_reading_path_itself() -> None:
+    settings, _ = _front_matter("concepts/index.md")
+    assert settings["section_skip"] == ["Start here"]

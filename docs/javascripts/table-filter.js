@@ -8,12 +8,20 @@
 //     table at all while a query is active;
 //   * any other page with a single large table gets a box above that table.
 //
+// A catalogue page that asks for it (`table_filter: groups`: the slash
+// commands, by task) also gets a row of buttons under the box: one for each
+// heading of the first table's level that introduces a table, and "All". A
+// button shows that group alone, and typing then narrows within it. A table
+// under a heading of another level belongs to no group and shows under "All".
+//
 // Hiding uses a class with `display: none !important`, because the `hidden`
 // attribute loses to any author `display` rule. Re-runs on instant-navigation
 // page changes via Material's `document$`.
 
 (function () {
   const TABLE_MIN_ROWS = 20;
+  const GROUPS_MIN = 3;
+  const GROUPS_MAX = 8;
   const HIDDEN = "locus-filter-hidden";
 
   // Material renders a table as .md-typeset__scrollwrap > .md-typeset__table > table;
@@ -48,6 +56,26 @@
       next = next.nextElementSibling;
     }
     return block;
+  }
+
+  // A heading's words, without the permalink sign Material adds to it.
+  function labelOf(heading) {
+    const copy = heading.cloneNode(true);
+    for (const el of copy.querySelectorAll(".headerlink")) el.remove();
+    return copy.textContent.trim();
+  }
+
+  // The tables to offer as groups: those introduced by a heading of the same
+  // level as the first one. None when that is too few or too many to help.
+  function groupsOf(sections) {
+    const named = [];
+    let level = null;
+    for (const [table, block] of sections) {
+      if (!isHeading(block[0])) continue;
+      if (level === null) level = block[0].tagName;
+      if (block[0].tagName === level) named.push({ table: table, label: labelOf(block[0]) });
+    }
+    return named.length >= GROUPS_MIN && named.length <= GROUPS_MAX ? named : [];
   }
 
   function makeBox(placeholder) {
@@ -87,7 +115,7 @@
     return groups;
   }
 
-  function wire(article, tables, anchorBefore, placeholder, pageMode) {
+  function wire(article, tables, anchorBefore, placeholder, pageMode, withGroups) {
     const ui = makeBox(placeholder);
     anchorBefore.parentNode.insertBefore(ui.box, anchorBefore);
     const rows = [];
@@ -104,13 +132,17 @@
       }
     }
     const tableless = pageMode ? tablelessGroups(article, owned) : [];
+    // The table whose group is shown alone; null shows every group.
+    let chosen = null;
+    const buttons = [];
 
     function apply() {
       const q = ui.input.value.trim().toLowerCase();
+      const narrowed = Boolean(q) || chosen !== null;
       const alive = new Set();
       let shown = 0;
       for (const row of rows) {
-        const match = !q || row.text.indexOf(q) !== -1;
+        const match = (!q || row.text.indexOf(q) !== -1) && (chosen === null || row.table === chosen);
         row.el.classList.toggle(HIDDEN, !match);
         if (match) {
           shown += 1;
@@ -119,12 +151,39 @@
       }
       if (pageMode) {
         for (const [table, block] of sections) {
-          const show = !q || alive.has(table);
+          const show = !narrowed || alive.has(table);
           for (const el of block) el.classList.toggle(HIDDEN, !show);
         }
-        for (const els of tableless) for (const el of els) el.classList.toggle(HIDDEN, Boolean(q));
+        for (const els of tableless) for (const el of els) el.classList.toggle(HIDDEN, narrowed);
       }
-      ui.count.textContent = q ? shown + " of " + rows.length : "";
+      ui.count.textContent = narrowed ? shown + " of " + rows.length : "";
+    }
+
+    function addButton(row, label, table) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "locus-table-filter__group";
+      button.textContent = label;
+      button.setAttribute("aria-pressed", String(table === chosen));
+      button.addEventListener("click", function () {
+        chosen = table;
+        for (const b of buttons) b.el.setAttribute("aria-pressed", String(b.table === chosen));
+        apply();
+      });
+      buttons.push({ el: button, table: table });
+      row.appendChild(button);
+    }
+
+    const groups = withGroups ? groupsOf(sections) : [];
+    if (groups.length) {
+      const row = document.createElement("div");
+      row.className = "locus-table-filter__groups";
+      row.setAttribute("role", "group");
+      row.setAttribute("aria-label", "Show one group of tables");
+      addButton(row, "All", null);
+      for (const group of groups) addButton(row, group.label, group.table);
+      ui.box.classList.add("locus-table-filter--groups");
+      ui.box.appendChild(row);
     }
     ui.input.addEventListener("input", apply);
     ui.input.addEventListener("keydown", function (event) {
@@ -147,14 +206,15 @@
     }, 0);
     // A catalogue page opts in with `table_filter: true` in its front matter
     // (overrides/main.html turns that into this meta tag).
-    const pageMode = document.querySelector('meta[name="locus:table-filter"][content="page"]');
-    if (pageMode && tables.length > 1) {
-      wire(article, tables, sectionOf(tables[0])[0], "Filter " + total + " rows across " + tables.length + " tables…", true);
+    const asked = document.querySelector('meta[name="locus:table-filter"]');
+    if (asked && tables.length > 1) {
+      const placeholder = "Filter " + total + " rows across " + tables.length + " tables…";
+      wire(article, tables, sectionOf(tables[0])[0], placeholder, true, asked.content === "groups");
       return;
     }
     for (const table of tables) {
       const n = table.querySelectorAll("tbody tr").length;
-      if (n >= TABLE_MIN_ROWS) wire(article, [table], wrapperOf(table), "Filter " + n + " rows…", false);
+      if (n >= TABLE_MIN_ROWS) wire(article, [table], wrapperOf(table), "Filter " + n + " rows…", false, false);
     }
   }
 

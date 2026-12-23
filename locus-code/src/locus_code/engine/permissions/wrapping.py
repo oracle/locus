@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -17,7 +18,7 @@ from locus.control import (
 from locus.harness import KIND_EXEC, classify_command
 from locus.tools.context import current_tool_context
 
-from locus_code.engine import connections, filelock, shellguard
+from locus_code.engine import connections, filelock, mcpfiles, shellguard
 from locus_code.engine.permissions.base import CURRENT_CALL, Pending
 from locus_code.engine.permissions.targets import _explained, _written
 
@@ -25,6 +26,29 @@ if TYPE_CHECKING:
     from locus.tools.decorator import Tool
 
     from locus_code.engine.permissions.core import PermissionGate
+
+
+def _line_range(arguments: dict[str, Any]) -> None:
+    """``line_start`` to ``line_end``, numbered from one, as ``offset`` and ``limit``."""
+    start, end = arguments.pop("line_start", None), arguments.pop("line_end", None)
+    try:
+        first = None if start is None else max(1, int(start))
+        last = None if end is None else int(end)
+        if first is not None:
+            arguments.setdefault("offset", first - 1)
+        if last is not None:
+            arguments.setdefault("limit", max(1, last - int(arguments.get("offset", 0))))
+    except (TypeError, ValueError):
+        return
+
+
+#: The names a model sends out of habit for arguments a tool calls something
+#: else, and what turns them into the tool's own. A gpt-oss model asks ``read``
+#: for a range of lines on the first call of every session. The names are
+#: accepted and never offered: the schema a model is shown stays the tool's.
+_HABITS: dict[str, tuple[tuple[str, ...], Callable[[dict[str, Any]], None]]] = {
+    "read": (("line_start", "line_end"), _line_range),
+}
 
 
 def wrap(self: PermissionGate, tool: Tool, spec: Any) -> Tool:
@@ -99,16 +123,21 @@ def _gated(self: PermissionGate, tool: Tool, describe: Callable[[dict[str, Any]]
     inner = tool.fn
     signature = inspect.signature(inner)
     context_names = [name for name in signature.parameters if name in ("ctx", "context")]
+    habit_names, settle = _HABITS.get(tool.name, ((), None))
 
     async def gated(**kwargs: Any) -> Any:
+        if settle is not None:
+            settle(kwargs)
         context = next((kwargs[n] for n in context_names if kwargs.get(n) is not None), None)
         if context is None:
             context = current_tool_context()
         call_id = getattr(context, "tool_call_id", None) or f"call-{id(kwargs):x}"
         filelock.keep_line_endings(tool.name, kwargs, self.cwd)
         arguments = {k: v for k, v in kwargs.items() if k not in context_names}
+        arrived = time.perf_counter()
 
         async def perform() -> Any:
+            self.record(call_id).waited_ms = (time.perf_counter() - arrived) * 1000
             token = CURRENT_CALL.set(call_id)
             try:
                 # One change to a file at a time, whoever else is working on it.
@@ -124,8 +153,8 @@ def _gated(self: PermissionGate, tool: Tool, describe: Callable[[dict[str, Any]]
 
         result = _explained(tool.name, await self._call(describe(arguments), call_id, perform))
         # A provider key is not for the model or the transcript, however
-        # it got into what a tool returned.
-        result = connections.scrub(result)
+        # it got into what a tool returned. Nor is a sign-in to an MCP server.
+        result = mcpfiles.scrub(connections.scrub(result))
         if isinstance(result, str):
             result += self._emptied_note(tool.name, call_id)
             if tool.name == "grep" and not self.record(call_id).refused:
@@ -133,8 +162,19 @@ def _gated(self: PermissionGate, tool: Tool, describe: Callable[[dict[str, Any]]
         return result
 
     # ``Tool.execute`` reads the signature to coerce argument types and to
-    # hand over the tool context, so the wrapper presents the original's.
-    gated.__signature__ = signature  # type: ignore[attr-defined]
+    # hand over the tool context, so the wrapper presents the original's,
+    # with the names accepted out of habit after the tool's own.
+    parameters = list(signature.parameters.values())
+    at = next(
+        (i for i, p in enumerate(parameters) if p.kind is inspect.Parameter.VAR_KEYWORD),
+        len(parameters),
+    )
+    parameters[at:at] = [
+        inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, default=None)
+        for name in habit_names
+        if name not in signature.parameters
+    ]
+    gated.__signature__ = signature.replace(parameters=parameters)  # type: ignore[attr-defined]
     gated.__name__ = getattr(inner, "__name__", tool.name)
     gated.__doc__ = getattr(inner, "__doc__", None)
     return tool.model_copy(update={"fn": gated})

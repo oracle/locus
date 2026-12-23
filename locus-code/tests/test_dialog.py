@@ -233,8 +233,7 @@ def test_every_row_of_the_box_is_as_wide_as_the_box(width: int) -> None:
         "Sign in",
         "Which provider do you want to connect? Others can be typed by name.",
         (
-            Choice("OCI Generative AI", "GPT, Codex, Gemini, Grok and Llama models with your "
-                   "Oracle Cloud sign-in", "oci"),
+            Choice("OCI Generative AI", "Models with an Oracle session or API key", "oci"),
             Choice("Another endpoint", "A URL and a key: a gateway, a proxy or a local server"),
             Choice("A label that is much longer than the column it is given", "And what it is"),
         ),
@@ -251,20 +250,20 @@ def test_what_a_choice_is_wraps_beside_its_label() -> None:
     menu = Ask(
         "Sign in",
         "Which provider?",
-        (Choice("OCI Generative AI", "GPT, Codex, Gemini, Grok and Llama models with your "
-                "Oracle Cloud sign-in", "oci"), Choice("Anthropic", "Claude models")),
+        (Choice("OCI Generative AI", "Models with an Oracle session or API key", "oci"),
+         Choice("Anthropic", "Claude models")),
     )  # fmt: skip
-    rows = dialog.frame(menu, State(), 79, PLAIN).lines
+    rows = dialog.frame(menu, State(), 60, PLAIN).lines
 
     first = next(index for index, row in enumerate(rows) if "1. OCI Generative AI" in row)
-    assert rows[first].rstrip(" │").endswith("models with your")
-    assert rows[first + 1].strip(" │") == "Oracle Cloud sign-in"
+    assert rows[first].rstrip(" │").endswith("Oracle session or")
+    assert rows[first + 1].strip(" │") == "API key"
     # The second line starts under the first.
-    assert rows[first + 1].index("Oracle") == rows[first].index("GPT")
+    assert rows[first + 1].index("API") == rows[first].index("Models")
     # Too narrow for a column beside the label: it goes under it.
     narrow = dialog.frame(menu, State(), 41, PLAIN).lines
     under = next(index for index, row in enumerate(narrow) if "1. OCI Generative AI" in row)
-    assert narrow[under + 1].startswith("│      GPT, Codex")
+    assert narrow[under + 1].startswith("│      Models with")
 
 
 def test_colour_is_added_and_takes_no_room() -> None:

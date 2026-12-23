@@ -58,6 +58,7 @@ TERMINAL = "tests/test_login_terminal.py"
 WORKTREE = "tests/test_worktree.py"
 EVALS = "tests/test_evals.py"
 EFFORT = "tests/test_effort.py"
+UPGRADE = "tests/test_upgrade.py"
 APP = "client/test/app.test.tsx"
 ARGS = "client/test/args.test.ts"
 
@@ -90,6 +91,12 @@ ENGINE_COMMANDS: dict[str, list[str]] = {
         f"{LOGIN}::test_login_can_be_left_and_can_stay_on_the_current_model",
     ],
     "/logout": [f"{LOGIN}::test_logout_inside_a_session"],
+    "/mcp": [
+        "tests/test_mcp_command.py::test_mcp_adds_a_program_tries_it_and_its_tools_join_the_session",
+        "tests/test_mcp_command.py::test_mcp_alone_offers_the_servers_and_what_can_be_done_with_one",
+        "tests/test_mcp_command.py::"
+        "test_an_address_that_asks_for_a_sign_in_is_signed_in_to_in_the_browser",
+    ],
     "/loop": [
         "tests/test_wake.py::test_a_loop_runs_now_and_again_at_its_interval",
         "tests/test_wake.py::test_loop_lists_and_ends_what_is_scheduled",
@@ -292,6 +299,11 @@ SUBCOMMANDS: dict[str, list[str]] = {
     "eval --tag": [_CASES],
     "eval --repeats": [_AGAIN],
     "eval --jobs": [_AGAIN],
+    "upgrade": [f"{UPGRADE}::test_upgrade_runs_the_plan"],
+    "upgrade -h": [_HELP],
+    "upgrade --help": [_HELP],
+    "upgrade --check": [f"{UPGRADE}::test_check_and_up_to_date"],
+    "upgrade --version": [f"{UPGRADE}::test_upgrade_to_a_named_version"],
     "eval --report": [_SUITE],
     "eval --baseline": [_BASELINE],
     "eval --min-pass-rate": [_SUITE, _BASELINE],
@@ -319,6 +331,7 @@ CLIENT_OPTIONS: dict[str, list[str]] = {
     ],
     "-c": [_BUILT, f"{ARGS}::treats --resume with and without an id"],
     "--at-exit": [_BUILT, f"{ARGS}::takes the command line to run once the session has closed"],
+    "--notice": [f"{ARGS}::takes a line to show when the session opens"],
     "--debug": [_BUILT],
     "--version": [_BUILT],
     "-v": [_BUILT],
@@ -460,9 +473,11 @@ def body_of(test: str) -> str | None:
     if not (PACKAGE / file).is_file():
         return None
     if file == DRIVER:
-        # A scenario counts only when the driver runs it.
-        main = python_tests(file).get("main", "")
-        return python_tests(file).get(name) if re.search(rf"\b{name}\b", main) else None
+        # A scenario counts only when the driver runs it: it is named in
+        # main, or in the list of scenarios main runs on this system.
+        defined = python_tests(file)
+        run = defined.get("main", "") + defined.get("mock_flows", "")
+        return defined.get(name) if re.search(rf"\b{name}\b", run) else None
     if file.endswith(".py"):
         return python_tests(file).get(name) if name.startswith("test_") else None
     return client_tests(file).get(name)
@@ -490,7 +505,7 @@ def test_the_lists_the_commands_are_read_from_agree() -> None:
     # A skill is never run by the name of a command of the interface: the two lists are one.
     assert {f"/{name}" for name in commands.INTERFACE} == client_commands()
 
-    assert len(set(cli.COMMANDS)) == len(cli.COMMANDS) == 7
+    assert len(set(cli.COMMANDS)) == len(cli.COMMANDS) == 8
 
 
 @pytest.mark.parametrize("table", sorted(TABLES))

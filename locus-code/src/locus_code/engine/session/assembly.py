@@ -34,6 +34,7 @@ from locus_code.engine import (
     knowledge,
     mcpres,
     models,
+    shells,
     websearch,
     zoom,
 )
@@ -117,7 +118,10 @@ def _gate(self: Session) -> None:
     """The workspace and the permission gate, with the rules as the settings have them now."""
     settings = self.settings
     if not hasattr(self, "backend"):
-        self.backend = Workspace(self.cwd, env=settings.env)
+        self.backend = Workspace(self.cwd, env=settings.env, shell=shells.choose(settings.shell))
+    shell = self.backend.shell
+    if shell.problem and shell.problem not in self.problems:
+        self.problems.append(shell.problem)
     # One entry at a time: a rule that cannot be read is reported and left
     # out, and every other rule stays in force.
     unread: list[str] = []
@@ -135,6 +139,7 @@ def _gate(self: Session) -> None:
             on_stop=self.stop_turn,
         )
     self.gate.rules = rules
+    self.gate.language = shell.language
     # With only the administrator's allow rules in force, an answer allows
     # one call: "don't ask again" would be a rule of the person's own.
     self.gate.lasting = not settings.managed_rules_only
@@ -169,6 +174,7 @@ def _harness(self: Session, details: models.ModelInfo) -> Harness:
 def _first_tools(self: Session, harness: Harness) -> list[Tool]:
     """The harness's tools, and the ones every session has beside them."""
     toolset = list(harness.tools)
+    prompt_mod.name_the_shell(toolset, self.backend.shell)
     toolset.append(tools_mod.make_web_fetch(self.gate))
     toolset.append(tools_mod.make_enter_plan_mode(self))
     toolset.append(tools_mod.make_exit_plan_mode(self))
@@ -387,7 +393,11 @@ def _add_memory(self: Session, toolset: list[Tool]) -> None:
         self.memory = self._memory_index = None
     elif self.memory is None:
         # A worktree is the same project: its notes are the repository's.
-        project = worktree_mod.main_checkout(self.cwd) or git_root(self.cwd) or self.cwd
+        try:
+            main = worktree_mod.main_checkout(self.cwd)
+        except worktree_mod.WorktreeError:
+            main = None  # a machine without git: the folder is the project
+        project = main or git_root(self.cwd) or self.cwd
         self.memory = memory_mod.Memory(project)
         self._memory_index = self.memory.index()
     if self.memory is not None:
@@ -448,6 +458,7 @@ def _finish_tools(
     )
     subagent_pool.extend(t for t in toolset if t.name not in held_back)
     self._subagent_pool = subagent_pool
+    self._note_held_workflows()
     # Made last: a program can call what a subagent could, and not itself.
     program = self._program_tool(subagent_pool)
     if program is not None:
@@ -482,7 +493,9 @@ def _system_prompt(
         branch=git_branch(self.cwd),
         is_git=top is not None,
         workspace_label=describe(self.backend),
+        shell=self.backend.shell,
         harness_fragment=harness.prompt_fragment,
+        patch_tool="apply_patch" in self._harness_names,
         instructions=self.instructions,
         extra="\n\n".join(
             note

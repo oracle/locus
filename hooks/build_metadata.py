@@ -12,13 +12,19 @@ drift from the routes the SDK actually registers.
 from __future__ import annotations
 
 import ast
+import logging
 import os
 import re
+import subprocess
 import textwrap
+from functools import lru_cache
 from importlib import import_module
 from pathlib import Path
 from typing import Any
 
+
+#: Under ``mkdocs``, so that a warning here stops a ``--strict`` build.
+_log = logging.getLogger("mkdocs.hooks.build_metadata")
 
 SDK_VERSION_TOKEN = "{{ locus_sdk_version }}"  # noqa: S105 — template placeholder, not a secret
 PROVIDER_TABLE_TOKEN = "{{ locus_provider_table }}"  # noqa: S105 — template placeholder, not a secret
@@ -36,6 +42,9 @@ _SDK_REPO = "https://github.com/oracle/locus/"
 _SDK_MAIN_LINK = re.compile(r"https://github\.com/oracle/locus/(blob|tree)/main/([^)\s\"'#>]+)")
 #: Only a plain release has a tag to pin to; a dev or local build does not.
 _RELEASE = re.compile(r"^\d+\.\d+\.\d+$")
+#: Locus Code is released on tags of its own (``locus-code-v<version>``), so an
+#: SDK tag is not its release: links into its folder stay on main.
+_OWN_RELEASES = ("locus-code",)
 
 #: ``{{ locus_diagram agent-loop }}`` inlines docs/diagrams/agent-loop.svg.
 _DIAGRAM_TOKEN = re.compile(r"\{\{\s*locus_diagram\s+([a-z0-9][a-z0-9-]*)\s*\}\}")
@@ -68,6 +77,25 @@ def _sdk_version() -> str:
             "Install the Locus SDK used for this documentation build before running MkDocs"
         ) from exc
     return str(sdk.__version__)
+
+
+def _project_version(pyproject: Path) -> str | None:
+    """The version a ``pyproject.toml`` names, when the file is there and names one."""
+    if not pyproject.is_file():
+        return None
+    match = re.search(
+        r'^version\s*=\s*"([^"]+)"', pyproject.read_text(encoding="utf-8"), re.MULTILINE
+    )
+    return match.group(1) if match else None
+
+
+def _code_version() -> str:
+    """The version of Locus Code in this checkout, for the header of its site."""
+    pyproject = Path(__file__).resolve().parents[1] / "locus-code" / "pyproject.toml"
+    version = _project_version(pyproject)
+    if version is None:  # pragma: no cover - build misconfiguration
+        raise RuntimeError(f"No version in {pyproject}")
+    return version
 
 
 def _provider_table() -> str:
@@ -112,6 +140,32 @@ def _sdk_checkout(config: Any) -> Path | None:
     return next((c for c in candidates if c.is_dir()), None)
 
 
+@lru_cache(maxsize=8)
+def _paths_at_release(checkout: Path, version: str) -> frozenset[str] | None:
+    """Every file and folder the repository holds at the release's tag.
+
+    ``None`` when that cannot be told: the checkout is not a git repository, or
+    it does not have the tag (a shallow clone, an unpacked archive).
+    """
+    try:
+        listed = subprocess.run(  # noqa: S603 — fixed argv, no shell
+            ["git", "-C", str(checkout), "ls-tree", "-r", "--name-only", "-z", f"v{version}"],  # noqa: S607
+            capture_output=True,
+            check=True,
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    paths: set[str] = set()
+    for name in listed.stdout.decode("utf-8", "replace").split("\0"):
+        if not name:
+            continue
+        paths.add(name)
+        paths.update(parent.as_posix() for parent in Path(name).parents)
+    paths.discard(".")
+    return frozenset(paths)
+
+
 def pin_sdk_links(markdown: str, version: str, checkout: Path | None) -> str:
     """Point SDK source links at the release this site documents.
 
@@ -120,13 +174,24 @@ def pin_sdk_links(markdown: str, version: str, checkout: Path | None) -> str:
     first time the file changes. A tag never moves. A path that does not exist
     at the release (added to main after it) is left on main rather than turned
     into a 404.
+
+    The site is built from main, so the files on disk are main's, not the
+    release's: the tag's own tree is asked, through git. Where git cannot say
+    (no repository, no tag), the files on disk are the next best answer.
     """
     if not _RELEASE.match(version):
         return markdown
+    at_release = _paths_at_release(checkout, version) if checkout is not None else None
 
     def pin(match: re.Match[str]) -> str:
         kind, path = match.group(1), match.group(2)
-        if checkout is not None and not (checkout / path).exists():
+        plain = path.rstrip("/")
+        if plain.split("/", 1)[0] in _OWN_RELEASES:
+            return match.group(0)
+        if at_release is not None:
+            if plain not in at_release:
+                return match.group(0)
+        elif checkout is not None and not (checkout / path).exists():
             return match.group(0)
         return f"{_SDK_REPO}{kind}/v{version}/{path}"
 
@@ -253,8 +318,22 @@ def render_model_tabs(block: str, tabs: list[dict[str, str]]) -> str:
 def on_config(config: Any) -> Any:
     extra = dict(config.get("extra", {}))
     extra["sdk_version"] = _sdk_version()
+    extra["code_version"] = _code_version()
     checkout = _sdk_checkout(config)
     extra["sdk_checkout"] = str(checkout) if checkout else None
+    # The header, the install lines and the release links name the installed
+    # SDK. An environment that still holds an older install would publish that
+    # number without a word, so say it: a warning stops a strict build.
+    named = _project_version(checkout / "pyproject.toml") if checkout else None
+    if named is not None and named != extra["sdk_version"]:
+        _log.warning(
+            "The installed Locus SDK is %s, and the checkout at %s is %s. "
+            "The pages would name %s. Install the checkout before building.",
+            extra["sdk_version"],
+            checkout,
+            named,
+            extra["sdk_version"],
+        )
     config["extra"] = extra
     return config
 

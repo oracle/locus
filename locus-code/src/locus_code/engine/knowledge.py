@@ -42,6 +42,9 @@ log = logging.getLogger("locus_code.knowledge")
 #: The documentation site. A settings file may name a mirror.
 DOCS_URL = "https://locusagents.ai/"
 INDEX_PATH = "search/search_index.json"
+#: Sites published in a folder of the documentation site, each with a search
+#: index of its own: Locus Code's own pages.
+PARTS = ("code/",)
 #: How long a downloaded index or page is used before it is fetched again.
 FRESH_SECONDS = 24 * 3600
 INDEX_MAX_BYTES = 48 * 1024 * 1024
@@ -314,8 +317,12 @@ def _excerpt(section: Section, rarest: str, wanted: Iterable[str]) -> str:
     return ("…" if start else "") + cut + ("…" if start + EXCERPT_CHARS < len(section.text) else "")
 
 
-def site_sections(raw: bytes) -> list[Section]:
-    """The sections of the site's search index. Raises ``ValueError`` on anything else."""
+def site_sections(raw: bytes, under: str = "") -> list[Section]:
+    """The sections of a search index. Raises ``ValueError`` on anything else.
+
+    ``under`` is the folder of the site the index describes: its locations are
+    written from there, and a section is named from the top of the site.
+    """
     data = json.loads(raw)
     entries = data.get("docs") if isinstance(data, dict) else None
     if not isinstance(entries, list):
@@ -327,7 +334,7 @@ def site_sections(raw: bytes) -> list[Section]:
         where, title, text = entry.get("location"), entry.get("title"), entry.get("text")
         if not isinstance(where, str) or not isinstance(text, str):
             continue
-        found.append(_section(where, plain(title if isinstance(title, str) else ""), text))
+        found.append(_section(under + where, plain(title if isinstance(title, str) else ""), text))
     if not found:
         raise ValueError("no sections")
     return found
@@ -461,11 +468,30 @@ class LocusDocs:
             if raw is None:
                 return None
             try:
-                self._site = await asyncio.to_thread(site_sections, raw)
+                found = await asyncio.to_thread(site_sections, raw)
             except (ValueError, RecursionError) as exc:
                 log.debug("the documentation index could not be read: %s", exc)
                 return None
+            for part in PARTS:
+                found += await self._part(part)
+            self._site = found
             return self._site
+
+    async def _part(self, part: str) -> list[Section]:
+        """The sections of a site published in the folder ``part``; none when it cannot be had.
+
+        A mirror may carry the main site alone, so a part that is missing
+        leaves the rest of the documentation as it is.
+        """
+        name = f"search_index-{part.strip('/').replace('/', '-')}.json"
+        raw = await self._stored(name, self.base_url + part + INDEX_PATH, INDEX_MAX_BYTES)
+        if raw is None:
+            return []
+        try:
+            return await asyncio.to_thread(site_sections, raw, part)
+        except (ValueError, RecursionError) as exc:
+            log.debug("the documentation index of %s could not be read: %s", part, exc)
+            return []
 
     def bundled(self) -> list[Section]:
         if self._guide is None:

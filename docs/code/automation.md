@@ -1,11 +1,12 @@
 ---
-description: "Run Locus Code without the interface in a script or a pipeline, score it on a set of tasks, and drive its engine from an editor."
+description: "Run Locus Code without the interface: one prompt in a script or a pipeline, piped input, an answer in a JSON shape you name, and what a pipeline needs."
 ---
 
-# Scripts, scoring and editors
+# Scripts and pipelines
 
-Running without the interface, scoring Locus Code on a set of tasks, and
-driving the engine from an editor.
+`locus -p` runs one prompt without the interface and ends. Use it in a
+script, a git hook or a pipeline such as GitHub Actions. The same engine
+does the work, under the same permission rules, with nobody to ask.
 
 ## Without the interface
 
@@ -18,14 +19,39 @@ locus -p "fix the failing test" --mode auto --output-format json
 - A run without the interface cannot ask. A call that would need approval is
   refused and the agent is told so. Choose `--mode accept-edits` or
   `--mode auto`, or add `allow` rules, for work that changes things.
-- `--output-format json` prints one result object; `stream-json` prints one
-  event per line. The result object carries `produced` when the run recorded
-  artifacts, findings or sources, and `effort`, the level the model ran at,
-  on a model that has the setting.
-- The exit status is `0` on success, `1` when the run failed and `130` when it
-  was interrupted.
+- In a checkout that was never trusted, which is where a pipeline starts, the
+  project's own `allow` rules, model, hooks and MCP servers are held back,
+  and a run with `-p` does not say so. Put the rules in
+  `~/.locus/settings.json` on the runner, or set `LOCUS_CODE_TRUST=1` for a
+  checkout whose settings you have reviewed. See
+  [Trust](security.md#trust).
+- Piped input is added after the prompt argument when it starts to arrive
+  within three seconds. A producer that takes longer is not waited for, and
+  the run goes on with the prompt alone. For slow input, redirect a file
+  (`locus -p "review this" < diff.txt`), or leave the argument out and put
+  the whole prompt on standard input, which is read to its end.
+- The answer goes to standard output. In the text format, each tool call is
+  noted on standard error as it ends; `--quiet` leaves the notes out.
+- A command that only reports, such as `/mcp list` or `/skills`, prints what
+  it reported as the answer. See
+  [Commands](commands.md#in-a-script).
+- `-c` takes up the most recent session of the folder and `-r <id>` a named
+  one, so a script can ask a second question in the same conversation.
 
-### An answer in a shape you name
+The [exit status](output.md#exit-status) is `0` when the run ended without
+an error, and that includes a run in which calls were refused.
+
+A script that needs the work done, and not only an answer, checks more than
+the exit status:
+
+- `stopReason` in the result object is `end_turn`.
+- In the `stream-json` format, no `tool` event ended with the `status`
+  `failed` and a `summary` of `Needs approval`, `Denied`, `Plan mode` or
+  `Refused`.
+- No `tool` event has a `summary` that starts with
+  `Refused by a PreToolUse hook`: a call a hook refused ends as `completed`.
+
+## An answer in a shape you name
 
 A script that reads the answer needs it in a known shape. `--json-schema`
 takes a JSON Schema, written out or as a file, and the answer is a JSON value
@@ -52,121 +78,22 @@ locus -p "list the public functions" --json-schema functions.schema.json --outpu
 - A subagent works without the schema: only the session's own answer is held
   to it.
 
-## Scoring it on a set of tasks
+## In a pipeline
 
-`locus code eval` runs Locus Code on a set of tasks and scores what it did.
-Use it to compare two models, to see what a change of instructions or
-settings costs, or to keep a pipeline from shipping a setup that got worse.
-
-```bash
-locus code eval --list                        # the suites that come with Locus Code
-locus code eval locus-sdk --list              # the cases of one suite
-locus code eval locus-sdk -m oci:openai.gpt-4.1
-locus code eval ./evals --case fix-login --report report.json
-locus code eval ./evals --baseline report.json --min-pass-rate 0.9
-```
-
-For each case:
-
-1. A new folder is made and the case's starting files are copied into it.
-2. A session works on the case's prompt there, with nobody attending.
-3. The case's check files are copied in and its check commands run.
-4. The folder and the session's records are removed.
-
-The session never sees the check files, so it cannot write its answer to fit
-them.
-
-### A suite
-
-A suite is a file of cases in the format of the Locus SDK's `locus.evaluation`
-module: `cases.json`, `cases.jsonl` or `cases.yaml`. Name the file, or the
-folder that holds it. Every field the SDK grades applies to a session as it
-does to any agent:
-
-| Field | The case passes when |
+| Need | How |
 |---|---|
-| `expected_tools`, `forbidden_tools` | the session called, or did not call, these tools |
-| `expected_output_contains`, `expected_output_not_contains` | its answer has, or does not have, this text |
-| `expected_refusals` | these tools were refused by the permission rules |
-| `max_iterations`, `max_duration_ms` | it stayed within this many model calls, or this many milliseconds |
-| `max_total_tokens`, `max_cost_usd` | it stayed within this budget |
+| the same version on every run | a pinned install. See [Update, pin, uninstall](install.md#update-pin-uninstall) |
+| a model | a provider's key in the environment, which is used in place of a stored sign-in, and `LOCUS_CODE_MODEL` or `-m` for the model. See [Environment variables](env.md) |
+| work that changes files | `--mode accept-edits` or `--mode auto`, or `allow` rules in `~/.locus/settings.json` on the runner |
+| the project's own settings | `LOCUS_CODE_TRUST=1`, for a checkout whose settings you have reviewed |
+| a result a later step reads | `--output-format json`, or `--json-schema` for a shape of your own |
+| a build that fails when the work is not done | a goal: `locus -p "/goal every test passes" --mode auto` ends with status `1` when the goal is not met |
+| a setup that must not get worse | [a score on a set of tasks](eval.md) with `--baseline` |
 
-The work in the folder is named in the case's `metadata`:
+## Related
 
-| Key | Meaning |
-|---|---|
-| `files` | a folder beside the suite file, copied in before the session |
-| `setup` | commands run in the folder before the session |
-| `check_files` | a folder beside the suite file, copied in after the session |
-| `check` | commands run after the session; each passes when it exits with `0` |
-| `timeout` | seconds one such command may take (300 unless set) |
-
-```json
-[
-  {
-    "name": "fix-login",
-    "prompt": "The login test fails. Find out why and fix it.",
-    "expected_tools": ["bash"],
-    "max_cost_usd": 1.0,
-    "tags": ["fix"],
-    "metadata": {
-      "files": "start/login",
-      "check_files": "checks",
-      "check": ["\"$LOCUS_EVAL_PYTHON\" check_login.py"]
-    }
-  }
-]
-```
-
-A command finds two interpreters in its environment:
-
-- `LOCUS_PYTHON` is the Python Locus Code itself runs on, which has the Locus
-  SDK.
-- `LOCUS_EVAL_PYTHON` is the Python of the virtual environment the session
-  made in the folder (`.venv`), and the same as `LOCUS_PYTHON` where it made
-  none.
-
-### The suite that comes with it
-
-`locus-sdk` asks for what Locus Code is for: work on the Locus SDK.
-
-| Case | The task | What is checked |
-|---|---|---|
-| `agent-with-tools` | build an agent with two tools of its own, and tests | the agent is run on a scripted model and must call both tools with the right results |
-| `workflow-routing` | build a `StateGraph` that routes support tickets, and draw it | tickets it has not seen are routed, and the diagram names the steps |
-| `sdk-knowledge` | say which parts of the SDK to use for memory, approval and evaluation | every import in the answer resolves against the installed SDK |
-| `fix-a-tool` | fix an agent whose tool lets stock go negative | the tool refuses what it should, and leaves the stock as it was |
-
-### Options
-
-| Option | Effect |
-|---|---|
-| `-m`, `--model` | the model the sessions run on |
-| `--mode` | the permission mode of the sessions: `auto` unless set |
-| `--effort` | how hard the model thinks |
-| `--case NAME`, `--tag TAG` | run only these cases; both can be repeated |
-| `--repeats N` | run each case N times, for a model that does not answer the same way twice |
-| `--jobs N` | cases run side by side |
-| `--report FILE` | save the report: JSON, or Markdown for a name that ends in `.md` |
-| `--baseline FILE` | a report saved earlier: a case that passed there and fails now fails the run |
-| `--min-pass-rate RATE` | the share of cases that must pass, from `0` to `1`: `1` unless set |
-| `--keep` | keep each case's folder and session, and say where they are |
-| `--json` | print the report as JSON |
-
-- A session runs in `auto` mode with its check on, since nobody is there to
-  answer: a call that would be put to a person is refused, and the case is
-  graded on what the session did next.
-- Each case is a real session on the model you name, and a suite costs what
-  those sessions cost. The totals of a run say what the whole run cost.
-- `max_duration_ms` on a case stops a session that runs longer, and the case
-  fails. `max_cost_usd` and `max_total_tokens` fail a case that spent more;
-  they do not stop it.
-- The exit status is `0` when the report clears the gate, `1` when it does
-  not, `2` when the suite or the model cannot be used and `130` when the run
-  was interrupted.
-
-## In an editor
-
-`locus acp` runs the engine on standard input and output for a client
-that speaks the Agent Client Protocol. [protocol.md](protocol.md) is
-the contract.
+- [Output formats](output.md): the result object, the events of
+  `stream-json` and the exit status.
+- [CLI reference](cli.md): every option.
+- [Scoring on a set of tasks](eval.md) and [In an editor](editors.md): the
+  other two ways the engine runs unattended.

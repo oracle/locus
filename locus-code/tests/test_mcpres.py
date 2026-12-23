@@ -222,7 +222,9 @@ async def test_other_content_is_saved_and_reported_with_path_type_and_size(
         f"not text, so it was saved to {kept}."
     )
     assert kept.read_bytes() == ARCHIVE
-    assert (tmp_path / "kept").stat().st_mode & 0o777 == 0o700
+    if sys.platform != "win32":
+        # Windows has no mode: a folder there has the access list of the one it is in.
+        assert (tmp_path / "kept").stat().st_mode & 0o777 == 0o700
     # A second read keeps the first file.
     again = await tools.read("notes", "notes://archive.zip")
     assert str(tmp_path / "kept" / "notes-archive-2.zip") in again

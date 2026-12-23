@@ -18,6 +18,7 @@ from locus.tools import tool
 
 from locus_code.engine.background.base import (
     BACKGROUND_NOTE,
+    FULL,
     ISOLATED_PROMPT,
     ISOLATION_NOTE,
     MAX_RUNNING,
@@ -136,10 +137,7 @@ class _Starter:
             return f"unknown subagent_type {subagent_type!r}; available: {', '.join(self.by_name)}"
         behind = background and self.jobs is not None
         if behind and self.jobs is not None and len(self.jobs.running()) >= MAX_RUNNING:
-            return (
-                f"refused: {MAX_RUNNING} subagents are already working in the background. "
-                "Wait for one with task_output, or stop one with task_stop."
-            )
+            return f"{FULL} Wait for one with task_output, or stop one with task_stop."
         child_kwargs, chosen = self.settings(spec)
         instructions = spec.prompt or DEFAULT_SUBAGENT_PROMPT
         offered = self.pool()

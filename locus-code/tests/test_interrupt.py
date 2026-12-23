@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import signal
+import sys
 import threading
 import time
 from pathlib import Path
@@ -33,7 +34,8 @@ def started(workspace: Workspace, command: str) -> tuple[threading.Thread, list]
 def test_a_stopped_command_does_not_go_on_to_its_next_step(tmp_path: Path) -> None:
     workspace = Workspace(tmp_path)
     mark = tmp_path / "second-step-ran"
-    thread, results = started(workspace, f"sleep 30; touch {mark}; echo finished")
+    # Named from the folder the command runs in: a path of Windows is not one a shell reads.
+    thread, results = started(workspace, f"sleep 30; touch {mark.name}; echo finished")
     (handle, _) = workspace.waited()[0]
     shell = workspace._shells[handle]
 
@@ -44,11 +46,22 @@ def test_a_stopped_command_does_not_go_on_to_its_next_step(tmp_path: Path) -> No
     assert time.monotonic() - began < 5
     assert not thread.is_alive()
     # The shell was killed outright: it cannot have started the step after the one it was in.
-    assert shell.proc.returncode == -signal.SIGKILL
+    if sys.platform == "win32":
+        # No signal there: the job the shell is in was ended, and 1 is what a job leaves.
+        assert shell.proc.returncode == 1
+    else:
+        assert shell.proc.returncode == -signal.SIGKILL
     assert not mark.exists()
     assert b"finished" not in results[0].output
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason=(
+        "Windows has no signal that asks a program without a console to end: "
+        "the job ends the command and what it started at once"
+    ),
+)
 def test_what_the_command_started_gets_time_to_end_quietly(tmp_path: Path) -> None:
     workspace = Workspace(tmp_path)
     left = tmp_path / "cleaned-up"

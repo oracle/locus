@@ -6,14 +6,21 @@ description: "Recipes for everyday work with Locus Code: understand a codebase, 
 
 Recipes for everyday work. Each one is a request to type and the commands
 that go with it. They work in any codebase; swap in your own file and
-function names.
+function names. Where a recipe shows several requests, send them one after
+the other.
 
 ## Understand a codebase
 
 ```text
-> give me an overview of this codebase: the main parts and how they fit together
-> how does a request get from the HTTP handler to the database?
-> where is the retry limit set, and what reads it?
+give me an overview of this codebase: the main parts and how they fit together
+```
+
+```text
+how does a request get from the HTTP handler to the database?
+```
+
+```text
+where is the retry limit set, and what reads it?
 ```
 
 - Start wide, then narrow. The agent searches and reads; it asks nothing for
@@ -26,8 +33,11 @@ function names.
 ## Fix a bug
 
 ```text
-> the import fails on a file with an empty last line. Here is the error: ...
-> reproduce it with a test first, then fix it, then run the suite
+the import fails on a file with an empty last line. Here is the error: ...
+```
+
+```text
+reproduce it with a test first, then fix it, then run the suite
 ```
 
 - Paste the error, and say how to run the failing case when you know it.
@@ -38,9 +48,16 @@ function names.
 ## Write tests
 
 ```text
-> find the functions in src/billing/ that have no test
-> add tests for the empty-input and the negative-amount cases of charge(), in the style of tests/test_refunds.py
-> run them and fix what fails
+find the functions in src/billing/ that have no test
+```
+
+```text
+add tests for the empty-input and the negative-amount cases of charge(),
+in the style of tests/test_refunds.py
+```
+
+```text
+run them and fix what fails
 ```
 
 Pointing at an existing test file gets tests that match the project's style.
@@ -52,7 +69,7 @@ mode nothing is changed or run: the agent reads, then presents a plan and
 waits.
 
 ```text
-> move the session store from files to SQLite. Plan it first.
+move the session store from files to SQLite. Plan it first.
 ```
 
 - Approve the plan and the agent carries it out. Decline it with a line of
@@ -87,14 +104,17 @@ locus --worktree add-export     # in a second terminal
 
 Each session works on its own branch. A worktree nothing was changed in is
 removed when its session ends; one with work in it is kept and reported.
-[A session in a worktree of its own](interface.md#a-session-in-a-worktree-of-its-own)
+[A session in a worktree of its own](worktrees.md#a-session-in-a-worktree-of-its-own)
 has the details.
 
 ## Hand a part to a subagent
 
 ```text
-> use a subagent to find every place the old config format is still read
-> split this migration into parts and work on them in parallel
+use a subagent to find every place the old config format is still read
+```
+
+```text
+split this migration into parts and work on them in parallel
 ```
 
 - A subagent has its own conversation, so a wide search does not fill the
@@ -122,7 +142,8 @@ the same point.
 - Drag a picture file into the terminal, or mention it as `@screenshot.png`.
 
 ```text
-> this is what the page looks like now. Make the header match the mock-up in @design/header.png
+this is what the page looks like now. Make the header match the mock-up
+in @design/header.png
 ```
 
 The model has to be one that sees pictures. `/model` marks those with
@@ -146,14 +167,17 @@ See [Scripts, scoring and editors](automation.md).
 ## Run something on a schedule
 
 ```text
-> /loop 10m check whether the deploy finished, and say so when it has
-> /goal the test suite passes
+/loop 10m check whether the deploy finished, and say so when it has
+```
+
+```text
+/goal the test suite passes
 ```
 
 `/loop` runs a prompt again and again while the session is open. `/goal`
 keeps the agent working until a check says the condition is met. See
-[Loops and scheduled prompts](working.md#loops-and-scheduled-prompts) and
-[Goals](working.md#goals).
+[Loops and scheduled prompts](schedules.md) and
+[Goals](goals.md).
 
 ## Teach it how your team works
 
@@ -161,7 +185,7 @@ keeps the agent working until a check says the condition is met. See
 |---|---|---|
 | What holds for every task: build, test, conventions | `AGENTS.md` | [Instructions and memory](memory.md) |
 | A procedure for one kind of task | a skill in `.locus/skills/` | [Skills](skills.md) |
-| A request you type often | a command in `.locus/commands/` | [Commands of your own](commands.md#commands-of-your-own) |
+| A request you type often | a command in `.locus/commands/` | [Commands of your own](custom-commands.md) |
 | What must happen every time, whatever the model decides | a hook | [Hooks](hooks.md) |
 | More tools: a tracker, a database | an MCP server | [MCP servers](mcp.md) |
 

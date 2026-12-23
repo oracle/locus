@@ -19,7 +19,7 @@ MODES = ("default", "accept-edits", "plan", "auto", "bypass")
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 
 
-COMMANDS = ("acp", "sessions", "doctor", "login", "logout", "worktree", "eval")
+COMMANDS = ("acp", "sessions", "doctor", "login", "logout", "worktree", "eval", "upgrade")
 
 
 #: What people type, and what it is called.
@@ -34,6 +34,11 @@ OFFICIAL = "Oracle Generative AI \u2013 Multi-Agent Locus SDK"
 
 #: Under the name ``locus`` this word is the SDK's own command.
 SHARED = frozenset({"eval"})
+
+
+#: Both programs have this word and under ``locus`` it stays Locus Code's:
+#: ``locus upgrade`` upgrades Locus Code, which brings the SDK it needs.
+SHADOWED = frozenset({"upgrade"})
 
 
 #: Written first, a line is Locus Code's whatever follows.

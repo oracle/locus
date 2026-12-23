@@ -39,24 +39,50 @@ export function formatCost(amount: number, currency = "USD"): string {
   return currency === "USD" || currency === "" ? `$${value}` : `${value} ${currency}`;
 }
 
+/** True for a path as Windows writes it: on a drive (`C:\\x`, `C:/x`) or a share (`\\\\host\\x`). */
+export function isWindowsPath(path: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\");
+}
+
+/** True for a path that starts at a root, of either kind. */
+export function isAbsolutePath(path: string): boolean {
+  return path.startsWith("/") || isWindowsPath(path);
+}
+
+/**
+ * What follows `folder` in `path`, with the separator between them, or null
+ * when `path` is not inside it. Windows names a folder in either case and
+ * with either slash, so there both are taken for the same.
+ */
+function below(path: string, folder: string): string | null {
+  if (!folder) return null;
+  const windows = isWindowsPath(folder);
+  const base = folder.replace(windows ? /[\\/]+$/ : /\/+$/, "");
+  const start = path.slice(0, base.length);
+  const same = windows
+    ? start.toLowerCase().replaceAll("/", "\\") === base.toLowerCase().replaceAll("/", "\\")
+    : start === base;
+  if (!same) return null;
+  const rest = path.slice(base.length);
+  return rest.startsWith("/") || (windows && rest.startsWith("\\")) ? rest : null;
+}
+
 /** Replaces the home directory prefix of a path with `~`. */
 export function tildify(path: string, home: string): string {
   if (!home) return path;
   if (path === home) return "~";
-  const prefix = home.endsWith("/") ? home : `${home}/`;
-  return path.startsWith(prefix) ? `~/${path.slice(prefix.length)}` : path;
+  const rest = below(path, home);
+  return rest === null ? path : `~${rest}`;
 }
 
 /** A path for display: relative to the workspace when inside it, else with `~`. */
 export function displayPath(path: string, cwd: string, home: string): string {
-  if (cwd) {
-    const prefix = cwd.endsWith("/") ? cwd : `${cwd}/`;
-    if (path.startsWith(prefix)) return path.slice(prefix.length);
-  }
+  const rest = below(path, cwd);
+  if (rest !== null && rest.length > 1) return rest.slice(1);
   return tildify(path, home);
 }
 
-/** `oci:openai.gpt-4.1` reads as `gpt-4.1`: provider and vendor prefixes are dropped. */
+/** `oci:openai.gpt-oss-120b` reads as `gpt-oss-120b`: provider and vendor prefixes are dropped. */
 export function modelShortName(model: string): string {
   let name = model.trim();
   const colon = name.indexOf(":");
