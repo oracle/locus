@@ -8,7 +8,37 @@ policy.
 
 ## [Unreleased]
 
+### Changed
+
+- **The two documentation sites have a new page frame.** The header is one
+  row: the name, the tabs, search, the version, GitHub, light or dark,
+  Oracle. The tabs are shown in full at every window width, and the search
+  field is the part that narrows. Command K, or Control K, opens search. The
+  sidebar's groups fold and the open page is marked. A line over the title
+  says where the page is, with "Copy page" and "Edit" at its right. The
+  Notebooks sidebar opens on its eight groups: the "By topic" level that
+  wrapped them is gone.
+- **Tables, code and the end of a page are drawn anew on both sites.** A
+  table is a card, and one wider than the column scrolls inside it. Code
+  blocks stand on a dark surface in the light scheme as in the dark one. A
+  page ends with the previous and the next page as two cards and a line to
+  edit the page or report a problem with it.
+- **On a phone or a tablet a bar under the header says where the page is.**
+  A press on it opens the menu, and "On this page" lists the page's
+  headings.
+
+## [6.12.0] - 2026-12-23
+
 ### Added
+
+- **`locus upgrade`, and a line when a newer release is out.** The
+  `locus` command looks up the latest `locus-sdk` release on GitHub at most
+  once a day, in a process of its own so that no command waits for it, and
+  says on standard error when a newer one is out. `locus upgrade` installs
+  it into the Python that runs the command (`--check` only reports,
+  `--version` picks one). Locus Code does the same for itself, and upgrades
+  the way it was installed. Off in CI, outside a terminal, and with
+  `LOCUS_NO_UPDATE_CHECK=1`.
 
 - **`/mcp` in Locus Code.** `/mcp` lists the MCP servers of a session and
   where each one stands. `/mcp add` asks for a name and then for a command
@@ -74,22 +104,6 @@ policy.
   named for it.** No model is assumed to search there.
   `"webSearch": {"model": "provider:model"}` names one, at any provider you
   are signed in to.
-- **The two documentation sites have a new page frame.** The header is one
-  row: the name, the tabs, search, the version, GitHub, light or dark,
-  Oracle. The tabs are shown in full at every window width, and the search
-  field is the part that narrows. Command K, or Control K, opens search. The
-  sidebar's groups fold and the open page is marked. A line over the title
-  says where the page is, with "Copy page" and "Edit" at its right. The
-  Notebooks sidebar opens on its eight groups: the "By topic" level that
-  wrapped them is gone.
-- **Tables, code and the end of a page are drawn anew on both sites.** A
-  table is a card, and one wider than the column scrolls inside it. Code
-  blocks stand on a dark surface in the light scheme as in the dark one. A
-  page ends with the previous and the next page as two cards and a line to
-  edit the page or report a problem with it.
-- **On a phone or a tablet a bar under the header says where the page is.**
-  A press on it opens the menu, and "On this page" lists the page's
-  headings.
 
 ### Fixed
 

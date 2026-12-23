@@ -29,7 +29,8 @@ def build_parser(sdk: frozenset[str] = frozenset()) -> argparse.ArgumentParser:
         "removes a sign-in; 'locus acp' runs the engine on stdio for an editor; "
         "'locus sessions' lists saved sessions; 'locus worktree' lists and removes "
         "the worktrees of sessions; 'locus code eval' runs it on a set of tasks and scores "
-        "the results; 'locus doctor' checks the install."
+        "the results; 'locus doctor' checks the install; 'locus upgrade' installs the "
+        "latest release."
     )
     if sdk:
         epilog += (
