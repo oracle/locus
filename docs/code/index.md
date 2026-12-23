@@ -31,7 +31,7 @@ Built inside Oracle · Open source (<span class="locus-nowrap">UPL-1.0</span>)
 <picture>
 <source srcset="img/locus-code-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="img/locus-code-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="img/locus-code-poster.png" width="1188" height="770" alt="The start screen of Locus Code in a terminal: its name, the model, the mode Ask before changes, the project folder and two recent sessions. A request is typed: add a 10% discount for orders of 100 units or more, and test it. The agent reads the code, shows each change and asks before it makes it, runs the tests, and reports three tests passing.">
+<img class="locus-term__screen" src="img/locus-code-poster.png" width="992" height="652" alt="A terminal. locus -m oci:google.gemini-2.5-pro opens the start screen of Locus Code: its name, the model oci:google.gemini-2.5-pro, the mode Ask before changes, the project folder and one recent session. A request is typed: add a 10% discount for orders of 100 units or more, and test it. The agent reads the code, shows each change and asks before it makes it, runs the tests, and reports two tests passing.">
 </picture>
 <figcaption>A recorded session on a real model. The waits on the model are cut.</figcaption>
 </figure>
@@ -111,7 +111,7 @@ Built inside Oracle · Open source (<span class="locus-nowrap">UPL-1.0</span>)
 <picture>
 <source srcset="img/oci-signin-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="img/oci-signin-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="img/oci-signin-poster.png" width="978" height="694" loading="lazy" alt="A terminal. After locus login oci, a dialog named OCI profile lists the profile DEFAULT, browser sign-in, us-ashburn-1, and New browser sign-in. DEFAULT is chosen. A dialog named Models region offers us-chicago-1 first, where most Generative AI models are. The compartment is answered with The tenancy. A dialog named Model offers four models, and openai.gpt-5.5 is chosen. Then: Connected OCI Generative AI with the profile DEFAULT. Sessions start on oci:openai.gpt-5.5.">
+<img class="locus-term__screen" src="img/oci-signin-poster.png" width="992" height="652" loading="lazy" alt="A terminal. After locus login oci, a dialog named OCI profile lists the profile locus-code, browser sign-in, us-ashburn-1, and New browser sign-in. The profile locus-code is chosen and checked. A dialog named Models region offers us-chicago-1 first, where most Generative AI models are. The compartment is answered with The tenancy. A dialog named Model offers four models, and openai.gpt-oss-120b is chosen. Then: Connected OCI Generative AI with the profile locus-code. Sessions start on oci:openai.gpt-oss-120b.">
 </picture>
 <figcaption>A recorded Oracle Cloud sign-in. One dialog is left out: the compartment dialog shows the account's OCID.</figcaption>
 </figure>
