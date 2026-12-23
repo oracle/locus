@@ -1,6 +1,6 @@
 {
   "name": "locus-code",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "Locus Code: a coding agent in your terminal, built on the Locus SDK.",
   "license": "UPL-1.0",
