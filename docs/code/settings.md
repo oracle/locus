@@ -1,12 +1,11 @@
 ---
-description: "Every Locus Code setting: the settings files and which one wins, each key of settings.json with its values, the administrator's keys, the environment variables."
+description: "Every Locus Code setting: the settings files and which one wins, each key of settings.json with its values, and the keys only an administrator can set."
 ---
 
 # Settings
 
-Locus Code reads its settings from JSON files. This page lists every key and
-every environment variable. The pages linked from each row explain the
-feature behind it.
+Locus Code reads its settings from JSON files. This page lists every key.
+The pages linked from each row explain the feature behind it.
 
 ## Settings files
 

@@ -1,5 +1,5 @@
 ---
-description: "Every slash command of Locus Code, by what it is for: sessions, models, permissions, memory, subagents and review, plus how to add commands of your own."
+description: "Every slash command of Locus Code, by what it is for: sessions, models, permissions, memory, subagents and review, and which ones work in a script."
 ---
 
 # Slash commands

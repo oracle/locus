@@ -19,10 +19,14 @@ CHANGELOG.md. Do not change any other file.
 
 Saved as `.locus/commands/changelog.md`, it runs as `/changelog 2.4.0`.
 
+## Where a command lives
+
 | Folder | Applies to |
 |---|---|
 | `.locus/commands/<name>.md` | the project |
 | `~/.locus/commands/<name>.md` | you, in every project |
+
+## The file
 
 - `$ARGUMENTS` is replaced by what was typed after the command's name.
   Without `$ARGUMENTS` in the file, what was typed is added at the end.

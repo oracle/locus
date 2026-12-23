@@ -1,5 +1,5 @@
 ---
-description: "Hooks in Locus Code: programs the engine runs at lifecycle events, such as before a tool call or when the agent stops. Events, input, exit codes, JSON output."
+description: "Hooks in Locus Code: programs the engine runs at fixed points of a session. A first hook, where hooks are set, worked examples, and why one does not run."
 ---
 
 # Hooks
