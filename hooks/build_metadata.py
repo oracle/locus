@@ -12,6 +12,7 @@ drift from the routes the SDK actually registers.
 from __future__ import annotations
 
 import ast
+import logging
 import os
 import re
 import subprocess
@@ -21,6 +22,9 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any
 
+
+#: Under ``mkdocs``, so that a warning here stops a ``--strict`` build.
+_log = logging.getLogger("mkdocs.hooks.build_metadata")
 
 SDK_VERSION_TOKEN = "{{ locus_sdk_version }}"  # noqa: S105 — template placeholder, not a secret
 PROVIDER_TABLE_TOKEN = "{{ locus_provider_table }}"  # noqa: S105 — template placeholder, not a secret
@@ -73,6 +77,25 @@ def _sdk_version() -> str:
             "Install the Locus SDK used for this documentation build before running MkDocs"
         ) from exc
     return str(sdk.__version__)
+
+
+def _project_version(pyproject: Path) -> str | None:
+    """The version a ``pyproject.toml`` names, when the file is there and names one."""
+    if not pyproject.is_file():
+        return None
+    match = re.search(
+        r'^version\s*=\s*"([^"]+)"', pyproject.read_text(encoding="utf-8"), re.MULTILINE
+    )
+    return match.group(1) if match else None
+
+
+def _code_version() -> str:
+    """The version of Locus Code in this checkout, for the header of its site."""
+    pyproject = Path(__file__).resolve().parents[1] / "locus-code" / "pyproject.toml"
+    version = _project_version(pyproject)
+    if version is None:  # pragma: no cover - build misconfiguration
+        raise RuntimeError(f"No version in {pyproject}")
+    return version
 
 
 def _provider_table() -> str:
@@ -295,8 +318,22 @@ def render_model_tabs(block: str, tabs: list[dict[str, str]]) -> str:
 def on_config(config: Any) -> Any:
     extra = dict(config.get("extra", {}))
     extra["sdk_version"] = _sdk_version()
+    extra["code_version"] = _code_version()
     checkout = _sdk_checkout(config)
     extra["sdk_checkout"] = str(checkout) if checkout else None
+    # The header, the install lines and the release links name the installed
+    # SDK. An environment that still holds an older install would publish that
+    # number without a word, so say it: a warning stops a strict build.
+    named = _project_version(checkout / "pyproject.toml") if checkout else None
+    if named is not None and named != extra["sdk_version"]:
+        _log.warning(
+            "The installed Locus SDK is %s, and the checkout at %s is %s. "
+            "The pages would name %s. Install the checkout before building.",
+            extra["sdk_version"],
+            checkout,
+            named,
+            extra["sdk_version"],
+        )
     config["extra"] = extra
     return config
 

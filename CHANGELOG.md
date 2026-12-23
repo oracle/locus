@@ -8,6 +8,25 @@ policy.
 
 ## [Unreleased]
 
+### Changed
+
+- **The two documentation sites have a new page frame.** The header is one
+  row: the name, the tabs, search, the version, GitHub, light or dark,
+  Oracle. The tabs are shown in full at every window width, and the search
+  field is the part that narrows. Command K, or Control K, opens search. The
+  sidebar's groups fold and the open page is marked. A line over the title
+  says where the page is, with "Copy page" and "Edit" at its right. The
+  Notebooks sidebar opens on its eight groups: the "By topic" level that
+  wrapped them is gone.
+- **Tables, code and the end of a page are drawn anew on both sites.** A
+  table is a card, and one wider than the column scrolls inside it. Code
+  blocks stand on a dark surface in the light scheme as in the dark one. A
+  page ends with the previous and the next page as two cards and a line to
+  edit the page or report a problem with it.
+- **On a phone or a tablet a bar under the header says where the page is.**
+  A press on it opens the menu, and "On this page" lists the page's
+  headings.
+
 ### Fixed
 
 - **A gpt-oss model's first change to a file is no longer a call that

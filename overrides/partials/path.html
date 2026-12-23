@@ -1,0 +1,30 @@
+{#-
+  The place line over a page's title: the tab, the group, then the page
+  itself in ink. Material's own line stops at the group and opens with the
+  home page; this one names where the reader is.
+
+  A page that opens a tab or a group (navigation.indexes) is not listed under
+  itself, and a page outside every tab is placed under Home.
+-#}
+{% import "partials/path-item.html" as item with context %}
+{% if page and not page.is_homepage %}
+  {% if page.meta and page.meta.hide %}
+    {% set hidden = "hidden" if "path" in page.meta.hide %}
+  {% endif %}
+  {% set trail = page.ancestors | reverse | list %}
+  {% if page.is_index and trail %}
+    {% set trail = trail[:-1] %}
+  {% endif %}
+  <nav class="md-path locus-path" aria-label="Breadcrumb" {{ hidden }}>
+    <ol class="md-path__list">
+      {% for nav_item in trail %}
+        {{ item.render(nav_item) }}
+      {% else %}
+        <li class="md-path__item">
+          <a href="{{ config.extra.homepage | d(nav.homepage.url, true) | url }}" class="md-path__link"><span class="md-ellipsis">Home</span></a>
+        </li>
+      {% endfor %}
+      <li class="md-path__item locus-path__here" aria-current="page"><span class="md-ellipsis">{{ page.title | striptags }}</span></li>
+    </ol>
+  </nav>
+{% endif %}
