@@ -16,6 +16,8 @@ export interface CliOptions {
   continueLast: boolean;
   /** A command line to run once the session and the engine are closed. */
   atExit: string | null;
+  /** A line shown when the session opens: a newer release, say. */
+  notice: string | null;
   debug: boolean;
   version: boolean;
   help: boolean;
@@ -33,18 +35,20 @@ Options:
   --resume [id]         Resume a session: pick from a list, or load <id>
   --continue            Resume the newest session of this directory
   --at-exit <cmd>       Command line to run after the session has closed
+  --notice <text>       A line to show when the session opens
   --debug               Log engine stderr and JSON-RPC to ~/.locus/logs
   --version             Print the client version
   --help                Show this help
 `;
 
 /** The options that take a value, and the field each one sets. */
-const VALUE_OPTIONS = new Map<string, "engine" | "cwd" | "model" | "mode" | "atExit">([
+const VALUE_OPTIONS = new Map<string, "engine" | "cwd" | "model" | "mode" | "atExit" | "notice">([
   ["--engine", "engine"],
   ["--cwd", "cwd"],
   ["--model", "model"],
   ["--mode", "mode"],
   ["--at-exit", "atExit"],
+  ["--notice", "notice"],
 ]);
 
 /** The options that are on or off, and the field each one sets. */
@@ -131,6 +135,7 @@ export function parseArgs(
     resume: false,
     continueLast: false,
     atExit: null,
+    notice: null,
     debug: false,
     version: false,
     help: false,
