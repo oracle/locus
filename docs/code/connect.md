@@ -1,5 +1,5 @@
 ---
-description: "Connect Locus Code to a model, step by step: Oracle Cloud (OCI Generative AI), Anthropic, OpenAI, OpenRouter, a local model server or a gateway."
+description: "Connect Locus Code to a model, step by step: Oracle Cloud (OCI Generative AI), OpenAI, Anthropic, OpenRouter, a local model server or a gateway."
 ---
 
 # Connect a model
@@ -14,8 +14,8 @@ added at any time.
 |---|---|
 | An Oracle Cloud account with Generative AI | [Oracle Cloud](#oracle-cloud-oci-generative-ai) |
 | A model of your own on a Dedicated AI Cluster of OCI Generative AI | [A Dedicated AI Cluster](#a-dedicated-ai-cluster) |
-| An Anthropic API key | [Anthropic](#anthropic) |
 | An OpenAI API key | [OpenAI](#openai) |
+| An Anthropic API key | [Anthropic](#anthropic) |
 | A key for OpenRouter or another hosted provider | [OpenRouter and other hosted providers](#openrouter-and-other-hosted-providers) |
 | Ollama, LM Studio, vLLM or llama.cpp on this machine | [A model server on this machine](#a-model-server-on-this-machine) |
 | A gateway, a proxy or a server at an address of its own | [A gateway or another endpoint](#a-gateway-or-another-endpoint) |
@@ -38,6 +38,14 @@ locus login
 - **Inside a session** `/login` asks the same questions, then offers to move
   the session to the provider just connected.
 
+The menu a first start shows:
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>The Sign in menu</b></div>
+<img class="locus-term__screen" src="../img/sign-in-menu.png" width="978" height="588" loading="lazy" alt="The welcome screen of Locus Code and a menu named Sign in: Which provider do you want to connect? Others can be typed by name. 1. OCI Generative AI, models with an Oracle session or API key. 2. OCI Dedicated AI Cluster, your own endpoints, with the same sign-in. 3. Anthropic. 4. OpenAI. 5. OpenRouter. 6. Another endpoint, a URL and a key: a gateway, a proxy or a local server. 7. Other.">
+<figcaption>Oracle Cloud comes first. Each row is one of the ways on this page.</figcaption>
+</figure>
+
 A sign-in with an API key, from the first start to the first session:
 
 <figure class="locus-term">
@@ -45,7 +53,7 @@ A sign-in with an API key, from the first start to the first session:
 <picture>
 <source srcset="../img/connect-key-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="../img/connect-key-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="../img/connect-key-poster.png" width="978" height="694" loading="lazy" alt="A terminal. In the Sign in menu the third row, Anthropic, is chosen. A dialog named API key asks to paste the key, says it is not shown and is stored on this machine only, and shows dots as the key is pasted. Then: Connected Anthropic, stored in the credentials file, readable by you only. The interface opens with the model, the mode Ask before changes and the project folder.">
+<img class="locus-term__screen" src="../img/connect-key-poster.png" width="978" height="694" loading="lazy" alt="A terminal. In the Sign in menu the fourth row, OpenAI, is chosen. A dialog named API key asks to paste the key, says it is not shown and is stored on this machine only, and shows dots as the key is pasted. Then: Connected OpenAI, stored in the credentials file, readable by you only. The interface opens with the model openai:gpt-4.1, the mode Ask before changes and the project folder.">
 </picture>
 <figcaption>A recorded sign-in. The key goes into a field that does not show it.</figcaption>
 </figure>
@@ -92,6 +100,54 @@ locus login oci
    other id can be typed:
    [the models Oracle serves](https://docs.oracle.com/en-us/iaas/Content/generative-ai/pretrained-models.htm)
    differ by region.
+
+The sign-in with a profile the machine already has, from the command to the
+result:
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login oci</b></div>
+<picture>
+<source srcset="../img/oci-signin-poster.png" media="(prefers-reduced-motion: reduce)">
+<source srcset="../img/oci-signin-animated.avif" type="image/avif">
+<img class="locus-term__screen" src="../img/oci-signin-poster.png" width="978" height="694" loading="lazy" alt="A terminal. After locus login oci, a dialog named OCI profile lists the profile DEFAULT, browser sign-in, us-ashburn-1, and New browser sign-in. DEFAULT is chosen. A dialog named Models region offers us-chicago-1 first, where most Generative AI models are. The compartment is answered with The tenancy. A dialog named Model offers four models, and openai.gpt-5.5 is chosen. Then: Connected OCI Generative AI with the profile DEFAULT. Sessions start on oci:openai.gpt-5.5.">
+</picture>
+<figcaption>A recorded Oracle Cloud sign-in. One dialog is left out: the compartment dialog shows the account's OCID.</figcaption>
+</figure>
+
+The same sign-in, a dialog at a time:
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login oci</b></div>
+<img class="locus-term__screen" src="../img/oci-profile.png" width="978" height="252" loading="lazy" alt="A dialog named OCI profile: Which Oracle Cloud profile should the models use? 1. DEFAULT, browser sign-in, us-ashburn-1. 2. New browser sign-in, sign in to Oracle Cloud now. 3. Other.">
+<figcaption>Step 1. Each profile of the machine with how it signs in and its region, then &quot;New browser sign-in&quot;.</figcaption>
+</figure>
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login oci</b></div>
+<img class="locus-term__screen" src="../img/oci-models-region.png" width="978" height="342" loading="lazy" alt="The answer so far: OCI profile, DEFAULT. A dialog named Models region: Which region serves the models? 1. us-chicago-1, where most Generative AI models are. 2. us-ashburn-1. 3. us-phoenix-1. 4. eu-frankfurt-1. 5. Other.">
+<figcaption>Step 3. The region that serves the models.</figcaption>
+</figure>
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login oci</b></div>
+<img class="locus-term__screen" src="../img/oci-model.png" width="978" height="386" loading="lazy" alt="The answers so far: OCI profile, DEFAULT. Models region, us-chicago-1. Compartment, The tenancy. A dialog named Model: Which model should sessions on it start with? Any other id can be typed. 1. openai.gpt-4.1. 2. openai.gpt-5.5. 3. google.gemini-2.5-pro. 4. xai.grok-code-fast-1. 5. Other.">
+<figcaption>Step 5. The model sessions start on. Any other id can be typed.</figcaption>
+</figure>
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login oci</b></div>
+<img class="locus-term__screen" src="../img/oci-connected.png" width="978" height="302" loading="lazy" alt="The four answers, OCI profile, Models region, Compartment and Model, then: Connected OCI Generative AI with the profile DEFAULT. Stored in the credentials file, readable by you only. Sessions start on oci:openai.gpt-5.5. Other models: /model inside a session.">
+<figcaption>The answers, then where sessions start.</figcaption>
+</figure>
+
+"New browser sign-in" makes a profile instead. It asks for a name and for the
+region of the account, and then the browser opens:
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login oci</b></div>
+<img class="locus-term__screen" src="../img/oci-region.png" width="978" height="364" loading="lazy" alt="The answers so far: OCI profile, New browser sign-in. Profile, locus-code. A dialog named Region: Which region is your Oracle Cloud account in? 1. us-chicago-1. 2. us-ashburn-1. 3. us-phoenix-1. 4. eu-frankfurt-1. 5. Other.">
+<figcaption>The region of the account. The browser opens on the Oracle Cloud sign-in after this answer.</figcaption>
+</figure>
 
 It ends with `Connected OCI Generative AI with the profile <name>.` and says
 which model sessions start on. Then:
@@ -180,6 +236,12 @@ locus login dedicated
    not listed can be pasted: its region is read from the OCID, and its
    compartment from the endpoint.
 
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login dedicated</b></div>
+<img class="locus-term__screen" src="../img/dedicated-profile.png" width="978" height="230" loading="lazy" alt="After locus login dedicated, a dialog named OCI profile: Which Oracle Cloud profile should the models use? 1. New browser sign-in, sign in to Oracle Cloud now. 2. Other.">
+<figcaption>Step 1. The sign-in opens on the same profile dialog as Oracle Cloud.</figcaption>
+</figure>
+
 It ends with `Connected OCI Dedicated AI Cluster with the profile <name>`
 and the number of endpoints it kept. A model is written
 `oci-dedicated:<endpoint>`, and `/model` offers every endpoint that was
@@ -192,55 +254,55 @@ sign-out, `dedicated`, `dac` and `cluster` mean the same.
 [Dedicated AI Clusters](models.md#dedicated-ai-clusters) has the model
 strings and what differs in a session on an endpoint.
 
-## Anthropic
+## OpenAI
 
-1. Make an API key in the Anthropic Console, at
-   `https://console.anthropic.com/settings/keys`. The dialog shows the
-   address.
+1. Make an API key at `https://platform.openai.com/api-keys`. The dialog
+   shows the address.
 2. Run the sign-in and paste the key. It is not shown as you paste it.
 
     ```bash
-    locus login anthropic
+    locus login openai
     ```
 
-3. Locus Code tries the key with one request for Anthropic's model list. A
-   key Anthropic rejects is asked for again, up to three times, and is never
+3. Locus Code tries the key with one request for OpenAI's model list. A key
+   OpenAI rejects is asked for again, up to three times, and is never
    stored.
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>The key dialog</b></div>
-<img class="locus-term__screen" src="../img/api-key.png" width="978" height="694" loading="lazy" alt="The Sign in dialog after Anthropic was chosen: Paste the API key for Anthropic. It is not shown and is stored on this machine only. Keys are made at console.anthropic.com/settings/keys.">
+<img class="locus-term__screen" src="../img/api-key.png" width="978" height="522" loading="lazy" alt="The Sign in dialog after OpenAI was chosen: Paste the API key for OpenAI. It is not shown and is stored on this machine only. Keys are made at platform.openai.com/api-keys.">
 <figcaption>The dialog names the page where keys are made. What you paste is not shown.</figcaption>
 </figure>
 
 ```text
-Connected Anthropic.
+Connected OpenAI.
 Stored in ~/.locus/credentials.json, readable by you only.
-Sessions start on anthropic:claude-opus-5-5. Other models: /model inside a
-session.
+Sessions start on openai:gpt-4.1.
+Other models: /model inside a session.
 ```
 
 A key in the environment works without a sign-in:
 
 ```bash
-export ANTHROPIC_API_KEY=...
-locus --model anthropic:claude-opus-5-5
-```
-
-## OpenAI
-
-The same three steps, with a key made at
-`https://platform.openai.com/api-keys`:
-
-```bash
-locus login openai
-```
-
-Sessions start on `openai:gpt-4.1`. With a key in the environment instead:
-
-```bash
 export OPENAI_API_KEY=...
 locus --model openai:gpt-4.1
+```
+
+## Anthropic
+
+The same three steps, with a key made at
+`https://console.anthropic.com/settings/keys`:
+
+```bash
+locus login anthropic
+```
+
+Sessions start on `anthropic:claude-opus-5-5`. With a key in the environment
+instead:
+
+```bash
+export ANTHROPIC_API_KEY=...
+locus --model anthropic:claude-opus-5-5
 ```
 
 ## OpenRouter and other hosted providers
@@ -253,6 +315,12 @@ Paste the key. Locus Code then asks which model sessions start on: it offers
 a few of the models the provider lists, and any other id can be typed. A
 model is written with the provider's name in front, as in
 `openrouter:<model id>`.
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login openrouter</b></div>
+<img class="locus-term__screen" src="../img/openrouter-connected.png" width="978" height="258" loading="lazy" alt="After locus login openrouter: API key, 73 characters, not shown. Model, openai/gpt-6.3-astra. Connected OpenRouter. Stored in the credentials file, readable by you only. Sessions start on openrouter:openai/gpt-6.3-astra. Other models: /model inside a session.">
+<figcaption>The key and the model that was chosen, then where sessions start.</figcaption>
+</figure>
 
 Every provider below connects the same way, by its name.
 
@@ -292,6 +360,12 @@ With the variable set, no sign-in is needed. Name the model when you start:
 3. At the key question, choose "No key".
 4. Choose the model from the ones the server lists.
 
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login ollama</b></div>
+<img class="locus-term__screen" src="../img/local-no-key.png" width="978" height="230" loading="lazy" alt="After locus login ollama, a dialog named API key: Paste the API key for Ollama. 1. No key, it does not ask for one. 2. Paste or type it. It is not shown.">
+<figcaption>Step 3. A server on this machine asks for no key, so &quot;No key&quot; comes first.</figcaption>
+</figure>
+
 A server at another address or port is connected as an endpoint, under a
 name you give it:
 
@@ -313,6 +387,18 @@ locus login --url https://gateway.example.com/v1 --name gateway
 2. **The key,** or "No key" where the endpoint asks for none.
 3. **The model** sessions start on, from the ones the endpoint lists or
    typed.
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login --url ... --name gateway</b></div>
+<img class="locus-term__screen" src="../img/endpoint-model.png" width="978" height="364" loading="lazy" alt="After locus login with a URL and the name gateway, the answers so far: API, OpenAI-compatible. API key, 164 characters, not shown. A dialog named Model: Which model should sessions on it start with? Any other id can be typed. Four models the endpoint lists are offered, then Other.">
+<figcaption>Step 3. The models the endpoint lists are offered, here those of an endpoint that speaks the OpenAI API.</figcaption>
+</figure>
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login --url ... --name gateway</b></div>
+<img class="locus-term__screen" src="../img/endpoint-connected.png" width="978" height="280" loading="lazy" alt="The three answers, API, API key and Model, then: Connected gateway. Stored in the credentials file, readable by you only. Sessions start on gateway:gpt-6.3-astra. Other models: /model inside a session.">
+<figcaption>The endpoint is connected under the name it was given.</figcaption>
+</figure>
 
 Its models are written with the name in front: `gateway:<model>`. Without
 `--url`, `locus login custom` asks for the address first, and proposes a

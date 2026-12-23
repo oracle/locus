@@ -100,6 +100,19 @@ to connect one and walks you through the one you choose: the arrow keys
 move, Enter chooses, and Esc steps back to the ways to connect. Nothing is
 stored until a sign-in works.
 
+With an Oracle Cloud profile, the sign-in asks for the profile, the region
+that serves the models, the compartment and the model:
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>Sign in with Oracle Cloud</b></div>
+<picture>
+<source srcset="../img/oci-signin-poster.png" media="(prefers-reduced-motion: reduce)">
+<source srcset="../img/oci-signin-animated.avif" type="image/avif">
+<img class="locus-term__screen" src="../img/oci-signin-poster.png" width="978" height="694" loading="lazy" alt="A terminal. After locus login oci, a dialog named OCI profile lists the profile DEFAULT, browser sign-in, us-ashburn-1, and New browser sign-in. DEFAULT is chosen. A dialog named Models region offers us-chicago-1 first, where most Generative AI models are. The compartment is answered with The tenancy. A dialog named Model offers four models, and openai.gpt-5.5 is chosen. Then: Connected OCI Generative AI with the profile DEFAULT. Sessions start on oci:openai.gpt-5.5.">
+</picture>
+<figcaption>A recorded Oracle Cloud sign-in. One dialog is left out: the compartment dialog shows the account's OCID.</figcaption>
+</figure>
+
 With an API key that is three steps: choose the provider, paste the key,
 press Enter.
 
@@ -108,7 +121,7 @@ press Enter.
 <picture>
 <source srcset="../img/connect-key-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="../img/connect-key-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="../img/connect-key-poster.png" width="978" height="694" loading="lazy" alt="A terminal. In the Sign in menu the third row, Anthropic, is chosen. A dialog named API key asks to paste the key, says it is not shown and is stored on this machine only, and shows dots as the key is pasted. Then: Connected Anthropic, stored in the credentials file, readable by you only. The interface opens with the model, the mode Ask before changes and the project folder.">
+<img class="locus-term__screen" src="../img/connect-key-poster.png" width="978" height="694" loading="lazy" alt="A terminal. In the Sign in menu the fourth row, OpenAI, is chosen. A dialog named API key asks to paste the key, says it is not shown and is stored on this machine only, and shows dots as the key is pasted. Then: Connected OpenAI, stored in the credentials file, readable by you only. The interface opens with the model openai:gpt-4.1, the mode Ask before changes and the project folder.">
 </picture>
 <figcaption>A recorded sign-in. The key goes into a field that does not show it.</figcaption>
 </figure>
@@ -117,7 +130,7 @@ press Enter.
 |---|---|
 | An Oracle Cloud profile in `~/.oci/config` | OCI Generative AI |
 | An endpoint of a Dedicated AI Cluster in Oracle Cloud | OCI Dedicated AI Cluster |
-| An API key of Anthropic, OpenAI or OpenRouter | that provider |
+| An API key of OpenAI, Anthropic or OpenRouter | that provider |
 | An API key of another provider | the provider's name, typed: it is not in the menu |
 | A gateway, a proxy or a local server | Another endpoint: its URL and a key |
 
@@ -141,8 +154,8 @@ what does this project do?
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>A first question</b></div>
-<img class="locus-term__screen" src="../img/first-question.png" width="978" height="694" loading="lazy" alt="A Locus Code session. The agent read README.md and pricing.py, then answered: a small Python project that calculates the price of an order line, including 8% tax, with the function, the tax rate and how the tests are run.">
-<figcaption>The answer to a first question, in a small project that prices orders. The agent read the README and the source first.</figcaption>
+<img class="locus-term__screen" src="../img/first-question.png" width="978" height="634" loading="lazy" alt="A Locus Code session on gpt-5.5. The end of the agent's answer: order_total(10.0, 3) returns 32.4, because 10.0 times 3 is 30.0, plus 8% tax; tests/test_pricing.py holds one test that tax is included; README.md says the tests run with python -m pytest. Overall: a minimal order pricing utility, a Python function plus a test.">
+<figcaption>The answer to a first question, in a small project that prices orders. The agent read the README, the source and the test first.</figcaption>
 </figure>
 
 Then go a level down:
@@ -184,8 +197,8 @@ for your answer before the file changes:
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>A change waits for your answer</b></div>
-<img class="locus-term__screen" src="../img/first-change.png" width="978" height="694" loading="lazy" alt="A Locus Code session. A dialog named Edit file shows the change to pricing.py as a diff, two added lines in green, and asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead.">
-<figcaption>Asked for a discount on large orders, Locus Code shows the edit as a diff and waits.</figcaption>
+<img class="locus-term__screen" src="../img/first-change.png" width="978" height="678" loading="lazy" alt="A Locus Code session. A dialog named Edit file shows the changes as diffs: in pricing.py two constants, DISCOUNT_RATE and DISCOUNT_QUANTITY, and two lines that apply the discount, added in green; under it the additions to tests/test_pricing.py. It asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead.">
+<figcaption>Asked for a discount on large orders, Locus Code shows the edits as diffs and waits.</figcaption>
 </figure>
 
 Steps 3 and 4 in one session, from the start screen to the tests passing:
@@ -197,7 +210,7 @@ Steps 3 and 4 in one session, from the start screen to the tests passing:
 <source srcset="../img/first-session-animated.avif" type="image/avif">
 <img class="locus-term__screen" src="../img/first-session-poster.png" width="978" height="694" loading="lazy" alt="A Locus Code session from its start screen: a question about the project and its answer, then a request for a discount on large orders. The edits to pricing.py and to its test are shown as diffs and approved, the test suite runs and passes, and the agent sums up what it changed.">
 </picture>
-<figcaption>A recorded session on a real model. The waits on the model are cut.</figcaption>
+<figcaption>A recorded session on a model served by OCI Generative AI. The waits on the model are cut.</figcaption>
 </figure>
 
 Shift+Tab moves between the permission modes:
