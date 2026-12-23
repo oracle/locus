@@ -36,7 +36,7 @@ harness = build_harness(
     wrap=lambda tool, spec: gate_tool(tool, policy=policy, action=spec),
 )
 agent = Agent(
-    model="oci:openai.gpt-5.5",
+    model="oci:openai.gpt-oss-120b",
     tools=harness.tools,
     system_prompt=harness.prompt_fragment,
 )

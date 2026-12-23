@@ -79,7 +79,7 @@ there; this snippet is OCI-specific, so it names the OCI model id directly:
 
 ```python
 agent = Agent(
-    model="oci:openai.gpt-5.5",
+    model="oci:openai.gpt-oss-120b",
     model_kwargs={
         "auth_type": "instance_principal",
         "compartment_id": os.environ["OCI_COMPARTMENT_ID"],

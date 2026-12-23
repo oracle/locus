@@ -74,6 +74,13 @@ policy.
   named for it.** No model is assumed to search there.
   `"webSearch": {"model": "provider:model"}` names one, at any provider you
   are signed in to.
+- **The Oracle Cloud examples of the SDK pages name models on Oracle's
+  public list.** The example model of the pages, the README and the home
+  page is `oci:openai.gpt-oss-120b`, and the Cohere example is
+  `cohere.command-a-03-2025`. The pages say which families OCI Generative
+  AI serves as Oracle lists them: OpenAI, Meta Llama, Google Gemini, xAI
+  Grok and Cohere. OpenAI's own names, such as `openai:gpt-5.5`, are as
+  they were.
 
 ### Fixed
 

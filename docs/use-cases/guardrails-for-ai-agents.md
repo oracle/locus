@@ -44,7 +44,7 @@ config = GuardrailConfig(
 )
 
 agent = Agent(
-    model="oci:openai.gpt-5.5",
+    model="oci:openai.gpt-oss-120b",
     tools=[query_siem, summarise],
     hooks=[GuardrailsHook(config=config)],
 )
@@ -66,7 +66,7 @@ whether the call runs, waits for a person or is refused:
 from locus.control import AuditTrail, ControlPolicy, gate_tool
 
 refund = gate_tool(issue_refund, policy=ControlPolicy(), trail=AuditTrail())
-agent = Agent(model="oci:openai.gpt-5.5", tools=[lookup_order, refund])
+agent = Agent(model="oci:openai.gpt-oss-120b", tools=[lookup_order, refund])
 ```
 
 Every decision is appended to a hash-chained audit trail.

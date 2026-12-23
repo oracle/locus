@@ -24,7 +24,7 @@ from locus.agent import Agent
 from locus.memory.backends.file import FileCheckpointer
 
 agent = Agent(
-    model="oci:openai.gpt-5.5",
+    model="oci:openai.gpt-oss-120b",
     tools=[lookup_ticket],
     checkpointer=FileCheckpointer(base_dir="./threads"),
 )
@@ -54,7 +54,7 @@ Two settings close the gap:
   replays the recorded results instead of running the tools again.
 
 ```python
-agent = Agent(model="oci:openai.gpt-5.5", tools=[...], checkpointer=cp, durability="async")
+agent = Agent(model="oci:openai.gpt-oss-120b", tools=[...], checkpointer=cp, durability="async")
 
 agent.run_sync("Work ticket T-4821.", thread_id="case-4821", invocation_id="job-77")
 # ... the process dies mid-run; a new one continues the same turn:

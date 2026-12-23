@@ -140,7 +140,7 @@ by default.
 With no `conversation_manager`, an agent whose model's window is known gets a `ContextCompactor`. The window is known from:
 
 - `context_window=`;
-- registered metadata — a built-in entry, one an OCI id such as `oci:openai.gpt-4.1` resolves through the model it serves, or one you add with `locus.models.metadata.register_metadata`;
+- registered metadata — a built-in entry, one an OCI id such as `oci:openai.gpt-oss-120b` resolves through the model it serves, or one you add with `locus.models.metadata.register_metadata`;
 - or the model itself.
 
 In the `ContextCompactor`, old tool output is cleared first and, when that

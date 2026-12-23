@@ -29,7 +29,7 @@ import os
 from locus.agent import Agent
 from locus.server import AgentServer
 
-agent = Agent(model="oci:openai.gpt-5.5", system_prompt="Answer concisely.")
+agent = Agent(model="oci:openai.gpt-oss-120b", system_prompt="Answer concisely.")
 server = AgentServer(
     agent=agent,
     title="Booking concierge",

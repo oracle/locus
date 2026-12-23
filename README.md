@@ -94,12 +94,12 @@ export OCI_PROFILE=DEFAULT   # a profile in ~/.oci/config with Generative AI acc
 ```python
 from locus.agent import Agent
 
-agent = Agent(model="oci:openai.gpt-5.5")
+agent = Agent(model="oci:openai.gpt-oss-120b")
 print(agent.run_sync("What is the capital of France?").text)
 # → Paris
 ```
 
-The SDK runs on Python 3.11 to 3.14. Swap `oci:openai.gpt-5.5` for `openai:gpt-5.5`,
+The SDK runs on Python 3.11 to 3.14. Swap `oci:openai.gpt-oss-120b` for `openai:gpt-5.5`,
 `anthropic:claude-sonnet-5-5` or `openrouter:x-ai/grok-4.7`, each reading its key from the
 environment; the call stays the same. With an OCI profile in `~/.oci/config`, the notebooks in
 `examples/` run against OCI Generative AI with no further setup.
@@ -159,7 +159,7 @@ import asyncio
 from locus.agent import Agent
 from locus.agent.composition import SequentialPipeline
 
-model = "oci:openai.gpt-5.5"
+model = "oci:openai.gpt-oss-120b"
 diagnose = Agent(model=model, tools=[query_metrics, search_logs], system_prompt="Find what changed.")
 mitigate = Agent(model=model, tools=[scale_up, rollback], system_prompt="Fix it, smallest step.")
 brief = Agent(model=model, system_prompt="Write the status update.")
@@ -192,7 +192,7 @@ admission gate.
 
 | Primitive | What it gives you |
 |---|---|
-| **OCI Generative AI** | `model="oci:…"` picks the transport from the model id: the OpenAI-compatible V1 endpoint for the OpenAI, Meta, xAI, Mistral and Google families, the OCI SDK for Cohere and for Dedicated AI Cluster endpoints; the Responses transport is opt-in through `OCIResponsesModel`. A model OCI adds is a new string, with no SDK release needed (day 0). Auth from your OCI profile, a session token, or instance / resource principals. |
+| **OCI Generative AI** | `model="oci:…"` picks the transport from the model id: the OpenAI-compatible V1 endpoint for the OpenAI, Meta, xAI and Google families, the OCI SDK for Cohere and for Dedicated AI Cluster endpoints; the Responses transport is opt-in through `OCIResponsesModel`. A model OCI adds is a new string, with no SDK release needed (day 0). Auth from your OCI profile, a session token, or instance / resource principals. |
 | **Dedicated AI Clusters** | `model="oci:ocid1.generativeaiendpoint…"` targets your own Dedicated AI Cluster (DAC) endpoint. |
 | **OCI GenAI Sandboxes** | `OCISandboxBackend` runs the coding harness inside an isolated, expiring Linux workspace in your tenancy: the model's shell commands and file edits never touch the host, and every call still clears the gate. `pip install "locus-sdk[oci-sandbox]"`. |
 | **OCI tools** | `use_oci()` / `describe_oci()` put the OCI control plane behind tools, so an agent can list, inspect and act on your tenancy. |
@@ -204,7 +204,7 @@ admission gate.
 from locus.agent import Agent
 from locus.rag import OCIEmbeddings, OracleVectorStore, RAGRetriever
 
-Agent(model="oci:openai.gpt-5.5")                    # V1 transport
+Agent(model="oci:openai.gpt-oss-120b")               # V1 transport
 Agent(model="oci:cohere.command-a-03-2025")          # SDK transport, auto-routed
 Agent(model="oci:ocid1.generativeaiendpoint.oc1...") # your Dedicated AI Cluster
 
@@ -213,7 +213,7 @@ retriever = RAGRetriever(                            # Oracle Database 26ai
     store=OracleVectorStore(dsn="mydb_low", user="locus_app", password="…",
                             wallet_location="~/.oci/wallets/mydb", dimension=1536),
 )
-agent = Agent(model="oci:openai.gpt-5.5", tools=[retriever.as_tool()])
+agent = Agent(model="oci:openai.gpt-oss-120b", tools=[retriever.as_tool()])
 ```
 
 → [OCI GenAI models](https://locusagents.ai/how-to/oci-models/) ·
@@ -261,7 +261,7 @@ harness = build_harness(
     backend, wrap=lambda tool, spec: gate_tool(tool, policy=policy, action=spec)
 )
 agent = Agent(
-    model="oci:openai.gpt-5.5", tools=harness.tools, system_prompt=harness.prompt_fragment
+    model="oci:openai.gpt-oss-120b", tools=harness.tools, system_prompt=harness.prompt_fragment
 )
 print(agent.run_sync("Add pytest tests for calc/ and run them.").text)
 backend.close()   # the sandbox is stopped and deleted
@@ -277,7 +277,7 @@ call runs only after it clears a `ControlPolicy` you wrote, whatever the model a
 ```python
 from locus.control import governed_agent
 
-agent = governed_agent(model="oci:openai.gpt-5.5", tools=[...])
+agent = governed_agent(model="oci:openai.gpt-oss-120b", tools=[...])
 print(agent.run_sync("Refund order 8812 if the return was received.").text)
 assert agent.audit_trail.verify()   # the chain is intact
 ```

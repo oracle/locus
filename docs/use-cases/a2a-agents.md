@@ -30,7 +30,7 @@ from locus.agent import Agent
 from locus.a2a import A2AServer, AgentSkill
 
 research_agent = Agent(
-    model="oci:openai.gpt-5.5",
+    model="oci:openai.gpt-oss-120b",
     tools=[web_search, fetch_page],
     system_prompt="You research questions across sources and summarise the evidence.",
 )

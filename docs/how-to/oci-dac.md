@@ -6,8 +6,8 @@ description: "Call models on OCI Dedicated AI Clusters (DAC) from the Locus SDK:
 
 OCI GenAI exposes two serving modes:
 
-- **On-demand** — pay-per-token against a shared model id (`openai.gpt-5`,
-  `cohere.command-r-plus-08-2024`, …). What `Agent(model="oci:openai.gpt-5.5")`
+- **On-demand** — pay-per-token against a shared model id (`openai.gpt-oss-120b`,
+  `cohere.command-a-03-2025`, …). What `Agent(model="oci:openai.gpt-oss-120b")`
   has been using by default.
 - **Dedicated AI Cluster (DAC)** — provisioned capacity exposed as a
   *generative AI endpoint* OCID

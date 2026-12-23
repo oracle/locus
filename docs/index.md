@@ -41,7 +41,7 @@ from locus.agent.composition import (
     SequentialPipeline,
 )
 
-model = "oci:openai.gpt-5.5"  # OCI, day 0
+model = "oci:openai.gpt-oss-120b"  # OCI, day 0
 
 diagnose = Agent(
     model=model,
@@ -83,7 +83,7 @@ The Python library. Agents, tools and the gate, as code in your repository.
 ```python
 from locus.agent import Agent
 
-agent = Agent(model="oci:openai.gpt-5.5", tools=[lookup, refund])
+agent = Agent(model="oci:openai.gpt-oss-120b", tools=[lookup, refund])
 print(agent.run_sync("Refund order 1042.").text)
 ```
 
@@ -185,7 +185,7 @@ runs the full example.
     gated = gate_tool(  # no finding to verify here; the amount decides
         apply_credit, policy=policy, trail=AuditTrail(),
         action=lambda name, a: Action(name, a["account"], cost_usd=a["usd"]))
-    agent = Agent(model="oci:openai.gpt-5.5", tools=[gated])
+    agent = Agent(model="oci:openai.gpt-oss-120b", tools=[gated])
     print(agent.run_sync("SUP-7782: apply a $500 retention credit.").text)
     ```
 
@@ -203,7 +203,7 @@ runs the full example.
     from locus.core import Command, interrupt
     from locus.multiagent.graph import StateGraph
 
-    agent = Agent(model="oci:openai.gpt-5.5", system_prompt="Propose one mitigation.")
+    agent = Agent(model="oci:openai.gpt-oss-120b", system_prompt="Propose one mitigation.")
 
     async def page_human(state):  # critical only; a human answers yes or no
         return {"approved": interrupt(state["hypothesis"]) == "yes"}
@@ -245,8 +245,8 @@ runs the full example.
     def negotiation_gate(state: dict) -> str:  # "negotiate" pauses for counsel
         return "negotiate" if state["open_blockers"] else "sign_off"
 
-    legal = Agent(model="oci:openai.gpt-5.5", system_prompt="List blockers.")
-    dpo = Agent(model="oci:openai.gpt-5.5", output_schema=ContractDecision)
+    legal = Agent(model="oci:openai.gpt-oss-120b", system_prompt="List blockers.")
+    dpo = Agent(model="oci:openai.gpt-oss-120b", output_schema=ContractDecision)
     findings = (await legal.arun(f"DPA clauses:\n{clauses}")).message
     decision = (await dpo.arun(f"Findings:\n{findings}")).parsed
     ```
@@ -402,7 +402,7 @@ hosted or self-hosted.
 from locus.agent import Agent
 from locus.rag import OCIEmbeddings, OracleVectorStore, RAGRetriever
 
-Agent(model="oci:openai.gpt-5.5")                    # V1 transport
+Agent(model="oci:openai.gpt-oss-120b")               # V1 transport
 Agent(model="oci:cohere.command-a-03-2025")          # SDK transport, auto-routed
 Agent(model="oci:ocid1.generativeaiendpoint.oc1...") # your Dedicated AI Cluster
 
@@ -411,7 +411,7 @@ retriever = RAGRetriever(                            # Oracle Database 26ai
     store=OracleVectorStore(dsn="mydb_low", user="locus_app", password="…",
                             wallet_location="~/.oci/wallets/mydb", dimension=1536),
 )
-agent = Agent(model="oci:openai.gpt-5.5", tools=[retriever.as_tool()])
+agent = Agent(model="oci:openai.gpt-oss-120b", tools=[retriever.as_tool()])
 ```
 
 [Oracle Database 26ai, every primitive →](concepts/oracle-26ai.md) ·
@@ -491,7 +491,7 @@ harness = build_harness(
     backend, wrap=lambda tool, spec: gate_tool(tool, policy=policy, action=spec)
 )
 agent = Agent(
-    model="oci:openai.gpt-5.5", tools=harness.tools, system_prompt=harness.prompt_fragment
+    model="oci:openai.gpt-oss-120b", tools=harness.tools, system_prompt=harness.prompt_fragment
 )
 print(agent.run_sync("Add pytest tests for calc/ and run them.").message)
 backend.close()   # the sandbox is stopped and deleted
@@ -508,7 +508,7 @@ The admission gate is one call around the agent you already have, or built in:
 ```python
 from locus.control import governed_agent
 
-agent = governed_agent(model="oci:openai.gpt-5.5", tools=[...])
+agent = governed_agent(model="oci:openai.gpt-oss-120b", tools=[...])
 print(agent.run_sync("Refund order 8812 if the return was received.").text)
 assert agent.audit_trail.verify()   # the chain is intact
 ```

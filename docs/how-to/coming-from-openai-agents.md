@@ -69,7 +69,7 @@ including Ollama and vLLM.
 
 The tool function is the same; the decorator and the run call change. To run
 the same agent on OCI Generative AI or a local model, change only the model
-string, for example `oci:openai.gpt-5.5` or `ollama:qwen3`.
+string, for example `oci:openai.gpt-oss-120b` or `ollama:qwen3`.
 
 ## What the SDK adds
 

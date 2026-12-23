@@ -49,10 +49,10 @@ from decimal import Decimal
 from locus.models.metadata import ModelMetadata, register_metadata
 
 register_metadata(ModelMetadata(
-    model_id="oci:openai.gpt-5.5",
+    model_id="oci:openai.gpt-oss-120b",
     family="openai",
-    context_length=400_000,
-    max_output_tokens=128_000,
+    context_length=131_072,
+    max_output_tokens=131_072,
     input_price_per_mtok=Decimal("1.25"),   # your billed rate, per million tokens
     output_price_per_mtok=Decimal("10.00"),
 ))

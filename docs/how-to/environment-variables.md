@@ -20,7 +20,7 @@ The harness takes the provider and the model id as two variables:
 
     ```bash
     export LOCUS_MODEL_PROVIDER=oci
-    export LOCUS_MODEL_ID=openai.gpt-5.5
+    export LOCUS_MODEL_ID=openai.gpt-oss-120b
     export OCI_PROFILE=DEFAULT
 
     python examples/notebook_02_basic_agent.py
@@ -66,7 +66,7 @@ that choice — without an OCI profile it still gives the mock.
 | Variable | Used by |
 |---|---|
 | `LOCUS_MODEL_PROVIDER` | `examples/config.py:get_model` — `oci` (auto-detected when `~/.oci/config` has a usable profile), `mock` (default otherwise), `openai`, `anthropic`, or any prefix from the [compatible-provider table](../concepts/providers/openai-compatible.md), e.g. `ollama` |
-| `LOCUS_MODEL_ID` | Model id for the selected provider (e.g. `openai.gpt-5.5` on OCI, `gpt-4o`, `claude-sonnet-5-5`) |
+| `LOCUS_MODEL_ID` | Model id for the selected provider (e.g. `openai.gpt-oss-120b` on OCI, `gpt-4o`, `claude-sonnet-5-5`) |
 | `LOCUS_MODEL_ID_B` | Secondary "model B" slot — comparison notebooks |
 | `LOCUS_MODEL_ID_C` | Tertiary "model C" slot |
 | `LOCUS_RESEARCH_MODEL` | Overrides the model for the research/eval scripts |
