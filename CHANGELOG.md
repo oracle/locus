@@ -28,11 +28,13 @@ policy.
   headings.
 - **The SDK site's home page is new.** It opens on the headline and a
   three-agent pipeline in a code window, with the run drawn under it. Then
-  come the four anchors, the nine multi-agent shapes, each with its drawing
-  and its code, the two ways to build, three workloads, the Oracle Cloud
-  services and the ways in. Code is set at the size of code on an article
-  page or larger, and every line fits its window. The examples run on
-  `oci:openai.gpt-oss-120b`.
+  come the four anchors and the two ways to build: Locus Code, shown as a
+  recorded session in its terminal beside its install line, and the SDK,
+  shown as a whole file beside its own. After them come the nine
+  multi-agent shapes, each with its drawing and its code, three workloads,
+  the Oracle Cloud services and the ways in. Code is set at the size of
+  code on an article page or larger, and every line fits its window. The
+  examples run on `oci:openai.gpt-oss-120b`.
 - **The Locus Code site's home page is new.** It opens on a recorded
   session and the install line for each operating system. Then come the
   first three steps, what the agent does, a team of agents built from one
