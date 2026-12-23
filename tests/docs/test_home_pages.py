@@ -281,6 +281,9 @@ def test_the_run_under_the_hero_plays_once_and_is_then_offered_again() -> None:
         play,
     )
     assert 'const words = ended ? "Play again" : paused ? "Play" : "Pause";' in script
+    # In a tab behind another it is held: it would play to its end unseen.
+    assert "if (timer || paused || !inView || document.hidden) return;" in script
+    assert 'document.addEventListener("visibilitychange", shown);' in script
     # No wait is kept for a start that the page no longer makes by itself.
     table = script[
         script.index("const WAIT = {") : script.index("};", script.index("const WAIT = {"))
