@@ -51,7 +51,7 @@ why. No API key, no server. To play it against a real model, install `locus-sdk[
 ## Locus Code: the SDK's coding agent, in your terminal
 
 <p align="center">
-  <img src="docs/img/locus-code.gif" width="680" alt="A terminal session: Locus Code is installed with one command, started with the locus command, asked to build an agent with an order-status lookup tool, writes the file after asking, runs it and reports the answer.">
+  <img src="docs/img/locus-code.gif" width="680" alt="A terminal session of Locus Code on a model in Oracle Cloud. It is asked to build an incident war room on the SDK in war_room.py: three specialists read the logs, the metrics and the deploys in parallel, a commander names the root cause, and the rollback is held for a person. It reads the SDK, writes the file and its tests, asks before each command and each edit, and runs it. Its answer gives the root cause, the evidence of each specialist, and the rollback held for a person.">
 </p>
 
 ```bash
