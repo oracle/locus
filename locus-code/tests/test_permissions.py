@@ -279,6 +279,47 @@ async def test_string_arguments_are_coerced_like_an_ungated_tool(project: Path) 
     await session.close()
 
 
+async def test_a_range_of_lines_asked_for_by_another_name_is_read(project: Path) -> None:
+    """A gpt-oss model asks ``read`` for ``line_start`` to ``line_end``, numbered from one."""
+    (project / "notes.txt").write_text("one\ntwo\nthree\nfour\n", encoding="utf-8", newline="\n")
+    host = RecordingHost()
+    session = await make(project, host)
+
+    await session.prompt(call("read", path="notes.txt", line_start=2, line_end=3))
+    await session.prompt(call("read", path="notes.txt", line_start="4", line_end="400"))
+    await session.prompt(call("read", path="notes.txt", line_end=1))
+
+    ranged, to_the_end, from_the_top = host.by_tool("read")
+    assert {view.status for view in (ranged, to_the_end, from_the_top)} == {"completed"}
+    assert "\ttwo" in ranged.text and "\tthree" in ranged.text
+    assert "\tone" not in ranged.text and "\tfour" not in ranged.text
+    assert "\tfour" in to_the_end.text and "\tthree" not in to_the_end.text
+    assert "\tone" in from_the_top.text and "\ttwo" not in from_the_top.text
+    await session.close()
+
+
+async def test_the_names_accepted_out_of_habit_are_not_offered_to_a_model(project: Path) -> None:
+    session = await make(project, RecordingHost())
+
+    (read,) = [tool for tool in session.harness.tools if tool.name == "read"]
+    assert set(read.parameters["properties"]) == {"path", "offset", "limit"}
+    await session.close()
+
+
+async def test_the_tools_own_arguments_win_over_a_habit(project: Path) -> None:
+    (project / "notes.txt").write_text("one\ntwo\nthree\nfour\n", encoding="utf-8", newline="\n")
+    host = RecordingHost()
+    session = await make(project, host)
+
+    await session.prompt(
+        call("read", path="notes.txt", offset=0, limit=1, line_start=3, line_end=4)
+    )
+
+    (view,) = host.by_tool("read")
+    assert "\tone" in view.text and "\ttwo" not in view.text and "\tthree" not in view.text
+    await session.close()
+
+
 async def test_every_decision_is_on_a_verifiable_audit_trail(
     project: Path, recorded_shell: list[str]
 ) -> None:
