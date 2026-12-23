@@ -36,10 +36,6 @@
   </picture>
 </p>
 
-<p align="center">
-  <sub>A real session, shortened from two minutes.</sub>
-</p>
-
 ---
 
 ## Install
