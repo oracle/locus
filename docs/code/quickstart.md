@@ -154,8 +154,8 @@ what does this project do?
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>A first question</b></div>
-<img class="locus-term__screen" src="../img/first-question.png" width="992" height="652" loading="lazy" alt="A Locus Code session on gemini-2.5-pro. The end of the agent's answer: the test test_total_includes_tax confirms the pricing logic, because an order of 3 items at $10.00 each comes to $32.40, which is $30.00 times 1.08. In summary, the project is a simple service for calculating the total price of an order line, including an 8% tax, with a single function, order_total, and a test to verify it.">
-<figcaption>The answer to a first question, in a small project that prices orders. The agent read the README, the source and the test first.</figcaption>
+<img class="locus-term__screen" src="../img/first-question.png" width="992" height="652" loading="lazy" alt="A Locus Code session on gemini-2.5-pro. The end of the agent's answer: pricing.py defines the order_total function, which takes a unit price as a Decimal and a quantity, adds tax at a rate of 8% and rounds the result to the nearest cent. In summary, the project is a simple Python service that calculates the total price of an order line, including tax, with separate files for the logic and the tests, and it uses ruff for code quality.">
+<figcaption>The answer to a first question, in a small project that prices orders. The agent read the README and the source first.</figcaption>
 </figure>
 
 Then go a level down:
@@ -197,18 +197,19 @@ for your answer before the file changes:
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>A change waits for your answer</b></div>
-<img class="locus-term__screen" src="../img/first-change.png" width="992" height="652" loading="lazy" alt="A Locus Code session. The agent says it will update pricing.py and then add a test, and the call Edit(pricing.py) waits for an answer. A dialog named Edit file shows the change as a diff: two lines added to order_total in green, if quantity >= 100 and subtotal *= 0.9, a 10% discount. It asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead.">
-<figcaption>Asked for a discount on large orders, Locus Code shows the edit as a diff and waits.</figcaption>
+<img class="locus-term__screen" src="../img/first-change.png" width="992" height="652" loading="lazy" alt="A Locus Code session. A dialog named Edit file shows the change to pricing.py as a diff, 17 additions and 1 removal. In green: a constant NO_DISCOUNT, a typed table VOLUME_DISCOUNTS that holds the three tiers (500 units at 0.15, 100 units at 0.10, 50 units at 0.05), and the first line of a function discount_rate. It asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead.">
+<figcaption>Asked for volume discounts in three tiers, Locus Code shows the edit as a diff and waits.</figcaption>
 </figure>
 
-Steps 3 and 4 in one session, from the start screen to the tests passing:
+Steps 3 and 4 in one session, from the start screen to the tests and the linter
+passing:
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>A first session</b></div>
 <picture>
 <source srcset="../img/first-session-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="../img/first-session-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="../img/first-session-poster.png" width="992" height="652" loading="lazy" alt="A Locus Code session on oci:google.gemini-2.5-pro, from its start screen: a question about the project and its answer, then a request for a discount on large orders. The edit to pricing.py and the new test are shown as diffs and approved, the test suite runs and its two tests pass, and the agent sums up what it changed.">
+<img class="locus-term__screen" src="../img/first-session-poster.png" width="992" height="652" loading="lazy" alt="A Locus Code session on oci:google.gemini-2.5-pro, from its start screen: a question about the project and its answer, then a request for volume discounts with tests at the boundaries. The changes to pricing.py and to the tests are shown as diffs and approved. The tests run and two fail on totals the agent had worked out wrongly; it corrects them and the seven tests pass. The linter and the formatter pass, and the agent sums up what it changed.">
 </picture>
 <figcaption>A recorded session on <code>oci:google.gemini-2.5-pro</code>, started with <code>locus -m</code>. The waits on the model are cut.</figcaption>
 </figure>

@@ -128,11 +128,11 @@ shows its diff, a command shows its line, and each waits for your answer.
 
 ```text
 > what does this project do?
-> Add a 10% discount for orders of 100 units or more, and test it.
+> Add volume discounts: 5% from 50 units, 10% from 100, 15% from 500. Test the boundaries.
 ```
 
 <p align="center">
-  <img src="../docs/code/img/first-change.png" width="840" alt="Locus Code says what it will change, then shows the edit to pricing.py as a diff in a dialog named Edit file. Under it: Do you want to proceed? with three answers: Yes; Yes, and accept edits for the rest of this session; No, and tell the agent what to do instead.">
+  <img src="../docs/code/img/first-change.png" width="840" alt="Locus Code shows the change to pricing.py as a diff in a dialog named Edit file: a constant NO_DISCOUNT and a typed table VOLUME_DISCOUNTS with the three tiers. Under it: Do you want to proceed? with three answers: Yes; Yes, and accept edits for the rest of this session; No, and tell the agent what to do instead.">
 </p>
 
 No account yet? The built-in demo model reacts to keywords and calls the real
