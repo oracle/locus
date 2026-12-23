@@ -1,15 +1,92 @@
 {#-
-  The footer: one dark row with the copyright line and the Oracle wordmark.
-  The links to the previous and the next page are part of the page
-  (partials/page-end.html), not of the footer.
+  The footer.
+
+  On a page of the documentation: one dark row with the copyright line and
+  the Oracle wordmark. The links to the previous and the next page are part
+  of the page (partials/page-end.html), not of the footer.
+
+  On the home page of a site: the brand and four columns of links, to this
+  site, to the other one, to the project and to Oracle, over the same row.
+  The two sites are named in extra.sites (hooks/sister_site.py).
 -#}
-<footer class="md-footer locus-footer">
-  <div class="md-footer-meta md-typeset">
-    <div class="md-footer-meta__inner md-grid">
-      {% include "partials/copyright.html" %}
-      <a class="locus-footer__oracle" href="https://www.oracle.com/" aria-label="Oracle">
-        <img src="{{ 'img/oracle-black.svg' | url }}" alt="" width="77" height="13">
-      </a>
+{% if page and page.is_homepage %}
+  {#- A page of this site is linked by its path, so that the link holds
+      wherever the site is served; a page of the other site by the address
+      the build has for it (extra.other_site, a preview's when one is set). -#}
+  {% set is_code = config.extra.site == "code" %}
+  {% set other = config.extra.other_site | d(config.extra.sites.sdk if is_code else config.extra.sites.code, true) %}
+  {% set sdk_pages = [
+    ("Quickstart", "how-to/quickstart/"),
+    ("Concepts", "concepts/"),
+    ("How-to", "how-to/"),
+    ("Notebooks", "notebooks/"),
+    ("API reference", "api/"),
+  ] %}
+  {% set code_pages = [
+    ("Get started", "overview/"),
+    ("Guides", "working/"),
+    ("Reference", "cli/"),
+    ("Release notes", "releases/"),
+  ] %}
+  {% set columns = [("Locus Code", code_pages, true), ("Locus SDK", sdk_pages, false)] if is_code else [("Locus SDK", sdk_pages, true), ("Locus Code", code_pages, false)] %}
+  <footer class="md-footer locus-footer locus-footer--home">
+    <div class="locus-footer__in">
+      <div class="locus-footer__cols">
+        <div>
+          <a class="locus-footer__brand" href="{{ config.extra.homepage | d(nav.homepage.url, true) | url }}">
+            <img src="{{ 'img/mark-dark.svg' | url }}" alt="" width="34" height="34">{{ config.site_name }}
+          </a>
+          <p class="locus-footer__about">
+            {%- if is_code -%}
+              The coding agent of the {{ config.extra.product_name }}. Open source under UPL-1.0.
+            {%- else -%}
+              {{ config.extra.product_name }}. Open source under UPL-1.0.
+            {%- endif -%}
+          </p>
+        </div>
+        {% for title, pages, here in columns %}
+          <div>
+            <h2>{{ title }}</h2>
+            <ul>
+              {% for text, path in pages %}
+                <li><a href="{{ (path | url) if here else (other ~ path) }}">{{ text }}</a></li>
+              {% endfor %}
+            </ul>
+          </div>
+        {% endfor %}
+        <div>
+          <h2>Project</h2>
+          <ul>
+            <li><a href="https://github.com/oracle/locus">GitHub</a></li>
+            <li><a href="https://github.com/oracle/locus/discussions">Discussions</a></li>
+            {% if not is_code %}<li><a href="{{ 'release-notes/' | url }}">Release notes</a></li>{% endif %}
+            <li><a href="https://github.com/oracle/locus/blob/main/LICENSE.txt">License</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>Oracle</h2>
+          <ul>
+            <li><a href="https://www.oracle.com/artificial-intelligence/generative-ai/">OCI Generative AI</a></li>
+            {% if not is_code %}<li><a href="https://www.oracle.com/database/">Oracle Database 26ai</a></li>{% endif %}
+            <li><a href="{{ (other ~ 'legal/') if is_code else ('legal/' | url) }}">Legal</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="locus-footer__legal">
+        <span>Copyright &copy; 2025–2026 Oracle and/or its affiliates</span>
+        <a href="https://www.oracle.com/" aria-label="Oracle"><img src="{{ 'img/oracle-black.svg' | url }}" alt="" width="77" height="13"></a>
+      </div>
     </div>
-  </div>
-</footer>
+  </footer>
+{% else %}
+  <footer class="md-footer locus-footer">
+    <div class="md-footer-meta md-typeset">
+      <div class="md-footer-meta__inner md-grid">
+        {% include "partials/copyright.html" %}
+        <a class="locus-footer__oracle" href="https://www.oracle.com/" aria-label="Oracle">
+          <img src="{{ 'img/oracle-black.svg' | url }}" alt="" width="77" height="13">
+        </a>
+      </div>
+    </div>
+  </footer>
+{% endif %}

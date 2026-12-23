@@ -71,6 +71,9 @@ def on_config(config: Any) -> Any:
     this, named, in_force = sites(config)
     if in_force[this] != named[this]:
         config["extra"]["homepage"] = in_force[this]
+    # For the templates: where the other site is for this build, a preview's
+    # address when one is set. The footer of a home page links its sections.
+    config["extra"]["other_site"] = in_force[other_site(this)]
     return config
 
 
