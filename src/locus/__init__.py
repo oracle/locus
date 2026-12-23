@@ -197,7 +197,7 @@ def __getattr__(name: str) -> object:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-__version__ = "6.11.2"
+__version__ = "6.12.0"
 __all__ = [
     "Agent",
     "ApprovalPendingError",

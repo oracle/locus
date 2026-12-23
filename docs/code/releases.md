@@ -8,9 +8,29 @@ What each release of Locus Code added, newest first. Every release is on
 [GitHub](https://github.com/oracle/locus/releases) with its files and their
 checksums.
 
-The install line again moves an install to the newest release.
+`locus upgrade` moves an install to the newest release, as does the install
+line again.
 [Update, pin, uninstall](install.md#update-pin-uninstall) says how to stay on
 one version.
+
+## 0.1.5
+
+Released 23 December 2026. A pre-release.
+
+**New: Locus Code tells you when a newer release is out, and upgrades
+itself.**
+
+- A line as a session opens says a newer release is out, and which. With
+  `-p` it goes to standard error, unless `--quiet`.
+- `locus upgrade` installs it the way Locus Code was installed: the install
+  line, npm, pipx or pip. `--check` only reports; `--version <number>`
+  installs one release.
+- The releases are read from GitHub at most once a day, in a process of its
+  own: a session never waits for it. `LOCUS_NO_UPDATE_CHECK=1` turns it off.
+
+[Update, pin, uninstall](install.md#update-pin-uninstall) has the details.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v0.1.5)
 
 ## 0.1.4
 

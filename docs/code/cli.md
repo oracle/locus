@@ -23,6 +23,7 @@ Every command and option of `locus`, the command that starts Locus Code.
 | `locus worktree` | list the worktrees of sessions in this repository |
 | `locus worktree remove <name>` | remove a worktree and its branch |
 | `locus doctor` | check that everything a session needs is in place |
+| `locus upgrade` | install the latest release, the way Locus Code was installed |
 | `locus code eval [suite]` | run Locus Code on a set of tasks and score the results |
 | `locus acp` | run the engine on standard input and output, for an editor |
 | `locus --version` | print the version, and the version of the Locus SDK under it |
@@ -172,6 +173,23 @@ something is missing.
 
 Before a model is connected the `model` line is `FAIL`. That is expected:
 [Connect a model](connect.md) is the next step.
+
+## locus upgrade
+
+`locus upgrade` installs the latest release of Locus Code the way it was
+installed: the install line of that release, `npm install -g` of its package,
+or `pipx` or `pip` of its wheel. On Windows it prints the PowerShell line to
+run, and a copy run from a clone of the repository is updated with git.
+
+| Command | Does |
+|---|---|
+| `locus upgrade` | install the latest release, when it is newer than this one |
+| `locus upgrade --check` | only say whether a newer release is out |
+| `locus upgrade --version <number>` | install that release |
+
+A session says in one line when a newer release is out.
+[Update, pin, uninstall](install.md#update-pin-uninstall) says how the check
+works and how to turn it off.
 
 ## locus code eval
 

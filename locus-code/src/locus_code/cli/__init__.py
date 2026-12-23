@@ -35,6 +35,7 @@ from locus_code.cli.base import (
     OWN,
     PRODUCT,
     PROGRAM,
+    SHADOWED,
     SHARED,
 )
 from locus_code.cli.entry import locus, main
@@ -52,6 +53,7 @@ __all__ = [
     "OWN",
     "PRODUCT",
     "PROGRAM",
+    "SHADOWED",
     "SHARED",
     "_first_run",
     "_nothing_connected",
