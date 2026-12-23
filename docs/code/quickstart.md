@@ -77,7 +77,7 @@ and removing.
 <picture>
 <source srcset="../img/start-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="../img/start-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="../img/start-poster.png" width="978" height="694" loading="lazy" alt="A terminal. The install line downloads Locus Code 0.1.1 and prints where it was installed. locus --version prints the version of Locus Code and of the Locus SDK. locus then opens a welcome screen and a menu named Sign in that asks which provider to connect: OCI Generative AI, OCI Dedicated AI Cluster, Anthropic, OpenAI, OpenRouter, Another endpoint, Other.">
+<img class="locus-term__screen" src="../img/start-poster.png" width="992" height="834" loading="lazy" alt="A terminal. The install line downloads Locus Code and prints where it was installed. locus --version prints the version of Locus Code and of the Locus SDK. locus then opens a welcome screen and a menu named Sign in that asks which provider to connect: OCI Generative AI, OCI Dedicated AI Cluster, Anthropic, OpenAI, OpenRouter, Another endpoint, Other.">
 </picture>
 <figcaption>The install line, the version and the first start, recorded.</figcaption>
 </figure>
@@ -108,7 +108,7 @@ that serves the models, the compartment and the model:
 <picture>
 <source srcset="../img/oci-signin-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="../img/oci-signin-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="../img/oci-signin-poster.png" width="978" height="694" loading="lazy" alt="A terminal. After locus login oci, a dialog named OCI profile lists the profile DEFAULT, browser sign-in, us-ashburn-1, and New browser sign-in. DEFAULT is chosen. A dialog named Models region offers us-chicago-1 first, where most Generative AI models are. The compartment is answered with The tenancy. A dialog named Model offers four models, and openai.gpt-5.5 is chosen. Then: Connected OCI Generative AI with the profile DEFAULT. Sessions start on oci:openai.gpt-5.5.">
+<img class="locus-term__screen" src="../img/oci-signin-poster.png" width="992" height="652" loading="lazy" alt="A terminal. After locus login oci, a dialog named OCI profile lists the profile locus-code, browser sign-in, us-ashburn-1, and New browser sign-in. The profile locus-code is chosen and checked. A dialog named Models region offers us-chicago-1 first, where most Generative AI models are. The compartment is answered with The tenancy. A dialog named Model offers four models, and openai.gpt-oss-120b is chosen. Then: Connected OCI Generative AI with the profile locus-code. Sessions start on oci:openai.gpt-oss-120b.">
 </picture>
 <figcaption>A recorded Oracle Cloud sign-in. One dialog is left out: the compartment dialog shows the account's OCID.</figcaption>
 </figure>
@@ -154,7 +154,7 @@ what does this project do?
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>A first question</b></div>
-<img class="locus-term__screen" src="../img/first-question.png" width="978" height="634" loading="lazy" alt="A Locus Code session on gpt-5.5. The end of the agent's answer: order_total(10.0, 3) returns 32.4, because 10.0 times 3 is 30.0, plus 8% tax; tests/test_pricing.py holds one test that tax is included; README.md says the tests run with python -m pytest. Overall: a minimal order pricing utility, a Python function plus a test.">
+<img class="locus-term__screen" src="../img/first-question.png" width="992" height="652" loading="lazy" alt="A Locus Code session on gemini-2.5-pro. The end of the agent's answer: the test test_total_includes_tax confirms the pricing logic, because an order of 3 items at $10.00 each comes to $32.40, which is $30.00 times 1.08. In summary, the project is a simple service for calculating the total price of an order line, including an 8% tax, with a single function, order_total, and a test to verify it.">
 <figcaption>The answer to a first question, in a small project that prices orders. The agent read the README, the source and the test first.</figcaption>
 </figure>
 
@@ -197,8 +197,8 @@ for your answer before the file changes:
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>A change waits for your answer</b></div>
-<img class="locus-term__screen" src="../img/first-change.png" width="978" height="678" loading="lazy" alt="A Locus Code session. A dialog named Edit file shows the changes as diffs: in pricing.py two constants, DISCOUNT_RATE and DISCOUNT_QUANTITY, and two lines that apply the discount, added in green; under it the additions to tests/test_pricing.py. It asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead.">
-<figcaption>Asked for a discount on large orders, Locus Code shows the edits as diffs and waits.</figcaption>
+<img class="locus-term__screen" src="../img/first-change.png" width="992" height="652" loading="lazy" alt="A Locus Code session. The agent says it will update pricing.py and then add a test, and the call Edit(pricing.py) waits for an answer. A dialog named Edit file shows the change as a diff: two lines added to order_total in green, if quantity >= 100 and subtotal *= 0.9, a 10% discount. It asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead.">
+<figcaption>Asked for a discount on large orders, Locus Code shows the edit as a diff and waits.</figcaption>
 </figure>
 
 Steps 3 and 4 in one session, from the start screen to the tests passing:
@@ -208,9 +208,9 @@ Steps 3 and 4 in one session, from the start screen to the tests passing:
 <picture>
 <source srcset="../img/first-session-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="../img/first-session-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="../img/first-session-poster.png" width="978" height="694" loading="lazy" alt="A Locus Code session from its start screen: a question about the project and its answer, then a request for a discount on large orders. The edits to pricing.py and to its test are shown as diffs and approved, the test suite runs and passes, and the agent sums up what it changed.">
+<img class="locus-term__screen" src="../img/first-session-poster.png" width="992" height="652" loading="lazy" alt="A Locus Code session on oci:google.gemini-2.5-pro, from its start screen: a question about the project and its answer, then a request for a discount on large orders. The edit to pricing.py and the new test are shown as diffs and approved, the test suite runs and its two tests pass, and the agent sums up what it changed.">
 </picture>
-<figcaption>A recorded session on a model served by OCI Generative AI. The waits on the model are cut.</figcaption>
+<figcaption>A recorded session on <code>oci:google.gemini-2.5-pro</code>, started with <code>locus -m</code>. The waits on the model are cut.</figcaption>
 </figure>
 
 Shift+Tab moves between the permission modes:

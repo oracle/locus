@@ -42,7 +42,7 @@ The menu a first start shows:
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>The Sign in menu</b></div>
-<img class="locus-term__screen" src="../img/sign-in-menu.png" width="978" height="588" loading="lazy" alt="The welcome screen of Locus Code and a menu named Sign in: Which provider do you want to connect? Others can be typed by name. 1. OCI Generative AI, models with an Oracle session or API key. 2. OCI Dedicated AI Cluster, your own endpoints, with the same sign-in. 3. Anthropic. 4. OpenAI. 5. OpenRouter. 6. Another endpoint, a URL and a key: a gateway, a proxy or a local server. 7. Other.">
+<img class="locus-term__screen" src="../img/sign-in-menu.png" width="992" height="652" loading="lazy" alt="The welcome screen of Locus Code and a menu named Sign in: Which provider do you want to connect? Others can be typed by name. 1. OCI Generative AI, models with an Oracle session or API key. 2. OCI Dedicated AI Cluster, your own endpoints, with the same sign-in. 3. Anthropic. 4. OpenAI. 5. OpenRouter. 6. Another endpoint, a URL and a key: a gateway, a proxy or a local server. 7. Other.">
 <figcaption>Oracle Cloud comes first. Each row is one of the ways on this page.</figcaption>
 </figure>
 
@@ -109,7 +109,7 @@ result:
 <picture>
 <source srcset="../img/oci-signin-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="../img/oci-signin-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="../img/oci-signin-poster.png" width="978" height="694" loading="lazy" alt="A terminal. After locus login oci, a dialog named OCI profile lists the profile DEFAULT, browser sign-in, us-ashburn-1, and New browser sign-in. DEFAULT is chosen. A dialog named Models region offers us-chicago-1 first, where most Generative AI models are. The compartment is answered with The tenancy. A dialog named Model offers four models, and openai.gpt-5.5 is chosen. Then: Connected OCI Generative AI with the profile DEFAULT. Sessions start on oci:openai.gpt-5.5.">
+<img class="locus-term__screen" src="../img/oci-signin-poster.png" width="992" height="652" loading="lazy" alt="A terminal. After locus login oci, a dialog named OCI profile lists the profile locus-code, browser sign-in, us-ashburn-1, and New browser sign-in. The profile locus-code is chosen and checked. A dialog named Models region offers us-chicago-1 first, where most Generative AI models are. The compartment is answered with The tenancy. A dialog named Model offers four models, and openai.gpt-oss-120b is chosen. Then: Connected OCI Generative AI with the profile locus-code. Sessions start on oci:openai.gpt-oss-120b.">
 </picture>
 <figcaption>A recorded Oracle Cloud sign-in. One dialog is left out: the compartment dialog shows the account's OCID.</figcaption>
 </figure>
@@ -118,25 +118,25 @@ The same sign-in, a dialog at a time:
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login oci</b></div>
-<img class="locus-term__screen" src="../img/oci-profile.png" width="978" height="252" loading="lazy" alt="A dialog named OCI profile: Which Oracle Cloud profile should the models use? 1. DEFAULT, browser sign-in, us-ashburn-1. 2. New browser sign-in, sign in to Oracle Cloud now. 3. Other.">
+<img class="locus-term__screen" src="../img/oci-profile.png" width="992" height="288" loading="lazy" alt="After locus login oci, a dialog named OCI profile: Which Oracle Cloud profile should the models use? 1. locus-code, browser sign-in, us-ashburn-1. 2. New browser sign-in, sign in to Oracle Cloud now. 3. Other.">
 <figcaption>Step 1. Each profile of the machine with how it signs in and its region, then &quot;New browser sign-in&quot;.</figcaption>
 </figure>
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login oci</b></div>
-<img class="locus-term__screen" src="../img/oci-models-region.png" width="978" height="342" loading="lazy" alt="The answer so far: OCI profile, DEFAULT. A dialog named Models region: Which region serves the models? 1. us-chicago-1, where most Generative AI models are. 2. us-ashburn-1. 3. us-phoenix-1. 4. eu-frankfurt-1. 5. Other.">
+<img class="locus-term__screen" src="../img/oci-models-region.png" width="992" height="392" loading="lazy" alt="The answer so far: OCI profile, locus-code. A dialog named Models region: Which region serves the models? 1. us-chicago-1, where most Generative AI models are. 2. us-ashburn-1. 3. us-phoenix-1. 4. eu-frankfurt-1. 5. Other.">
 <figcaption>Step 3. The region that serves the models.</figcaption>
 </figure>
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login oci</b></div>
-<img class="locus-term__screen" src="../img/oci-model.png" width="978" height="386" loading="lazy" alt="The answers so far: OCI profile, DEFAULT. Models region, us-chicago-1. Compartment, The tenancy. A dialog named Model: Which model should sessions on it start with? Any other id can be typed. 1. openai.gpt-4.1. 2. openai.gpt-5.5. 3. google.gemini-2.5-pro. 4. xai.grok-code-fast-1. 5. Other.">
+<img class="locus-term__screen" src="../img/oci-model.png" width="992" height="444" loading="lazy" alt="The answers so far: OCI profile, locus-code. Models region, us-chicago-1. Compartment, The tenancy. A dialog named Model: Which model should sessions on it start with? Any other id can be typed. 1. openai.gpt-oss-120b. 2. google.gemini-2.5-pro. 3. xai.grok-4.7. 4. meta.llama-4-maverick-17b-128e-instruct-fp8. 5. Other.">
 <figcaption>Step 5. The model sessions start on. Any other id can be typed.</figcaption>
 </figure>
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login oci</b></div>
-<img class="locus-term__screen" src="../img/oci-connected.png" width="978" height="302" loading="lazy" alt="The four answers, OCI profile, Models region, Compartment and Model, then: Connected OCI Generative AI with the profile DEFAULT. Stored in the credentials file, readable by you only. Sessions start on oci:openai.gpt-5.5. Other models: /model inside a session.">
+<img class="locus-term__screen" src="../img/oci-connected.png" width="992" height="340" loading="lazy" alt="The four answers, OCI profile, Models region, Compartment and Model, then: Connected OCI Generative AI with the profile locus-code. Stored in the credentials file, readable by you only. Sessions start on oci:openai.gpt-oss-120b. Other models: /model inside a session.">
 <figcaption>The answers, then where sessions start.</figcaption>
 </figure>
 
@@ -145,7 +145,7 @@ region of the account, and then the browser opens:
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login oci</b></div>
-<img class="locus-term__screen" src="../img/oci-region.png" width="978" height="364" loading="lazy" alt="The answers so far: OCI profile, New browser sign-in. Profile, locus-code. A dialog named Region: Which region is your Oracle Cloud account in? 1. us-chicago-1. 2. us-ashburn-1. 3. us-phoenix-1. 4. eu-frankfurt-1. 5. Other.">
+<img class="locus-term__screen" src="../img/oci-region.png" width="992" height="418" loading="lazy" alt="After locus login oci, the answers so far: OCI profile, New browser sign-in. Profile, locus-code. A dialog named Region: Which region is your Oracle Cloud account in? 1. us-chicago-1. 2. us-ashburn-1. 3. us-phoenix-1. 4. eu-frankfurt-1. 5. Other.">
 <figcaption>The region of the account. The browser opens on the Oracle Cloud sign-in after this answer.</figcaption>
 </figure>
 
@@ -238,7 +238,7 @@ locus login dedicated
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login dedicated</b></div>
-<img class="locus-term__screen" src="../img/dedicated-profile.png" width="978" height="230" loading="lazy" alt="After locus login dedicated, a dialog named OCI profile: Which Oracle Cloud profile should the models use? 1. New browser sign-in, sign in to Oracle Cloud now. 2. Other.">
+<img class="locus-term__screen" src="../img/dedicated-profile.png" width="992" height="262" loading="lazy" alt="After locus login dedicated, a dialog named OCI profile: Which Oracle Cloud profile should the models use? 1. New browser sign-in, sign in to Oracle Cloud now. 2. Other.">
 <figcaption>Step 1. The sign-in opens on the same profile dialog as Oracle Cloud.</figcaption>
 </figure>
 
@@ -270,7 +270,7 @@ strings and what differs in a session on an endpoint.
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>The key dialog</b></div>
-<img class="locus-term__screen" src="../img/api-key.png" width="978" height="522" loading="lazy" alt="The Sign in dialog after OpenAI was chosen: Paste the API key for OpenAI. It is not shown and is stored on this machine only. Keys are made at platform.openai.com/api-keys.">
+<img class="locus-term__screen" src="../img/api-key.png" width="992" height="548" loading="lazy" alt="The welcome screen of Locus Code, the answer Sign in, OpenAI, and a dialog named API key: Paste the API key for OpenAI. It is not shown and is stored on this machine only. Keys are made at platform.openai.com/api-keys.">
 <figcaption>The dialog names the page where keys are made. What you paste is not shown.</figcaption>
 </figure>
 
@@ -362,7 +362,7 @@ With the variable set, no sign-in is needed. Name the model when you start:
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login ollama</b></div>
-<img class="locus-term__screen" src="../img/local-no-key.png" width="978" height="230" loading="lazy" alt="After locus login ollama, a dialog named API key: Paste the API key for Ollama. 1. No key, it does not ask for one. 2. Paste or type it. It is not shown.">
+<img class="locus-term__screen" src="../img/local-no-key.png" width="992" height="288" loading="lazy" alt="After locus login ollama, a dialog named API key: Paste the API key for Ollama. 1. No key, it does not ask for one. 2. Paste or type it. It is not shown.">
 <figcaption>Step 3. A server on this machine asks for no key, so &quot;No key&quot; comes first.</figcaption>
 </figure>
 
