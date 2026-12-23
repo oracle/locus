@@ -37,7 +37,7 @@ HOMES = pytest.mark.parametrize("home", [SDK_HOME, CODE_HOME], ids=["sdk", "code
 ORACLE_CLOUD_MODEL = "oci:openai.gpt-oss-120b"
 #: The models the recorded sessions in the pictures ran on. The description of
 #: a picture names the model the picture shows.
-PICTURED_MODELS = {ORACLE_CLOUD_MODEL, "oci:google.gemini-2.5-pro"}
+PICTURED_MODELS = {ORACLE_CLOUD_MODEL, "oci:google.gemini-2.5-pro", "oci:xai.grok-4.7"}
 
 _OCI_MODEL = re.compile(r"oci:[a-z]+\.[\w.-]*\w")
 _ALT = re.compile(r'alt="([^"]*)"')

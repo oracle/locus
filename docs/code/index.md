@@ -38,11 +38,11 @@ A coding agent in your terminal that asks before it changes anything. Sign in wi
 <picture>
 <source srcset="img/locus-code-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="img/locus-code-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="img/locus-code-poster.png" width="992" height="652" alt="A terminal. locus -m oci:google.gemini-2.5-pro opens the start screen of Locus Code: its name, the model oci:google.gemini-2.5-pro, the mode Ask before changes, the project folder and one recent session. A request is typed: add a 10% discount for orders of 100 units or more, and test it. The agent reads the code, shows each change and asks before it makes it, runs the tests, and reports two tests passing.">
+<img class="locus-term__screen" src="img/locus-code-poster.png" width="992" height="652" alt="A terminal. locus -m oci:xai.grok-4.7 opens the start screen of Locus Code: its name, the model oci:xai.grok-4.7, the mode Ask before changes and the project folder. A request is typed: build an incident war room on Locus in war_room.py, on oci:openai.gpt-oss-120b, where three specialists read the logs, the metrics and the deploys in parallel, a commander names the root cause, and the rollback is held for a person; then run it on the telemetry folder. The agent plans three steps, reads the SDK, writes war_room.py and its offline tests, and asks before each command and each edit. Its answer gives the root cause, a deploy that cut a connection pool from 32 to 4, the evidence from the logs, the metrics and the deploys, and the rollback held for a person.">
 </picture>
 </figure>
 
-A recorded session on a model in Oracle Cloud. The waits on the model are cut.
+A recorded session on a model in Oracle Cloud. The six minutes between the request and the answer are shortened to one picture for each question the agent asked.
 { .lh-small .lh-caption }
 
 </div>

@@ -257,6 +257,7 @@ nav:
     - Idempotency: concepts/idempotency.md
     - Executors: concepts/executors.md
     - MCP: concepts/mcp.md
+    - OCI tools: concepts/oci-tools.md
     - Multi-modal providers: concepts/multi-modal-providers.md
   - The coding harness:
     - Overview: harness.md

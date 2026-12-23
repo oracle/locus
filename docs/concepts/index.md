@@ -9,7 +9,7 @@ section_groups:
   Multi-agent shapes: "Eight ways to combine agents, from a fixed pipeline to a swarm of peers, in one process or across services."
   Oracle Cloud: "Oracle Database 26ai behind search, threads and memory, and the same work run across OCI tenancies."
   Agents: "What one agent carries through a run and how you steer it: state, prompts, stops, pauses, hooks and retries."
-  Tools: "How tool calls run and are kept from acting twice, tools from MCP servers, and services beyond the model."
+  Tools: "How tool calls run and never act twice, tools from MCP servers, OCI's own APIs, and services beyond the model."
   The coding harness: "File, search and shell tools for coding agents, run unchanged in a local, OCI or OpenShell sandbox."
   Memory and RAG: "Working, thread and long-term memory, retrieval over your documents, and the stores that keep them."
   Reasoning: "Reflexion and grounding catch a mistake before the next tool call; a typed decision scores each answer."
