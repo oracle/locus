@@ -42,6 +42,14 @@ policy.
   models page lists the three APIs of OCI Generative AI, which models go
   to which and what stays the same on all three; the page on connecting a
   model points to it.
+- **The Locus Code guides and reference have a page for each subject.**
+  The sandbox, automatic mode, the audit log, sessions, worktrees, goals,
+  going back and the other subjects that were sections of a long page are
+  pages of their own, in six groups of guides. The reference gains
+  keyboard shortcuts, environment variables, permission rules, a hooks
+  reference, output formats, files and folders, a glossary and release
+  notes. New pages say how Locus Code works, how to get good results from
+  it, and how its security layers fit together.
 
 ### Fixed
 
