@@ -495,6 +495,7 @@ def _system_prompt(
         workspace_label=describe(self.backend),
         shell=self.backend.shell,
         harness_fragment=harness.prompt_fragment,
+        patch_tool="apply_patch" in self._harness_names,
         instructions=self.instructions,
         extra="\n\n".join(
             note
