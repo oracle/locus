@@ -612,7 +612,23 @@ async def test_with_no_model_that_answers_the_check_is_off_and_says_so_once() ->
     ((severity, title, detail),) = check.told
     assert (severity, title) == ("warning", "The check on automatic mode is off for this session")
     assert "autoMode.model" in detail
+    assert "fake:small did not answer a practice question, so nothing takes" in detail
+    assert "in time" not in detail, "it failed: it was not slow"
     assert check.status() == "off: fake:small did not answer a practice question"
+
+
+async def test_a_check_whose_model_is_refused_the_sign_in_says_that_and_not_that_it_was_slow() -> (
+    None
+):
+    refusal = DecisionError("401 invalid x-api-key (type: authentication_error)")
+    check = reviewer(Scripted(admit=refusal))
+
+    assert await check.look("bash", bash("a"), "exec", "/w") is None
+
+    ((severity, title, detail),) = check.told
+    assert (severity, title) == ("warning", "The check on automatic mode is off for this session")
+    assert "the provider did not accept the sign-in" in detail
+    assert "in time" not in detail
 
 
 async def test_a_model_that_was_only_too_slow_is_tried_again_after_a_rest() -> None:

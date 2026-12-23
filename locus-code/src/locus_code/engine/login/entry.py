@@ -101,9 +101,22 @@ def logout(name: str) -> str:
         stored = ", ".join(sorted(connections.load())) or "none"
         return f"There is no stored sign-in called {name!r}. Stored: {stored}."
     connections.remove(target.name)
-    variable = connections.key_in_environment(replace(target, api_key="x"))
-    still = f" {variable} is still set in this shell, and still works." if variable else ""
-    return f"Signed out of {target.label}: its stored sign-in was removed.{still}"
+    return f"Signed out of {target.label}: its stored sign-in was removed.{_still_set(target)}"
+
+
+def _still_set(target: connections.Connection) -> str:
+    """What a sign-out says about a key for the provider that the environment still holds.
+
+    Nothing here tries the key, so nothing here says that it works.
+    """
+    if variable := connections.refused_in_environment(target):
+        return (
+            f" {variable} is still set in this shell, and {target.label} did not accept it at "
+            "the last sign-in: correct it, or sign in again."
+        )
+    if variable := connections.key_in_environment(replace(target, api_key="x")):
+        return f" {variable} is still set in this shell, and sessions go on using it."
+    return ""
 
 
 def summary(rows: list[connections.Signed]) -> list[str]:
