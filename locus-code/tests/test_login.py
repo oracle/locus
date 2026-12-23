@@ -718,6 +718,48 @@ def test_an_oracle_cloud_configuration_file_alone_starts_no_session(
         models.choose_model(Settings())
 
 
+#: The chat models on the public list of OCI Generative AI's pretrained models.
+ON_THE_SERVICES_LIST = frozenset(
+    {
+        "cohere.command-a-03-2025",
+        "cohere.command-a-reasoning",
+        "cohere.command-a-vision",
+        "google.gemini-2.5-flash",
+        "google.gemini-2.5-flash-lite",
+        "google.gemini-2.5-pro",
+        "meta.llama-3.3-70b-instruct",
+        "meta.llama-4-maverick-17b-128e-instruct-fp8",
+        "meta.llama-4-scout-17b-16e-instruct",
+        "openai.gpt-oss-120b",
+        "openai.gpt-oss-20b",
+        "xai.grok-4.3",
+        "xai.grok-4.6",
+        "xai.grok-4.7",
+    }
+)
+
+
+def test_every_oracle_cloud_model_the_product_names_is_on_the_services_list() -> None:
+    from locus_code.engine import websearch
+    from locus_code.engine.autocheck.base import _SMALL
+    from locus_code.engine.login.base import OCI_MODELS
+
+    oci = connections.provider("oci")
+    assert oci is not None
+    named = {
+        *OCI_MODELS,
+        *(name.removeprefix("oci:") for name in models.SUGGESTED["oci"]),
+        models.PROVIDER_DEFAULTS["oci"].removeprefix("oci:"),
+        oci.default_model,
+        *(name for name, _ in _SMALL["oci"]),
+    }
+    assert named <= ON_THE_SERVICES_LIST, sorted(named - ON_THE_SERVICES_LIST)
+    # A session starts on the model the sign-in offers first.
+    assert models.PROVIDER_DEFAULTS["oci"] == f"oci:{OCI_MODELS[0]}" == f"oci:{oci.default_model}"
+    # No model is assumed to search the web there: the settings name one.
+    assert "oci" not in websearch.DEFAULT_MODELS
+
+
 def test_what_the_settings_or_the_environment_sign_in_to_starts_a_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

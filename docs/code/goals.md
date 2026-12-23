@@ -34,7 +34,7 @@ once, and the agent goes on until a check says it holds:
 
 | Setting | Meaning |
 |---|---|
-| `"goal": {"model": "oci:openai.gpt-4.1-mini"}` | the model that checks (default: the session's model) |
+| `"goal": {"model": "oci:meta.llama-4-maverick-17b-128e-instruct-fp8"}` | the model that checks (default: the session's model) |
 | `"goal": {"checks": 5}` | how many times a turn is sent on (default 10, at most 50) |
 | `"goal": false` | no `/goal` command |
 

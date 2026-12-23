@@ -11,7 +11,7 @@ settings costs, or to keep a pipeline from shipping a setup that got worse.
 ```bash
 locus code eval --list                        # the suites that come with Locus Code
 locus code eval locus-sdk --list              # the cases of one suite
-locus code eval locus-sdk -m oci:openai.gpt-4.1
+locus code eval locus-sdk -m oci:openai.gpt-oss-120b
 locus code eval ./evals --case fix-login --report report.json
 locus code eval ./evals --baseline report.json --min-pass-rate 0.9
 ```

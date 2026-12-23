@@ -387,7 +387,9 @@ async def _on_tool_complete(self: Session, event: Any, turn: _Turn) -> None:
     picture = pictures.summary(produced)
     result = pictures.shown(produced)
     view.diffs = list(record.diffs)
-    view.duration_ms = getattr(event, "duration_ms", None)
+    took = getattr(event, "duration_ms", None)
+    # The clock starts when the call arrives; the wait for an answer is not the call's.
+    view.duration_ms = None if took is None else max(0.0, took - record.waited_ms)
     self._watch_for_repeats(turn, view, produced)
     if record.refused:
         view.status = "failed"

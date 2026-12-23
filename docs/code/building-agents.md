@@ -31,7 +31,7 @@ Then ask:
 
 ```text
 Build a Locus agent in agent.py with an order-status lookup tool on
-oci:openai.gpt-5.5, then run it: where is order A-1042?
+oci:openai.gpt-oss-120b, then run it: where is order A-1042?
 ```
 
 Locus Code loads the SDK's guide, checks the installed version, reads the
@@ -84,7 +84,7 @@ def lookup_order(order_id: str) -> dict:
 
 
 agent = Agent(
-    model="oci:openai.gpt-5.5",
+    model="oci:openai.gpt-oss-120b",
     tools=[lookup_order],
     system_prompt="Answer customer order-status questions using lookup_order.",
 )
@@ -115,7 +115,7 @@ This is one request, made in a project that holds an on-call runbook and
 what was collected during an incident: logs, metrics, the deploy history.
 
 ```text
-Build an incident war room on Locus in war_room.py, on oci:openai.gpt-5.5:
+Build an incident war room on Locus in war_room.py, on oci:openai.gpt-oss-120b:
 three specialists read the logs, the metrics and the deploys in parallel,
 a commander names the root cause, and the rollback is held for a person.
 Then run it on telemetry/.
@@ -189,7 +189,7 @@ commander = Agent(
     from locus.core.termination import ToolCalled
     from locus.memory.backends.file import FileCheckpointer
 
-    MODEL = "oci:openai.gpt-5.5"
+    MODEL = "oci:openai.gpt-oss-120b"
     APPROVALS_PATH = "war_room_approvals.json"
     CHECKPOINTS_PATH = ".war_room_checkpoints"
     THREAD_ID = "checkout-war-room"

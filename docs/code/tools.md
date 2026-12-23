@@ -83,18 +83,22 @@ sources, all read-only.
 
 ## Web search
 
-`web_search` is offered when the session's provider can search: OCI
-Generative AI runs the search itself for its OpenAI models, OpenAI has
-search models, and a Claude session searches with its own model. The tool
-returns a short answer and the pages it came from, and asks first like any
-other use of the network.
+`web_search` is offered when the session has a model that searches: OpenAI
+has search models, a Claude session searches with its own model, and a
+session on OCI Generative AI searches with the model the settings name. The
+tool returns a short answer and the pages it came from, and asks first like
+any other use of the network.
 
 - A question about Locus is answered from the Locus documentation, not the
   wider web.
-- `"webSearch": {"model": "oci:openai.gpt-4.1"}` names the model that
-  searches; `"webSearch": false` turns the tool off.
-- A session on a [Dedicated AI Cluster](models.md#dedicated-ai-clusters)
-  searches only with a model named this way.
+- `"webSearch": {"model": "openai:gpt-5-search-api"}` names the model that
+  searches, at any provider you are signed in to; `"webSearch": false` turns
+  the tool off.
+- A session on OCI Generative AI, or on a
+  [Dedicated AI Cluster](models.md#dedicated-ai-clusters), searches only with
+  a model named this way.
+- A model of OCI Generative AI named there is asked on the service's
+  Responses endpoint, so it has to be one that has the search tool there.
 
 ## Browser
 

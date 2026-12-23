@@ -113,7 +113,7 @@ _LEADING = (
         how=HOW_OCI,
         about="Models with an Oracle session or API key",
         api=API_OCI,
-        default_model="openai.gpt-4.1",
+        default_model="openai.gpt-oss-120b",
     ),
     DEDICATED,
     Provider(

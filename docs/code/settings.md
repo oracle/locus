@@ -45,7 +45,7 @@ file that is not valid JSON is reported and left out.
 
 ```json
 {
-  "model": "oci:openai.gpt-5.5",
+  "model": "oci:openai.gpt-oss-120b",
   "models": ["openai:gpt-4.1"],
   "defaultMode": "accept-edits",
   "permissions": {
@@ -68,7 +68,7 @@ file that is not valid JSON is reported and left out.
 | `defaultMode` | `"default"`, `"accept-edits"`, `"plan"`, `"auto"` | the [permission mode](permissions.md#modes) a session starts in. `"bypass"` counts only in your own `~/.locus/settings.json` |
 | `shell` | `"bash"`, `"powershell"` | the shell the agent's commands run in, when it is not the system's usual one. See [The shell commands run in](permissions.md#the-shell-commands-run-in) |
 | `providers` | an object by provider prefix | arguments for a provider's models, such as `{"oci": {"profile": "...", "region": "...", "compartment_id": "..."}}`. They come before a stored sign-in |
-| `prices` | an object by model | what a model costs in USD per million tokens, where the list price is unknown or is not what you pay: `{"oci:openai.gpt-5.5": {"input": 1.25, "output": 10}}`, with `cacheRead` and `cacheWrite` when known. See [Cost](models.md#cost) |
+| `prices` | an object by model | what a model costs in USD per million tokens, where the list price is unknown or is not what you pay: `{"oci:openai.gpt-oss-120b": {"input": 0.15, "output": 0.6}}`, with `cacheRead` and `cacheWrite` when known. See [Cost](models.md#cost) |
 | `reasoning` | an object | `{"effort": "low" \| "medium" \| "high" \| "xhigh" \| "max" \| "default"}` is how hard the model thinks; `{"show": false}` does not ask for the reasoning; `{"carry": false}` does not send a step's reasoning back with the next step. See [Reasoning](models.md#reasoning) |
 
 ## Permissions
@@ -103,7 +103,7 @@ guide shipped with the SDK.
 | Key | Options, with the value when left out | Feature |
 |---|---|---|
 | `memory` | `extract`: `true` or `false` (`true`). `every`: turns between two looks, 1 to 100 (`6`). `model`: `"provider:model"` (the session's model) | the [notes kept between sessions](memory.md#notes-between-sessions) |
-| `webSearch` | `model`: `"provider:model"` (chosen by the session's provider) | [web search](tools.md#web-search) |
+| `webSearch` | `model`: `"provider:model"` (chosen by the session's provider; on OCI Generative AI, the one named here) | [web search](tools.md#web-search) |
 | `browser` | `connect`: the address of a browser that is running (none). `headless`: `true` or `false` (`true`). `allowedDomains`: a list of hosts (none) | the [browser tools](tools.md#browser) |
 | `docs` | `online`: `true` or `false` (`true`). `url`: the address of the site (`https://locusagents.ai/`) | the lookup of the [Locus documentation](tools.md#knowledge-of-locus) |
 | `advisor` | `model`: `"provider:model"` (none: the tool is offered only when one is named) | the [second opinion](tools.md#a-second-opinion) from another model |

@@ -768,16 +768,19 @@ def test_the_checks_and_the_web_search_call_no_other_model_from_a_cluster() -> N
     ]
     assert websearch.search_model(Settings(), direct) is None
     # The on-demand models keep their small models, and a named model is used.
-    usual = autocheck.candidates("oci:openai.gpt-4.1", Settings())
-    assert [c.model for c in usual] == [f"oci:{LLAMA}", "oci:openai.gpt-4.1-mini"]
+    usual = autocheck.candidates("oci:openai.gpt-oss-120b", Settings())
+    assert [c.model for c in usual] == [
+        f"oci:{LLAMA}",
+        "oci:meta.llama-4-maverick-17b-128e-instruct-fp8",
+    ]
     named = Settings(
         auto_mode={"model": "oci-dedicated:tuned-for-support"},
-        web_search={"model": "oci:openai.gpt-4.1"},
+        web_search={"model": "openai:gpt-5-search-api"},
     )
     assert [(c.model, c.how) for c in autocheck.candidates(session, named)] == [
         ("oci-dedicated:tuned-for-support", autocheck.LETTER)
     ]
-    assert websearch.search_model(named, session) == "oci:openai.gpt-4.1"
+    assert websearch.search_model(named, session) == "openai:gpt-5-search-api"
 
 
 # -------------------------------------------------------- how an endpoint is asked --

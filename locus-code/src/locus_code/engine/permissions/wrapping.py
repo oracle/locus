@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -107,8 +108,10 @@ def _gated(self: PermissionGate, tool: Tool, describe: Callable[[dict[str, Any]]
         call_id = getattr(context, "tool_call_id", None) or f"call-{id(kwargs):x}"
         filelock.keep_line_endings(tool.name, kwargs, self.cwd)
         arguments = {k: v for k, v in kwargs.items() if k not in context_names}
+        arrived = time.perf_counter()
 
         async def perform() -> Any:
+            self.record(call_id).waited_ms = (time.perf_counter() - arrived) * 1000
             token = CURRENT_CALL.set(call_id)
             try:
                 # One change to a file at a time, whoever else is working on it.

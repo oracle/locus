@@ -13,7 +13,7 @@ the answer says where the two do not agree:
 Check this answer: the tool results show otherwise
 The results show otherwise:
   "all 14 tests pass" → The last test run ended with 2 failed.
-3 other reports are shown by the results. Read by oci:openai.gpt-4.1-mini
+3 other reports are shown by the results. Read by oci:meta.llama-4-maverick-17b-128e-instruct-fp8
 against this turn's 6 tool calls: a second look, not a proof.
 ```
 
@@ -42,7 +42,7 @@ else. Its tokens are counted in the session's cost.
 
 | Signed in to | The model that checks |
 |---|---|
-| Oracle Cloud Infrastructure Generative AI | `openai.gpt-4.1-mini` |
+| Oracle Cloud Infrastructure Generative AI | `meta.llama-4-maverick-17b-128e-instruct-fp8` |
 | OpenAI | `gpt-4.1-mini` |
 | Anthropic | `claude-haiku-5-5` |
 | OpenRouter | `openai/gpt-4.1-mini` |

@@ -12,6 +12,7 @@ gate that failed would fail the test, not the machine.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -173,6 +174,34 @@ async def test_an_allow_rule_runs_a_command_without_asking(project: Path) -> Non
     await session.prompt(call("bash", command="touch a.txt && mkdir b"))
     assert len(host.requests) == 1
     await session.close()
+
+
+async def test_the_wait_for_an_answer_is_not_part_of_how_long_a_command_took(
+    project: Path,
+) -> None:
+    class Slow(RecordingHost):
+        async def permission(self, request: Any) -> PermissionReply:
+            await asyncio.sleep(2.0)
+            return await super().permission(request)
+
+    settings(project, permissions={"allow": ["Bash(touch:*)"]})
+    unasked = RecordingHost()
+    session = await make(project, unasked)
+    await session.prompt(call("bash", command="touch unasked.txt"))
+    await session.close()
+
+    asked = Slow()
+    session = await make(project, asked)
+    await session.prompt(call("bash", command="mkdir asked"))
+    await session.close()
+
+    assert len(asked.requests) == 1 and (project / "asked").is_dir()
+    ((alone,), (waited_for,)) = (
+        [view.duration_ms for view in host.by_tool("bash")] for host in (unasked, asked)
+    )
+    assert alone is not None and waited_for is not None
+    # Two seconds went by before the answer came. They are the person's, not the command's.
+    assert waited_for < alone + 1000
 
 
 async def test_an_ask_rule_asks_even_in_auto_and_offers_no_shortcut(project: Path) -> None:

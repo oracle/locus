@@ -43,7 +43,7 @@ nowhere else.
 
 | Signed in to | The model that looks |
 |---|---|
-| Oracle Cloud Infrastructure Generative AI | `meta.llama-3.3-70b-instruct`, then `openai.gpt-4.1-mini` |
+| Oracle Cloud Infrastructure Generative AI | `meta.llama-3.3-70b-instruct`, then `meta.llama-4-maverick-17b-128e-instruct-fp8` |
 | OpenAI | `gpt-4.1-mini` |
 | Anthropic | `claude-haiku-5-5` |
 | OpenRouter | `openai/gpt-4.1-mini` |
