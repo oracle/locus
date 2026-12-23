@@ -19,6 +19,17 @@ policy.
   address, so each works on the package's page on PyPI, and the table of
   notebooks lists the benchmarks.
 
+### Fixed
+
+- **A gpt-oss model's first change to a file is no longer a call that
+  fails, in Locus Code.** These models edit with the replace tools, and the
+  instructions still named `apply_patch` among the ways to change a file.
+  A gpt-oss model took the name as an offer: its first change to every file
+  was a call to a tool that the session does not have, shown as a failed
+  call, before it used `edit`. A model that is not offered `apply_patch` is
+  now told that the tool is not there. In three sessions with the new
+  wording, none called it.
+
 ## [6.12.0] - 2026-12-23
 
 ### Added
