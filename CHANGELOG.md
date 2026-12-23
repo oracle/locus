@@ -43,6 +43,25 @@ policy.
   to which and what stays the same on all three; the page on connecting a
   model points to it.
 
+### Fixed
+
+- **A command that names the stored sign-ins of Locus Code asks first.**
+  Without the sandbox, a read-only command such as
+  `cat ~/.locus/credentials.json` ran without a question, in every mode. A
+  command line that names the file of provider sign-ins or the `mcp-tokens`
+  folder is now asked for every time, and no rule, hook or mode answers for
+  you. That covers the name written from `~` or a variable, a pattern or
+  braces that cover it, a link that leads there, a `cd` into the folder,
+  and a search of a folder that holds them. With the sandbox on nothing is
+  asked, since a command cannot read them there.
+- **The file tools of Locus Code keep the stored sign-ins out in two more
+  cases.** A search of a folder that holds them leaves their lines out,
+  which matters in a session started in your home folder. On a volume that
+  sets capitals aside, the file is refused under other capitals as well.
+- **A sign-in to an MCP server is replaced in what a tool returns**, where
+  its exact text turns up, before the model or the transcript sees it, as a
+  model provider key already was.
+
 ## [6.11.2] - 2026-12-22
 
 ### Added

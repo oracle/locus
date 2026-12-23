@@ -116,8 +116,9 @@ session reaches the network for the following, and for nothing else.
   hosts you list.
 - A model provider key that Locus Code holds, from a stored sign-in or from
   its environment, is replaced where its exact text turns up in what a tool
-  returns, before the model or the transcript sees it. Other secrets, and a
-  key in another form such as base64, are not recognised.
+  returns, before the model or the transcript sees it. So is a sign-in to an
+  MCP server that Locus Code keeps. Other secrets, and a key in another form
+  such as base64, are not recognised.
 - An install made with npm downloads the engine's Python packages the first
   time `locus` runs. [Install](install.md) says what each way of installing
   downloads.

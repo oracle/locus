@@ -20,10 +20,14 @@ A call is decided in this order, first match wins:
    socket or a device, which could block for ever, and a change to a file
    that is not UTF-8 text, which the tool would damage.
 5. **Plan mode** refuses anything that changes a file or runs a command.
-6. **An ask rule** asks, in every mode.
-7. **An allow rule**, from the settings files or added during the session
+6. **A command the person alone can allow** asks, in every mode: one that
+   asks out of the sandbox, and one that names where the sign-ins are stored
+   with no sandbox to keep it from them (:mod:`.signins`). No rule or hook
+   answers, and "don't ask again" is not offered.
+7. **An ask rule** asks, in every mode.
+8. **An allow rule**, from the settings files or added during the session
    with "don't ask again", runs the call.
-8. **The mode's default** for the kind of action: reads run; file changes ask
+9. **The mode's default** for the kind of action: reads run; file changes ask
    unless the mode accepts edits; commands and fetches ask unless the mode is
    ``auto``.
 
@@ -93,6 +97,7 @@ from locus_code.engine.permissions.base import (
     IN_BACKGROUND,
     KIND_MEDIA,
     KIND_SERVER,
+    NAMES_SIGN_INS,
     RUNS_OUTSIDE,
     STOPPED_REFUSAL,
     UNCONFINED_PROGRAM,
@@ -112,6 +117,7 @@ __all__ = [
     "IN_BACKGROUND",
     "KIND_MEDIA",
     "KIND_SERVER",
+    "NAMES_SIGN_INS",
     "RUNS_OUTSIDE",
     "STOPPED_REFUSAL",
     "UNCONFINED_PROGRAM",

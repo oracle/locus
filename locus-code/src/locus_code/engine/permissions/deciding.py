@@ -16,6 +16,7 @@ from locus_code.engine.permissions.base import (
     DISCARDS_WORK,
     KIND_MEDIA,
     KIND_SERVER,
+    NAMES_SIGN_INS,
     OWN_TOOLS,
     RUNS_OUTSIDE,
     UNCONFINED_PROGRAM,
@@ -66,6 +67,11 @@ def decide(self: PermissionGate, call: Pending) -> Decision:
                 ),
             )
         return Decision("ask", "it would run outside the sandbox", by="guard")
+    if NAMES_SIGN_INS in call.tags:
+        # The file tools refuse these places in every mode. A command is
+        # the person's to allow, and only theirs: no mode, rule or hook
+        # answers for them, and what it prints is scrubbed all the same.
+        return Decision("ask", "it names where your sign-ins are stored", by="guard")
     if match is not None and match.outcome == "ask":
         return Decision("ask", "a permission rule asks for it", _rule_text(match), by="rule")
     hooked = self._hooked.get(self._hook_key(call.tool, call.arguments))

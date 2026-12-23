@@ -106,7 +106,13 @@ UNCONFINED_PROGRAM = "unconfined-program"
 RUNS_OUTSIDE = "exec:unsandboxed"
 
 
-_EVERY_TIME = frozenset({DISCARDS_WORK, UNCONFINED_PROGRAM, RUNS_OUTSIDE})
+#: A command that names where the sign-ins are stored, with no sandbox to keep
+#: it from reading them. The file tools refuse those places in every mode; a
+#: command is the person's to allow, each time.
+NAMES_SIGN_INS = "names-sign-ins"
+
+
+_EVERY_TIME = frozenset({DISCARDS_WORK, UNCONFINED_PROGRAM, RUNS_OUTSIDE, NAMES_SIGN_INS})
 
 
 #: The kind of a call that starts a language server in the project: a program
