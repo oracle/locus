@@ -121,6 +121,8 @@ file changes names all five.
 import json
 import sys
 
+REFUSE = 2  # the exit code that refuses the call
+GENERATED = ".lock"
 MARKERS = ("*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: ")
 
 event = json.load(sys.stdin)
@@ -131,9 +133,9 @@ for line in str(given.get("input", "")).splitlines():
     for marker in MARKERS:
         if line.startswith(marker):
             paths.append(line[len(marker) :].strip())
-if any(path.endswith(".lock") for path in paths):
+if any(path.endswith(GENERATED) for path in paths):
     print("lock files are generated, do not edit them", file=sys.stderr)
-    sys.exit(2)
+    sys.exit(REFUSE)
 ```
 
 The call does not run. The agent reads "Refused by a PreToolUse hook: lock
@@ -156,13 +158,18 @@ import json
 import subprocess
 import sys
 
+SEND_BACK = 2  # the exit code that sends the turn back to the agent
+SHOWN = 2000  # how much of the end of the test output the agent is given
+
 event = json.load(sys.stdin)
 if event.get("stop_hook_active"):
-    sys.exit(0)  # it was sent back once already: let the turn end
-done = subprocess.run(["python3", "-m", "pytest", "-q"], capture_output=True, text=True)
+    sys.exit()  # it was sent back once already: let the turn end
+done = subprocess.run(
+    ["python3", "-m", "pytest", "-q"], capture_output=True, text=True, check=False
+)
 if done.returncode != 0:
-    print("the tests fail:\n" + (done.stdout + done.stderr)[-2000:], file=sys.stderr)
-    sys.exit(2)
+    print("the tests fail:\n" + (done.stdout + done.stderr)[-SHOWN:], file=sys.stderr)
+    sys.exit(SEND_BACK)
 ```
 
 ### Give every session a piece of context
