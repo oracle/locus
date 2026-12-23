@@ -8,6 +8,17 @@ policy.
 
 ## [Unreleased]
 
+### Added
+
+- **`TelemetryHook(record_messages=True)` records the run's prompt and final
+  answer** on the `invoke_agent` span, as the GenAI conventions'
+  `gen_ai.input.messages` and `gen_ai.output.messages`, each cut to 4,000
+  characters. Backends that read them, MLflow among them, show the trace's
+  input and output instead of empty columns. Off by default, like
+  `record_arguments` and `record_results`: prompts and answers can carry
+  personal data. A failed run records no answer, and the legacy conventions
+  ignore the option.
+
 ### Changed
 
 - **The Oracle Cloud examples of the SDK pages name models on Oracle's
