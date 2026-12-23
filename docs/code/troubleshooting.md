@@ -50,7 +50,7 @@ mode, the tools, the skills, and every problem found when it started.
 | `did not accept that key. Try again.` | the provider rejected the key at sign-in. A key is tried before it is stored, so a rejected one is not kept. Check that the key is whole, not revoked and made for this provider, and sign in again with `locus login <provider>` |
 | `The provider did not accept the API key`, in a session | the stored key, or the key in the environment variable the message names, is no longer accepted. Run the `/login` command the message names, then send the message again |
 | `OCI did not accept the sign-in`, in a session | the Oracle Cloud session has run out, or the credentials are wrong. Run the `/login` command the message names, then send the message again. The conversation stays |
-| A stored key seems to be ignored | a key in the environment, such as `ANTHROPIC_API_KEY`, is used in place of the stored one for the same provider. `locus login --status` says where each sign-in comes from |
+| A stored key seems to be ignored | a key in the environment, such as `OPENAI_API_KEY`, is used in place of the stored one for the same provider. `locus login --status` says where each sign-in comes from |
 | The wrong provider is used for a new session | name the model: `--model`, `LOCUS_CODE_MODEL`, or `"model"` in the settings |
 | `locus login` shows numbered lines, not a dialog | the terminal cannot draw one: it is under 41 columns wide, `TERM` is `dumb`, or the locale is not UTF-8. Type the number of a choice, or set `LANG` to a UTF-8 locale such as `en_US.UTF-8` |
 
@@ -92,7 +92,7 @@ from the environment `locus` is started in:
 | `not valid JSON` in `locus doctor` or `/status` | the file named in the message; the line number is given. A file with an error is left out whole |
 | A setting in your file has no effect | a later file sets the same key (see [Settings files](settings.md#settings-files)), or the administrator's file fixes it |
 | `allowedModels`, `managedRulesOnly` or `disableModes` is reported and not used | those keys count only in the administrator's file |
-| A skill, a subagent type or a command of your own does not show up | [Skills](skills.md#when-a-skill-is-not-used), [Subagents](subagents.md#when-a-type-does-not-show-up), [Commands of your own](commands.md#when-a-command-does-not-show-up) |
+| A skill, a subagent type or a command of your own does not show up | [Skills](skills.md#when-a-skill-is-not-used), [Subagents](subagents.md#when-a-type-does-not-show-up), [Commands of your own](custom-commands.md#when-a-command-does-not-show-up) |
 
 ## Calls that are refused
 
@@ -100,12 +100,12 @@ from the environment `locus` is started in:
 |---|---|---|
 | `Needs approval` in a run with `-p` | a run without the interface cannot ask, so a call that would be asked for is refused | choose `--mode accept-edits` or `--mode auto`, or add `allow` rules |
 | A call is refused in every mode | a `deny` rule matches it, or it is on the list of commands that never run unattended | the refusal names the rule. Remove the rule if it is yours and wrong |
-| A command fails inside the sandbox | it needs the network, or a folder outside the project | allow the host or the folder in the `sandbox` settings, or list the command under `excluded`. See [Sandbox for shell commands](permissions.md#sandbox-for-shell-commands) |
+| A command fails inside the sandbox | it needs the network, or a folder outside the project | allow the host or the folder in the `sandbox` settings, or list the command under `excluded`. See [Sandbox for shell commands](sandbox.md) |
 | On Windows, `No command was run` and a note about Git Bash | `"shell": "bash"` is set and Git for Windows is not installed | install [Git for Windows](https://gitforwindows.org), or set `"shell": "powershell"`. See [The shell commands run in](permissions.md#the-shell-commands-run-in) |
 | `No command was run` and a note about PowerShell | `"shell": "powershell"` is set and no PowerShell is on the `PATH` | install PowerShell, or set `LOCUS_CODE_POWERSHELL` to the full path of `pwsh` |
 | A PowerShell command that only reads is asked about | the line has parentheses, braces, a backtick or a character outside ASCII, so the check does not vouch for it | answer it, or write the command plainly. See [The shell commands run in](permissions.md#the-shell-commands-run-in) |
 | With the sandbox on, every PowerShell command is refused | the sandbox confines `sh`, not PowerShell | set `"shell": "bash"`, or turn the sandbox off for that project |
-| Automatic mode asks about a command | the second look held it: the answer says why | answer it, or state what you want in `autoMode.rules`. See [The check on automatic mode](permissions.md#the-check-on-automatic-mode) |
+| Automatic mode asks about a command | the second look held it: the answer says why | answer it, or state what you want in `autoMode.rules`. See [The check on automatic mode](auto-mode.md) |
 | A file change is refused with "changed since you last read it" | another session, or you, changed the file meanwhile | nothing: the agent reads the file again and retries |
 
 ## The interface
@@ -130,7 +130,7 @@ from the environment `locus` is started in:
 | `The model was going in circles` | its last 16 tool calls repeated earlier ones and returned the same results | say what to do next; a different instruction breaks the circle |
 | `The turn failed` | the provider or the engine returned an error, shown under the notice. A rejected key, a quota that is used up and a request the provider does not accept are not tried again | send the message again; for a sign-in error, see [Signing in](#signing-in) |
 | `The model call failed; retrying in ...` | the provider answered with a rate limit (HTTP 429), was overloaded, returned a server error, or did not answer in time | nothing: the call is made again after the wait shown, a few times. When every try fails, the turn fails with the last reason |
-| `Conversation compacted` | the conversation neared the limit, and its older turns were summarized | nothing: the work goes on. See [Long conversations](interface.md#long-conversations) |
+| `Conversation compacted` | the conversation neared the limit, and its older turns were summarized | nothing: the work goes on. See [Long conversations](context.md) |
 | `The message is too long` | one message, with the files it mentions, is more than three quarters of the model's context window | send a smaller part, or put the content in a file and ask about that file |
 | `This session is not being saved` | the session's folder cannot be written | the conversation goes on, but may not be there to resume. Free space, or set `LOCUS_CODE_HOME` to a folder you can write to |
 

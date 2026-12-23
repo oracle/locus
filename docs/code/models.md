@@ -135,7 +135,7 @@ A model is named `provider:model`. The first of these that is set decides:
 "The settings" on this page are `~/.locus/settings.json`, for every
 project, and `.locus/settings.json` or `.locus/settings.local.json` in a
 project. A project's files are read for `model`, `models`, `providers` and
-`prices` once [the folder is trusted](permissions.md#trust).
+`prices` once [the folder is trusted](security.md#trust).
 
 An Oracle Cloud configuration file alone starts nothing: it can hold several
 profiles, and none of them says which region serves the models.
@@ -288,7 +288,7 @@ A session on an endpoint differs from one on the shared models:
 | Pictures | not sent: the session treats the model as one that cannot see |
 | Cost | none is shown, because a cluster is billed by the hour; `prices` in the settings states one |
 | Context window | the hosted model's, where it is known; otherwise 128,000 tokens are assumed |
-| [The check on automatic mode](permissions.md#the-check-on-automatic-mode) and [the check of the answer](working.md#a-check-of-the-answer) | asked of the model the session is on |
+| [The check on automatic mode](auto-mode.md) and [the check of the answer](answer-check.md) | asked of the model the session is on |
 | Web search | off, unless `webSearch` names the model that searches |
 
 Nothing a session on a cluster sends goes to another model unless the

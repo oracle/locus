@@ -11,7 +11,7 @@ session you are in: some are offered only
 [where they can work](#when-a-tool-is-offered).
 
 How a call is decided depends on the [permission mode](permissions.md#modes)
-and your [rules](permissions.md#rules). The last column says what a tool
+and your [rules](permission-rules.md). The last column says what a tool
 counts as.
 
 ## Files and search
@@ -60,10 +60,10 @@ Where ripgrep (`rg`) is installed, `glob` and `grep` leave out the files that
 | `task_output` | reads what a background subagent reported | a read |
 | `task_send` | sends a subagent a message | nothing to decide |
 | `task_stop` | ends a background subagent | nothing to decide |
-| `team` | puts a [saved team](working.md#saved-teams-and-workflows) to work | a read; the members' calls are decided one by one |
-| `run_workflow` | runs a [saved workflow](working.md#saved-teams-and-workflows) | a read: it starts without a question, inside the sandbox for programs, and each call it makes is decided like any other. Offered with `"programs": {"unconfined": true}` on a machine with no sandbox, it is asked for, also in `auto` |
-| `run_code` | runs a [program that calls tools](working.md#programs-that-call-tools) | a read: it starts without a question, inside the sandbox for programs, and each call it makes is decided like any other. Offered with `"programs": {"unconfined": true}` on a machine with no sandbox, each program is asked for with its code shown, also in `auto` |
-| `enter_worktree`, `exit_worktree` | moves the session into a [git worktree](interface.md#moving-a-session-that-is-already-running) and back | making a worktree is a command; removing one that holds work is asked every time |
+| `team` | puts a [saved team](teams.md) to work | a read; the members' calls are decided one by one |
+| `run_workflow` | runs a [saved workflow](teams.md) | a read: it starts without a question, inside the sandbox for programs, and each call it makes is decided like any other. Offered with `"programs": {"unconfined": true}` on a machine with no sandbox, it is asked for, also in `auto` |
+| `run_code` | runs a [program that calls tools](tools.md#programs-that-call-tools) | a read: it starts without a question, inside the sandbox for programs, and each call it makes is decided like any other. Offered with `"programs": {"unconfined": true}` on a machine with no sandbox, each program is asked for with its code shown, also in `auto` |
+| `enter_worktree`, `exit_worktree` | moves the session into a [git worktree](worktrees.md#moving-a-session-that-is-already-running) and back | making a worktree is a command; removing one that holds work is asked every time |
 
 ## Loops and schedules
 
@@ -74,7 +74,7 @@ Where ripgrep (`rg`) is installed, `glob` and `grep` leave out the files that
 | `schedule_list` | lists what is scheduled | a read |
 | `schedule_delete` | removes a schedule | nothing to decide |
 
-See [Loops and scheduled prompts](working.md#loops-and-scheduled-prompts).
+See [Loops and scheduled prompts](schedules.md).
 
 ## The web and documentation
 
@@ -104,7 +104,7 @@ See [Loops and scheduled prompts](working.md#loops-and-scheduled-prompts).
 | `record_source` | records a page or file a piece of research rests on | nothing to decide |
 | `report_findings` | reports the problems a review found, as a list | nothing to decide |
 
-See [What a session produced](interface.md#what-a-session-produced).
+See [What a session produced](sessions.md#what-a-session-produced).
 
 ## Code intelligence and a second opinion
 
@@ -162,7 +162,7 @@ Most tools are in every session. These depend on where the session runs:
 
 ## Naming a tool
 
-- In a [permission rule](permissions.md#rules), file and shell tools are
+- In a [permission rule](permission-rules.md), file and shell tools are
   written with their rule names: `Bash(npm test)` for `bash`, `Read(.env)`
   for `read`, `ls`, `glob` and `grep`, `Edit(infra/**)` for every tool that
   changes a file, `Write(docs/**)` for `write` alone, `WebFetch` and

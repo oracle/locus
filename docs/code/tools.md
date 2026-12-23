@@ -204,3 +204,27 @@ Say what you want in plain words, and the agent passes it on:
 |---|---|
 | `"media": false` | none of the three tools is offered |
 | `"media": {"image": "openai:gpt-image-1.5"}` | who makes a kind: the name a provider is signed in under, then the model. The name alone takes the provider's usual model |
+
+## Programs that call tools
+
+Some work is many small steps: read forty files and count something in each,
+check every route against a table. Done one call at a time, every result
+passes through the model. With `run_code` the agent writes a short Python
+program that calls its tools and returns only what matters.
+
+- Every call the program makes is a tool call like any other. It is shown
+  under the program, checked against your permission rules and hooks, asked
+  for when it would be asked for, and written to the audit log.
+- The program itself runs in a sandbox: no network, no files, no other
+  programs. It can compute and call the tools, nothing else. The sandbox is
+  the system one on macOS and bubblewrap (`bwrap`) on Linux.
+- The sandbox is tried before it is relied on. On a machine where there is
+  none, or where it does not hold, `run_code` is not offered.
+- A program calls what a subagent can call. It cannot start a subagent, ask
+  you a question or run another program.
+
+| Setting | Effect |
+|---|---|
+| `"programs": false` | `run_code` is not offered |
+| `"programs": {"timeout": 900}` | the seconds a program may run: 600 unless set, 3600 at most |
+| `"programs": {"unconfined": true}` | offer `run_code` on a machine with no sandbox. Each program is then asked for, every time, with its code shown |

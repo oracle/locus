@@ -48,27 +48,58 @@ nav:
   - Signing in, models and cost: models.md
   - Common tasks: workflows.md
 - Guides:
-  - Work with it:
+  - Understand it:
+    - How Locus Code works: how-it-works.md
     - Building agents on the SDK: building-agents.md
+    - Getting good results: best-practices.md
+  - Work with it:
     - Working with the agent: working.md
-    - What the agent can reach: tools.md
-    - The interface and sessions: interface.md
+    - The interface: interface.md
+    - Sessions: sessions.md
+    - Worktrees: worktrees.md
+    - Long conversations: context.md
+    - Going back: rewind.md
     - Instructions and memory: memory.md
+    - What the agent can reach: tools.md
+  - Longer work:
+    - Background work: background.md
+    - Goals: goals.md
+    - The check of an answer: answer-check.md
+    - Loops and schedules: schedules.md
+    - Teams and workflows: teams.md
   - Extend it:
     - Skills: skills.md
     - Subagents: subagents.md
+    - Commands of your own: custom-commands.md
     - Hooks: hooks.md
     - MCP servers: mcp.md
   - Stay in control:
     - Permissions: permissions.md
+    - Permission modes: permission-modes.md
+    - Automatic mode: auto-mode.md
+    - Sandbox: sandbox.md
+    - Security: security.md
+    - What leaves the machine: privacy.md
+    - Audit log: audit.md
+    - For administrators: administrators.md
     - Project files and settings: configuration.md
   - Automate:
-    - Scripts, scoring and editors: automation.md
-    - The protocol: protocol.md
+    - Scripts and pipelines: automation.md
+    - Scoring on a set of tasks: eval.md
+    - In an editor: editors.md
 - Reference:
   - CLI reference: cli.md
   - Slash commands: commands.md
+  - Keyboard shortcuts: keys.md
   - Settings: settings.md
+  - Environment variables: env.md
+  - Permission rules: permission-rules.md
+  - Hooks reference: hooks-reference.md
   - Tools reference: tools-reference.md
+  - Output formats: output.md
+  - Files and folders: files.md
+  - The protocol: protocol.md
   - Troubleshooting: troubleshooting.md
+  - Glossary: glossary.md
+  - Release notes: releases.md
 - Locus SDK: https://locusagents.ai/

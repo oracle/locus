@@ -140,7 +140,7 @@ the environment.
 The same values can live in a [settings file](settings.md#settings-files),
 under [`providers.oci`](models.md#models): `~/.locus/settings.json` for
 every project, or `.locus/settings.json` in one. A project's file is read
-for them once [the folder is trusted](permissions.md#trust).
+for them once [the folder is trusted](security.md#trust).
 
 ### The API behind a model
 

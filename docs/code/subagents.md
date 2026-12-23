@@ -113,8 +113,8 @@ through `list_agents`, and picks one when it starts a subagent.
 - A team of subagents that proved useful can be saved and used again with
   `/team`.
 
-[Working with the agent](working.md#background-work) covers background work
-and saved teams, and [the interface and sessions](interface.md#a-subagent-in-a-worktree-of-its-own)
+[Working with the agent](background.md) covers background work
+and saved teams, and [the interface and sessions](worktrees.md#a-subagent-in-a-worktree-of-its-own)
 covers a subagent's worktree.
 
 ## What a subagent costs
