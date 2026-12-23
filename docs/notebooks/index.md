@@ -113,7 +113,9 @@ The series runs 01 to 81, ordered by topic: start here, the multi-agent shapes, 
 - **44 · [Oracle agent memory](notebook_44_oracle_agent_memory.md)** — an agent with Oracle's official agent-memory client
 - **45 · [Cohere reranker on Oracle 26ai](notebook_45_cohere_reranker.md)** — retrieve-then-rerank on Oracle 26ai with Cohere Reranker V4
 
-## The harness — tools, skills, memory, RAG, reasoning
+## The harness
+
+Tools, skills, memory, RAG and reasoning.
 
 - **46 · [MCP integration](notebook_46_mcp_integration.md)** — wire support tooling into an agent
 - **47 · [Plugins](notebook_47_plugins.md)** — package cloud-cost triage as a reusable extension
