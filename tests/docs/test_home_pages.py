@@ -197,10 +197,26 @@ def test_every_shape_of_the_explorer_has_a_drawing_a_link_and_its_code() -> None
     explorer = text[start : text.index("</section>", start)]
     shapes = re.split(r'^=== "[^"]+"$', explorer, flags=re.MULTILINE)[1:]
     assert len(shapes) == 9
+    markers: list[str] = []
     for shape in shapes:
-        assert "{ .lh-figure }" in shape
+        # A drawing with its boxes named, not a glyph: one line, then its class.
+        drawing = re.search(
+            r'^    (<svg viewBox="0 0 330 \d+" role="img" [^\n]+</svg>)\n    \{ \.lh-figure \}$',
+            shape,
+            re.MULTILINE,
+        )
+        assert drawing is not None
+        assert drawing.group(1).count("<text") >= 4
+        markers.extend(re.findall(r'<marker id="([^"]+)"', drawing.group(1)))
         assert re.search(r"\]\([^)]+\.md(#[^)]*)?\)\{ \.lh-go \}", shape)
-        assert re.search(r'^    ```python title="\w+\.py"$', shape, re.MULTILINE)
+        code = re.search(
+            r'^    ```python title="\w+\.py"\n(.*?)^    ```$', shape, re.MULTILINE | re.DOTALL
+        )
+        assert code is not None
+        # Beside its drawing a shape's code has less room than a window on its own.
+        assert max(len(line[4:]) for line in code.group(1).splitlines()) <= 66
+    # A hidden tab's drawing cannot lend its arrowhead to another: each has its own.
+    assert len(markers) == len(set(markers)) == 9
 
 
 def test_the_install_lines_of_the_locus_code_home_page_are_those_of_the_install_page() -> None:

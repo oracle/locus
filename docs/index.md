@@ -138,7 +138,7 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
 
     ### Pipelines
 
-    <svg viewBox="0 0 330 250" role="img" aria-label="Three pipelines: a chain, a fan-out that merges, a loop"><defs><marker id="lh-a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path class="ah" d="M0 0l10 5-10 5z"/></marker></defs><g class="cap"><text x="4" y="14">SEQUENTIAL</text><text x="4" y="100">PARALLEL</text><text x="4" y="196">LOOP</text></g><g class="n"><rect x="4" y="26" width="62" height="30" rx="8"/><rect x="92" y="26" width="62" height="30" rx="8"/><rect x="180" y="26" width="62" height="30" rx="8"/><rect class="hi" x="268" y="26" width="58" height="30" rx="8"/><rect x="4" y="128" width="62" height="30" rx="8"/><rect x="134" y="106" width="62" height="24" rx="7"/><rect x="134" y="134" width="62" height="24" rx="7"/><rect x="134" y="162" width="62" height="24" rx="7"/><rect class="hi" x="268" y="128" width="58" height="30" rx="8"/><rect x="4" y="208" width="62" height="30" rx="8"/><rect x="134" y="208" width="62" height="30" rx="8"/><rect class="hi" x="268" y="208" width="58" height="30" rx="8"/></g><g class="w" marker-end="url(#lh-a2)"><path d="M66 41h24"/><path d="M154 41h24"/><path d="M242 41h24"/><path d="M66 143C100 143 100 118 132 118"/><path d="M66 143h66"/><path d="M66 143C100 143 100 174 132 174"/><path d="M196 118C232 118 232 143 266 143"/><path d="M196 146h70"/><path d="M196 174C232 174 232 143 266 143"/><path d="M66 223h66"/><path d="M196 223h70"/><path d="M165 208C165 190 35 190 35 206" stroke-dasharray="3 3"/></g><g class="nm" text-anchor="middle"><text x="35" y="45">research</text><text x="123" y="45">draft</text><text x="211" y="45">review</text><text class="hit" x="297" y="45">publish</text><text x="35" y="147">question</text><text x="165" y="122">web</text><text x="165" y="150">data</text><text x="165" y="178">docs</text><text class="hit" x="297" y="147">merge</text><text x="35" y="227">writer</text><text x="165" y="227">reviewer</text><text class="hit" x="297" y="227">done</text></g></svg>
+    <svg viewBox="0 0 330 276" role="img" aria-label="Three pipelines: a chain of four agents, a question fanned out to three agents and merged, and a writer and a reviewer in a loop"><defs><marker id="lh-s-pipelines" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path class="ah" d="M0 0l10 5-10 5z"/></marker></defs><g class="cap"><text x="2" y="12">SEQUENTIAL</text><text x="2" y="88">PARALLEL</text><text x="2" y="208">LOOP</text></g><g class="n"><rect x="1" y="22" width="66" height="30" rx="8"/><rect x="89" y="22" width="64" height="30" rx="8"/><rect x="175" y="22" width="66" height="30" rx="8"/><rect class="hi" x="263" y="22" width="66" height="30" rx="8"/><rect x="1" y="124" width="66" height="30" rx="8"/><rect x="134" y="100" width="62" height="24" rx="7"/><rect x="134" y="127" width="62" height="24" rx="7"/><rect x="134" y="154" width="62" height="24" rx="7"/><rect class="hi" x="263" y="124" width="66" height="30" rx="8"/><rect x="1" y="220" width="66" height="30" rx="8"/><rect x="132" y="220" width="66" height="30" rx="8"/><rect class="hi" x="263" y="220" width="66" height="30" rx="8"/></g><g class="w" marker-end="url(#lh-s-pipelines)"><path d="M67 37h20"/><path d="M153 37h20"/><path d="M241 37h20"/><path d="M67 139C100 139 100 112 132 112"/><path d="M67 139h65"/><path d="M67 139C100 139 100 166 132 166"/><path d="M196 112C230 112 230 139 261 139"/><path d="M196 139h65"/><path d="M196 166C230 166 230 139 261 139"/><path d="M67 235h63"/><path d="M198 235h63"/><path d="M165 250C165 272 34 272 34 252" stroke-dasharray="3 3"/></g><g class="nm" text-anchor="middle"><text x="34" y="41.4">research</text><text x="121" y="41.4">draft</text><text x="208" y="41.4">review</text><text class="hit" x="296" y="41.4">publish</text><text x="34" y="143.4">question</text><text x="165" y="116.4">web</text><text x="165" y="143.4">data</text><text x="165" y="170.4">docs</text><text class="hit" x="296" y="143.4">merge</text><text x="34" y="239.4">writer</text><text x="165" y="239.4">reviewer</text><text class="hit" x="296" y="239.4">done</text></g></svg>
     { .lh-figure }
 
     `SequentialPipeline`, `ParallelPipeline`, `LoopAgent`: chain, fan out, or revise until a reviewer clears.
@@ -167,7 +167,7 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
 
     ### Orchestrator and specialists
 
-    {{ locus_glyph orchestrator }}
+    <svg viewBox="0 0 330 168" role="img" aria-label="A coordinator delegates a task to three specialists, each with its own tools, and merges their results into one answer"><defs><marker id="lh-s-orchestrator" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path class="ah" d="M0 0l10 5-10 5z"/></marker></defs><g class="n"><rect x="115" y="22" width="100" height="30" rx="8"/><rect class="hi" x="263" y="22" width="66" height="30" rx="8"/><rect x="8" y="112" width="84" height="30" rx="8"/><rect x="123" y="112" width="84" height="30" rx="8"/><rect x="238" y="112" width="84" height="30" rx="8"/></g><g class="w" marker-end="url(#lh-s-orchestrator)"><path d="M26 37h87"/><path d="M215 37h46"/></g><g class="w" marker-start="url(#lh-s-orchestrator)" marker-end="url(#lh-s-orchestrator)"><path d="M150 54C150 88 50 76 50 110"/><path d="M165 54v56"/><path d="M180 54C180 88 280 76 280 110"/></g><g class="nm" text-anchor="middle"><text x="165" y="41.4">coordinator</text><text class="hit" x="296" y="41.4">answer</text><text x="50" y="131.4">research</text><text x="165" y="131.4">data</text><text x="280" y="131.4">docs</text></g><g class="sb"><text x="2" y="41" text-anchor="start">task</text><text x="50" y="158" text-anchor="middle">2 tools</text><text x="165" y="158" text-anchor="middle">3 tools</text><text x="280" y="158" text-anchor="middle">1 tool</text><text x="88" y="76" text-anchor="end">delegates</text><text x="242" y="76" text-anchor="start">results</text></g></svg>
     { .lh-figure }
 
     One coordinator delegates to typed specialists with their own tools, and merges what comes back.
@@ -199,10 +199,10 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
 
     ### Swarm
 
-    {{ locus_glyph swarm }}
+    <svg viewBox="0 0 330 204" role="img" aria-label="Three agents claim tasks from a shared queue and read and write one shared context; the swarm stops when no task is left or after 12 iterations"><defs><marker id="lh-s-swarm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path class="ah" d="M0 0l10 5-10 5z"/></marker></defs><g class="cap"><text x="165" y="196" text-anchor="middle">STOPS: NO TASK LEFT, OR 12 ITERATIONS</text></g><g class="n"><rect class="dash" x="110" y="14" width="110" height="30" rx="8"/><rect x="8" y="78" width="84" height="30" rx="8"/><rect x="123" y="78" width="84" height="30" rx="8"/><rect x="238" y="78" width="84" height="30" rx="8"/><rect class="hi" x="60" y="142" width="210" height="30" rx="8"/></g><g class="w" marker-end="url(#lh-s-swarm)"><path d="M150 44C150 66 50 56 50 76"/><path d="M165 44v32"/><path d="M180 44C180 66 280 56 280 76"/></g><g class="w" marker-start="url(#lh-s-swarm)" marker-end="url(#lh-s-swarm)"><path d="M50 110C50 128 96 122 96 140"/><path d="M165 110v30"/><path d="M280 110C280 128 234 122 234 140"/></g><g class="nm" text-anchor="middle"><text x="165" y="33.4">task queue</text><text x="50" y="97.4">scout</text><text x="165" y="97.4">analyst</text><text x="280" y="97.4">writer</text><text class="hit" x="165" y="161.4">shared context</text></g><g class="sb"><text x="84" y="52" text-anchor="end">claims</text></g></svg>
     { .lh-figure }
 
-    Peers that hand work to each other on their own judgement, with a shared scratchpad and a hard stop.
+    Peers with no supervisor: each claims tasks from a shared queue by capability and writes its findings to a shared context, with a hard stop.
 
     [Swarm](concepts/multi-agent/swarm.md){ .lh-go }
 
@@ -231,7 +231,7 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
 
     ### Handoff
 
-    {{ locus_glyph handoff }}
+    <svg viewBox="0 0 330 164" role="img" aria-label="A case escalates from triage at level 1 to billing at level 2 to accounts at level 3, and the typed context travels with it"><defs><marker id="lh-s-handoff" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path class="ah" d="M0 0l10 5-10 5z"/></marker></defs><g class="cap"><text x="2" y="116">L1</text><text x="124" y="64">L2</text><text x="247" y="12">L3</text></g><g class="n"><rect x="1" y="124" width="80" height="30" rx="8"/><rect x="124" y="72" width="80" height="30" rx="8"/><rect x="247" y="20" width="82" height="30" rx="8"/><rect class="hi" x="108" y="122" width="60" height="18" rx="9"/><rect class="hi" x="231" y="70" width="60" height="18" rx="9"/></g><g class="w" marker-end="url(#lh-s-handoff)"><path d="M81 139C108 139 98 87 122 87"/><path d="M204 87C231 87 221 35 245 35"/></g><g class="nm" text-anchor="middle"><text x="41" y="143.4">triage</text><text x="164" y="91.4">billing</text><text x="288" y="39.4">accounts</text></g><g class="sb"><text class="hit" x="138" y="134.6" text-anchor="middle">context</text><text class="hit" x="261" y="82.6" text-anchor="middle">context</text></g></svg>
     { .lh-figure }
 
     Tiered escalation with typed context: L1 to L2 to L3, nothing lost in between.
@@ -242,7 +242,9 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
     from locus.multiagent import HandoffReason, create_handoff_manager
 
     triage.can_escalate_to = [billing.id, accounts.id]
-    manager = create_handoff_manager(agents=[triage, billing, accounts])
+    manager = create_handoff_manager(
+        agents=[triage, billing, accounts],
+    )
 
     result = await manager.execute_handoff(
         source_agent=triage,
@@ -257,7 +259,7 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
 
     ### StateGraph and functional API
 
-    {{ locus_glyph graph }}
+    <svg viewBox="0 0 330 126" role="img" aria-label="A graph from START through plan, investigate and review to END; review sends the run back to investigate while confidence is below 0.85"><defs><marker id="lh-s-graph" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path class="ah" d="M0 0l10 5-10 5z"/></marker></defs><g class="cap"><text x="2" y="22">START</text></g><g class="n"><rect x="34" y="34" width="48" height="30" rx="8"/><rect x="102" y="34" width="86" height="30" rx="8"/><rect x="208" y="34" width="56" height="30" rx="8"/><rect class="hi" x="284" y="34" width="45" height="30" rx="8"/></g><g class="w" marker-end="url(#lh-s-graph)"><path d="M15 49h17"/><path d="M82 49h18"/><path d="M188 49h18"/><path d="M264 49h18"/><path d="M236 66C236 98 145 98 145 68" stroke-dasharray="3 3"/></g><g class="w"><circle class="dot" cx="8" cy="49" r="5"/></g><g class="nm" text-anchor="middle"><text x="58" y="53.4">plan</text><text x="145" y="53.4">investigate</text><text x="236" y="53.4">review</text><text class="hit k" x="306.5" y="53.4">END</text></g><g class="sb"><text x="327" y="24" text-anchor="end">0.85 or more</text><text x="190" y="112" text-anchor="middle">confidence below 0.85</text></g></svg>
     { .lh-figure }
 
     Nodes, edges, reducers, `Send` fan-out, interrupts for a human, and checkpointed state.
@@ -289,7 +291,7 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
 
     ### Debate and critic loops
 
-    {{ locus_glyph debate }}
+    <svg viewBox="0 0 330 232" role="img" aria-label="A debate: pro and con each add to the case for three rounds, and a judge returns a verdict. A critic loop: a critic sends a draft back until its claims are proven, then it ships"><defs><marker id="lh-s-debate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path class="ah" d="M0 0l10 5-10 5z"/></marker></defs><g class="cap"><text x="2" y="12">DEBATE</text><text x="2" y="146">CRITIC</text></g><g class="n"><rect x="1" y="24" width="66" height="30" rx="8"/><rect class="dash" x="113" y="24" width="104" height="30" rx="8"/><rect x="263" y="24" width="66" height="30" rx="8"/><rect x="132" y="80" width="66" height="30" rx="8"/><rect class="hi" x="263" y="80" width="66" height="30" rx="8"/><rect x="1" y="158" width="66" height="30" rx="8"/><rect x="132" y="158" width="66" height="30" rx="8"/><rect class="hi" x="263" y="158" width="66" height="30" rx="8"/></g><g class="w" marker-end="url(#lh-s-debate)"><path d="M165 54v24"/><path d="M198 95h63"/><path d="M67 173h63"/><path d="M198 173h63"/><path d="M165 188C165 210 34 210 34 190" stroke-dasharray="3 3"/></g><g class="w" marker-start="url(#lh-s-debate)" marker-end="url(#lh-s-debate)"><path d="M69 39h42"/><path d="M219 39h42"/></g><g class="nm" text-anchor="middle"><text x="34" y="43.4">pro</text><text x="165" y="43.4">case</text><text x="296" y="43.4">con</text><text x="165" y="99.4">judge</text><text class="hit" x="296" y="99.4">Verdict</text><text x="34" y="177.4">draft</text><text x="165" y="177.4">critic</text><text class="hit" x="296" y="177.4">ship</text></g><g class="sb"><text x="165" y="16" text-anchor="middle">3 rounds</text><text x="100" y="224" text-anchor="middle">rejects unproven claims</text></g></svg>
     { .lh-figure }
 
     Two debaters and a judge, or a skeptical reviewer that rejects unproven claims before they ship.
@@ -320,7 +322,7 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
 
     ### Cognitive router
 
-    {{ locus_glyph router }}
+    <svg viewBox="0 0 330 152" role="img" aria-label="A task becomes a GoalFrame, the router picks one of eight protocols, and the protocol is compiled onto three agents that run in parallel"><defs><marker id="lh-s-router" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path class="ah" d="M0 0l10 5-10 5z"/></marker></defs><g class="cap"><text x="64" y="146">EXTRACT</text><text x="172" y="146">1 OF 8</text><text x="256" y="146">COMPILE</text></g><g class="n"><rect x="1" y="52" width="44" height="30" rx="8"/><rect x="64" y="52" width="88" height="30" rx="8"/><rect x="172" y="27" width="16" height="16" rx="4"/><rect x="193" y="27" width="16" height="16" rx="4"/><rect x="172" y="48" width="16" height="16" rx="4"/><rect class="hi" x="193" y="48" width="16" height="16" rx="4"/><rect x="172" y="69" width="16" height="16" rx="4"/><rect x="193" y="69" width="16" height="16" rx="4"/><rect x="172" y="90" width="16" height="16" rx="4"/><rect x="193" y="90" width="16" height="16" rx="4"/><rect x="256" y="21" width="73" height="24" rx="7"/><rect x="256" y="55" width="73" height="24" rx="7"/><rect x="256" y="89" width="73" height="24" rx="7"/></g><g class="w" marker-end="url(#lh-s-router)"><path d="M45 67h17"/><path d="M152 67h17"/><path d="M211 67C236 67 232 33 254 33"/><path d="M211 67h43"/><path d="M211 67C236 67 232 101 254 101"/></g><g class="nm" text-anchor="middle"><text x="23" y="71.4">task</text><text x="108" y="71.4">GoalFrame</text><text x="292.5" y="37.4">probe 1</text><text x="292.5" y="71.4">probe 2</text><text x="292.5" y="105.4">probe 3</text></g><g class="sb"><text x="190" y="124" text-anchor="middle">specialist_fanout</text></g></svg>
     { .lh-figure }
 
     Describe the task; the router extracts a typed `GoalFrame`, picks one of eight protocols and compiles it onto real agents.
@@ -343,7 +345,7 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
 
     ### Agent-to-agent (A2A)
 
-    {{ locus_glyph a2a }}
+    <svg viewBox="0 0 330 166" role="img" aria-label="An agent in your process is exposed by an A2AServer and exchanges calls with an agent in another process over JSON-RPC, HTTP+JSON or gRPC"><defs><marker id="lh-s-a2a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path class="ah" d="M0 0l10 5-10 5z"/></marker></defs><g class="cap"><text x="2" y="12">YOUR PROCESS</text><text x="201" y="12">THEIR PROCESS</text><text x="165" y="156" text-anchor="middle">JSON-RPC · HTTP+JSON · GRPC</text></g><g class="n"><rect class="dash" x="1" y="22" width="128" height="112" rx="10"/><rect class="dash" x="201" y="22" width="128" height="112" rx="10"/><rect x="19" y="36" width="92" height="30" rx="8"/><rect class="hi" x="19" y="92" width="92" height="30" rx="8"/><rect x="219" y="63" width="92" height="30" rx="8"/></g><g class="w" marker-start="url(#lh-s-a2a)" marker-end="url(#lh-s-a2a)"><path d="M65 68v22"/><path d="M113 107C160 107 170 78 217 78"/></g><g class="nm" text-anchor="middle"><text x="65" y="55.4">research</text><text class="hit" x="65" y="111.4">A2AServer</text><text x="265" y="82.4">their agent</text></g></svg>
     { .lh-figure }
 
     Cross-process agents as spec-compliant peers: expose yours, call theirs, same tool contract.
@@ -368,7 +370,7 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
 
     ### DeepAgent and research
 
-    {{ locus_glyph deepagent }}
+    <svg viewBox="0 0 330 118" role="img" aria-label="A deep agent plans, explores, validates and reports; grounding is checked every turn, the run goes back to explore while confidence is below 0.85, and the report gets a grounding evaluation"><defs><marker id="lh-s-deepagent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path class="ah" d="M0 0l10 5-10 5z"/></marker></defs><g class="cap"><text x="85" y="12">GROUNDED EVERY TURN</text></g><g class="n"><rect x="1" y="32" width="54" height="30" rx="8"/><rect x="85" y="32" width="66" height="30" rx="8"/><rect x="181" y="32" width="66" height="30" rx="8"/><rect class="hi" x="273" y="32" width="56" height="30" rx="8"/></g><g class="w" marker-end="url(#lh-s-deepagent)"><path d="M55 47h28"/><path d="M151 47h28"/><path d="M247 47h24"/><path d="M214 64C214 94 118 94 118 66" stroke-dasharray="3 3"/></g><g class="w"><path d="M85 26v-6h162v6"/><path d="M301 62v30" stroke-dasharray="3 3"/></g><g class="nm" text-anchor="middle"><text x="28" y="51.4">plan</text><text x="118" y="51.4">explore</text><text x="214" y="51.4">validate</text><text class="hit" x="301" y="51.4">report</text></g><g class="sb"><text x="166" y="108" text-anchor="middle">below 0.85</text><text x="327" y="108" text-anchor="end">grounding evaluation</text></g></svg>
     { .lh-figure }
 
     Plan, explore, validate, report, with per-turn grounding and a post-hoc grounding evaluation.
