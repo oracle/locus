@@ -48,7 +48,7 @@ The menu a first start shows:
 
 A sign-in with an API key, from the first start to the first session:
 
-<figure class="locus-term">
+<figure class="locus-term" data-seconds="15.2" data-end="../img/connect-key-end.avif">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>Connect a model with an API key</b></div>
 <picture>
 <source srcset="../img/connect-key-poster.png" media="(prefers-reduced-motion: reduce)">
@@ -104,7 +104,7 @@ locus login oci
 The sign-in with a profile the machine already has, from the command to the
 result:
 
-<figure class="locus-term">
+<figure class="locus-term" data-seconds="18.6" data-end="../img/oci-signin-end.avif">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login oci</b></div>
 <picture>
 <source srcset="../img/oci-signin-poster.png" media="(prefers-reduced-motion: reduce)">

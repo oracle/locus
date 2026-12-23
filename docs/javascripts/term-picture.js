@@ -1,28 +1,49 @@
 // Terminal recordings (figure.locus-term > picture).
 //
 // A recording is an animated image. It starts by itself, with nothing to
-// press, and begins again when it has ended. Where the system asks for
-// reduced motion it does not start by itself: the picture element shows the
-// still frame, and that needs no script.
+// press, and plays once: the file is made to stop on its last frame, and the
+// figure says how long it is (data-seconds) and names a still of that last
+// frame (data-end), so that this script knows when to offer it again and what
+// to stand on. Where the system asks for reduced motion it does not start by
+// itself: the picture element shows the still frame, and that needs no script.
 //
 // This script adds the controls. A button in the window bar reads Pause while
-// the recording plays and Play while it stands still. While it stands still,
-// by a press on Pause or because the system asks for reduced motion, a Play
-// button also stands in the middle of the frame, so that a recording that
-// does not move is never a picture with nothing to press. The still is the
-// screen the recording opens on, with the request typed. Re-runs on
-// Material's instant-navigation page changes.
+// the recording plays, Play while it stands on its first screen (by a press
+// on Pause, or because the system asks for reduced motion) and Play again at
+// its end. While the recording does not move, a button with the same words
+// stands in the middle of the frame, so that a recording that stands still is
+// never a picture with nothing to press. A press starts the recording from
+// its first frame.
+//
+// The one play is a play in view. Out of view, one browser goes on with an
+// animated image and another holds it, so a recording that comes back into
+// view before its end is started again: its time is then the same in each.
+// A browser may also play an animated image slower than it was made, so at
+// the recording's end the still of its last frame takes the picture's place:
+// what stands under Play again never moves.
+// Re-runs on Material's instant-navigation page changes.
 
 (function () {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  const WORDS = { playing: "Pause", paused: "Play", ended: "Play again" };
+  const SLACK = 300; // milliseconds after the recording's length before it counts as ended
+  const AHEAD = 5000; // the still of the last frame is fetched this long before the end
+  const UNCOVER = 400; // a picture started again is shown after this wait at the latest
+  const FRESH = 300; // a picture loaded this short a time ago has not played unseen
 
   function setUp(figure) {
     const picture = figure.querySelector("picture");
     const bar = figure.querySelector(".locus-term__bar");
     const image = picture && picture.querySelector("img");
     const moving = picture && picture.querySelector("source[type]");
-    if (!image || !moving || !bar || figure.dataset.pausable) return;
-    figure.dataset.pausable = "1";
+    if (!image || !moving || !bar || figure.dataset.state) return;
+
+    // The picture's own box: the still frame and the button over the frame go in it.
+    const stage = document.createElement("div");
+    stage.className = "locus-term__stage";
+    picture.replaceWith(stage);
+    stage.append(picture);
 
     const toggle = document.createElement("button");
     toggle.type = "button";
@@ -30,36 +51,107 @@
     bar.removeAttribute("aria-hidden");
     bar.appendChild(toggle);
 
-    let paused = null; // the still frame and its Play button, made when first needed
+    const play = document.createElement("button");
+    play.type = "button";
+    play.className = "locus-term__play";
+    stage.append(play);
+
+    const address = moving.getAttribute("srcset");
+    const length = Number(figure.dataset.seconds) * 1000 || 0; // 0: the file plays as it is made
+    // The img inside the picture names the first screen: it is what a browser
+    // without the animated format shows.
+    const first = image.getAttribute("src");
+    const last = figure.dataset.end || ""; // none: the file itself stands on its last frame
+    const stills = {}; // the first screen and the last frame, each made when first needed
+    let chosen = !reduced.matches; // the recording is what the picture shows
+    let plays = 0;
+    let timer = 0;
+    let fetch = 0;
+    let uncovering = 0;
+    let loaded = window.performance.now(); // when the picture last finished loading
+    let inView = !("IntersectionObserver" in window);
+    let seen = false; // in view, in a tab that is shown
+    let away = false; // out of view at some time since the recording started
+
+    function state() {
+      return figure.dataset.state;
+    }
+
+    // A still that can take the picture's place, not shown until it does.
+    function still(address) {
+      if (!stills[address]) {
+        const one = new Image();
+        one.className = "locus-term__screen locus-term__still locus-term__off";
+        one.alt = image.alt;
+        one.width = image.width;
+        one.height = image.height;
+        one.src = address;
+        stage.insertBefore(one, play);
+        stills[address] = one;
+      }
+      return stills[address];
+    }
+
+    // What the frame shows: the picture, or one of the stills. The others stay
+    // where they are, unseen: a browser starts an animated image again only
+    // while it is laid out.
+    function show(screen) {
+      [picture].concat(Object.values(stills)).forEach(function (one) {
+        one.classList.toggle("locus-term__off", one !== screen);
+      });
+    }
+
+    // The picture, started again, takes its place when it has been loaded
+    // anew: until then the still stands, so that no frame of the play before
+    // is seen in between.
+    function uncover() {
+      window.clearTimeout(uncovering);
+      uncovering = 0;
+      if (state() === "playing") show(picture);
+    }
+
+    function end() {
+      set("ended");
+      if (!last) return;
+      const frame = still(last);
+      if (frame.complete && frame.naturalWidth) {
+        show(frame);
+        return;
+      }
+      // Not fetched yet: until it is, the picture stands there.
+      frame.addEventListener("load", function () {
+        if (state() === "ended") show(frame);
+      });
+    }
+
+    // The recording's one play, timed from its start.
+    function time() {
+      window.clearTimeout(timer);
+      window.clearTimeout(fetch);
+      timer = 0;
+      if (!length || !seen || state() !== "playing") return;
+      timer = window.setTimeout(end, length + SLACK);
+      if (last) {
+        fetch = window.setTimeout(function () {
+          still(last);
+        }, Math.max(length - AHEAD, 0));
+      }
+    }
+
+    function set(next) {
+      figure.dataset.state = next;
+      const words = WORDS[next];
+      toggle.textContent = words;
+      play.textContent = next === "ended" ? words : WORDS.paused;
+      const said = words === "Pause" ? "Pause the recording" : words + ": the recording";
+      toggle.setAttribute("aria-label", said);
+      play.setAttribute("aria-label", said);
+      time();
+    }
 
     function standStill() {
-      if (!paused) {
-        const still = new Image();
-        still.className = "locus-term__screen";
-        still.alt = image.alt;
-        still.width = image.width;
-        still.height = image.height;
-        // The img inside the picture names the still: it is what a browser
-        // without the animated format shows.
-        still.src = image.getAttribute("src");
-
-        const play = document.createElement("button");
-        play.type = "button";
-        play.className = "locus-term__play";
-        play.textContent = "Play";
-        play.setAttribute("aria-label", "Play the recording");
-        play.addEventListener("click", function () {
-          run();
-          toggle.focus(); // the button pressed is gone: the one in the bar takes over
-        });
-
-        paused = document.createElement("div");
-        paused.className = "locus-term__paused";
-        paused.append(still, play);
-        picture.insertAdjacentElement("afterend", paused);
-      }
-      figure.dataset.paused = "1";
-      show();
+      show(still(first));
+      set("paused");
     }
 
     function run() {
@@ -69,23 +161,66 @@
       picture.querySelectorAll("source[media]").forEach(function (source) {
         source.media = "not all";
       });
-      delete figure.dataset.paused;
-      show();
+      // An animated image has no start button: given its address anew, with a
+      // mark of its own after the #, it is played from its first frame, and
+      // the file is not fetched a second time.
+      if (chosen) {
+        plays += 1;
+        moving.srcset = address + "#play-" + plays;
+      }
+      chosen = true;
+      away = false;
+      set("playing");
+      window.clearTimeout(uncovering);
+      uncovering = window.setTimeout(uncover, UNCOVER);
     }
 
-    function show() {
-      const still = figure.dataset.paused === "1";
-      toggle.textContent = still ? "Play" : "Pause";
-      toggle.setAttribute("aria-label", still ? "Play the recording" : "Pause the recording");
+    // The figure comes into view or leaves it; the tab is shown or put behind another.
+    function look() {
+      if (!figure.isConnected) {
+        document.removeEventListener("visibilitychange", look);
+        return;
+      }
+      const now = inView && !document.hidden;
+      if (now === seen) return;
+      seen = now;
+      if (!length || state() !== "playing") return;
+      if (!seen) {
+        away = true;
+        time();
+        return;
+      }
+      const unseen = away || window.performance.now() - loaded > FRESH;
+      if (image.complete && unseen) run();
+      else time();
     }
 
     toggle.addEventListener("click", function () {
-      if (figure.dataset.paused === "1") run();
-      else standStill();
+      if (state() === "playing") standStill();
+      else run();
+    });
+    play.addEventListener("click", function () {
+      run();
+      toggle.focus(); // the button pressed is gone: the one in the bar takes over
+    });
+    image.addEventListener("load", function () {
+      loaded = window.performance.now();
+      if (uncovering) uncover();
+      time();
     });
 
     if (reduced.matches) standStill();
-    else show();
+    else set("playing");
+
+    document.addEventListener("visibilitychange", look);
+    if (inView) {
+      look();
+    } else {
+      new IntersectionObserver(function (entries) {
+        inView = entries[entries.length - 1].isIntersecting;
+        look();
+      }).observe(stage);
+    }
   }
 
   function apply() {

@@ -2,9 +2,9 @@
 //
 // Under the hero's code stands one run of that code: three agents, the tools
 // each one called and what they returned, then the answer. This script plays
-// it. An agent starts, its lines in the code are marked, what it did appears
-// line by line, and the run passes to the next agent; after the answer it
-// starts again.
+// it, once. An agent starts, its lines in the code are marked, what it did
+// appears line by line, and the run passes to the next agent. After the
+// answer it stands still, and the button, which read Pause, reads Play again.
 //
 // A press on an agent shows that agent's part whole and holds the run there.
 // The Pause button holds it anywhere. Where the system asks for reduced
@@ -25,7 +25,6 @@
     word: 45, // each word after it
     done: 1500, // an agent's part, read, before it hands over
     next: 500, // the next agent, after the point has run along the wire
-    end: 6500, // the answer, before the run starts again
   };
 
   // "6-7" names lines 6 and 7 of the code; "10" names line 10.
@@ -130,11 +129,11 @@
         if (k === steps.length - 1) mark(run.dataset.endLines);
       });
     });
-    beat(WAIT.end, function () {});
 
     let at = 0; // the beat to play next
     let timer = 0;
     let paused = reduced.matches; // by the person, or by the system's setting
+    let ended = false; // the run has played to its end: the next press plays it again
     let inView = false;
 
     function play() {
@@ -142,6 +141,13 @@
       if (!run.isConnected) return;
       beats[at].act();
       at = (at + 1) % beats.length;
+      if (at === 0) {
+        // One run, then it stands at the answer.
+        paused = true;
+        ended = true;
+        label();
+        return;
+      }
       timer = window.setTimeout(play, beats[at].wait);
     }
     function go() {
@@ -159,27 +165,31 @@
     run.querySelector(".lh-run__bar").appendChild(button);
 
     function label() {
-      button.textContent = paused ? "Play" : "Pause";
-      button.setAttribute("aria-label", paused ? "Play the run" : "Pause the run");
+      const words = ended ? "Play again" : paused ? "Play" : "Pause";
+      button.textContent = words;
+      button.setAttribute("aria-label", words === "Pause" ? "Pause the run" : words + ": the run");
       if (paused) run.dataset.paused = "1";
       else delete run.dataset.paused;
     }
 
     button.addEventListener("click", function () {
       paused = !paused;
+      ended = false;
       label();
       if (paused) hold();
       else go();
     });
 
     // A press on an agent: its part, whole, and the run held there. Play goes
-    // on with the agent after it, or from the start after the last one.
+    // on with the agent after it; after the last one the run is at its end.
     nodes.forEach(function (node, k) {
       node.addEventListener("click", function () {
+        const last = k === steps.length - 1;
         paused = true;
+        ended = last;
         hold();
         showAgent(k, "done", true);
-        at = k + 1 < steps.length ? opens[k + 1] : 0;
+        at = last ? 0 : opens[k + 1];
         label();
       });
     });
