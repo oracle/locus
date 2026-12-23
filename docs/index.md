@@ -306,6 +306,8 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
     from pydantic import BaseModel
     from locus.agent import Agent
 
+    ROUNDS = 3
+
     class Verdict(BaseModel):
         incident: bool
         reasoning: str
@@ -314,7 +316,6 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
     con = Agent(model=model, system_prompt="Argue it is noise.")
     judge = Agent(model=model, output_schema=Verdict)
 
-    ROUNDS = 3
     debate = "p99 latency spike, with autoscaling churn"
     for _ in range(ROUNDS):
         debate += "\n" + (await pro.arun(debate)).message

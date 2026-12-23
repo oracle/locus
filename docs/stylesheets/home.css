@@ -377,9 +377,9 @@ html .md-content__inner:has(> .lh)::before { display: none; }
   background: transparent;
 }
 /* Numbered lines: the hero's window. */
-/* The hero's code is the largest on the page, and follows the window's width
-   so that its longest line always fits. */
-.md-typeset .lh-win--num pre > code { counter-reset: lh-line; font-size: clamp(0.6rem, 1vw, 0.75rem); }
+/* The hero's code is the largest on the page: 14px, which its window holds
+   whole at every width of the two-column hero, and larger on a wide screen. */
+.md-typeset .lh-win--num pre > code { counter-reset: lh-line; font-size: clamp(0.7rem, 1vw, 0.75rem); }
 .md-typeset .lh-win--num pre > code > span[id^="__span"]::before {
   counter-increment: lh-line;
   content: counter(lh-line);
@@ -1501,6 +1501,12 @@ html .md-content__inner:has(> .lh)::before { display: none; }
   .lh-work { grid-template-columns: 22rem minmax(0, 1fr); column-gap: 2.4rem; }
   .md-typeset .lh-explorer .tabbed-set { grid-template-columns: 13rem minmax(0, 1fr); }
   .md-typeset .lh-explorer .tabbed-content { padding: 1.5rem 1.4rem 1.6rem; }
+  .lh-explorer { --lh-code: 0.65rem; }
+}
+/* The narrowest two-column hero: one size less, so that the longest line
+   of each window still fits. */
+@media screen and (min-width: 76.25em) and (max-width: 78.984375em) {
+  .md-typeset .lh-win--num pre > code { font-size: 0.65rem; }
   .lh-explorer { --lh-code: 0.6rem; }
 }
 
@@ -1604,7 +1610,7 @@ html .md-content__inner:has(> .lh)::before { display: none; }
   .md-typeset .lh-win { border-radius: 0.7rem; }
   .md-typeset .lh-win pre > code,
   .md-typeset .lh-explorer .tabbed-block > div.highlight pre > code,
-  .md-typeset .lh-work .tabbed-block > div.highlight pre > code { padding: 0.8rem; font-size: 0.6rem; line-height: 1.7; }
+  .md-typeset .lh-work .tabbed-block > div.highlight pre > code { padding: 0.8rem; font-size: clamp(0.6rem, 1.85vw, 0.7rem); line-height: 1.7; }
   .md-typeset .lh-win--num pre > code > span[id^="__span"]::before { margin-right: 0.6rem; }
   .lh-win__foot { padding: 0.7rem 0.7rem 0.8rem; }
   .lh-node { height: 1.8rem; padding: 0 0.45rem; gap: 0.3rem; border-radius: 0.45rem; font-size: 0.6rem; }
