@@ -100,6 +100,19 @@ to connect one and walks you through the one you choose: the arrow keys
 move, Enter chooses, and Esc steps back to the ways to connect. Nothing is
 stored until a sign-in works.
 
+With an Oracle Cloud profile, the sign-in asks for the profile, the region
+that serves the models, the compartment and the model:
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>Sign in with Oracle Cloud</b></div>
+<picture>
+<source srcset="../img/oci-signin-poster.png" media="(prefers-reduced-motion: reduce)">
+<source srcset="../img/oci-signin-animated.avif" type="image/avif">
+<img class="locus-term__screen" src="../img/oci-signin-poster.png" width="978" height="694" loading="lazy" alt="A terminal. After locus login oci, a dialog named OCI profile lists the profile DEFAULT, browser sign-in, us-ashburn-1, and New browser sign-in. DEFAULT is chosen. A dialog named Models region offers us-chicago-1 first, where most Generative AI models are. The compartment is answered with The tenancy. A dialog named Model offers four models, and openai.gpt-5.5 is chosen. Then: Connected OCI Generative AI with the profile DEFAULT. Sessions start on oci:openai.gpt-5.5.">
+</picture>
+<figcaption>A recorded Oracle Cloud sign-in. One dialog is left out: the compartment dialog shows the account's OCID.</figcaption>
+</figure>
+
 With an API key that is three steps: choose the provider, paste the key,
 press Enter.
 
@@ -141,8 +154,8 @@ what does this project do?
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>A first question</b></div>
-<img class="locus-term__screen" src="../img/first-question.png" width="978" height="546" loading="lazy" alt="A Locus Code session. The agent listed the folder and read README.md, then answered: the project is called orders-service and prices an order line, including tax; the code is in pricing.py, its tests in tests/test_pricing.py, and the tests run with python -m pytest.">
-<figcaption>The answer to a first question, in a small project that prices orders. The agent listed the folder and read the README first.</figcaption>
+<img class="locus-term__screen" src="../img/first-question.png" width="978" height="634" loading="lazy" alt="A Locus Code session on gpt-5.5. The end of the agent's answer: order_total(10.0, 3) returns 32.4, because 10.0 times 3 is 30.0, plus 8% tax; tests/test_pricing.py holds one test that tax is included; README.md says the tests run with python -m pytest. Overall: a minimal order pricing utility, a Python function plus a test.">
+<figcaption>The answer to a first question, in a small project that prices orders. The agent read the README, the source and the test first.</figcaption>
 </figure>
 
 Then go a level down:
@@ -184,8 +197,8 @@ for your answer before the file changes:
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>A change waits for your answer</b></div>
-<img class="locus-term__screen" src="../img/first-change.png" width="978" height="588" loading="lazy" alt="A Locus Code session. A dialog named Edit file shows the change to pricing.py as a diff, one line replaced and two lines added in green, and asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead.">
-<figcaption>Asked for a discount on large orders, Locus Code shows the edit as a diff and waits.</figcaption>
+<img class="locus-term__screen" src="../img/first-change.png" width="978" height="678" loading="lazy" alt="A Locus Code session. A dialog named Edit file shows the changes as diffs: in pricing.py two constants, DISCOUNT_RATE and DISCOUNT_QUANTITY, and two lines that apply the discount, added in green; under it the additions to tests/test_pricing.py. It asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead.">
+<figcaption>Asked for a discount on large orders, Locus Code shows the edits as diffs and waits.</figcaption>
 </figure>
 
 Steps 3 and 4 in one session, from the start screen to the tests passing:
@@ -195,9 +208,9 @@ Steps 3 and 4 in one session, from the start screen to the tests passing:
 <picture>
 <source srcset="../img/first-session-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="../img/first-session-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="../img/first-session-poster.png" width="978" height="604" loading="lazy" alt="A Locus Code session from its start screen: a question about the project and its answer, then a request for a discount on large orders. The edits to pricing.py and to its test are shown as diffs and approved, the test suite runs and passes, and the agent sums up what it changed.">
+<img class="locus-term__screen" src="../img/first-session-poster.png" width="978" height="694" loading="lazy" alt="A Locus Code session from its start screen: a question about the project and its answer, then a request for a discount on large orders. The edits to pricing.py and to its test are shown as diffs and approved, the test suite runs and passes, and the agent sums up what it changed.">
 </picture>
-<figcaption>A recorded session on a real model. The waits on the model are cut.</figcaption>
+<figcaption>A recorded session on a model served by OCI Generative AI. The waits on the model are cut.</figcaption>
 </figure>
 
 Shift+Tab moves between the permission modes:

@@ -101,15 +101,47 @@ locus login oci
    [the models Oracle serves](https://docs.oracle.com/en-us/iaas/Content/generative-ai/pretrained-models.htm)
    differ by region.
 
-On a machine that has the OCI command line and no profile yet, step 1 offers
-the browser sign-in, and the new profile is named before its region is
-asked for:
+The sign-in with a profile the machine already has, from the command to the
+result:
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login oci</b></div>
-<img class="locus-term__screen" src="../img/oci-profile.png" width="978" height="230" loading="lazy" alt="A dialog named OCI profile: Which Oracle Cloud profile should the models use? 1. New browser sign-in, sign in to Oracle Cloud now. 2. Other.">
-<figcaption>Step 1. Profiles the machine already has are listed above &quot;New browser sign-in&quot;.</figcaption>
+<picture>
+<source srcset="../img/oci-signin-poster.png" media="(prefers-reduced-motion: reduce)">
+<source srcset="../img/oci-signin-animated.avif" type="image/avif">
+<img class="locus-term__screen" src="../img/oci-signin-poster.png" width="978" height="694" loading="lazy" alt="A terminal. After locus login oci, a dialog named OCI profile lists the profile DEFAULT, browser sign-in, us-ashburn-1, and New browser sign-in. DEFAULT is chosen. A dialog named Models region offers us-chicago-1 first, where most Generative AI models are. The compartment is answered with The tenancy. A dialog named Model offers four models, and openai.gpt-5.5 is chosen. Then: Connected OCI Generative AI with the profile DEFAULT. Sessions start on oci:openai.gpt-5.5.">
+</picture>
+<figcaption>A recorded Oracle Cloud sign-in. One dialog is left out: the compartment dialog shows the account's OCID.</figcaption>
 </figure>
+
+The same sign-in, a dialog at a time:
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login oci</b></div>
+<img class="locus-term__screen" src="../img/oci-profile.png" width="978" height="252" loading="lazy" alt="A dialog named OCI profile: Which Oracle Cloud profile should the models use? 1. DEFAULT, browser sign-in, us-ashburn-1. 2. New browser sign-in, sign in to Oracle Cloud now. 3. Other.">
+<figcaption>Step 1. Each profile of the machine with how it signs in and its region, then &quot;New browser sign-in&quot;.</figcaption>
+</figure>
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login oci</b></div>
+<img class="locus-term__screen" src="../img/oci-models-region.png" width="978" height="342" loading="lazy" alt="The answer so far: OCI profile, DEFAULT. A dialog named Models region: Which region serves the models? 1. us-chicago-1, where most Generative AI models are. 2. us-ashburn-1. 3. us-phoenix-1. 4. eu-frankfurt-1. 5. Other.">
+<figcaption>Step 3. The region that serves the models.</figcaption>
+</figure>
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login oci</b></div>
+<img class="locus-term__screen" src="../img/oci-model.png" width="978" height="386" loading="lazy" alt="The answers so far: OCI profile, DEFAULT. Models region, us-chicago-1. Compartment, The tenancy. A dialog named Model: Which model should sessions on it start with? Any other id can be typed. 1. openai.gpt-4.1. 2. openai.gpt-5.5. 3. google.gemini-2.5-pro. 4. xai.grok-code-fast-1. 5. Other.">
+<figcaption>Step 5. The model sessions start on. Any other id can be typed.</figcaption>
+</figure>
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login oci</b></div>
+<img class="locus-term__screen" src="../img/oci-connected.png" width="978" height="302" loading="lazy" alt="The four answers, OCI profile, Models region, Compartment and Model, then: Connected OCI Generative AI with the profile DEFAULT. Stored in the credentials file, readable by you only. Sessions start on oci:openai.gpt-5.5. Other models: /model inside a session.">
+<figcaption>The answers, then where sessions start.</figcaption>
+</figure>
+
+"New browser sign-in" makes a profile instead. It asks for a name and for the
+region of the account, and then the browser opens:
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus login oci</b></div>

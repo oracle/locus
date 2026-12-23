@@ -107,13 +107,13 @@ Built inside Oracle · Open source (<span class="locus-nowrap">UPL-1.0</span>)
 </div>
 
 <figure class="locus-term locus-term--center">
-<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>Connect a model with an API key</b></div>
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>Sign in with Oracle Cloud</b></div>
 <picture>
-<source srcset="img/connect-key-poster.png" media="(prefers-reduced-motion: reduce)">
-<source srcset="img/connect-key-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="img/connect-key-poster.png" width="978" height="694" loading="lazy" alt="A terminal. In the Sign in menu the fourth row, OpenAI, is chosen. A dialog named API key asks to paste the key, says it is not shown and is stored on this machine only, and shows dots as the key is pasted. Then: Connected OpenAI, stored in the credentials file, readable by you only. The interface opens with the model openai:gpt-4.1, the mode Ask before changes and the project folder.">
+<source srcset="img/oci-signin-poster.png" media="(prefers-reduced-motion: reduce)">
+<source srcset="img/oci-signin-animated.avif" type="image/avif">
+<img class="locus-term__screen" src="img/oci-signin-poster.png" width="978" height="694" loading="lazy" alt="A terminal. After locus login oci, a dialog named OCI profile lists the profile DEFAULT, browser sign-in, us-ashburn-1, and New browser sign-in. DEFAULT is chosen. A dialog named Models region offers us-chicago-1 first, where most Generative AI models are. The compartment is answered with The tenancy. A dialog named Model offers four models, and openai.gpt-5.5 is chosen. Then: Connected OCI Generative AI with the profile DEFAULT. Sessions start on oci:openai.gpt-5.5.">
 </picture>
-<figcaption>A recorded sign-in. The key goes into a field that does not show it.</figcaption>
+<figcaption>A recorded Oracle Cloud sign-in. One dialog is left out: the compartment dialog shows the account's OCID.</figcaption>
 </figure>
 
 [Quickstart, with a picture of each step →](quickstart.md) ·
