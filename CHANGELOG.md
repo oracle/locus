@@ -8,6 +8,8 @@ policy.
 
 ## [Unreleased]
 
+## [6.12.0] - 2026-12-23
+
 ### Added
 
 - **`locus upgrade`, and a line when a newer release is out.** The
