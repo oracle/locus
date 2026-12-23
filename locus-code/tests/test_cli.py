@@ -131,6 +131,70 @@ def test_a_failed_run_exits_1_and_says_why_once(home: Path, project: Path) -> No
     assert done.stderr.count("the demo model was asked to fail") == 1
 
 
+def test_a_command_that_only_reports_prints_what_it_reported(home: Path, project: Path) -> None:
+    done = run(home, project, "-p", "/mcp list", "-m", "demo:coder")
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == "MCP servers\nNone is set. /mcp add adds one.\n"
+    assert done.stderr == "", "the answer of the command is not also a note"
+
+
+def test_quiet_still_prints_what_a_command_reported(home: Path, project: Path) -> None:
+    done = run(home, project, "-p", "/skills", "-m", "demo:coder", "--quiet")
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith("Skills: "), "it is the answer, and the answer is never left out"
+
+
+def test_the_result_object_carries_what_a_command_reported(home: Path, project: Path) -> None:
+    done = run(home, project, "-p", "/mcp list", "-m", "demo:coder", "--output-format", "json")
+
+    result = json.loads(done.stdout)
+    assert done.returncode == 0, done.stderr
+    assert result["result"] == "MCP servers\nNone is set. /mcp add adds one."
+    assert result["isError"] is False
+
+
+def test_the_event_stream_has_the_notice_and_the_result_has_its_text(
+    home: Path, project: Path
+) -> None:
+    done = run(
+        home, project, "-p", "/mcp list", "-m", "demo:coder", "--output-format", "stream-json"
+    )
+
+    events = [json.loads(line) for line in done.stdout.splitlines()]
+    notices = [event for event in events if event["type"] == "notice"]
+    assert [notice["title"] for notice in notices] == ["MCP servers"]
+    assert events[-1]["result"] == "MCP servers\nNone is set. /mcp add adds one."
+
+
+def test_a_warning_from_a_command_is_not_its_answer(home: Path, project: Path) -> None:
+    done = run(home, project, "-p", "/nosuch", "-m", "demo:coder")
+
+    assert done.stdout == "", "a pipe is not handed a warning as if it were the answer"
+    assert "Unknown command /nosuch" in done.stderr
+
+
+def test_a_command_that_is_a_prompt_prints_the_agent_s_answer_alone(
+    home: Path, project: Path
+) -> None:
+    (home / "commands").mkdir()
+    (home / "commands" / "lines.md").write_text("read README.md\n", encoding="utf-8")
+
+    done = run(home, project, "-p", "/lines", "-m", "demo:coder", "--quiet")
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip().startswith("`README.md` has 3 lines")
+
+
+def test_what_the_session_says_while_the_agent_works_is_not_the_answer(
+    home: Path, project: Path
+) -> None:
+    done = run(home, project, "-p", "/goal read README.md", "-m", "demo:coder", "--quiet")
+
+    assert "Goal" not in done.stdout, "the notice that the goal is set stays out of the answer"
+
+
 def test_an_unknown_model_is_explained_before_anything_runs(home: Path, project: Path) -> None:
     done = run(home, project, "-p", "hello", "-m", "nowhere:nothing")
 

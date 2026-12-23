@@ -101,10 +101,22 @@ The interface answers these itself, so they work only when typed in it:
 with `-p` they are answered with `Unknown command`, unless a command file
 has that name.
 
+### In a script
+
 With `-p`, a command that is a prompt (`/review`, a command of your own, a
 skill) runs as it does in the interface. A command that only reports, such
-as `/sandbox` or `/memory`, answers with a notice: the `stream-json` format
-carries it, and the text format does not print it.
+as `/mcp list`, `/skills` or `/memory`, prints what it reported as the
+answer:
+
+```console
+$ locus -p "/mcp list"
+MCP servers
+None is set. /mcp add adds one.
+```
+
+The `json` and `stream-json` formats carry the same text as `result`, and
+`stream-json` also has each report as a `notice` event. A warning, such as
+`Unknown command`, goes to standard error and is not part of the answer.
 
 ## Commands of your own
 
