@@ -233,3 +233,24 @@ def test_header_brand_has_no_tooltip_over_the_product_name() -> None:
     assert brand is not None
     assert "title=" not in brand.group(0)
     assert "aria-label=" in brand.group(0)
+
+
+@pytest.mark.parametrize("tag", ["h2", "h3"])
+def test_a_phone_size_of_a_heading_follows_the_size_it_replaces(tag: str) -> None:
+    """Two rules of the same weight: the later one wins.
+
+    A size for a phone that stands before the size for every width changes
+    nothing, and a section heading is then as large as the page's title.
+    """
+    css = (ROOT / "docs" / "stylesheets" / "locus.css").read_text(encoding="utf-8")
+    selector = f".md-typeset {tag} {{"
+
+    every_width = css.index(f"\n{selector}\n")
+    phone = [
+        block.start()
+        for block in re.finditer(r"@media \(max-width: 48em\) \{.*?\n\}", css, re.DOTALL)
+        if re.search(rf"^\s+{re.escape(selector)} font-size:", block.group(0), re.MULTILINE)
+    ]
+
+    assert len(phone) == 1
+    assert phone[0] > every_width

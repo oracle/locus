@@ -354,8 +354,6 @@ html {
 @media (max-width: 48em) {
   .md-typeset h1 { font-size: 1.6rem !important; line-height: 1.15; }
   .md-typeset h1 a.headerlink { display: none; }
-  .md-typeset h2 { font-size: 1.25rem; }
-  .md-typeset h3 { font-size: 1.05rem; }
 }
 @media (max-width: 36em) {
   .md-typeset h1 { font-size: 1.45rem !important; }
@@ -379,6 +377,12 @@ html {
 .md-typeset h4 {
   color: var(--locus-ink);
   font-weight: 700;
+}
+/* On a phone the headings step down with the title. This follows the rules
+   above: placed before them it would lose to them. */
+@media (max-width: 48em) {
+  .md-typeset h2 { font-size: 1.15rem; margin-top: 2.2rem; }
+  .md-typeset h3 { font-size: 0.95rem; }
 }
 
 .md-typeset p,
