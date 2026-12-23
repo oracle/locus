@@ -266,6 +266,18 @@ def test_the_pause_rule_outweighs_the_rules_that_start_the_movement() -> None:
     assert min(map(_specificity, pauses)) > max(map(_specificity, starts))
 
 
+def test_the_strip_says_the_tool_counts_a_narrow_phone_leaves_out() -> None:
+    """Three agents and their counts are wider than a phone: the counts go, the label keeps them."""
+    css = _COMMENT.sub("", _text(HOME_CSS))
+    narrow = re.search(r"@media screen and \(max-width: 30em\) \{(.*?)\n\}", css, re.DOTALL)
+    assert narrow is not None
+    assert ".lh-node small { display: none; }" in narrow.group(1)
+    assert ".lh-node small { display: none; }" not in css.replace(narrow.group(0), "")
+    strip = re.search(r'<div class="lh-pipe" role="img" aria-label="([^"]+)"', _text(SDK_HOME))
+    assert strip is not None
+    assert strip.group(1).count("two tools") == _text(SDK_HOME).count("<small>2 tools</small>") == 2
+
+
 @HOMES
 def test_every_recording_of_a_home_page_has_a_still_for_reduced_motion(home: Path) -> None:
     for picture in re.findall(r"<picture>.*?</picture>", _text(home), re.DOTALL):

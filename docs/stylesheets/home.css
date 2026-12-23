@@ -1686,3 +1686,24 @@ html .md-content__inner:has(> .lh)::before { display: none; }
   .locus-footer__cols { grid-template-columns: 1fr 1fr; gap: 1.4rem 1rem; }
   .locus-footer__legal { flex-direction: column-reverse; align-items: flex-start; gap: 0.7rem; margin-top: 1.8rem; }
 }
+
+/* ---- Narrow phones --------------------------------------------------------- */
+@media screen and (max-width: 30em) {
+  /* Three agents and their tool counts are wider than the window: the names
+     stay, the counts go. The strip's label still says them to a reader. */
+  .lh-node small { display: none; }
+  /* The install command ends before its copy button. */
+  .md-typeset .lh-cmd pre > code { font-size: 0.55rem; }
+}
+/* Under 360 px: the strip sits closer and the install command takes two lines. */
+@media screen and (max-width: 22.4375em) {
+  .lh-node { padding: 0 0.3rem; gap: 0.2rem; }
+  .md-typeset .lh-cmd pre > code {
+    padding: 0.6rem 2.6rem 0.6rem 1.75rem;
+    line-height: 1.6;
+    white-space: pre-wrap;
+  }
+  .md-typeset .lh-cmd div.highlight::before { top: 0.6rem; line-height: 1.6; }
+  /* The break falls before the package name, not inside it. */
+  .md-typeset .lh-cmd:not(.lh-cmd--wrap, .lh-cmd--long) pre > code .s2 { white-space: nowrap; }
+}
