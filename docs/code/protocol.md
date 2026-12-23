@@ -297,7 +297,7 @@ The status object:
  "administrator": null, "effort": "medium",
  "autoCheck": "on, oci:meta.llama-3.3-70b-instruct · 12 looked at, 1 held, 0.14 s each",
  "answerCheck": "on, oci:meta.llama-3.3-70b-instruct · 9 checked, 1 flagged, 1.4 s each · says so under the answer",
- "signedIn": [{"name": "anthropic", "label": "Anthropic", "source": "stored",
+ "signedIn": [{"name": "openai", "label": "OpenAI", "source": "stored",
                "detail": "key ending 1a2b"}]}
 ```
 
