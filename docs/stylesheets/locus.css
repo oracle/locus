@@ -404,7 +404,8 @@ html {
    shows is; the colours are the recording's own, so the frame and the
    picture meet without a seam. The picture starts by itself and begins again
    when it has ended; where the system asks for reduced motion it is a still.
-   docs/javascripts/term-picture.js adds the Pause button in the bar. */
+   docs/javascripts/term-picture.js adds the controls: a button in the bar,
+   and a Play button over the frame while the recording stands still. */
 .md-typeset figure.locus-term {
   display: block;
   width: 100%;
@@ -470,13 +471,59 @@ html {
   height: auto;
   background: #111318;
 }
-/* Paused by the person: the still frame stands where the picture was. */
-.md-typeset .locus-term__still,
+/* Standing still: the first frame stands where the picture was, with a Play
+   button over it, so that a recording that does not move can be started. */
+.md-typeset .locus-term__paused,
 .md-typeset figure.locus-term[data-paused] picture {
   display: none;
 }
-.md-typeset figure.locus-term[data-paused] .locus-term__still {
+.md-typeset figure.locus-term[data-paused] .locus-term__paused {
   display: block;
+  position: relative;
+}
+.md-typeset .locus-term__paused::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(17, 19, 24, 0.45);
+  pointer-events: none;
+}
+.md-typeset .locus-term__play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.4rem;
+  padding: 0 1.1rem 0 0.95rem;
+  border: 1px solid #4A4F5C;
+  border-radius: 999px;
+  background: rgba(17, 19, 24, 0.86);
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.7);
+  color: #FFFFFF;
+  font-family: var(--locus-sans);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  cursor: pointer;
+}
+.md-typeset .locus-term__play::before {
+  content: "";
+  border-top: 0.34rem solid transparent;
+  border-bottom: 0.34rem solid transparent;
+  border-left: 0.56rem solid currentColor;
+}
+.md-typeset .locus-term__play:hover,
+.md-typeset .locus-term__play:focus-visible {
+  border-color: #C74634;
+  background: #C74634;
+}
+.md-typeset .locus-term__play:focus-visible {
+  outline: 2px solid #E2715F;
+  outline-offset: 3px;
 }
 .md-typeset figure.locus-term figcaption {
   max-width: none;

@@ -313,3 +313,41 @@ def test_the_browser_bar_opens_on_the_dark_page_and_follows_the_scheme() -> None
     assert tags == [f'<meta name="theme-color" content="{dark.group(1)}">']
     assert 'document.querySelector("meta[name=theme-color]")' in header
     assert 'attributeFilter: ["data-md-color-scheme"]' in header
+
+
+def test_a_recording_that_stands_still_can_be_started() -> None:
+    """Paused, or under reduced motion, a recording is a still with a Play button over it.
+
+    A still with nothing to press reads as a recording that is broken.
+    """
+    script = (ROOT / "docs" / "javascripts" / "term-picture.js").read_text(encoding="utf-8")
+    css = (ROOT / "docs" / "stylesheets" / "locus.css").read_text(encoding="utf-8")
+
+    # The controls are added whatever the system asks for.
+    set_up = script[script.index("function setUp(figure)") : script.index("function standStill()")]
+    assert "reduced" not in set_up
+    assert "if (reduced.matches) standStill();" in script
+    assert 'play.className = "locus-term__play";' in script
+    # Play takes the still out of the picture's choice, so the recording is what shows.
+    assert 'source.media = "not all";' in script
+
+    # The still and its button show only while the recording stands still.
+    assert re.search(
+        r"\.md-typeset \.locus-term__paused,\n"
+        r"\.md-typeset figure\.locus-term\[data-paused\] picture \{\n  display: none;\n\}",
+        css,
+    )
+    shown = _rules(css, ".md-typeset figure.locus-term[data-paused] .locus-term__paused")
+    assert len(shown) == 1
+    assert "display: block;" in shown[0]
+    play = _rules(css, ".md-typeset .locus-term__play")
+    assert len(play) == 1
+    assert "position: absolute;" in play[0]
+    # A hover is the deep red of the site, never pink.
+    hover = re.search(
+        r"\.md-typeset \.locus-term__play:hover,\n"
+        r"\.md-typeset \.locus-term__play:focus-visible \{([^}]*)\}",
+        css,
+    )
+    assert hover is not None
+    assert "background: #C74634;" in hover.group(1)

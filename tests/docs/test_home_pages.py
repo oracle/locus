@@ -13,6 +13,9 @@ the footer a home page gets.
 
 from __future__ import annotations
 
+import ast
+import html
+import importlib.util
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -30,6 +33,8 @@ SDK_HOME = DOCS / "index.md"
 CODE_HOME = DOCS / "code" / "index.md"
 HOME_CSS = DOCS / "stylesheets" / "home.css"
 HOME_JS = DOCS / "javascripts" / "home.js"
+#: The program the hero of the SDK home page shows, whole and runnable.
+WAR_ROOM = ROOT / "examples" / "war_room.py"
 FOOTER = ROOT / "overrides" / "partials" / "footer.html"
 HOMES = pytest.mark.parametrize("home", [SDK_HOME, CODE_HOME], ids=["sdk", "code"])
 
@@ -253,8 +258,12 @@ def test_the_moving_strip_stands_still_where_reduced_motion_is_asked_for() -> No
     outside = css[:start] + css[end:]
     assert "animation:" in css[start:end]
     assert not re.search(r"(?<![\w-])animation(-name)?:", outside)
-    # The Pause button is of no use on a strip that stands still.
-    assert "prefers-reduced-motion: reduce" in _text(HOME_JS)
+    # What the run fades in, and the marked lines of the code, change at once there.
+    assert not re.search(r"(lh-run|__span)[^{}]*\{[^{}]*transition:", outside)
+    # The script does not start the run there: it stands at its end until Play is pressed.
+    script = _text(HOME_JS)
+    assert 'window.matchMedia("(prefers-reduced-motion: reduce)")' in script
+    assert "let paused = reduced.matches;" in script
 
 
 def _specificity(selector: str) -> tuple[int, int, int]:
@@ -292,15 +301,136 @@ def test_the_pause_rule_outweighs_the_rules_that_start_the_movement() -> None:
 
 
 def test_the_strip_says_the_tool_counts_a_narrow_phone_leaves_out() -> None:
-    """Three agents and their counts are wider than a phone: the counts go, the label keeps them."""
+    """Three agents and their counts are wider than a phone: the counts go, the labels keep them."""
     css = _COMMENT.sub("", _text(HOME_CSS))
     narrow = re.search(r"@media screen and \(max-width: 30em\) \{(.*?)\n\}", css, re.DOTALL)
     assert narrow is not None
     assert ".lh-node small { display: none; }" in narrow.group(1)
     assert ".lh-node small { display: none; }" not in css.replace(narrow.group(0), "")
-    strip = re.search(r'<div class="lh-pipe" role="img" aria-label="([^"]+)"', _text(SDK_HOME))
-    assert strip is not None
-    assert strip.group(1).count("two tools") == _text(SDK_HOME).count("<small>2 tools</small>") == 2
+    labels = re.findall(r'<button class="lh-node" [^>]*aria-label="([^"]+)"', _text(SDK_HOME))
+    assert len(labels) == 3
+    assert sum("2 tools" in label for label in labels) == 2
+    assert _text(SDK_HOME).count("<small>2 tools</small>") == 2
+
+
+# ----------------------------------------------------------- the hero's run
+
+
+def _hero_code() -> list[str]:
+    """The lines of the code in the hero's window."""
+    text = _text(SDK_HOME)
+    block = re.search(
+        r'^```python title="war_room\.py"\n(.*?)^```$', text, re.MULTILINE | re.DOTALL
+    )
+    assert block is not None
+    assert block.start() < text.index('class="lh-after"')
+    return block.group(1).splitlines()
+
+
+def _statements(source: str) -> set[str]:
+    """Every statement of a program, without its layout and its comments."""
+    flags = ast.PyCF_ONLY_AST | ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
+    tree = compile(source, "<code>", "exec", flags=flags)
+    return {ast.dump(node) for node in ast.walk(tree) if isinstance(node, ast.stmt)}
+
+
+def _run_steps() -> list[SimpleNamespace]:
+    """The agents of the hero's run: name, marked lines, and what the page shows of each."""
+    text = _text(SDK_HOME)
+    nodes = re.findall(
+        r'<button class="lh-node" type="button" aria-controls="([\w-]+)" aria-label="[^"]+" '
+        r'data-lines="([\d-]+)"><i></i>(\w+)',
+        text,
+    )
+    steps = []
+    for panel, lines, name in nodes:
+        body = re.search(
+            rf'<div class="lh-run__step" id="{panel}">\n(.*?)\n</div>', text, re.DOTALL
+        )
+        assert body is not None
+        first, _, last = lines.partition("-")
+        steps.append(
+            SimpleNamespace(
+                name=name,
+                lines=(int(first), int(last or first)),
+                who=re.findall(r'<p class="lh-run__who">(.*?)</p>', body.group(1)),
+                calls=re.findall(
+                    r'<p class="lh-run__call">(.*?)</p>\n<p class="lh-run__out">(.*?)</p>',
+                    body.group(1),
+                ),
+                says=re.findall(r'<p class="lh-run__say">(.*?)</p>', body.group(1)),
+            )
+        )
+    return steps
+
+
+def test_the_code_in_the_hero_is_the_code_of_the_example() -> None:
+    """The window shows the pipeline; ``examples/war_room.py`` is the whole program.
+
+    Statement for statement the window's code is in the example, so the run
+    under it is a run of what the window shows.
+    """
+    shown = _statements("\n".join(_hero_code()))
+    assert len(shown) == 9
+    assert sorted(shown - _statements(_text(WAR_ROOM))) == []
+
+
+def test_the_run_under_the_hero_has_the_three_agents_of_its_code() -> None:
+    code = _hero_code()
+    steps = _run_steps()
+    assert [step.name for step in steps] == ["diagnose", "mitigate", "brief"]
+    for step in steps:
+        assert step.who == [step.name]
+        # The lines marked while an agent works are the lines that define it.
+        first, last = step.lines
+        assert code[first - 1].startswith(f"{step.name} = Agent(")
+        assert code[last - 1].endswith(")")
+        assert "\n".join(code[first - 1 : last]).count("Agent(") == 1
+        ast.parse("\n".join(code[first - 1 : last]))
+    run = re.search(r'data-start-lines="(\d+)" data-end-lines="(\d+)"', _text(SDK_HOME))
+    assert run is not None
+    assert "war_room.run(" in code[int(run.group(1)) - 1]
+    assert code[int(run.group(2)) - 1] == "print(result.final_output)"
+
+
+def test_a_tool_the_run_shows_is_one_its_agent_has_and_returns_what_the_page_says() -> None:
+    """A reading on the page is what the example's tool returns for that call."""
+    spec = importlib.util.spec_from_file_location("war_room_example", WAR_ROOM)
+    assert spec is not None
+    assert spec.loader is not None
+    example = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(example)
+    code = "\n".join(_hero_code())
+    shown = 0
+    for step in _run_steps():
+        given = re.search(
+            rf"^{step.name} = Agent\(model=model, tools=\[([\w, ]+)\]", code, re.MULTILINE
+        )
+        tools = given.group(1).split(", ") if given else []
+        for call, reading in step.calls:
+            parsed = ast.parse(html.unescape(call), mode="eval").body
+            assert isinstance(parsed, ast.Call)
+            assert isinstance(parsed.func, ast.Name)
+            assert parsed.func.id in tools
+            arguments = [ast.literal_eval(argument) for argument in parsed.args]
+            returned = getattr(example, parsed.func.id).fn(*arguments)
+            assert html.unescape(reading.replace("<br>", "\n")) == returned
+            shown += 1
+        # An agent either calls tools or, as the last one, writes the answer.
+        assert bool(step.calls) != bool(step.says)
+    assert shown == 3
+
+
+def test_the_run_is_whole_without_scripts_and_linked_to_its_program() -> None:
+    css = _COMMENT.sub("", _text(HOME_CSS))
+    # With scripts, one agent's part at a time; without, all three, each under its name.
+    assert ".lh-run__step { grid-area: 1 / 1; min-width: 0; visibility: hidden; }" in css
+    assert ".no-js .lh-run__step { grid-area: auto; visibility: visible; }" in css
+    assert ".no-js .md-typeset .lh .lh-run__who { display: block;" in css
+    note = re.search(r'<p class="lh-run__note">(.*?)</p>', _text(SDK_HOME))
+    assert note is not None
+    assert 'href="https://github.com/oracle/locus/blob/main/examples/war_room.py"' in note.group(1)
+    assert WAR_ROOM.is_file()
 
 
 @HOMES

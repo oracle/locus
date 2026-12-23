@@ -20,6 +20,7 @@ hold it to what a build would:
 
 from __future__ import annotations
 
+import ast
 import re
 import unicodedata
 from pathlib import Path
@@ -221,3 +222,32 @@ def test_the_readme_carries_no_emoji() -> None:
         }
     )
     assert not emoji, f"README.md carries {emoji}; the page is written without emoji"
+
+
+def test_the_pipeline_on_the_readme_is_the_one_of_its_example() -> None:
+    """The README shows the pipeline and links the whole program.
+
+    The model, the three agents and the pipeline are, statement for statement,
+    those of ``examples/war_room.py``: the program a reader is sent to is the
+    one the page shows.
+    """
+    text = _text()
+    block = re.search(
+        r"```python\n((?:(?!```).)*?war_room = SequentialPipeline.*?)```", text, re.DOTALL
+    )
+    assert block is not None
+    names = {"model", "diagnose", "mitigate", "brief", "war_room"}
+
+    def assigned(source: str) -> dict[str, str]:
+        found = {}
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+                if node.targets[0].id in names:
+                    found[node.targets[0].id] = ast.dump(node)
+        return found
+
+    example = (ROOT / "examples" / "war_room.py").read_text(encoding="utf-8")
+    shown = assigned(block.group(1))
+    assert set(shown) == names
+    assert shown == assigned(example)
+    assert "(https://github.com/oracle/locus/blob/main/examples/war_room.py)" in text
