@@ -159,8 +159,9 @@ Locus Code knows the harness it runs on: the SDK's guide and source are at hand,
 - {{ locus_glyph agent-loop }} **[Works like a colleague](working.md)**
 
     ---
-    Subagents with their own context, several at once or in the background,
-    saved teams and workflows, loops, goals, a check of the answer.
+    Subagents with their own context, several at once or
+    [in the background](background.md), saved [teams and workflows](teams.md),
+    loops, [goals](goals.md), a check of the answer.
 
 - {{ locus_glyph guardrails }} **[Asks before it changes anything](permissions.md)**
 
@@ -214,7 +215,7 @@ Locus Code is not a separate engine. Each thing it does in a session is a part o
 So what you learn here carries over: a hook, a skill or a permission rule works the same way in an agent you ship.
 
 [The Locus SDK →](../index.md) ·
-[How Locus Code is built →](overview.md#two-programs-one-product)
+[How Locus Code is built →](how-it-works.md#two-programs-one-product)
 { .locus-links }
 
 ## Documentation

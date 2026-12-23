@@ -76,7 +76,7 @@ From nothing installed to a first agent, in one sitting.
 - **[Connect a model](connect.md)**
 
     ---
-    Oracle Cloud, Anthropic, OpenAI, another hosted provider, a local server
+    Oracle Cloud, OpenAI, Anthropic, another hosted provider, a local server
     or a gateway: each one step by step.
 
 - **[Signing in, models and cost](models.md)**
@@ -93,11 +93,17 @@ From nothing installed to a first agent, in one sitting.
 
 </div>
 
-## Work with it
+## Understand it
 
-A colleague in the terminal that also knows the harness it runs on.
+What happens when you send a message, and how to get the most out of it.
 
 <div class="grid cards locus-feature-cards" markdown>
+
+- {{ locus_glyph agent-loop }} **[How Locus Code works](how-it-works.md)**
+
+    ---
+    One turn, step by step: model calls, tool calls and the permission
+    gate. What a session knows when it starts, and the two programs.
 
 - {{ locus_glyph structured }} **[Building agents on the SDK](building-agents.md)**
 
@@ -105,23 +111,55 @@ A colleague in the terminal that also knows the harness it runs on.
     The SDK's guide and source are at hand, matched to the installed
     version. An agent it writes uses the SDK as the SDK is.
 
-- {{ locus_glyph agent-loop }} **[Working with the agent](working.md)**
+- {{ locus_glyph skills-eval }} **[Getting good results](best-practices.md)**
 
     ---
-    Subagents with their own context, several at once or in the background,
-    saved teams and workflows, loops, goals, a check of the answer.
+    Give it a way to check its work, tell it about the project once, plan
+    larger changes, steer early.
 
-- {{ locus_glyph tools-mcp }} **[What the agent can reach](tools.md)**
+</div>
+
+## Work with it
+
+A colleague in the terminal: ask, watch, answer, stop, come back later.
+
+<div class="grid cards locus-feature-cards locus-cards-4" markdown>
+
+- {{ locus_glyph coding-harness }} **[Working with the agent](working.md)**
 
     ---
-    Code intelligence, a second opinion from another model, the web, a
-    browser, memory across sessions, pictures.
+    A turn from your side: asking, what you see while it works, a message
+    sent mid-turn, questions, approvals, stopping.
 
-- {{ locus_glyph web-ui }} **[The interface and sessions](interface.md)**
+- {{ locus_glyph web-ui }} **[The interface](interface.md)**
 
     ---
-    Every key and command. Every session is saved and resumes later, in a
-    git worktree of its own when you want one.
+    The banner, the command list, prompt history, mentions of files, shell
+    commands of your own, the status row.
+
+- {{ locus_glyph oracle-checkpoints }} **[Sessions](sessions.md)**
+
+    ---
+    Every session is saved as it runs. Continue, resume, rename, fork and
+    export, and see what a session produced.
+
+- {{ locus_glyph graph }} **[Worktrees](worktrees.md)**
+
+    ---
+    A session, or a subagent, in a git worktree and branch of its own, so
+    parallel work does not collide.
+
+- {{ locus_glyph oracle-memory }} **[Long conversations](context.md)**
+
+    ---
+    How full the context window is, what a summary of the older turns
+    keeps, and what keeps a conversation small.
+
+- {{ locus_glyph handoff }} **[Going back](rewind.md)**
+
+    ---
+    Return to before a turn: the conversation, and the files the agent
+    changed since.
 
 - {{ locus_glyph memory-rag }} **[Instructions and memory](memory.md)**
 
@@ -129,13 +167,57 @@ A colleague in the terminal that also knows the harness it runs on.
     The instruction files a project keeps, read at the start of every
     session, and the notes the agent keeps between sessions.
 
+- {{ locus_glyph tools-mcp }} **[What the agent can reach](tools.md)**
+
+    ---
+    Code intelligence, a second opinion from another model, the web, a
+    browser, pictures, programs that call tools.
+
+</div>
+
+## Longer work
+
+Work that outlasts one question: in the background, toward a goal, on a schedule, by a team.
+
+<div class="grid cards locus-feature-cards" markdown>
+
+- {{ locus_glyph pipelines }} **[Background work](background.md)**
+
+    ---
+    Subagents and commands that run while the session goes on. List them,
+    message them, stop them.
+
+- {{ locus_glyph router }} **[Goals](goals.md)**
+
+    ---
+    Name a condition once. The agent goes on until a check of what was
+    done says the condition holds.
+
+- {{ locus_glyph debate }} **[The check of an answer](answer-check.md)**
+
+    ---
+    The answer is put next to what the tools returned, and a notice says
+    where the two do not agree.
+
+- {{ locus_glyph observability }} **[Loops and schedules](schedules.md)**
+
+    ---
+    A prompt on an interval, by a cron expression, or at the agent's own
+    pace.
+
+- {{ locus_glyph swarm }} **[Teams and workflows](teams.md)**
+
+    ---
+    A team made up for one goal, and teams and workflows saved by name to
+    use again.
+
 </div>
 
 ## Extend it
 
 Teach it your procedures, and connect it to your systems.
 
-<div class="grid cards locus-feature-cards locus-cards-4" markdown>
+<div class="grid cards locus-feature-cards" markdown>
 
 - {{ locus_glyph skills-eval }} **[Skills](skills.md)**
 
@@ -148,6 +230,12 @@ Teach it your procedures, and connect it to your systems.
     ---
     The built-in helper types, and how to define one with its own tools,
     model and instructions.
+
+- {{ locus_glyph oci-tools }} **[Commands of your own](custom-commands.md)**
+
+    ---
+    A Markdown file becomes a `/` command, for a project or for every
+    project.
 
 - {{ locus_glyph pipelines }} **[Hooks](hooks.md)**
 
@@ -173,14 +261,53 @@ In the default mode nothing changes without your answer, and every decision is o
 
     ---
     Reading never asks; a file change shows its diff and a command shows
-    its line. Modes from plan-only to automatic, rules, a sandbox, an
-    administrator's settings, a hash-chained audit log.
+    its line. The commands that never run, and where the file tools reach.
+
+- {{ locus_glyph router }} **[Permission modes](permission-modes.md)**
+
+    ---
+    Ask before changes, accept edits, plan, automatic, bypass: what each
+    is for and how to switch.
+
+- {{ locus_glyph deepagent }} **[Automatic mode](auto-mode.md)**
+
+    ---
+    A small model reads each call the mode would run unasked, and holds
+    what a person would want to see first.
+
+- {{ locus_glyph oci-sandbox }} **[Sandbox](sandbox.md)**
+
+    ---
+    The system confines what a command reads, writes and reaches.
+
+- {{ locus_glyph dac }} **[Security](security.md)**
+
+    ---
+    The layers together, how sign-ins are kept, trust in a project's
+    settings, and what no layer does.
+
+- {{ locus_glyph local-models }} **[What leaves the machine](privacy.md)**
+
+    ---
+    No telemetry and no update check. Every request a session makes, where
+    it goes and when.
+
+- {{ locus_glyph observability }} **[Audit log](audit.md)**
+
+    ---
+    Every permission decision as one line, each chained to the one before.
+
+- {{ locus_glyph oci-genai }} **[For administrators](administrators.md)**
+
+    ---
+    The settings file that holds for everybody on a machine, and the keys
+    only it can set.
 
 - {{ locus_glyph control }} **[Project files and settings](configuration.md)**
 
     ---
-    `AGENTS.md` and the settings a team checks in, where Locus Code keeps
-    its own files, the environment variables it reads.
+    `AGENTS.md` and the settings, commands, subagent types and skills a
+    team checks in.
 
 </div>
 
@@ -190,57 +317,38 @@ The same engine without the interface, and behind an editor.
 
 <div class="grid cards locus-feature-cards" markdown>
 
-- {{ locus_glyph cost }} **[Scripts, scoring and editors](automation.md)**
+- {{ locus_glyph cost }} **[Scripts and pipelines](automation.md)**
 
     ---
-    One prompt in a script or a pipeline, the answer as JSON in a shape you
-    name, a score on a set of tasks that fails a build when it drops.
+    One prompt in a script or a pipeline, piped input, the answer as JSON
+    in a shape you name.
 
-- {{ locus_glyph a2a }} **[The protocol](protocol.md)**
+- {{ locus_glyph skills-eval }} **[Scoring on a set of tasks](eval.md)**
 
     ---
-    The client and the engine talk over the Agent Client Protocol, so an
-    editor or another client can drive the same engine.
+    Run Locus Code on a set of tasks and score what it did. Fail a build
+    when the score drops.
+
+- {{ locus_glyph a2a }} **[In an editor](editors.md)**
+
+    ---
+    The engine behind an editor that speaks the Agent Client Protocol.
 
 </div>
 
 ## Reference
 
 - **[CLI reference](cli.md)**: every command and option of `locus`.
-- **[Slash commands](commands.md)**: every `/` command, by task, and how to add your own.
-- **[Settings](settings.md)**: every key of `settings.json`, and every environment variable.
+- **[Slash commands](commands.md)**: every `/` command, by task.
+- **[Keyboard shortcuts](keys.md)**: every key, at the prompt, in a list and in a dialog.
+- **[Settings](settings.md)**: every key of `settings.json`.
+- **[Environment variables](env.md)**: every variable Locus Code reads.
+- **[Permission rules](permission-rules.md)**: the grammar of `allow`, `ask` and `deny`.
+- **[Hooks reference](hooks-reference.md)**: every event, what a hook receives and how it answers.
 - **[Tools reference](tools-reference.md)**: every tool the agent has, and what the permission gate counts it as.
+- **[Output formats](output.md)**: the result object, the events of a stream and the exit status.
+- **[Files and folders](files.md)**: every file Locus Code keeps.
+- **[The protocol](protocol.md)**: the messages between a client and the engine.
 - **[Troubleshooting](troubleshooting.md)**: what to check when it does not start, does not sign in, refuses a call or runs slowly.
-
-## Built on the Locus SDK
-
-Locus Code is not a separate engine. Each thing it does in a session is a part of the SDK, the same part an agent of yours uses.
-
-| In Locus Code | The SDK part behind it |
-| --- | --- |
-| The agent that plans, calls tools and answers | [`Agent` and its loop](../concepts/agent-loop.md) |
-| Reading, editing, searching, the shell | [The coding harness](../harness.md) |
-| Asking before a change, rules, the audit log | [The control layer](../concepts/control-layer.md) |
-| Subagents | [`Subagent` and the multi-agent shapes](../concepts/multi-agent.md) |
-| Hooks | [Hooks](../concepts/hooks.md) |
-| Skills | [Skills](../concepts/skills.md) |
-| MCP servers | [The MCP client](../concepts/mcp.md) |
-| Saved sessions | [Checkpointers](../concepts/checkpointers.md) |
-| The check of an answer | [GSAR, typed grounding](../concepts/gsar.md) |
-| Any model behind one string | [Model providers](../concepts/models.md) |
-
-So what you learn here carries over: a hook, a skill or a permission rule works the same way in an agent you ship.
-
-### Two programs, one product
-
-The engine is Python: it runs the SDK's agent loop, the tools, the permission gate and the saved sessions. The client is TypeScript: the interface in the terminal.
-
-{{ locus_diagram locus-code }}
-
-- **Tools run in the engine.** The client draws what the engine reports and
-  returns the person's decisions.
-- **One protocol.** The two talk over the
-  [Agent Client Protocol](https://agentclientprotocol.com), so an editor that
-  speaks it can drive the same engine.
-- **The released SDK underneath.** The engine uses `locus-sdk` as published,
-  so a fix in the SDK reaches Locus Code and your agents together.
+- **[Glossary](glossary.md)**: the words these pages use.
+- **[Release notes](releases.md)**: what each release added.

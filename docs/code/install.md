@@ -83,7 +83,7 @@ curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/instal
 | Locus Code goes into | `~/.local/share/locus-code` |
 | The command | `~/.local/bin/locus` |
 | Shell the agent's commands run in | `sh` |
-| [Sandbox for shell commands](permissions.md#sandbox-for-shell-commands) | the system sandbox of macOS |
+| [Sandbox for shell commands](sandbox.md) | the system sandbox of macOS |
 
 When `~/.local/bin` is not on your `PATH`, the installer says so and prints
 the line that adds it for your shell. Run that line, then open a new
@@ -108,7 +108,7 @@ curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/instal
 | Locus Code goes into | `~/.local/share/locus-code` |
 | The command | `~/.local/bin/locus` |
 | Shell the agent's commands run in | `sh` |
-| [Sandbox for shell commands](permissions.md#sandbox-for-shell-commands) | bubblewrap (`bwrap`), where it is installed |
+| [Sandbox for shell commands](sandbox.md) | bubblewrap (`bwrap`), where it is installed |
 
 When `~/.local/bin` is not on your `PATH`, the installer says so and prints
 the line that adds it for your shell. Run that line, then open a new
@@ -123,7 +123,7 @@ Locus Code runs without these. Each one adds a feature:
 
 | Package | For | Without it |
 |---|---|---|
-| `bubblewrap` (the `bwrap` program) | [the sandbox for commands](permissions.md#sandbox-for-shell-commands) and [programs that call tools](working.md#programs-that-call-tools) | the sandbox cannot be turned on, and `run_code` is not offered |
+| `bubblewrap` (the `bwrap` program) | [the sandbox for commands](sandbox.md) and [programs that call tools](tools.md#programs-that-call-tools) | the sandbox cannot be turned on, and `run_code` is not offered |
 | `wl-clipboard` on Wayland, `xclip` on X11 | pasting a picture from the clipboard with Ctrl+V | a picture is attached by its path: drag the file in, or mention it with `@` |
 
 ```bash
@@ -335,7 +335,7 @@ of the two. `locus-code` starts Locus Code on every route.
 | `locus login`, `locus logout`, `locus doctor`, `locus sessions`, `locus worktree`, `locus acp` | Locus Code |
 | `locus run`, `locus serve`, `locus mcp` and the SDK's other commands | the Locus SDK |
 | `locus eval` | the Locus SDK's evaluation command |
-| `locus code eval` | Locus Code's own: [scoring it on a set of tasks](automation.md#scoring-it-on-a-set-of-tasks) |
+| `locus code eval` | Locus Code's own: [scoring it on a set of tasks](eval.md) |
 | `locus-code ...` | Locus Code, whatever follows |
 
 `locus code ...` always means Locus Code, whatever follows. `locus --help`

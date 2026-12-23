@@ -23,6 +23,7 @@ own. What has to hold for that:
 
 from __future__ import annotations
 
+import functools
 import posixpath
 import re
 from pathlib import Path
@@ -32,6 +33,7 @@ from typing import Any
 import pytest
 import yaml
 from hooks import sister_site
+from markdown.extensions.toc import slugify
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -259,6 +261,51 @@ def test_a_locus_code_page_links_only_pages_that_exist(page: Path) -> None:
         if target.startswith(("http://", "https://")):
             continue
         assert (CODE / target).resolve().is_file(), f"{page.name} links {target}"
+
+
+_HEADING = re.compile(r"^#{1,6} (.+)$")
+_TO_A_HEADING = re.compile(r"\]\(([^)#\s]*)#([^)\s]+)\)")
+_LINK_TEXT = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+
+
+def _prose(page: Path) -> list[str]:
+    """The lines of a page that are not inside a code block."""
+    out: list[str] = []
+    fenced = False
+    for line in page.read_text(encoding="utf-8").splitlines():
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced:
+            out.append(line)
+    return out
+
+
+@functools.cache
+def _headings(page: Path) -> frozenset[str]:
+    """The address of each heading of a page, as the site gives it."""
+    seen: dict[str, int] = {}
+    out: set[str] = set()
+    for line in _prose(page):
+        found = _HEADING.match(line)
+        if not found:
+            continue
+        slug = slugify(_LINK_TEXT.sub(r"\1", found.group(1)).replace("`", "").strip(), "-")
+        out.add(f"{slug}_{seen[slug]}" if slug in seen else slug)
+        seen[slug] = seen.get(slug, 0) + 1
+    return frozenset(out)
+
+
+@pytest.mark.parametrize("page", sorted(CODE.glob("*.md")), ids=lambda path: path.name)
+def test_a_locus_code_page_links_only_headings_that_exist(page: Path) -> None:
+    """A section that moves to another page leaves no link behind that names it on the old one."""
+    for line in _prose(page):
+        for target, heading in _TO_A_HEADING.findall(line):
+            if target.startswith(("http://", "https://", "../")):
+                continue
+            if target and not target.endswith(".md"):
+                continue
+            where = CODE / target if target else page
+            assert heading in _headings(where), f"{page.name} links #{heading} on {where.name}"
 
 
 def test_the_two_sites_do_link_each_other() -> None:

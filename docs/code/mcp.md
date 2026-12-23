@@ -91,7 +91,7 @@ What to expect afterwards:
   signs in again.
 - `/mcp logout <name>` forgets the sign-in.
 - The agent's file tools are refused on the stored sign-ins, and with
-  [the sandbox](permissions.md#sandbox-for-shell-commands) on, its commands
+  [the sandbox](sandbox.md) on, its commands
   cannot read them. Without the sandbox, a command that names them is asked
   for every time.
 - A sign-in that turns up in what a tool returns is replaced before the
@@ -245,7 +245,7 @@ server `notes` is `mcp__notes__shout`.
 
 - A tool of a server asks before it runs. The engine knows nothing about
   what such a tool does, so it does not judge it harmless.
-- In automatic mode the [check on automatic mode](permissions.md#the-check-on-automatic-mode)
+- In automatic mode the [check on automatic mode](auto-mode.md)
   looks at the call in your place. In bypass mode nothing asks.
 - Answer "don't ask again" and the tool runs unasked for the rest of the
   session.

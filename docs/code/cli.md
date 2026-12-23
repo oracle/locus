@@ -49,12 +49,12 @@ See [One command, shared with the SDK](install.md#one-command-shared-with-the-sd
 | `--effort <level>` | how hard the model thinks in this run: `low`, `medium`, `high`, `xhigh` or `max`, on a model that has the setting |
 | `-c`, `--continue` | continue the most recent session of this folder |
 | `-r`, `--resume [id]` | resume a saved session: choose from a list, or name its id |
-| `-w`, `--worktree [name]` | work in a [git worktree of its own](interface.md#a-session-in-a-worktree-of-its-own), on its own branch: a new one, or the one named |
+| `-w`, `--worktree [name]` | work in a [git worktree of its own](worktrees.md#a-session-in-a-worktree-of-its-own), on its own branch: a new one, or the one named |
 | `--cwd <folder>` | work in this folder instead of the current one |
 | `--output-format <format>` | with `-p`: `text` (the default), `json` for one result object, or `stream-json` for one event per line |
 | `--json-schema <schema>` | with `-p`: the answer is JSON that matches this JSON Schema, given as text or as a file. See [An answer in a shape you name](automation.md#an-answer-in-a-shape-you-name) |
 | `--quiet` | with `-p`: do not print tool activity to standard error |
-| `--dangerously-skip-permissions` | start in the [bypass-permissions mode](permissions.md#bypass-permissions); the same as `--mode bypass` |
+| `--dangerously-skip-permissions` | start in the [bypass-permissions mode](permission-modes.md#bypass-permissions); the same as `--mode bypass` |
 | `--debug` | write the messages between the engine and the interface, and the engine's log, to `~/.locus/logs/client-<process id>.log`; with `-p` the engine's log goes to standard error at the `DEBUG` level. See [Debug logs](troubleshooting.md#debug-logs) |
 | `-v`, `--version` | print the version |
 | `-h`, `--help` | print the options |
@@ -82,15 +82,15 @@ See [One command, shared with the SDK](install.md#one-command-shared-with-the-sd
 
 ```bash
 locus login                 # choose a provider from a menu
-locus login anthropic       # an API key for one provider
 locus login oci             # the Oracle Cloud sign-in
 locus login dedicated       # an endpoint of a Dedicated AI Cluster
+locus login openai          # an API key for one provider
 locus login --status        # what is signed in, and how
 ```
 
 | Option | What it does |
 |---|---|
-| `provider` | `anthropic`, `openai`, `openrouter`, `oci`, `oci-dedicated` (or `dedicated`), `custom`, or another provider by name |
+| `provider` | `oci`, `oci-dedicated` (or `dedicated`), `openai`, `anthropic`, `openrouter`, `custom`, or another provider by name |
 | `--url <address>` | the address of an endpoint of your own: a gateway, a proxy, a local server |
 | `--api <openai\|anthropic>` | the API that endpoint speaks. Asked for when left out; with `--key-stdin` nothing is asked, and it is taken to be `openai` |
 | `--name <name>` | what to call the connection; its models are written `name:model` |
@@ -177,7 +177,7 @@ Before a model is connected the `model` line is `FAIL`. That is expected:
 
 `locus code eval [suite]` runs Locus Code on each case of a suite, in a
 folder of its own, and scores what it did.
-[Scoring it on a set of tasks](automation.md#scoring-it-on-a-set-of-tasks)
+[Scoring it on a set of tasks](eval.md)
 describes suites and reports.
 
 | Option | What it does |

@@ -11,11 +11,11 @@ them on the page that lists that kind:
 * ``/`` commands, the engine's and the terminal client's → ``commands.md``
 * the commands and options of ``locus`` → ``cli.md``
 * the keys of ``settings.json`` → ``settings.md``
-* ``LOCUS_CODE_*`` environment variables → ``settings.md`` or ``install.md``
-* hook events → ``hooks.md``
+* ``LOCUS_CODE_*`` environment variables → ``env.md`` or ``install.md``
+* hook events → ``hooks-reference.md``
 * the providers a sign-in takes by name → ``models.md``
-* the keys ``/help`` lists → ``interface.md``
-* the keys of the result object and the events of ``-p`` → ``automation.md``
+* the keys ``/help`` lists → ``keys.md``
+* the keys of the result object and the events of ``-p`` → ``output.md``
 * the commands that never run, and the notices of a turn that stopped by
   itself → ``permissions.md`` and ``troubleshooting.md``
 
@@ -227,10 +227,10 @@ def test_the_source_still_reads_its_variables_where_this_test_looks() -> None:
 
 @pytest.mark.parametrize("variable", _variables())
 def test_every_environment_variable_is_documented(variable: str) -> None:
-    pages = _page("settings.md") + _page("install.md")
+    pages = _page("env.md") + _page("install.md")
     assert f"`{variable}`" in pages, (
-        f"{variable} is read by Locus Code; list it under Environment variables in "
-        "docs/code/settings.md, or in docs/code/install.md when the installer reads it"
+        f"{variable} is read by Locus Code; list it in docs/code/env.md, "
+        "or in docs/code/install.md when the installer reads it"
     )
 
 
@@ -238,8 +238,11 @@ def test_every_environment_variable_is_documented(variable: str) -> None:
 
 
 @pytest.mark.parametrize("event", EVENTS)
-def test_every_hook_event_is_on_the_hooks_page(event: str) -> None:
-    assert f"`{event}`" in _page("hooks.md")
+def test_every_hook_event_is_on_the_hooks_reference_page(event: str) -> None:
+    assert f"`{event}`" in _section("hooks-reference.md", "Events"), (
+        f"a hook can be set for the event {event}; say what it does under Events in "
+        "docs/code/hooks-reference.md"
+    )
 
 
 # ------------------------------------------------- providers of a sign-in
@@ -449,9 +452,9 @@ def test_the_source_still_lists_its_keys_where_this_test_looks() -> None:
 
 
 @pytest.mark.parametrize("key", _help_keys())
-def test_every_key_of_the_help_is_on_the_interface_page(key: str) -> None:
-    assert key in _page("interface.md").lower(), (
-        f"/help lists the key {key}; add it to the key table of docs/code/interface.md"
+def test_every_key_of_the_help_is_on_the_keys_page(key: str) -> None:
+    assert key in _page("keys.md").lower(), (
+        f"/help lists the key {key}; add it to a key table of docs/code/keys.md"
     )
 
 
@@ -497,18 +500,18 @@ def test_the_source_still_builds_its_result_where_this_test_looks() -> None:
 
 
 @pytest.mark.parametrize("key", _result_keys())
-def test_every_key_of_the_result_object_is_on_the_automation_page(key: str) -> None:
-    assert f"`{key}`" in _page("automation.md"), (
+def test_every_key_of_the_result_object_is_on_the_output_page(key: str) -> None:
+    assert f"`{key}`" in _section("output.md", "The result object"), (
         f"the result object of `locus -p --output-format json` has the key {key}; "
-        "describe it under The result object in docs/code/automation.md"
+        "describe it under The result object in docs/code/output.md"
     )
 
 
 @pytest.mark.parametrize("kind", _event_types())
-def test_every_event_of_a_stream_is_on_the_automation_page(kind: str) -> None:
-    assert f"| `{kind}` |" in _page("automation.md"), (
+def test_every_event_of_a_stream_is_on_the_output_page(kind: str) -> None:
+    assert f"| `{kind}` |" in _section("output.md", "One event per line"), (
         f"`locus -p --output-format stream-json` prints events of type {kind}; "
-        "add a row under One event per line in docs/code/automation.md"
+        "add a row under One event per line in docs/code/output.md"
     )
 
 
@@ -575,6 +578,17 @@ def _nav_pages(node: Any) -> list[str]:
     if isinstance(node, list):
         return [page for item in node for page in _nav_pages(item)]
     return [page for value in node.values() for page in _nav_pages(value)]
+
+
+def test_the_release_notes_open_with_the_version_in_the_tree() -> None:
+    """A release that moves the version writes its section, or this fails."""
+    project = (CODE / "pyproject.toml").read_text(encoding="utf-8")
+    version = re.search(r'^version = "([^"]+)"', project, re.MULTILINE)
+    newest = re.search(r"^## (\S+)$", _page("releases.md"), re.MULTILINE)
+    assert version and newest
+    assert newest.group(1) == version.group(1), (
+        f"Locus Code is at {version.group(1)}; docs/code/releases.md opens with {newest.group(1)}"
+    )
 
 
 def test_every_page_of_the_site_is_in_a_sidebar() -> None:

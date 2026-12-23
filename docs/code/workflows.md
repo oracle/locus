@@ -104,7 +104,7 @@ locus --worktree add-export     # in a second terminal
 
 Each session works on its own branch. A worktree nothing was changed in is
 removed when its session ends; one with work in it is kept and reported.
-[A session in a worktree of its own](interface.md#a-session-in-a-worktree-of-its-own)
+[A session in a worktree of its own](worktrees.md#a-session-in-a-worktree-of-its-own)
 has the details.
 
 ## Hand a part to a subagent
@@ -176,8 +176,8 @@ See [Scripts, scoring and editors](automation.md).
 
 `/loop` runs a prompt again and again while the session is open. `/goal`
 keeps the agent working until a check says the condition is met. See
-[Loops and scheduled prompts](working.md#loops-and-scheduled-prompts) and
-[Goals](working.md#goals).
+[Loops and scheduled prompts](schedules.md) and
+[Goals](goals.md).
 
 ## Teach it how your team works
 
@@ -185,7 +185,7 @@ keeps the agent working until a check says the condition is met. See
 |---|---|---|
 | What holds for every task: build, test, conventions | `AGENTS.md` | [Instructions and memory](memory.md) |
 | A procedure for one kind of task | a skill in `.locus/skills/` | [Skills](skills.md) |
-| A request you type often | a command in `.locus/commands/` | [Commands of your own](commands.md#commands-of-your-own) |
+| A request you type often | a command in `.locus/commands/` | [Commands of your own](custom-commands.md) |
 | What must happen every time, whatever the model decides | a hook | [Hooks](hooks.md) |
 | More tools: a tracker, a database | an MCP server | [MCP servers](mcp.md) |
 
