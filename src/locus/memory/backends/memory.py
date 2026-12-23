@@ -111,11 +111,13 @@ class MemoryCheckpointer(BaseCheckpointer):
         self._storage: dict[str, dict[str, _Stored]] = {}
 
     def _live(self, thread_key: str) -> dict[str, _Stored]:
-        """A thread's checkpoints that have not expired."""
+        """Unexpired checkpoints in reverse save order."""
         now = datetime.now(UTC)
+        # Both max() and stable sorts prefer the first entry on timestamp ties.
+        records = self._storage.get(thread_key, {})
         return {
             checkpoint_id: stored
-            for checkpoint_id, stored in self._storage.get(thread_key, {}).items()
+            for checkpoint_id, stored in reversed(records.items())
             if not is_expired(stored.expires_at, now)
         }
 
@@ -154,7 +156,7 @@ class MemoryCheckpointer(BaseCheckpointer):
 
         data = self._encode_state(state, key, checkpoint_id)
         now = datetime.now(UTC)
-        self._storage[key][checkpoint_id] = _Stored(
+        stored = _Stored(
             data,
             now,
             metadata or {},
@@ -162,6 +164,10 @@ class MemoryCheckpointer(BaseCheckpointer):
             checkpoint_size(data),
             self._expires_at(now),
         )
+        # Updating an existing dict key would leave it in its original position.
+        records = self._storage[key]
+        records.pop(checkpoint_id, None)
+        records[checkpoint_id] = stored
         if self.max_checkpoints_per_thread is not None:
             await self._trim_history(thread_id, self.max_checkpoints_per_thread)
 
