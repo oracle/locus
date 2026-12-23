@@ -115,6 +115,19 @@ policy.
   Pages of both sites, such as the CLI reference of Locus Code, showed
   `git diff \| locus -p "review this diff"`, which fails when it is copied
   into a shell. The pages show the pipe alone.
+- **A provider whose package is missing says what to install.** Model
+  providers are extras, so `pip install locus-sdk` alone has no provider
+  client, and the errors for that named a module or denied the provider:
+  `get_model("oci:...")` answered "Unknown provider: oci", `import
+  locus.models.providers.oci` "No module named 'requests'", and the first
+  call of an `openai:` model "No module named 'openai'". `oci` now stays in
+  `list_providers()`, and both OCI paths raise `ModuleNotFoundError: The OCI
+  provider needs the requests package: pip install "locus-sdk[oci]"`. With
+  `requests` installed and the OCI SDK not, the package still imports, and
+  the same message names `oci` where the SDK is first used.
+  `OpenAIModel`, `OCIChatCompletionsModel` and `AnthropicModel` name their
+  extra the same way when their client package is missing. It is still a
+  `ModuleNotFoundError`, so `except ImportError` callers are unaffected.
 - **A gpt-oss model's first change to a file is no longer a call that
   fails, in Locus Code.** These models edit with the replace tools, and the
   instructions still named `apply_patch` among the ways to change a file.
