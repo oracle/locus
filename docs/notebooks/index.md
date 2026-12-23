@@ -5,12 +5,14 @@ description: "Runnable Python examples: agents, multi-agent workflows, Oracle Da
 
 # Examples
 
-Every example is a runnable `.py` file. Examples that call a model pick it
-through `examples/config.py`: OCI Generative AI when `~/.oci/config` has a
-usable profile, otherwise the bundled mock model, so every file also runs
-offline with no credentials. Examples that need a service beyond the model, such
-as a database or a vendor API, say so at the top of their page. A mock run
-demonstrates control flow; it is not evidence of live-model or vendor behavior.
+Every example is a runnable `.py` file, and every file also runs offline
+with no credentials.
+
+Examples that call a model pick it through `examples/config.py`: OCI
+Generative AI when `~/.oci/config` has a usable profile, otherwise the bundled
+mock model. Examples that need a service beyond the model, such as a database
+or a vendor API, say so at the top of their page. A mock run demonstrates
+control flow; it is not evidence of live-model or vendor behavior.
 
 <dl class="locus-facts" markdown="block">
 <div markdown="block"><dt>Tested SDK</dt><dd markdown="span">`locus-sdk` {{ locus_sdk_version }}</dd></div>
