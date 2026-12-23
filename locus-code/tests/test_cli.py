@@ -282,7 +282,7 @@ def test_the_two_programs_share_no_other_word() -> None:
     # hidden by the routing: it has to be named in SHARED, on purpose.
     theirs = cli.sdk_commands()
     assert {"run", "serve", "eval"} <= theirs, "the SDK's commands are read from its own parser"
-    assert set(cli.COMMANDS) & theirs == set(cli.SHARED)
+    assert set(cli.COMMANDS) & theirs == set(cli.SHARED) | set(cli.SHADOWED)
     assert cli.OWN not in theirs and cli.OWN not in cli.COMMANDS
 
 
@@ -742,7 +742,7 @@ def test_acp_says_which_engine_it_is(home: Path, project: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "command", ["acp", "sessions", "doctor", "login", "logout", "worktree", "eval"]
+    "command", ["acp", "sessions", "doctor", "login", "logout", "worktree", "eval", "upgrade"]
 )
 @pytest.mark.parametrize("option", ["-h", "--help"])
 def test_every_command_explains_itself_and_does_nothing_else(

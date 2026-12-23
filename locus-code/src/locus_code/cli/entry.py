@@ -36,6 +36,7 @@ from locus_code.cli.parser import build_parser
 from locus_code.cli.routing import route, sdk_commands
 from locus_code.cli.sessions import _sessions
 from locus_code.cli.signin import _login, _logout, _nothing_connected
+from locus_code.cli.upgrade import _upgrade, notice
 from locus_code.cli.worktree import _worktree
 
 #: How long a prompt given as an argument waits for piped input to start.
@@ -257,6 +258,10 @@ def _headless(
             schema=schema,
         )
     )
+    if not args.quiet and sys.stderr.isatty():
+        newer = notice()
+        if newer:
+            print(newer, file=sys.stderr)
     if worktree is not None:
         from locus_code.engine import worktree as worktrees
 
@@ -334,6 +339,9 @@ def _interactive(
         command += ["--resume", args.resume]
     if args.debug:
         command.append("--debug")
+    newer = notice()
+    if newer:
+        command += ["--notice", newer]
     if worktree is not None:
         # The client runs this once the session and the engine are closed: a
         # worktree nothing was changed in is removed, another is reported.
@@ -389,4 +397,6 @@ def _command(name: str, argv: list[str]) -> int:
         return _worktree(argv)
     if name == "eval":
         return _eval(argv)
+    if name == "upgrade":
+        return _upgrade(argv)
     return _doctor(argv)
