@@ -46,7 +46,7 @@ ORACLE_CLOUD_MODELS = frozenset(
 )
 
 _FENCE = re.compile(r"^\s*(```|~~~)")
-_ADDRESS = re.compile(r"""(?:\]\(|(?:src|href)=")([^)"\s]+)""")
+_ADDRESS = re.compile(r"""(?:\]\(|(?:src|srcset|href)=")([^)"\s]+)""")
 _OCI_MODEL = re.compile(r"\boci:([a-z]+\.[a-z0-9][a-z0-9.\-]*[a-z0-9])")
 _REPO_FILE = re.compile(
     r"^https://(?:github\.com/oracle/locus/(?:blob|tree)/main|"
