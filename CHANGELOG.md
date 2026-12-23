@@ -105,6 +105,17 @@ policy.
 
 ### Fixed
 
+- **A sign-in in Locus Code is used when the key in the shell is refused.**
+  With a provider's key variable set to a key that the provider no longer
+  accepts, `/login` answered "Connected" and the next message still went
+  out with the variable's key and failed with a 401. A sign-in now tries the
+  key in the environment once. When the provider refuses it, the stored key
+  is used and the sign-in says so, until the variable holds another key.
+  Only a short fingerprint of the refused key is kept, never the key.
+  `locus logout` no longer says that a key in the environment "still
+  works", which nothing had tried. The notice that the check on automatic
+  mode is off now says when the provider refused the sign-in, and no longer
+  says "in time" of a model that failed and was not slow.
 - **A gpt-oss model's first read of a file succeeds in Locus Code.** A
   gpt-oss model asks the `read` tool for `line_start` to `line_end`,
   numbered from one, and the call failed until the model tried the tool's
