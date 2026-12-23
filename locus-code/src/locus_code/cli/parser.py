@@ -50,7 +50,9 @@ def build_parser(sdk: frozenset[str] = frozenset()) -> argparse.ArgumentParser:
         action="store_true",
         help="run the prompt, print the answer and exit (no interface)",
     )
-    parser.add_argument("-m", "--model", help="the model, as provider:model (oci:openai.gpt-4.1)")
+    parser.add_argument(
+        "-m", "--model", help="the model, as provider:model (oci:openai.gpt-oss-120b)"
+    )
     parser.add_argument("--mode", choices=MODES, help="the permission mode to start in")
     parser.add_argument(
         "--effort",

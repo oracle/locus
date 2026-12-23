@@ -119,8 +119,8 @@ class Settings:
     #: [...]}}`` names the server for a language.
     lsp: dict[str, Any] = field(default_factory=dict)
     #: What a model costs, in USD per million tokens, where the list price is
-    #: unknown or is not what is billed: ``{"oci:openai.gpt-5.5": {"input":
-    #: 1.25, "output": 10}}``, with ``cacheRead`` and ``cacheWrite`` if known.
+    #: unknown or is not what is billed: ``{"oci:openai.gpt-oss-120b": {"input":
+    #: 0.15, "output": 0.6}}``, with ``cacheRead`` and ``cacheWrite`` if known.
     prices: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: Turns nobody typed (loops, scheduled prompts, going on when background
     #: work ends): ``false`` turns them all off, ``{"background": false}`` only

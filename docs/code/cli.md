@@ -44,7 +44,7 @@ See [One command, shared with the SDK](install.md#one-command-shared-with-the-sd
 | Option | What it does |
 |---|---|
 | `-p`, `--print` | run the prompt, print the answer and exit, with no interface. See [Without the interface](automation.md#without-the-interface) |
-| `-m`, `--model <provider:model>` | the model to use, as in `oci:openai.gpt-5.5` |
+| `-m`, `--model <provider:model>` | the model to use, as in `oci:openai.gpt-oss-120b` |
 | `--mode <mode>` | the [permission mode](permissions.md#modes) to start in: `default`, `accept-edits`, `plan`, `auto` or `bypass` |
 | `--effort <level>` | how hard the model thinks in this run: `low`, `medium`, `high`, `xhigh` or `max`, on a model that has the setting |
 | `-c`, `--continue` | continue the most recent session of this folder |

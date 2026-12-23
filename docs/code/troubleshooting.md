@@ -23,7 +23,7 @@ mode, the tools, the skills, and every problem found when it started.
 | What you see | Cause | What to do |
 |---|---|---|
 | `No model is connected yet` | nothing is signed in and no model is named | `locus login`, or name a model with `--model`. `--model demo:coder` tries the interface without a model |
-| `'...' is not a model string` | the model is written without its provider | write it as `provider:model`, for example `oci:openai.gpt-5.5` |
+| `'...' is not a model string` | the model is written without its provider | write it as `provider:model`, for example `oci:openai.gpt-oss-120b` |
 | `Unknown model provider '...'` | the part before the colon is not a provider of the SDK, or the name of a connection of yours | choose one of the providers the message lists, or connect the endpoint with `locus login`. `locus login --status` shows the names in use |
 | On Windows, `which loses keys in a Windows console` | the Node.js on the `PATH` is older than 22.17, or is 23, 24.0 or 24.1: in a Windows console those hand Shift+Tab over as Tab and drop a paste | install Node.js 22.17 or newer, or 24.2 or newer, or point `LOCUS_CODE_NODE` at its binary. `locus -p` works without it. The one-line install is not affected: it carries its own Node.js |
 | `Node.js 22 or newer is needed` | the interface needs Node.js, and none or an older one is on the `PATH` | install Node.js 22 or newer, or point `LOCUS_CODE_NODE` at its binary. `locus -p` works without Node.js |

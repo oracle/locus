@@ -36,7 +36,12 @@ OFFERED_MODELS = 4
 OCI_REGIONS = ("us-chicago-1", "us-ashburn-1", "us-phoenix-1", "eu-frankfurt-1", "uk-london-1")
 
 
-OCI_MODELS = ("openai.gpt-4.1", "openai.gpt-5.5", "google.gemini-2.5-pro", "xai.grok-code-fast-1")
+OCI_MODELS = (
+    "openai.gpt-oss-120b",
+    "google.gemini-2.5-pro",
+    "xai.grok-4.7",
+    "meta.llama-4-maverick-17b-128e-instruct-fp8",
+)
 
 
 _NEW_SIGN_IN = "\x00new"
