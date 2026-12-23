@@ -466,8 +466,11 @@ What decides between several:
   is named. [Models](models.md#models) has the full order.
 - **A key in the environment is used in place of the stored one** for the
   same provider: it was set for this shell.
+- **Unless the provider refuses it.** A sign-in tries the key in the
+  environment once. When the provider does not accept it, the stored key is
+  used, and the sign-in says so.
 - **Signing out removes the stored sign-in only.** A key that is still set
-  in the environment still works, and `locus logout` says so.
+  in the environment goes on being used, and `locus logout` says so.
 
 Where a stored key is kept, and what never sees it, is under
 [Sign in](models.md#sign-in).
@@ -485,7 +488,7 @@ Where a stored key is kept, and what never sees it, is under
 | `A compartment is named by its OCID, which starts with ocid1.` | a name was pasted in place of the OCID, and the sign-in ended | copy the OCID from the compartment's page and run the sign-in again |
 | `No active endpoint was found in <region> with this sign-in.` | the cluster is in another region, its endpoint is not active, or the profile may not list endpoints | choose the cluster's region, or paste the endpoint's OCID |
 | `An endpoint is named by its OCID, which starts with ocid1.generativeaiendpoint.` | something else was pasted at the endpoint question | copy the OCID from the endpoint's page in Oracle Cloud |
-| `The provider did not accept the API key in ...` | the key in that environment variable is wrong | correct it, or unset it and sign in |
+| `The provider did not accept the API key in ...` | the key in that environment variable is wrong | sign in with `/login`, and the key given there is used; or correct the variable |
 | `signing in asks questions and needs a terminal` | `locus login` ran in a script | pass the key with `--key-stdin` |
 | `nothing was stored, because this could not be asked without a terminal` | a sign-in in a script lacks an answer; the message quotes the question | give it with `--model` or `--name`. When the question is whether to store a key that could not be tried, add `--no-check`. An `http://` address that is not on this machine cannot be stored from a script |
 

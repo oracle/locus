@@ -261,6 +261,27 @@ def test_a_key_in_the_environment_is_used_instead_of_the_stored_one(
     assert named.kwargs() == {"api_key": KEY, "base_url": "https://gw.example.com/v1"}
 
 
+def test_a_key_in_the_environment_that_was_refused_at_sign_in_is_not_used(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    refused = connections.fingerprint(OTHER_KEY)
+    stored = Connection("anthropic", "anthropic", api="anthropic", api_key=KEY, refused_key=refused)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", OTHER_KEY)
+
+    assert stored.kwargs() == {"api_key": KEY}, "the stored key, not the one that was refused"
+    assert connections.key_in_environment(stored) == ""
+    assert connections.refused_in_environment(stored) == "ANTHROPIC_API_KEY"
+    assert "ANTHROPIC_API_KEY in the environment was not accepted" in connections.describe(stored)
+    assert OTHER_KEY not in refused and KEY not in refused, "a mark, never a key"
+
+    connections.save(stored)
+    assert connections.load()["anthropic"].refused_key == refused, "kept with the sign-in"
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-a-third-key-0000000000")
+    assert stored.kwargs() == {}, "another key in the shell wins again"
+    assert connections.refused_in_environment(stored) == ""
+
+
 def test_a_key_is_taken_out_of_any_text_it_turns_up_in(monkeypatch: pytest.MonkeyPatch) -> None:
     connections.save(Connection("anthropic", "anthropic", api_key=KEY))
     monkeypatch.setenv("OPENAI_API_KEY", OTHER_KEY)
@@ -396,6 +417,54 @@ async def test_an_api_key_provider_is_connected_with_its_key(
         "OpenRouter",
         "Another endpoint",
     ]
+
+
+async def test_a_sign_in_beside_a_key_the_provider_refuses_uses_the_key_that_was_accepted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The shell holds a key that no longer works. The sign-in is accepted, and
+    # the first message after it must not go out with the shell's key.
+    tried = accepting(monkeypatch, KEY)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", OTHER_KEY)
+
+    outcome = await login.login(Scripted(KEY), provider="anthropic")
+
+    made = outcome.connection
+    assert made is not None and made.kwargs() == {"api_key": KEY}
+    assert [key for _, _, key in tried] == [KEY, OTHER_KEY], "the shell's key is tried once"
+    assert "which Anthropic did not accept: the stored key is used" in outcome.message
+    assert "is used instead of the stored key" not in outcome.message
+    assert connections.load()["anthropic"].kwargs() == {"api_key": KEY}, "and in a later session"
+
+
+async def test_a_sign_in_beside_a_key_the_provider_accepts_leaves_the_shells_key_in_use(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tried = accepting(monkeypatch, KEY, OTHER_KEY)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", OTHER_KEY)
+
+    outcome = await login.login(Scripted(KEY), provider="anthropic")
+
+    made = outcome.connection
+    assert made is not None and made.kwargs() == {} and made.refused_key == ""
+    assert [key for _, _, key in tried] == [KEY, OTHER_KEY]
+    assert "is used instead of the stored key until it is unset" in outcome.message
+
+
+async def test_the_shells_key_is_not_tried_when_it_is_the_one_pasted_or_nothing_is_tried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tried = accepting(monkeypatch, KEY)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
+
+    same = await login.login(Scripted(KEY), provider="anthropic")
+    assert same.connection is not None and [key for _, _, key in tried] == [KEY]
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", OTHER_KEY)
+    tried.clear()
+    unchecked = await login.login(Scripted(), provider="anthropic", key=KEY, verify=False)
+    assert unchecked.connection is not None and unchecked.connection.refused_key == ""
+    assert tried == [], "a sign-in that tries nothing tries nothing"
 
 
 async def test_a_rejected_key_is_asked_for_again_and_never_stored(
@@ -626,8 +695,23 @@ def test_signing_out_removes_the_stored_sign_in_and_says_what_still_works(
     said = login.logout("claude")
 
     assert "Signed out of Anthropic" in said and "ANTHROPIC_API_KEY is still set" in said
+    assert "sessions go on using it" in said
+    assert "works" not in said, "nothing tried the key, so nothing says that it works"
     assert connections.load() == {}
     assert "no stored sign-in called 'claude'" in login.logout("claude")
+
+
+def test_signing_out_beside_a_key_that_was_refused_says_that_it_was(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    refused = connections.fingerprint(OTHER_KEY)
+    connections.save(Connection("anthropic", "anthropic", api_key=KEY, refused_key=refused))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", OTHER_KEY)
+
+    said = login.logout("anthropic")
+
+    assert "Anthropic did not accept it at the last sign-in" in said
+    assert "sessions go on using it" not in said
 
 
 # ----------------------------------------------------------------- the models --
@@ -810,6 +894,8 @@ def test_a_rejected_sign_in_says_how_to_sign_in_again(monkeypatch: pytest.Monkey
     monkeypatch.setenv("ANTHROPIC_API_KEY", OTHER_KEY)
     hint = models.sign_in_hint("anthropic:claude-opus-5-5", error, Settings())
     assert "ANTHROPIC_API_KEY" in hint and OTHER_KEY not in hint
+    assert "/login anthropic" in hint, "a sign-in is enough: a session cannot unset a variable"
+    assert "unset" not in hint
 
 
 def test_a_refused_key_the_provider_repeats_is_not_shown_or_kept() -> None:
