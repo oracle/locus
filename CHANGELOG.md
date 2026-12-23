@@ -52,8 +52,11 @@ policy.
   folder is now asked for every time, and no rule, hook or mode answers for
   you. That covers the name written from `~` or a variable, a pattern or
   braces that cover it, a link that leads there, a `cd` into the folder,
-  and a search of a folder that holds them. With the sandbox on nothing is
-  asked, since a command cannot read them there.
+  and a search of a folder that holds them. A copy or an archive of such a
+  folder asks as well (`cp -r`, `rsync`, `tar`, `zip`, and in PowerShell
+  `Copy-Item` and `Compress-Archive`), and so does the name in the text a
+  `<<<` hands a command. A copy into such a folder does not. With the
+  sandbox on nothing is asked, since a command cannot read them there.
 - **The file tools of Locus Code keep the stored sign-ins out in two more
   cases.** A search of a folder that holds them leaves their lines out,
   which matters in a session started in your home folder. On a volume that

@@ -76,9 +76,10 @@ the agent is told so.
   leads to them, and a search of a folder that holds them leaves them out.
 - A command that names where the sign-ins are stored is asked for every
   time, in every mode: `cat ~/.locus/credentials.json`, a pattern that
-  covers the file, or a search of the folder it is in. No rule, no hook
-  and no "don't ask again" answers for you. With the sandbox on nothing is
-  asked, because a command cannot read the stored sign-ins there.
+  covers the file, or a search, a copy or an archive of the folder it is
+  in. No rule, no hook and no "don't ask again" answers for you. With the
+  sandbox on nothing is asked, because a command cannot read the stored
+  sign-ins there.
 - That question comes from reading the command line. A command that puts
   the name together while it runs is not recognised: the mode decides it,
   as it does any other command.
