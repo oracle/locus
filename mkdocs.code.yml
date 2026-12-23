@@ -22,13 +22,17 @@ hooks:
 - hooks/cache_bust.py
 - hooks/build_metadata.py
 - hooks/search_exclude.py
+# {{ locus_section }} on a section's landing page lists the section as the nav has it.
+- hooks/section_pages.py
 # A link to a page of the SDK's site, written as a path, becomes its address.
 - hooks/sister_site.py
 - hooks/seo.py
+# A pipe in the code of a table cell is shown without the backslash its row needs.
+- hooks/table_code_pipes.py
 - hooks/inline_code_breaks.py
 - hooks/llms_txt.py
 
-copyright: <span class="footer-brand"><span class="footer-brand__o" aria-hidden="true"></span><span class="footer-brand__text">Oracle Generative AI</span></span><br><span class="footer-copy">Copyright &copy; 2025–2026 <span class="oracle-mark" role="img" aria-label="Oracle"></span> and/or its affiliates &middot; <a href="https://locusagents.ai/legal/">Legal</a> &middot; <a href="https://github.com/oracle/locus/discussions">Discussions</a> &middot; <a href="https://locusagents.ai/">Locus SDK</a></span>
+copyright: <span class="footer-copy">Copyright &copy; 2025–2026 Oracle and/or its affiliates &middot; <a href="https://locusagents.ai/legal/">Legal</a> &middot; <a href="https://github.com/oracle/locus/discussions">Discussions</a> &middot; <a href="https://locusagents.ai/">Locus SDK</a></span>
 
 extra:
   homepage: https://locusagents.ai/code/
@@ -48,6 +52,7 @@ nav:
   - Signing in, models and cost: models.md
   - Common tasks: workflows.md
 - Guides:
+  - guides/index.md
   - Understand it:
     - How Locus Code works: how-it-works.md
     - Building agents on the SDK: building-agents.md
@@ -88,18 +93,23 @@ nav:
     - Scoring on a set of tasks: eval.md
     - In an editor: editors.md
 - Reference:
-  - CLI reference: cli.md
-  - Slash commands: commands.md
-  - Keyboard shortcuts: keys.md
-  - Settings: settings.md
-  - Environment variables: env.md
-  - Permission rules: permission-rules.md
-  - Hooks reference: hooks-reference.md
-  - Tools reference: tools-reference.md
-  - Output formats: output.md
-  - Files and folders: files.md
-  - The protocol: protocol.md
-  - Troubleshooting: troubleshooting.md
-  - Glossary: glossary.md
-  - Release notes: releases.md
+  - reference/index.md
+  - Commands:
+    - CLI reference: cli.md
+    - Slash commands: commands.md
+    - Keyboard shortcuts: keys.md
+  - Configuration:
+    - Settings: settings.md
+    - Environment variables: env.md
+    - Permission rules: permission-rules.md
+    - Hooks reference: hooks-reference.md
+  - What it uses and writes:
+    - Tools reference: tools-reference.md
+    - Output formats: output.md
+    - Files and folders: files.md
+    - The protocol: protocol.md
+  - Help:
+    - Troubleshooting: troubleshooting.md
+    - Glossary: glossary.md
+    - Release notes: releases.md
 - Locus SDK: https://locusagents.ai/

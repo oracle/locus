@@ -34,7 +34,7 @@ It also knows the harness it runs on. Describe a workflow and it writes the agen
 === "npm"
 
     ```bash
-    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v0.1.5/locus-code-0.1.5.tgz
+    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v1.0.0/locus-code-1.0.0.tgz
     ```
 
     Needs Node.js 22 or later, and Python 3.11 or later or uv.
@@ -44,7 +44,7 @@ It also knows the harness it runs on. Describe a workflow and it writes the agen
 === "pipx"
 
     ```bash
-    pipx install https://github.com/oracle/locus/releases/download/locus-code-v0.1.5/locus_code-0.1.5-py3-none-any.whl
+    pipx install https://github.com/oracle/locus/releases/download/locus-code-v1.0.0/locus_code-1.0.0-py3-none-any.whl
     ```
 
     Needs Python 3.11 or later, and Node.js 22 or later for the interface.
@@ -336,19 +336,28 @@ The same engine without the interface, and behind an editor.
 
 </div>
 
-## Reference
+## Commands
 
 - **[CLI reference](cli.md)**: every command and option of `locus`.
 - **[Slash commands](commands.md)**: every `/` command, by task.
 - **[Keyboard shortcuts](keys.md)**: every key, at the prompt, in a list and in a dialog.
+
+## Configuration
+
 - **[Settings](settings.md)**: every key of `settings.json`.
 - **[Environment variables](env.md)**: every variable Locus Code reads.
 - **[Permission rules](permission-rules.md)**: the grammar of `allow`, `ask` and `deny`.
 - **[Hooks reference](hooks-reference.md)**: every event, what a hook receives and how it answers.
+
+## What it uses and writes
+
 - **[Tools reference](tools-reference.md)**: every tool the agent has, and what the permission gate counts it as.
 - **[Output formats](output.md)**: the result object, the events of a stream and the exit status.
 - **[Files and folders](files.md)**: every file Locus Code keeps.
 - **[The protocol](protocol.md)**: the messages between a client and the engine.
+
+## Help
+
 - **[Troubleshooting](troubleshooting.md)**: what to check when it does not start, does not sign in, refuses a call or runs slowly.
 - **[Glossary](glossary.md)**: the words these pages use.
 - **[Release notes](releases.md)**: what each release added.

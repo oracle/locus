@@ -247,7 +247,7 @@ def test_version(home: Path, project: Path) -> None:
     done = run(home, project, "--version")
 
     assert done.returncode == 0
-    assert re.fullmatch(r"Locus Code 0\.\S+ \(Locus SDK \d\S+\)", done.stdout.strip())
+    assert re.fullmatch(r"Locus Code \d\S+ \(Locus SDK \d\S+\)", done.stdout.strip())
 
 
 # ------------------------------------------------- one name, two programs --
@@ -307,7 +307,7 @@ def test_everything_else_under_the_name_is_locus_code(
     monkeypatch.chdir(project)
 
     assert cli.locus(["code", "doctor"]) in (0, 1)
-    assert capsys.readouterr().out.startswith("Locus Code 0.")
+    assert re.match(r"Locus Code \d", capsys.readouterr().out)
     assert cli.locus(["sessions"]) == 0
     capsys.readouterr()
 
@@ -738,7 +738,7 @@ def test_acp_says_which_engine_it_is(home: Path, project: Path) -> None:
     done = run(home, project, "acp", "--version")
 
     assert done.returncode == 0
-    assert re.fullmatch(r"locus-code engine 0\.\S+", done.stdout.strip())
+    assert re.fullmatch(r"locus-code engine \d\S+", done.stdout.strip())
 
 
 @pytest.mark.parametrize(

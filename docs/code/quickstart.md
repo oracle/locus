@@ -45,7 +45,7 @@ You need three things:
 === "npm"
 
     ```bash
-    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v0.1.5/locus-code-0.1.5.tgz
+    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v1.0.0/locus-code-1.0.0.tgz
     ```
 
     It needs Node.js 22 or later, and Python 3.11 or later or
@@ -56,7 +56,7 @@ You need three things:
 === "pipx"
 
     ```bash
-    pipx install https://github.com/oracle/locus/releases/download/locus-code-v0.1.5/locus_code-0.1.5-py3-none-any.whl
+    pipx install https://github.com/oracle/locus/releases/download/locus-code-v1.0.0/locus_code-1.0.0-py3-none-any.whl
     ```
 
     It needs Python 3.11 or later. The interface needs Node.js 22 or later
@@ -72,7 +72,7 @@ It prints the version of Locus Code and of the Locus SDK under it.
 [Install](install.md) has every route step by step, with updating, pinning
 and removing.
 
-<figure class="locus-term">
+<figure class="locus-term" data-seconds="22.7" data-end="../img/start-end.avif">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>Install and first start</b></div>
 <picture>
 <source srcset="../img/start-poster.png" media="(prefers-reduced-motion: reduce)">
@@ -103,7 +103,7 @@ stored until a sign-in works.
 With an Oracle Cloud profile, the sign-in asks for the profile, the region
 that serves the models, the compartment and the model:
 
-<figure class="locus-term">
+<figure class="locus-term" data-seconds="18.6" data-end="../img/oci-signin-end.avif">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>Sign in with Oracle Cloud</b></div>
 <picture>
 <source srcset="../img/oci-signin-poster.png" media="(prefers-reduced-motion: reduce)">
@@ -116,7 +116,7 @@ that serves the models, the compartment and the model:
 With an API key that is three steps: choose the provider, paste the key,
 press Enter.
 
-<figure class="locus-term">
+<figure class="locus-term" data-seconds="15.2" data-end="../img/connect-key-end.avif">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>Connect a model with an API key</b></div>
 <picture>
 <source srcset="../img/connect-key-poster.png" media="(prefers-reduced-motion: reduce)">
@@ -154,8 +154,8 @@ what does this project do?
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>A first question</b></div>
-<img class="locus-term__screen" src="../img/first-question.png" width="992" height="652" loading="lazy" alt="A Locus Code session on gemini-2.5-pro. The end of the agent's answer: the test test_total_includes_tax confirms the pricing logic, because an order of 3 items at $10.00 each comes to $32.40, which is $30.00 times 1.08. In summary, the project is a simple service for calculating the total price of an order line, including an 8% tax, with a single function, order_total, and a test to verify it.">
-<figcaption>The answer to a first question, in a small project that prices orders. The agent read the README, the source and the test first.</figcaption>
+<img class="locus-term__screen" src="../img/first-question.png" width="992" height="652" loading="lazy" alt="A Locus Code session on gemini-2.5-pro. The agent says it sees a few files and reads README.md first: eight lines that name the project orders-service and say it prices an order line, quantity times unit price, plus tax. Its answer: this project is a service that calculates the price of an order line, including tax. It appears to be a Python project, and it uses pytest for testing and ruff for linting and formatting. The AGENTS.md file suggests that it is set up for automated development with an AI agent.">
+<figcaption>The answer to a first question, in a small project that prices orders. The agent read the README and the source first.</figcaption>
 </figure>
 
 Then go a level down:
@@ -197,18 +197,19 @@ for your answer before the file changes:
 
 <figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>A change waits for your answer</b></div>
-<img class="locus-term__screen" src="../img/first-change.png" width="992" height="652" loading="lazy" alt="A Locus Code session. The agent says it will update pricing.py and then add a test, and the call Edit(pricing.py) waits for an answer. A dialog named Edit file shows the change as a diff: two lines added to order_total in green, if quantity >= 100 and subtotal *= 0.9, a 10% discount. It asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead.">
-<figcaption>Asked for a discount on large orders, Locus Code shows the edit as a diff and waits.</figcaption>
+<img class="locus-term__screen" src="../img/first-change.png" width="992" height="652" loading="lazy" alt="A Locus Code session. A dialog named Edit file shows the change to pricing.py as a diff, 21 additions and 1 removal. In green: a constant NO_DISCOUNT, a typed table VOLUME_DISCOUNTS that holds the three tiers (500 units at 0.15, 100 units at 0.10, 50 units at 0.05), and the first line of a function volume_discount_rate. It asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead.">
+<figcaption>Asked for volume discounts in three tiers, Locus Code shows the edit as a diff and waits.</figcaption>
 </figure>
 
-Steps 3 and 4 in one session, from the start screen to the tests passing:
+Steps 3 and 4 in one session, from the start screen to the tests and the linter
+passing:
 
-<figure class="locus-term">
+<figure class="locus-term" data-seconds="151.8" data-end="../img/first-session-end.avif">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>A first session</b></div>
 <picture>
 <source srcset="../img/first-session-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="../img/first-session-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="../img/first-session-poster.png" width="992" height="652" loading="lazy" alt="A Locus Code session on oci:google.gemini-2.5-pro, from its start screen: a question about the project and its answer, then a request for a discount on large orders. The edit to pricing.py and the new test are shown as diffs and approved, the test suite runs and its two tests pass, and the agent sums up what it changed.">
+<img class="locus-term__screen" src="../img/first-session-poster.png" width="992" height="652" loading="lazy" alt="A Locus Code session on oci:google.gemini-2.5-pro, from its start screen: a question about the project and its answer, then a request for volume discounts with tests at the boundaries. The changes to pricing.py and to the tests are shown as diffs and approved. The tests run and three fail on totals the agent had worked out wrongly; it corrects them and the seven tests pass. The linter finds the imports of the test file out of order and the agent has it fix them. The tests, the linter and the formatter pass, and the agent sums up what it changed.">
 </picture>
 <figcaption>A recorded session on <code>oci:google.gemini-2.5-pro</code>, started with <code>locus -m</code>. The waits on the model are cut.</figcaption>
 </figure>

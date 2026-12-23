@@ -8,6 +8,93 @@ policy.
 
 ## [Unreleased]
 
+### Changed
+
+- **The README is organized the way the documentation site is.** It opens
+  on installing the SDK and a first agent with a tool. Then come what the
+  SDK does, the multi-agent shapes, Locus Code, the guides by task, Oracle
+  Cloud, the harness, the notebooks and the documentation by group. Its
+  examples name models on Oracle's list, read credentials from the
+  environment and name their numbers. Every picture and link is a full
+  address, so each works on the package's page on PyPI, and the table of
+  notebooks lists the benchmarks.
+- **The two documentation sites have a new page frame.** The header is one
+  row: the name, the tabs, search, the version, GitHub, light or dark,
+  Oracle. The tabs are shown in full at every window width, and the search
+  field is the part that narrows. Command K, or Control K, opens search. The
+  sidebar's groups fold and the open page is marked. A line over the title
+  says where the page is, with "Copy page" and "Edit" at its right. The
+  Notebooks sidebar opens on its eight groups: the "By topic" level that
+  wrapped them is gone.
+- **Tables, code and the end of a page are drawn anew on both sites.** A
+  table is a card, and one wider than the column scrolls inside it. Code
+  blocks stand on a dark surface in the light scheme as in the dark one. A
+  page ends with the previous and the next page as two cards and a line to
+  edit the page or report a problem with it.
+- **On a phone or a tablet a bar under the header says where the page is.**
+  A press on it opens the menu, and "On this page" lists the page's
+  headings.
+- **The SDK site's home page is new.** It opens on the headline and a
+  three-agent pipeline in a code window, and nothing stands over the
+  headline. Under it are the two ways to build:
+  Locus Code, shown as a recorded session in its terminal over its install
+  line, and the SDK, shown as a whole file beside its own. Then come the
+  four anchors, the nine multi-agent shapes, each with its drawing and its
+  code, three workloads, the Oracle Cloud services and the ways in. Code is
+  set at the size of code on an article page or larger, and every line fits
+  its window. The examples run on `oci:openai.gpt-oss-120b`.
+- **The code on the SDK site's home page runs under its window.** As each
+  of the three agents works, its lines in the code are marked and the page
+  shows the tools it called and what they returned, then the answer. A
+  press on an agent shows its part, and Pause holds the run. The run plays
+  once: at the answer it stands still and the button reads Play again. What
+  is shown is one run of `examples/war_room.py`, the whole program, on OCI
+  Generative AI.
+- **A terminal recording plays once, and a press plays it again.** It
+  starts by itself. At its end it stands on its last frame, with Play again
+  in the window's bar and over the frame. Paused, or where the system asks
+  for reduced motion, it shows its first screen with Play. A recording that
+  comes back into view before its end starts from its first frame. The
+  buttons, and the one that holds the run on the SDK home page, are the red
+  of the page's first button.
+- **The Locus Code site's home page is new.** It opens on a recorded
+  session and the install line for each operating system. Then come the
+  first three steps, what the agent does, a team of agents built from one
+  request, the ways to connect a model and the documentation by group.
+- **A home page ends with a footer that lists the pages of both sites.**
+- **The Locus Code site has a page that opens Guides and one that opens
+  Reference.** Each lists its groups in the sidebar's order, with the number
+  of pages in a group and a card for every page. The three guides to start
+  with each show a part of a screenshot of a session. The Reference sidebar
+  is in four groups: Commands, Configuration, What it uses and writes, Help.
+- **The How-to and Concepts pages of the SDK site list what their sidebar
+  lists.** How-to has a card for every guide under its group. Concepts has a
+  card for each group with its pages as links, after the agent loop and six
+  pages to start with. Both are written from the sidebar when the site is
+  built, so a page added to the sidebar is on the page that opens its tab.
+- **The Slash commands page of the Locus Code site has a filter field and a
+  button for each group of commands.** Typing narrows the commands of every
+  table, and a button shows one group alone.
+- **Both documentation sites open in the dark scheme.** A first visit is
+  dark whatever the operating system asks for. The toggle in the header
+  switches to light and back, and a choice of light made earlier is kept. A
+  phone's browser bar takes the colour of the page in either scheme.
+
+### Fixed
+
+- **A pipe in a command shown in a table has no backslash in front of it.**
+  Pages of both sites, such as the CLI reference of Locus Code, showed
+  `git diff \| locus -p "review this diff"`, which fails when it is copied
+  into a shell. The pages show the pipe alone.
+- **A gpt-oss model's first change to a file is no longer a call that
+  fails, in Locus Code.** These models edit with the replace tools, and the
+  instructions still named `apply_patch` among the ways to change a file.
+  A gpt-oss model took the name as an offer: its first change to every file
+  was a call to a tool that the session does not have, shown as a failed
+  call, before it used `edit`. A model that is not offered `apply_patch` is
+  now told that the tool is not there. In three sessions with the new
+  wording, none called it.
+
 ## [6.12.0] - 2026-12-23
 
 ### Added
