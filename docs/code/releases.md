@@ -12,6 +12,34 @@ The install line again moves an install to the newest release.
 [Update, pin, uninstall](install.md#update-pin-uninstall) says how to stay on
 one version.
 
+## 0.1.2
+
+Released 23 December 2026. A pre-release.
+
+**Fixed: the stored sign-ins and `locus -p`.** This release closes gaps in
+how the stored sign-ins are kept from the agent, and makes `locus -p` print
+what a command reports. Nothing else in the program changed since 0.1.1.
+
+- A command that names where the sign-ins are stored is asked for every
+  time, in every mode. That is the file of provider sign-ins or the
+  `mcp-tokens` folder: written out, from `~` or a variable, through a
+  pattern or a link, or after a `cd` into the folder.
+- A search, a copy or an archive of a folder that holds them asks as well:
+  `grep -r`, `cp -r`, `rsync`, `tar`, `zip`, and in PowerShell `Copy-Item`
+  and `Compress-Archive`. A copy into such a folder does not.
+- The file tools leave the sign-ins out of a search of a folder that holds
+  them. What a tool returns has a sign-in to an MCP server replaced, as a
+  provider key already was.
+- `locus -p "/mcp list"`, `locus -p "/skills"` and the other commands that
+  only report now print their answer, and the `result` of
+  `--output-format json` carries it.
+
+[Where the file tools reach](permissions.md#where-the-file-tools-reach) has
+the rules for the stored sign-ins, and [In a script](commands.md#in-a-script)
+says what a command does with `-p`.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v0.1.2)
+
 ## 0.1.1
 
 Released 22 December 2026. A pre-release.
