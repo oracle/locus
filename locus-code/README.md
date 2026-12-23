@@ -36,7 +36,7 @@
 </p>
 
 <p align="center">
-  <sub>A real session on a model in Oracle Cloud, shortened from six minutes.</sub>
+  <sub>A real session, shortened from six minutes.</sub>
 </p>
 
 ---

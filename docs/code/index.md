@@ -40,7 +40,7 @@ A coding agent in your terminal that asks before it changes anything. Sign in wi
 </picture>
 </figure>
 
-A real session on a model in Oracle Cloud, shortened from six minutes.
+A real session, shortened from six minutes.
 { .lh-small .lh-caption }
 
 </div>
