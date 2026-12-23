@@ -74,6 +74,14 @@ policy.
   named for it.** No model is assumed to search there.
   `"webSearch": {"model": "provider:model"}` names one, at any provider you
   are signed in to.
+- **The README is organized the way the documentation site is.** It opens
+  on installing the SDK and a first agent with a tool. Then come what the
+  SDK does, the multi-agent shapes, Locus Code, the guides by task, Oracle
+  Cloud, the harness, the notebooks and the documentation by group. Its
+  examples name models on Oracle's list, read credentials from the
+  environment and name their numbers. Every picture and link is a full
+  address, so each works on the package's page on PyPI, and the table of
+  notebooks lists the benchmarks.
 
 ### Fixed
 
