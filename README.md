@@ -107,12 +107,15 @@ model = "oci:openai.gpt-oss-120b"
 # query_metrics, search_logs, scale_up and rollback are @tool functions of yours.
 diagnose = Agent(model=model, tools=[query_metrics, search_logs], system_prompt="Find what changed.")
 mitigate = Agent(model=model, tools=[scale_up, rollback], system_prompt="Fix it, smallest step.")
-brief = Agent(model=model, system_prompt="Write the status update.")
+brief = Agent(model=model, system_prompt="Report it in two sentences.")
 
 war_room = SequentialPipeline(agents=[diagnose, mitigate, brief])
 result = asyncio.run(war_room.run("checkout p99 hit 4.2s: fix and brief"))
 print(result.final_output)
 ```
+
+The whole program, with four stand-in tools, is
+[`examples/war_room.py`](https://github.com/oracle/locus/blob/main/examples/war_room.py).
 
 | Shape | What it is | Read |
 |---|---|---|

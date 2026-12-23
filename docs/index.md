@@ -48,21 +48,42 @@ diagnose = Agent(model=model, tools=[query_metrics, search_logs],
                  system_prompt="Find what changed.")
 mitigate = Agent(model=model, tools=[scale_up, rollback],
                  system_prompt="Fix it, smallest step.")
-brief = Agent(model=model, system_prompt="Write the update.")
+brief = Agent(model=model,
+              system_prompt="Report it in two sentences.")
 
 war_room = SequentialPipeline(agents=[diagnose, mitigate, brief])
 result = await war_room.run("checkout p99 hit 4.2s: fix and brief")
 print(result.final_output)
 ```
 
-<div class="lh-win__foot">
-<p class="lh-win__label">What this builds</p>
-<div class="lh-pipe" role="img" aria-label="The pipeline this code builds: diagnose with two tools, then mitigate with two tools, then brief">
-<span class="lh-node"><i></i>diagnose<small>2 tools</small></span><span class="lh-wire"></span><span class="lh-node"><i></i>mitigate<small>2 tools</small></span><span class="lh-wire"></span><span class="lh-node"><i></i>brief</span>
+<div class="lh-win__foot lh-run" data-start-lines="14" data-end-lines="15">
+<div class="lh-run__bar">
+<div class="lh-pipe" role="group" aria-label="The three agents of this pipeline, in the order they run">
+<button class="lh-node" type="button" aria-controls="lh-run-diagnose" aria-label="diagnose, 2 tools: show what it ran" data-lines="6-7"><i></i>diagnose<small>2 tools</small></button><span class="lh-wire"></span><button class="lh-node" type="button" aria-controls="lh-run-mitigate" aria-label="mitigate, 2 tools: show what it ran" data-lines="8-9"><i></i>mitigate<small>2 tools</small></button><span class="lh-wire"></span><button class="lh-node" type="button" aria-controls="lh-run-brief" aria-label="brief: show what it wrote" data-lines="10-11"><i></i>brief</button>
+</div>
+</div>
+<div class="lh-run__steps">
+<div class="lh-run__step" id="lh-run-diagnose">
+<p class="lh-run__who">diagnose</p>
+<p class="lh-run__call">query_metrics("checkout", "p99_latency")</p>
+<p class="lh-run__out">4.2 s now, 0.8 s before 14:02</p>
+<p class="lh-run__call">search_logs("checkout", "error")</p>
+<p class="lh-run__out">14:02 deploy v412: db_pool_size 32 -&gt; 4<br>14:02 pool exhausted, 4 of 4 connections in use (318 times)<br>14:02 timeout waiting for a database connection (211 times)</p>
+</div>
+<div class="lh-run__step" id="lh-run-mitigate">
+<p class="lh-run__who">mitigate</p>
+<p class="lh-run__call">rollback("checkout", "v411")</p>
+<p class="lh-run__out">checkout is back on v411: db_pool_size 32, p99 0.8 s after two minutes</p>
+</div>
+<div class="lh-run__step" id="lh-run-brief">
+<p class="lh-run__who">brief</p>
+<p class="lh-run__say">The rollback to v411 restored the DB-pool size to 32, instantly dropping checkout p99 latency back to ≈ 0.8 s and clearing connection-exhaustion warnings. We’ll now validate the fix under real traffic, lock the pool size in the config with a CI guard, update the incident run-book, plan for capacity spikes, and add an alert for &gt; 80 % pool usage.</p>
+</div>
 </div>
 </div>
 
 </div>
+<p class="lh-run__note">One run of <a href="https://github.com/oracle/locus/blob/main/examples/war_room.py">examples/war_room.py</a> on OCI Generative AI. What the model writes differs from run to run.</p>
 </div>
 </div>
 </section>
