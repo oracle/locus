@@ -53,19 +53,25 @@ How to work with Locus Code, extend it, keep it under control and run it without
 Start here
 { .locus-eyebrow }
 
-<div class="locus-feat" markdown>
+<div class="locus-feat locus-feat--shots" markdown>
 
 - [How Locus Code works](../how-it-works.md)
 
     One turn, step by step, and what a session reads when it starts.
 
+    ![A Locus Code session. The agent reads a test file, five lines of it are shown, and it answers what the project does.](../img/first-question.png){ width="992" height="652" loading="lazy" style="--from: -0.02" }
+
 - [Working with the agent](../working.md)
 
     Asking, steering, approving, stopping: a turn from your side.
 
+    ![A Locus Code session. The agent sums up what it changed in pricing.py and its test, and the prompt waits for the next request.](../img/first-session-poster.png){ width="992" height="652" loading="lazy" style="--from: 0.36" }
+
 - [Permissions](../permissions.md)
 
     What runs unasked, what is asked first, and what never runs.
+
+    ![A Locus Code session. A dialog named Edit file shows a change to pricing.py as a diff and asks: Do you want to proceed?](../img/first-change.png){ width="992" height="652" loading="lazy" style="--from: 0.325" }
 
 </div>
 

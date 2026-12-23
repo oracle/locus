@@ -11,6 +11,7 @@ sites are read against the ``nav`` of their config.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -435,3 +436,44 @@ def test_a_sentence_on_a_landing_page_is_one_short_line(path: Path) -> None:
     for sentence in [*settings["section_groups"].values(), *cards.values()]:
         assert sentence.endswith(".")
         assert len(sentence) <= 110, sentence
+
+
+_PICTURE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+\.png)\)\{([^}]*)\}")
+
+
+def _png_size(path: Path) -> tuple[int, int]:
+    """Width and height of a PNG file in pixels, read from its header."""
+    header = path.read_bytes()[:24]
+    assert header[:8] == b"\x89PNG\r\n\x1a\n", f"{path.name} is not a PNG file"
+    return int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+
+
+def test_the_guides_page_shows_a_picture_on_each_card_of_where_to_start() -> None:
+    text = (DOCS / "code" / "guides" / "index.md").read_text(encoding="utf-8")
+    opened = text.index('<div class="locus-feat locus-feat--shots"')
+    start = text[opened : text.index("</div>", opened)]
+    cards = [card for card in re.split(r"^- ", start, flags=re.MULTILINE)[1:] if card.strip()]
+    assert len(cards) == 3
+    for card in cards:
+        # Title first, picture last: the order a card is read in.
+        assert card.startswith("[")
+        assert len(_PICTURE.findall(card)) == 1
+        assert _PICTURE.search(card.strip().splitlines()[-1])
+
+
+@pytest.mark.parametrize(
+    "path",
+    [path for _, path, _ in LANDING],
+    ids=[path.relative_to(DOCS).as_posix() for _, path, _ in LANDING],
+)
+def test_a_picture_on_a_landing_page_is_described_and_sized_as_its_file(path: Path) -> None:
+    for described, source, settings in _PICTURE.findall(path.read_text(encoding="utf-8")):
+        assert len(described) > 40, source
+        assert "<" not in described
+        assert ">" not in described
+        size = re.search(r'width="(\d+)" height="(\d+)"', settings)
+        assert size is not None, source
+        width, height = _png_size(path.parent / source)
+        asked = int(size.group(1)) / int(size.group(2))
+        assert abs(asked - width / height) < 0.01, source
+        assert 'loading="lazy"' in settings, source
