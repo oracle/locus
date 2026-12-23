@@ -17,13 +17,21 @@ one of them:
 - relative to a folder the line moved into with ``cd``;
 - through a link that leads there, or with other capitals on a volume that
   sets capitals aside;
-- as the value of an option, or as the file a ``<`` reads from.
+- as the value of an option, as the file a ``<`` reads from, or in the text
+  a ``<<<`` hands a command.
 
 A line also names them when it hands a folder that holds them (the home
 folder, or one above it) to a command that shows what is in the files of a
 folder: ``grep``, ``rg``, ``diff``, ``zcat``, ``git --no-index``,
-``find -exec``, and in PowerShell ``Get-Content``, ``Select-String`` and
+``find -exec``, a ``find`` whose names go to ``xargs`` or into a
+substitution, and in PowerShell ``Get-Content``, ``Select-String`` and
 ``Format-Hex``.
+
+The same goes for a command that takes the files of a folder with it: a copy
+(``cp -r``, ``mv``, ``rsync``, ``scp -r``, ``ditto``, and in PowerShell
+``Copy-Item``, ``Move-Item``, ``robocopy`` and ``xcopy``) or an archive
+(``tar``, ``zip``, ``7z``, ``Compress-Archive``). What counts is the folder
+taken, not the one a copy is put in: ``cp notes.txt ~`` names nothing.
 
 This is a reading of the line, not a sandbox. A line that puts the name
 together while it runs is not a plain read: it is asked for as any command
@@ -59,6 +67,18 @@ _POWERSHELL_READERS = frozenset({"get-content", "select-string", "format-hex"})
 _POWERSHELL_MOVES = frozenset({"set-location", "push-location"})
 #: A drive letter typed alone moves to that drive, wherever the session last was on it.
 _DRIVE = re.compile(r"[a-z]:")
+#: Commands that take the files under a folder with them. A copy takes what it is
+#: handed but the last word, which is where it puts them.
+_COPIES = frozenset({"cp", "scp", "mv", "rsync", "ditto"})
+#: Of those, the ones that leave a folder alone unless told to go into it.
+_COPIES_WHEN_TOLD = frozenset({"cp", "scp"})
+_TARS = frozenset({"tar", "bsdtar", "gtar", "gnutar"})
+_ZIPS = frozenset({"zip", "7z", "7za", "7zr", "7zz"})
+#: The copies and the archive of PowerShell, and the two copies of Windows.
+_POWERSHELL_COPIES = frozenset({"copy-item", "move-item", "compress-archive"})
+_WINDOWS_COPIES = frozenset({"robocopy", "xcopy"})
+#: Where a line hands what one command prints to another as its words.
+_SUBSTITUTION = re.compile(r"\$\(|`|<\(")
 
 _VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)")
 _POWERSHELL_VARIABLE = re.compile(
@@ -376,8 +396,13 @@ def _has_paths(arguments: Sequence[str]) -> bool:
     return counted > (0 if given else 1)
 
 
-def _through_folders(name: str, arguments: Sequence[str]) -> tuple[bool, bool]:
-    """Whether the command shows what is in a folder's files, and searches where it stands."""
+def _through_folders(
+    name: str, arguments: Sequence[str], *, fed: bool = False
+) -> tuple[bool, bool]:
+    """Whether the command shows what is in a folder's files, and searches where it stands.
+
+    With ``fed``, the names a ``find`` prints go to a command that opens them.
+    """
     if name == "rg" and "--files" in arguments:
         return False, False  # the names of the files, not what is in them
     if name in _THROUGH_FOLDERS:
@@ -386,32 +411,180 @@ def _through_folders(name: str, arguments: Sequence[str]) -> tuple[bool, bool]:
         through = any(a in ("--no-index", "--untracked") for a in arguments)
         return through, through
     if name == "find":
-        through = any(a in _FIND_RUNS for a in arguments)
+        through = fed or any(a in _FIND_RUNS for a in arguments)
         return through, through
     return False, False
 
 
+def _operands(arguments: Sequence[str]) -> list[str]:
+    """The words of a command that are not options. After ``--`` every word is one."""
+    found: list[str] = []
+    ended = False
+    for word in arguments:
+        if not ended and word == "--":
+            ended = True
+        elif ended or not word.startswith("-") or word == "-":
+            found.append(word)
+    return found
+
+
+def _letters(word: str) -> str:
+    """The letters of ``-rf``; nothing for a word that is not a run of short options."""
+    return word[1:] if word.startswith("-") and not word.startswith("--") else ""
+
+
+def _recurses(arguments: Sequence[str]) -> bool:
+    """Whether a ``cp`` or an ``scp`` was told to go into the folders it is handed."""
+    return any(
+        word in ("--recursive", "--archive") or set(_letters(word)) & set("rRa")
+        for word in arguments
+    )
+
+
+def _copied(name: str, arguments: Sequence[str]) -> list[str]:
+    """What a copy takes: every word it is handed but the one that says where to."""
+    if name in _COPIES_WHEN_TOLD and not _recurses(arguments):
+        return []
+    operands = _operands(arguments)
+    if name in ("cp", "mv"):
+        # GNU names the folder to copy into first: ``cp -rt there this that``.
+        for index, word in enumerate(arguments[:-1]):
+            if word == "--target-directory" or _letters(word).endswith("t"):
+                return [found for found in operands if found != arguments[index + 1]]
+        if any(word.startswith("--target-directory=") for word in arguments):
+            return operands
+    return operands[:-1]
+
+
+def _tarred(arguments: Sequence[str]) -> list[str]:
+    """What a ``tar`` that writes an archive puts in it, each from the folder ``-C`` named."""
+    writes = False
+    for index, word in enumerate(arguments):
+        # The letters before an ``f`` are options; what follows it is the archive's name.
+        letters = word if index == 0 and not word.startswith("-") else _letters(word)
+        if word in ("--create", "--append", "--update") or set(letters.split("f")[0]) & set("cru"):
+            writes = True
+            break
+    if not writes:
+        return []
+    found: list[str] = []
+    base = ""
+    words = iter(arguments[1:] if arguments and not arguments[0].startswith("-") else arguments)
+    for word in words:
+        if word in ("-C", "--directory", "--cd"):
+            base = next(words, "")
+        elif word.startswith("--directory="):
+            base = word.split("=", 1)[1]
+        elif word.startswith("-C") and len(word) > 2:
+            base = word[2:]
+        elif word.startswith("-") and word != "-":
+            continue
+        elif base and not word.startswith(("/", "~", "$")):
+            found.append(f"{base.rstrip('/')}/{word}")
+        else:
+            found.append(word)
+    return found
+
+
+def _taken(name: str, arguments: Sequence[str]) -> list[str]:
+    """The words that name what a copy or an archive takes. A folder among them goes whole."""
+    if name in _COPIES:
+        return _copied(name, arguments)
+    if name in _TARS:
+        return _tarred(arguments)
+    if name == "zip":
+        return _operands(arguments)
+    if name in _ZIPS:
+        # The first word says what to do: ``a`` adds to an archive and ``u`` brings one up to date.
+        operands = _operands(arguments)
+        return operands[1:] if operands[:1] in (["a"], ["u"]) else []
+    return []
+
+
+def _parameter(word: str, name: str) -> bool:
+    """Whether ``word`` is the parameter ``name``, whole or cut short as PowerShell allows."""
+    return len(word) > 1 and name.startswith(word.lower())
+
+
+def _taken_in_powershell(name: str, arguments: Sequence[str]) -> list[str]:
+    """The same for a line of PowerShell: what ``-Path`` names, or every word but the last."""
+    if name in _WINDOWS_COPIES:
+        return [word for word in arguments if not word.startswith(("/", "-"))][:1]
+    if name not in _POWERSHELL_COPIES:
+        return _taken(name, arguments)
+    named: list[str] = []
+    loose: list[str] = []
+    told_where = False
+    value_of = ""
+    for word in arguments:
+        if word.startswith("-"):
+            parameter, colon, value = word.partition(":")
+            if _parameter(parameter, "-destinationpath"):
+                value_of, told_where = "to", True
+            elif _parameter(parameter, "-path") or _parameter(parameter, "-literalpath"):
+                value_of = "from"
+            else:
+                value_of = ""
+            if colon:
+                if value_of == "from":
+                    named.append(value)
+                value_of = ""
+            continue
+        if value_of == "from":
+            named.append(word)
+        elif value_of != "to":
+            loose.append(word)
+        value_of = ""
+    if not told_where and (named or len(loose) > 1):
+        loose = loose[:-1]
+    # Several paths are handed over as one word with commas.
+    return [path for word in named + loose for path in word.split(",") if path]
+
+
+def _command_names_them(
+    name: str,
+    arguments: Sequence[str],
+    at: Path | None,
+    places: Places,
+    *,
+    fed: bool,
+    stands: bool = True,
+) -> bool:
+    """Whether one command of a POSIX line names them: by a word, or by a folder it goes through."""
+    through, where_it_stands = _through_folders(name, arguments, fed=fed)
+    for word in arguments:
+        if _names_them(word, at, places, folders=through, powershell=False):
+            return True
+    for word in _taken(name, arguments):
+        if _names_them(word, at, places, folders=True, powershell=False):
+            return True
+    return stands and where_it_stands and at is not None and places.held_by(at)
+
+
 def _posix(line: shellguard.Line, cwd: Path, places: Places) -> bool:
+    names = [program.rsplit("/", 1)[-1] for program, _ in line.programs]
+    fed = "xargs" in names or _SUBSTITUTION.search(line.source) is not None
     at: Path | None = cwd
-    for program, arguments in line.programs:
-        name = program.rsplit("/", 1)[-1]
-        through, where_it_stands = _through_folders(name, arguments)
-        for word in arguments:
-            if _names_them(word, at, places, folders=through, powershell=False):
-                return True
-        if where_it_stands and at is not None and places.held_by(at):
+    for name, (_, arguments) in zip(names, line.programs, strict=True):
+        if _command_names_them(name, arguments, at, places, fed=fed):
             return True
         if name == "cd":
             at = _moved(at, arguments, powershell=False)
-    if any(_names_them(word, at, places, folders=False, powershell=False) for word in line.inputs):
+    # A ``<`` reads one file. The text a ``<<<`` hands over may hold several names.
+    fed_in = dict.fromkeys(word for text in line.inputs for word in (text, *text.split()))
+    if any(_names_them(word, at, places, folders=False, powershell=False) for word in fed_in):
         return True
-    return _nested(line, cwd, places, powershell=False)
+    return _nested(line, cwd, places, powershell=False, fed=fed)
 
 
-def _nested(line: shellguard.Line, cwd: Path, places: Places, *, powershell: bool) -> bool:
+def _nested(
+    line: shellguard.Line, cwd: Path, places: Places, *, powershell: bool, fed: bool = False
+) -> bool:
     """The same for the commands found inside a substitution or handed to a shell or a wrapper.
 
     A line that is nothing but its own commands has none: each was read above.
+    Where such a command stands is not followed, so a search with no folder
+    named is not counted here.
     """
     if line.plain and len(line.candidates) <= len(line.programs):
         return False
@@ -420,9 +593,12 @@ def _nested(line: shellguard.Line, cwd: Path, places: Places, *, powershell: boo
             words = shlex.split(candidate)
         except ValueError:
             continue
-        for word in words[1:]:
-            if _names_them(word, cwd, places, folders=False, powershell=powershell):
-                return True
+        if powershell:
+            for word in words[1:]:
+                if _names_them(word, cwd, places, folders=False, powershell=True):
+                    return True
+        elif words and _command_names_them(words[0], words[1:], cwd, places, fed=fed, stands=False):
+            return True
     return False
 
 
@@ -441,6 +617,9 @@ def _powershell(line: shellguard.Line, cwd: Path, places: Places) -> bool:
         native, where_it_stands = _through_folders(name, arguments)
         for word in arguments:
             if _names_them(word, at, places, folders=through or native, powershell=True):
+                return True
+        for word in _taken_in_powershell(name, arguments):
+            if _names_them(word, at, places, folders=True, powershell=True):
                 return True
         if where_it_stands and at is not None and places.held_by(at):
             return True

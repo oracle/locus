@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "locus-code"
-version = "0.1.1"
+version = "0.1.2"
 description = "Locus Code: a terminal coding agent built on the Locus SDK, for OCI Generative AI and every model the SDK reaches."
 readme = "README.md"
 requires-python = ">=3.11"
