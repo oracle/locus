@@ -121,11 +121,11 @@ The coding agent built on the SDK, in your terminal. You do not need to know the
 <picture>
 <source srcset="code/img/locus-code-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="code/img/locus-code-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="code/img/locus-code-poster.png" width="992" height="652" loading="lazy" alt="A terminal. locus -m oci:xai.grok-4.7 opens the start screen of Locus Code: its name, the model oci:xai.grok-4.7, the mode Ask before changes and the project folder. A request is typed: build an incident war room on Locus in war_room.py, on oci:openai.gpt-oss-120b, where three specialists read the logs, the metrics and the deploys in parallel, a commander names the root cause, and the rollback is held for a person; then run it on the telemetry folder. The agent plans three steps, reads the SDK, writes war_room.py and its offline tests, and asks before each command and each edit. Its answer gives the root cause, a deploy that cut a connection pool from 32 to 4, the evidence from the logs, the metrics and the deploys, and the rollback held for a person.">
+<img class="locus-term__screen" src="code/img/locus-code-poster.png" width="992" height="652" loading="lazy" alt="A terminal. locus -m oci:xai.grok-4.7 opens the start screen of Locus Code: its name, the model oci:xai.grok-4.7, the mode Ask before changes and the project folder. A request is typed: build an incident war room on Locus in war_room.py, on oci:openai.gpt-oss-120b, where three specialists read the logs, the metrics and the deploys in parallel, a commander names the root cause, and the rollback is held for a person; then run it on the telemetry folder. The agent reads the runbook, the telemetry and the SDK, writes war_room.py, and asks before each command and each edit. Its answer gives the root cause, a deploy that cut a connection pool from 32 to 4, the evidence from the logs, the metrics and the deploys, and the rollback held for a person.">
 </picture>
 </figure>
 
-A real session, shortened from six minutes.
+A real session, shortened from two minutes.
 { .lh-small .lh-caption }
 
 <div class="lh-cmd lh-cmd--wrap" markdown>
