@@ -1,3 +1,7 @@
+---
+description: "Production-readiness for multi-agent workflows: typed outputs, idempotent tools, durable memory, grounding, streaming, observability and guardrails."
+---
+
 # Production-readiness
 
 The primitives that take a multi-agent workflow from a demonstration to

@@ -1,8 +1,15 @@
+---
+description: "Structured output from LLM agents: set output_schema to a Pydantic model and get a validated, typed object instead of free text."
+---
+
 # Structured output
 
 When you need a typed object rather than free text, set `output_schema=`
 to a Pydantic model and the SDK parses the agent's final answer into a
 typed instance.
+
+!!! example "Use case"
+    [Structured output from AI agents](../use-cases/structured-output-agents.md): typed, validated objects from a Pydantic `output_schema`, with automatic repair when validation fails.
 
 {{ locus_model_tabs }}
 

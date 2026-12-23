@@ -11,17 +11,25 @@ refund happens once; then the exported audit trail verifies from a public key.
 
 from __future__ import annotations
 
+import importlib.machinery
 import json
 import textwrap
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
+import locus.cli as cli_module
 from locus.cli import EXIT_PAUSED, load_agent, main
 
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+@pytest.fixture(autouse=True)
+def _no_coding_agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests are of the SDK's own command, whatever else the environment has installed."""
+    monkeypatch.setattr(cli_module, "_coding_agent", lambda: None)
 
 
 _SIMPLE_APP = """
@@ -297,3 +305,230 @@ def test_version_is_printed(capsys: pytest.CaptureFixture[str]) -> None:
         main(["--version"])
     assert exit_info.value.code == 0
     assert capsys.readouterr().out.startswith("locus-sdk ")
+
+
+# --------------------------------------------- the command shared with Locus Code --
+
+
+def _installed(monkeypatch: pytest.MonkeyPatch, code: int | None = 0) -> list[list[str]]:
+    """Locus Code is installed: its entry point records the lines it is given."""
+    given: list[list[str]] = []
+
+    def entry(line: list[str]) -> int | None:
+        given.append(line)
+        return code
+
+    monkeypatch.setattr(cli_module, "_coding_agent", lambda: entry)
+    return given
+
+
+def test_without_locus_code_a_bare_command_is_a_usage_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main([])
+    assert exit_info.value.code == 2
+    assert "usage: locus" in capsys.readouterr().err
+
+
+def test_with_locus_code_a_line_that_is_no_subcommand_starts_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    given = _installed(monkeypatch)
+    lines = [[], ["fix the failing test"], ["-p", "what is here"], ["--version"], ["code", "eval"]]
+    for line in lines:
+        assert main(line) == 0
+    assert given == lines
+
+
+def test_with_locus_code_the_subcommands_stay_with_the_sdk(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    given = _installed(monkeypatch)
+    app = tmp_path / "app.py"
+    app.write_text(_SIMPLE_APP)
+    assert main(["run", f"{app}:make", "say hello"]) == 0
+    assert "hello from the agent" in capsys.readouterr().out
+    with pytest.raises(SystemExit) as exit_info:
+        main(["eval", "--help"])
+    assert exit_info.value.code == 0
+    assert given == []
+
+
+def test_the_exit_status_of_locus_code_is_the_command_s(monkeypatch: pytest.MonkeyPatch) -> None:
+    _installed(monkeypatch, code=7)
+    assert main([]) == 7
+    _installed(monkeypatch, code=None)
+    assert main([]) == 0
+
+
+def test_locus_code_is_found_by_its_entry_point(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+    import types
+
+    monkeypatch.undo()  # the real lookup, not the fixture's
+    package = types.ModuleType("locus_code")
+    package.__path__ = []  # type: ignore[attr-defined]
+    package.__spec__ = importlib.machinery.ModuleSpec("locus_code", None, is_package=True)
+    command = types.ModuleType("locus_code.cli")
+    command.__spec__ = importlib.machinery.ModuleSpec("locus_code.cli", None)
+    monkeypatch.setitem(sys.modules, "locus_code", package)
+    monkeypatch.setitem(sys.modules, "locus_code.cli", command)
+
+    # An install from before the command was shared has no entry point for it.
+    assert cli_module._coding_agent() is None
+    command.locus = "not a function"  # type: ignore[attr-defined]
+    assert cli_module._coding_agent() is None
+
+    def entry(line: list[str]) -> int:
+        return 0
+
+    command.locus = entry  # type: ignore[attr-defined]
+    assert cli_module._coding_agent() is entry
+
+
+def test_a_broken_install_of_locus_code_leaves_the_sdk_command_working(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.undo()
+
+    def broken(name: str) -> None:
+        raise ImportError(f"{name} is half installed")
+
+    monkeypatch.setattr(cli_module.importlib.util, "find_spec", broken)
+    assert cli_module._coding_agent() is None
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--version"])
+    assert exit_info.value.code == 0
+    assert capsys.readouterr().out.startswith("locus-sdk ")
+
+
+# ------------------------------------- Locus Code installed outside this environment --
+
+
+def _apart(monkeypatch: pytest.MonkeyPatch, command: str | None) -> None:
+    """No Locus Code in this environment; ``command`` is what the PATH has for ``locus-code``."""
+    monkeypatch.undo()
+    monkeypatch.setattr(cli_module.importlib.util, "find_spec", lambda name: None)
+    monkeypatch.setattr(cli_module.shutil, "which", lambda name: command)
+
+
+def test_only_the_name_of_locus_code_is_looked_for_on_the_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[str] = []
+    monkeypatch.undo()
+    monkeypatch.setattr(cli_module.importlib.util, "find_spec", lambda name: None)
+    monkeypatch.setattr(cli_module.shutil, "which", lambda name: asked.append(name))
+    assert cli_module._coding_agent() is None
+    assert asked == ["locus-code"]
+
+
+def test_without_locus_code_anywhere_a_bare_command_is_a_usage_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _apart(monkeypatch, None)
+    with pytest.raises(SystemExit) as exit_info:
+        main([])
+    assert exit_info.value.code == 2
+    assert "usage: locus" in capsys.readouterr().err
+
+
+def test_locus_code_in_this_environment_is_not_looked_for_on_the_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+    import types
+
+    monkeypatch.undo()
+    package = types.ModuleType("locus_code")
+    package.__path__ = []  # type: ignore[attr-defined]
+    package.__spec__ = importlib.machinery.ModuleSpec("locus_code", None, is_package=True)
+    command = types.ModuleType("locus_code.cli")
+    command.__spec__ = importlib.machinery.ModuleSpec("locus_code.cli", None)
+    monkeypatch.setitem(sys.modules, "locus_code", package)
+    monkeypatch.setitem(sys.modules, "locus_code.cli", command)
+
+    def never(name: str) -> str:
+        raise AssertionError("the PATH was searched")
+
+    monkeypatch.setattr(cli_module.shutil, "which", never)
+    # Its package is here and has no entry point: nothing else is tried.
+    assert cli_module._coding_agent() is None
+
+
+@pytest.mark.skipif(cli_module.os.name == "nt", reason="a shell script stands in for Locus Code")
+def test_locus_code_installed_apart_takes_a_line_that_is_no_subcommand(tmp_path: Path) -> None:
+    import os
+    import subprocess
+    import sys
+
+    # Locus Code as its installer leaves it: a `locus-code` on the PATH, and
+    # no package of it in the environment the SDK's command runs in.
+    stand_in = tmp_path / "bin" / "locus-code"
+    stand_in.parent.mkdir()
+    stand_in.write_text(
+        '#!/bin/sh\nprintf "locus-code:"\nfor word in "$@"; do printf " [%s]" "$word"; done\n'
+        "echo\nexit 7\n"
+    )
+    stand_in.chmod(0o755)
+    program = (
+        "import sys, importlib.util\n"
+        "import locus.cli as cli\n"
+        "found = importlib.util.find_spec\n"
+        "cli.importlib.util.find_spec = lambda name: None if name == 'locus_code' else found(name)\n"
+        "raise SystemExit(cli.main(sys.argv[1:]))\n"
+    )
+    env = {**os.environ, "PATH": f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}"}
+
+    def locus(*line: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603 — this test's own program
+            [sys.executable, "-c", program, *line],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+
+    bare = locus()
+    assert (bare.returncode, bare.stdout) == (7, "locus-code:\n")
+    asked = locus("-p", "what is in this folder", "--model", "demo:coder")
+    assert asked.returncode == 7
+    assert asked.stdout == "locus-code: [-p] [what is in this folder] [--model] [demo:coder]\n"
+    # A subcommand of the SDK is still the SDK's.
+    kept = locus("eval", "--help")
+    assert kept.returncode == 0
+    assert "locus-code:" not in kept.stdout
+    assert "usage: locus eval" in kept.stdout
+
+
+def test_on_windows_locus_code_runs_below_the_command_and_reads_ctrl_c_itself(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import signal
+
+    seen: dict[str, object] = {}
+
+    def call(command: list[str]) -> int:
+        seen["command"] = command
+        seen["interrupt"] = signal.getsignal(signal.SIGINT)
+        return 5
+
+    def no_exec(*args: object) -> None:
+        raise AssertionError("Windows has no exec")
+
+    _apart(monkeypatch, r"C:\Users\me\AppData\Local\Programs\locus-code\bin\locus-code.cmd")
+    monkeypatch.setattr(cli_module.os, "name", "nt")
+    monkeypatch.setattr(cli_module.os, "execv", no_exec)
+    monkeypatch.setattr(cli_module.subprocess, "call", call)
+    before = signal.getsignal(signal.SIGINT)
+
+    assert main(["-p", "what is here"]) == 5
+    assert seen["command"] == [
+        r"C:\Users\me\AppData\Local\Programs\locus-code\bin\locus-code.cmd",
+        "-p",
+        "what is here",
+    ]
+    assert seen["interrupt"] is signal.SIG_IGN
+    assert signal.getsignal(signal.SIGINT) is before

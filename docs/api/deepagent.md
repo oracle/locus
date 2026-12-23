@@ -1,3 +1,7 @@
+---
+description: "API reference for DeepAgent: create_deepagent and the primitives for long-horizon research agents with reflexion and grounding."
+---
+
 # DeepAgent
 
 Two complementary primitives for long-horizon research:

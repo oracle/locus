@@ -131,6 +131,49 @@ def test_post_build_writes_twins_index_and_full_file(repo: Path) -> None:
     assert full.index("Home body.") < full.index("Intro."), "nav order, home first"
 
 
+_SITES = {"sdk": "https://docs.example/", "code": "https://docs.example/code/"}
+
+
+@pytest.mark.parametrize(
+    ("site", "heading", "what", "pointer"),
+    [
+        (
+            "sdk",
+            "# Locus\n",
+            "Locus is a Python SDK. Each link below",
+            (
+                "Locus Code, the terminal coding agent built on it, has an index of its own: "
+                "https://docs.example/code/llms.txt"
+            ),
+        ),
+        (
+            "code",
+            "# Locus Code\n",
+            "Locus Code is a coding agent for the terminal, built on the Locus SDK. Each link",
+            "The SDK it is built on has an index of its own: https://docs.example/llms.txt",
+        ),
+    ],
+)
+def test_each_site_s_index_names_itself_and_points_to_the_other(
+    repo: Path, site: str, heading: str, what: str, pointer: str
+) -> None:
+    config = _config(repo, nav=[{"Get started": [{"Quickstart": "quickstart.md"}]}])
+    config["extra"] = {"site": site, "sites": _SITES}
+    llms_txt.on_page_markdown(
+        "# Quickstart\n\nBody.\n",
+        page=_page("quickstart.md", "quickstart/", "Quickstart", "First steps."),
+        config=config,
+    )
+
+    llms_txt.on_post_build(config)
+
+    index = (repo / "site" / "llms.txt").read_text()
+    assert index.startswith(heading)
+    assert what in index
+    assert f"\n{pointer}\n" in index
+    assert index.index(pointer) < index.index("## Get started")
+
+
 def test_page_markdown_is_returned_unchanged(repo: Path) -> None:
     config = _config(repo, nav=[])
     markdown = "# T\n\nbody\n"

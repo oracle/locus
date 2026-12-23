@@ -1,3 +1,7 @@
+---
+description: "API reference for termination conditions: composable stop rules for an agent loop, combined with | (OR) and & (AND)."
+---
+
 # Termination
 
 Composable stop conditions — combine with `|` (OR) and `&` (AND):

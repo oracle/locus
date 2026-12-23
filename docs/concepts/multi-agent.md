@@ -1,4 +1,5 @@
 ---
+description: "Eight multi-agent patterns in one Python SDK: pipelines, graphs, orchestrator, swarm, handoff, debate, A2A and DeepAgent, in one process or across a mesh."
 title: Multi-agent workflows
 ---
 
@@ -16,6 +17,9 @@ the work.
     See [Pick a shape](#pick-a-shape) — three questions get you there. For
     a straight chain or fan-out, start with
     [Composition](multi-agent/composition.md).
+
+!!! example "Use case"
+    [Multi-agent workflows in Python](../use-cases/multi-agent-workflows.md): pick a shape from the work, with a pipeline and a coordinator example.
 
 ## What the examples cover
 

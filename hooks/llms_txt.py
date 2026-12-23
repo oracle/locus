@@ -140,7 +140,8 @@ def on_page_markdown(markdown: str, *, page: Any, config: Any, **_: Any) -> str:
     _pages[page.file.src_uri] = {
         "url": page.url,
         "title": page.title,
-        "description": (page.meta or {}).get("description", ""),
+        # Read at post-build: hooks/seo.py fills in a missing description after this runs.
+        "meta": page.meta if page.meta is not None else {},
         "markdown": markdown,
         "is_api": bool(_MKDOCSTRINGS.search(markdown)),
     }
@@ -188,23 +189,38 @@ def on_post_build(config: Any) -> None:
         else:
             heading = f"# {info['title']}"
         head = f"{heading}\n\n"
-        if info["description"]:
-            head += f"> {info['description']}\n\n"
+        description = info["meta"].get("description", "")
+        if description:
+            head += f"> {description}\n\n"
         head += f"Source: {page_url}\n\n"
         out = site / info["url"] / "index.md"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(head + body)
 
-    lines = [
-        "# Locus",
-        "",
-        f"> {config.get('site_description', '').strip()}",
-        "",
-        "Locus is a Python SDK. Each link below is the Markdown twin of a page on "
+    # Two sites are built from the repository (hooks/sister_site.py); each
+    # index says which one it is, and where the other's index is.
+    extra = config.get("extra") or {}
+    others = {name: str(url).rstrip("/") for name, url in (extra.get("sites") or {}).items()}
+    if extra.get("site") == "code":
+        name, what = (
+            "Locus Code",
+            "Locus Code is a coding agent for the terminal, built on the Locus SDK.",
+        )
+        elsewhere = ("sdk", "The SDK it is built on has an index of its own")
+    else:
+        name, what = "Locus", "Locus is a Python SDK."
+        elsewhere = (
+            "code",
+            "Locus Code, the terminal coding agent built on it, has an index of its own",
+        )
+    how = (
+        f"{what} Each link below is the Markdown twin of a page on "
         f"{site_url}/; drop `index.md` from a link for the HTML page. "
-        "`llms-full.txt` holds every guide page in one file.",
-        "",
-    ]
+        "`llms-full.txt` holds every guide page in one file."
+    )
+    lines = [f"# {name}", "", f"> {config.get('site_description', '').strip()}", "", how, ""]
+    if elsewhere[0] in others:
+        lines += [f"{elsewhere[1]}: {others[elsewhere[0]]}/llms.txt", ""]
     full: list[str] = []
     current = None
     for section, title, src in nav_pages:
@@ -215,7 +231,8 @@ def on_post_build(config: Any) -> None:
             current = section
             lines += ["", f"## {section or 'Home'}", ""]
         link = f"{site_url}/{info['url']}index.md"
-        desc = f": {info['description']}" if info["description"] else ""
+        description = info["meta"].get("description", "")
+        desc = f": {description}" if description else ""
         lines.append(f"- [{title or info['title']}]({link}){desc}")
         if not info["is_api"]:
             full.append((site / info["url"] / "index.md").read_text())

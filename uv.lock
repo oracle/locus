@@ -3279,7 +3279,7 @@ wheels = [
 
 [[package]]
 name = "locus-sdk"
-version = "6.8.3"
+version = "6.12.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
@@ -3386,6 +3386,7 @@ llm = [
     { name = "requests" },
 ]
 mcp = [
+    { name = "fastmcp" },
     { name = "mcp" },
 ]
 mem0 = [
@@ -3481,6 +3482,7 @@ sdk = [
     { name = "chromadb" },
     { name = "cohere" },
     { name = "fastapi" },
+    { name = "fastmcp" },
     { name = "mcp" },
     { name = "mem0ai" },
     { name = "mysql-connector-python" },
@@ -3551,6 +3553,8 @@ requires-dist = [
     { name = "fastapi", marker = "extra == 'sdk'", specifier = ">=0.110" },
     { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.110" },
     { name = "fastmcp", marker = "extra == 'dev'", specifier = ">=3.2.0" },
+    { name = "fastmcp", marker = "extra == 'mcp'", specifier = ">=3.2.0" },
+    { name = "fastmcp", marker = "extra == 'sdk'", specifier = ">=3.2.0" },
     { name = "fdk", marker = "extra == 'functions'", specifier = ">=0.1.80" },
     { name = "google-genai", marker = "extra == 'gemini'", specifier = ">=1.30" },
     { name = "grpcio", marker = "extra == 'a2a-grpc'", specifier = ">=1.60" },

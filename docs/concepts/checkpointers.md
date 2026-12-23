@@ -1,3 +1,7 @@
+---
+description: "Checkpointers persist agent state between runs: durability modes, time travel, choosing a backend, building your own, and the cross-thread store."
+---
+
 # Checkpointers
 
 A checkpointer is the contract for **persisting agent state** between runs. Pass one to `Agent(checkpointer=...)` and the agent saves `AgentState` at three points:
@@ -70,6 +74,9 @@ agent.run_sync("What did we do on this ticket, and on what evidence?", thread_id
     **durability and resumability**, not a tamper-evident audit log. For
     a tamper-evident record of decisions, route those through the
     [`AuditTrail`](control-layer.md) hash chain instead.
+
+!!! example "Use case"
+    [Durable agents that survive restarts](../use-cases/durable-agents.md): pick a run up in a new process without running its tools again.
 
 ## Durability modes
 

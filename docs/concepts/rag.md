@@ -1,3 +1,7 @@
+---
+description: "Retrieval-augmented generation (RAG) for agents in three pieces: an embedder, a vector store such as Oracle Database 26ai, and a retriever tool."
+---
+
 # RAG
 
 Retrieval-Augmented Generation in the Oracle Generative AI – Multi-Agent Locus SDK is **three small
@@ -38,7 +42,7 @@ async def main():
         system_prompt="You are a support agent. Cite the indexed "
                       "evidence behind every recommendation; never guess.",
     )
-    result = await agent.run("Does the refund on ord-4821 need manager approval?")
+    result = await agent.arun("Does the refund on ord-4821 need manager approval?")
     print(result.message)
 
 
@@ -54,6 +58,9 @@ The model decides when to call the tool. The tool embeds the query,
 searches the corpus, and returns ranked passages with scores. At
 decision time the agent quotes the matching source — "refund policy
 §4.2 caps self-serve refunds at $200, so ord-4821 needs approval."
+
+!!! example "Use case"
+    [RAG agents on Oracle Database 26ai](../use-cases/rag-agents-oracle-26ai.md): one search tool over your own documents, with no separate vector database.
 
 ## When to add RAG
 

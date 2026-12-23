@@ -1,3 +1,7 @@
+---
+description: "Call models on OCI Dedicated AI Clusters (DAC) from the Locus SDK: endpoint OCIDs, routing to the right transport and configuration."
+---
+
 # OCI Dedicated AI Cluster (DAC) endpoints
 
 OCI GenAI exposes two serving modes:

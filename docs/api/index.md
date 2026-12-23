@@ -1,6 +1,6 @@
 ---
 title: API reference
-description: Signatures and docstrings for the locus package, from agents, tools and models to memory, RAG, multi-agent workflows, serving and the control layer, each linked to the guide that explains it.
+description: "Signatures and docstrings for the locus package: agents, tools, models, memory, RAG, multi-agent workflows, serving and the control layer."
 ---
 
 # API reference
@@ -45,6 +45,7 @@ from locus.core.termination import MaxIterations, ToolCalled
 | Reference | What it documents | Guide |
 |---|---|---|
 | [Models](models.md) | `get_model` and the provider registry, where the part of a model string before the colon picks the provider; the `ModelProtocol` contract; and the native provider classes | [Model providers](../concepts/models.md) |
+| [Tenancy](tenancy.md) | `Tenancy` and `TenancyRegistry`, which name each OCI tenancy once; the four OCI identities; `across_tenancies`, which runs the same work across tenancies in parallel, and its results; and the tenancy errors | [Multi-tenancy on OCI](../concepts/tenancy.md) |
 | [Reasoning](reasoning.md) | `Reflector`, which evaluates the agent's progress after each iteration; `GroundingEvaluator`, which checks claims against the evidence the tools gathered; `CausalChain`; and GSAR's thresholds and results | [Reasoning](../concepts/reasoning.md), [GSAR](../concepts/gsar.md) |
 
 ## Memory and retrieval

@@ -1,3 +1,7 @@
+---
+description: "Swarm: a peer-to-peer pool of agents that claim tasks from a shared queue by capability and write findings to a shared context, with no supervisor."
+---
+
 # Swarm
 
 A swarm is a peer-to-peer task pool. Agents pull tasks off a shared

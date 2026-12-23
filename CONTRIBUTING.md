@@ -96,6 +96,18 @@ hatch run pre-commit install
 hatch run test
 ```
 
+### In a dev container
+
+The repository ships a dev container (`.devcontainer/devcontainer.json`). Open it in
+[GitHub Codespaces](https://codespaces.new/oracle/locus), or run "Dev Containers: Reopen in
+Container" in VS Code. It installs `.[dev,sdk]` into a virtual environment at `~/.venv`, with
+the CPU build of PyTorch and the pre-commit hooks, and sets `LOCUS_MODEL_PROVIDER=mock` so the
+examples run without credentials. Run the unit tests with:
+
+```bash
+pytest tests/unit -n auto
+```
+
 ### Environment Variables
 
 For integration tests, configure these environment variables:
@@ -486,8 +498,11 @@ Every release follows this checklist. Do not skip steps.
    confirm a `LocusDeprecationWarning` has been in place for at least
    one prior minor release, or document the single-release migration
    path in the CHANGELOG entry.
-3. **Version bump.** Update `__version__` in `src/locus/__init__.py`
-   and the `version` field in `pyproject.toml`.
+3. **Version bump.** Update `__version__` in `src/locus/__init__.py`,
+   the `version` field in `pyproject.toml`, and `version` in
+   `.agents/plugin.json`: the Codex plugin states the release its skill
+   describes. `scripts/check_release_consistency.py` fails CI when the
+   three disagree.
 4. **Run the full suite.** `hatch run check` locally (plus
    `hatch run test-integration` with live services available); CI runs
    the 3.11–3.14 matrix on the release PR.

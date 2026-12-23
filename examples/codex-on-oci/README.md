@@ -19,12 +19,15 @@ never holds an OCI credential.
 
 ```bash
 cd examples/codex-on-oci
-python3 -m venv .venv && .venv/bin/pip install "litellm[proxy]" oci
+python3 -m venv .venv && .venv/bin/pip install "litellm[proxy]" a2a-sdk oci
 
 export LITELLM_MASTER_KEY="sk-$(openssl rand -hex 32)"     # the gateway's own key
 OCI_PROFILE=DEFAULT OCI_REGION=us-chicago-1 \
   .venv/bin/litellm --config config.yaml --host 127.0.0.1 --port 4000
 ```
+
+The three packages are the LiteLLM proxy, the A2A SDK its proxy imports at
+start-up, and the OCI SDK that signs the requests.
 
 `OCI_PROFILE` is a `[section]` of `~/.oci/config` (`OCI_CONFIG_FILE` names
 another file); `OCI_REGION` is a region that serves Generative AI;

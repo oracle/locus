@@ -1,15 +1,18 @@
 ---
 title: Examples
+description: "Runnable Python examples: agents, multi-agent workflows, Oracle Database 26ai, RAG, observability and the control layer. Each also runs offline on a mock model."
 ---
 
 # Examples
 
-Every example is a runnable `.py` file. Examples that call a model pick it
-through `examples/config.py`: OCI Generative AI when `~/.oci/config` has a
-usable profile, otherwise the bundled mock model, so every file also runs
-offline with no credentials. Examples that need a service beyond the model, such
-as a database or a vendor API, say so at the top of their page. A mock run
-demonstrates control flow; it is not evidence of live-model or vendor behavior.
+Every example is a runnable `.py` file, and every file also runs offline
+with no credentials.
+
+Examples that call a model pick it through `examples/config.py`: OCI
+Generative AI when `~/.oci/config` has a usable profile, otherwise the bundled
+mock model. Examples that need a service beyond the model, such as a database
+or a vendor API, say so at the top of their page. A mock run demonstrates
+control flow; it is not evidence of live-model or vendor behavior.
 
 <dl class="locus-facts" markdown="block">
 <div markdown="block"><dt>Tested SDK</dt><dd markdown="span">`locus-sdk` {{ locus_sdk_version }}</dd></div>
@@ -112,7 +115,9 @@ The series runs 01 to 81, ordered by topic: start here, the multi-agent shapes, 
 - **44 · [Oracle agent memory](notebook_44_oracle_agent_memory.md)** — an agent with Oracle's official agent-memory client
 - **45 · [Cohere reranker on Oracle 26ai](notebook_45_cohere_reranker.md)** — retrieve-then-rerank on Oracle 26ai with Cohere Reranker V4
 
-## The harness — tools, skills, memory, RAG, reasoning
+## The harness
+
+Tools, skills, memory, RAG and reasoning.
 
 - **46 · [MCP integration](notebook_46_mcp_integration.md)** — wire support tooling into an agent
 - **47 · [Plugins](notebook_47_plugins.md)** — package cloud-cost triage as a reusable extension

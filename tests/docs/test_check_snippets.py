@@ -93,6 +93,16 @@ def test_extracts_python_blocks_and_ignores_other_languages(tmp_path):
     assert [src.strip() for _, src in iter_blocks(page)] == ["x = 1", "y = 2"]
 
 
+def test_a_block_with_a_title_is_python_all_the_same(tmp_path):
+    # The home page names each window (```python title="agent.py"). A fence
+    # with attributes used to be passed over, so those blocks went unchecked.
+    page = tmp_path / "p.md"
+    page.write_text(
+        '```python title="agent.py"\nx = 1\n```\n\n```py hl_lines="1"\ny = 2\n```\n\n```pycon\n>>> z\n```\n'
+    )
+    assert [src.strip() for _, src in iter_blocks(page)] == ["x = 1", "y = 2"]
+
+
 def test_dedents_an_indented_fence(tmp_path):
     page = write(tmp_path, "p.md", "1. step\n\n   ```python\n   x = 1\n   ```\n")
     ((_, source),) = iter_blocks(page)

@@ -21,6 +21,9 @@ jobs:
   # Re-running a single-version `hatch run test` here was redundant, so
   # the release pipeline starts at `build`.
   build:
+    # A release of Locus Code (tag ``locus-code-v<version>``) is not a release
+    # of the SDK: locus-code-release.yml builds it, and nothing here runs.
+    if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'locus-code-v')
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -1,3 +1,7 @@
+---
+description: "API reference for agent evaluation: EvalCase, EvalRunner and EvalReport, rubric judges, path scoring, simulated users, report diffs and gates."
+---
+
 # Evaluation
 
 Test harness for agents — define `EvalCase`s, run them with `EvalRunner`, and

@@ -1,3 +1,7 @@
+---
+description: "API reference for agent tools: the @tool decorator, ToolContext, the registry, executors, JSON Schema generation and the built-in tools."
+---
+
 # Tools
 
 Define the functions an agent can call — the `@tool` decorator,
@@ -58,7 +62,8 @@ need a schema for an external system (e.g. an MCP server).
 
 Agents that drive Oracle Cloud Infrastructure: `use_oci` runs a read-only
 OCI Python SDK operation and `describe_oci` lists the SDK's services, client
-classes and operations. Both need the `oci` extra. See the
+classes, operations and parameter schemas. Both need the `oci` extra. See
+the [OCI tools concept page](../concepts/oci-tools.md) and the
 [OCI tools notebook](../notebooks/notebook_36_oci_tools.md).
 
 ::: locus.tools.oci.use_oci

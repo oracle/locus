@@ -1,3 +1,7 @@
+---
+description: "API reference for locus.memory: short-term conversation memory, long-term memory stores and the checkpoint backends behind them."
+---
+
 # Memory
 
 Three orthogonal layers, each with its own contract:

@@ -1,9 +1,16 @@
+---
+description: "Composition pipelines for agents: SequentialPipeline, ParallelPipeline and LoopAgent chain agents, fan out to several, or loop one until a condition holds."
+---
+
 # Composition — pipelines
 
 The composition primitives are for flows you can write as a regular
 function: do A, then B, then C — with optional fan-out and merge.
 
 {{ locus_diagram composition }}
+
+!!! tip "Coming from CrewAI"
+    [Coming from CrewAI](../../how-to/coming-from-crewai.md) maps agents, tasks, sequential and hierarchical crews and Flows to the SDK, with one crew written both ways.
 
 ## What it is
 

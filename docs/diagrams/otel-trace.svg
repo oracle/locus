@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The trace TelemetryHook emits for one run, per docs/concepts/observability.md.
+    invoke_agent <name>    one per agent.run / arun / run_sync; run totals in gen_ai.usage.*
+    locus.iteration        one per ReAct iteration, nested under the run
+    chat <model>           one per model call, nested under its iteration
+    execute_tool <tool>    one per tool call, nested under its iteration
+    export                 OTLP under the OpenTelemetry GenAI semantic conventions
+    AgentResult.metrics    token counts and cost_usd on every result, with or without the hook
+  Styled by the .tl-dia classes in docs/stylesheets/locus.css; see docs/diagrams/README.md.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 350" role="img" aria-labelledby="title desc">
+  <title id="title">One agent run as an OpenTelemetry trace</title>
+  <desc id="desc">One run is one trace. The root span, invoke_agent, carries the run's token totals. Under it is one locus.iteration span per iteration, and under each iteration a chat span for each model call and an execute_tool span for each tool call. The trace is exported over OTLP to any OpenTelemetry backend, such as OCI APM, Grafana or Honeycomb. Separately, every result carries its token counts and cost in AgentResult.metrics.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+  <g class="lane"><rect x="24" y="24" width="536" height="272" rx="12"/><text class="lane-title" x="36" y="46">ONE RUN · ONE TRACE</text></g>
+  <!-- span tree -->
+  <path class="edge" marker-end="url(#ah)" d="M104,112 L104,130"/>
+  <path class="edge" marker-end="url(#ah)" d="M144,184 L144,208"/>
+  <path class="edge" marker-end="url(#ah)" d="M300,184 L300,196 L440,196 L440,208"/>
+  <!-- export -->
+  <path class="edge" marker-end="url(#ah)" d="M560,160 L638,160"/>
+  <rect class="label-bg" x="575" y="126" width="48" height="20" rx="4"/>
+  <text class="label" x="599" y="136">OTLP</text>
+  <path class="edge dashed" marker-end="url(#ah)" d="M560,264 L638,264"/>
+  <rect class="label-bg" x="562" y="230" width="76" height="20" rx="4"/>
+  <text class="label" x="600" y="240">every run</text>
+  <!-- nodes -->
+  <g class="node primary"><rect x="44" y="60" width="300" height="52" rx="12"/><text x="194" y="76">invoke_agent</text><text class="sub" x="194" y="97">the run · token totals</text></g>
+  <g class="node"><rect x="84" y="132" width="260" height="52" rx="12"/><text x="214" y="148">locus.iteration</text><text class="sub" x="214" y="169">one per iteration</text></g>
+  <g class="node"><rect x="124" y="210" width="200" height="56" rx="12"/><text x="224" y="228">chat &lt;model&gt;</text><text class="sub" x="224" y="249">tokens · finish reason</text></g>
+  <g class="node"><rect x="340" y="210" width="200" height="56" rx="12"/><text x="440" y="228">execute_tool</text><text class="sub" x="440" y="249">one per tool call</text></g>
+  <g class="node"><rect x="640" y="132" width="216" height="56" rx="12"/><text x="748" y="150">Your backend</text><text class="sub" x="748" y="171">OCI APM · Grafana · …</text></g>
+  <g class="node"><rect x="640" y="236" width="216" height="56" rx="12"/><text x="748" y="254">AgentResult.metrics</text><text class="sub" x="748" y="275">tokens · cost_usd</text></g>
+  <text class="note" x="440" y="320">Names follow the OpenTelemetry GenAI semantic conventions, so a backend's GenAI view needs no mapping.</text>
+  <text class="note" x="440" y="338">A sub-agent called as a tool files its invoke_agent span under the caller's execute_tool span.</text>
+</svg>

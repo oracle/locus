@@ -1,0 +1,23 @@
+name: Feature request
+description: Propose a capability the SDK does not have yet.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to build, and where the SDK gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: The API or behaviour you have in mind. A code sketch helps.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you tried instead
+  - type: markdown
+    attributes:
+      value: Open-ended ideas fit better in [Discussions](https://github.com/oracle/locus/discussions); an issue works best for a concrete change.

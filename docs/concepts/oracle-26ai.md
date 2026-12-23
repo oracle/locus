@@ -1,6 +1,6 @@
 ---
 title: Oracle Database 26ai
-description: "Every Oracle Database 26ai primitive in the SDK — vector search, in-database chunking and embeddings, table ingestion, durable and versioned threads, long-term memory and Oracle agent memory — with the notebook that runs each one."
+description: "Every Oracle Database 26ai primitive in the SDK: vector search, in-database chunking and embeddings, durable threads and agent memory, each with a notebook."
 ---
 
 # Oracle Database 26ai
@@ -18,6 +18,9 @@ pip install "locus-sdk[oci,oracledb]"
 `OracleAgentMemoryManager` additionally needs the `agentmemory` extra
 (`pip install "locus-sdk[agentmemory]"`), which installs Oracle's
 `oracleagentmemory` client.
+
+!!! example "Use case"
+    [RAG agents on Oracle Database 26ai](../use-cases/rag-agents-oracle-26ai.md): one search tool over your own documents, with no separate vector database.
 
 ## What ships
 

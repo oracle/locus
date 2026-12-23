@@ -1,3 +1,7 @@
+---
+description: "Agent handoff: one agent owns a case until your code escalates it, then passes a structured summary to the next agent or a human."
+---
+
 # Handoff
 
 Handoff is what an escalation desk does. One agent owns the case
@@ -6,6 +10,9 @@ hands a **structured summary** — findings and key context — to the
 next agent, who picks up where it left off.
 
 {{ locus_diagram handoff }}
+
+!!! tip "Coming from the OpenAI Agents SDK"
+    [Coming from the OpenAI Agents SDK](../../how-to/coming-from-openai-agents.md) maps agents, handoffs, guardrails, sessions and tracing to the SDK.
 
 ## What it is
 

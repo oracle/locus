@@ -1,6 +1,6 @@
 ---
 title: Memory — short-term and long-term
-description: "The three memories of an agent — working memory, thread memory and long-term memory — plus knowledge retrieval, and how Oracle Database 26ai backs the ones that persist."
+description: "The three memories of an agent: working, thread and long-term memory, plus knowledge retrieval, and how Oracle Database 26ai backs the ones that persist."
 ---
 
 # Memory — short-term and long-term
@@ -19,6 +19,9 @@ the agent acts on.
 | **Short-term&nbsp;memory** (the&nbsp;thread) | The full state of one conversation: messages, tool results, iteration, so a thread can resume in another process or after a crash | The&nbsp;thread |
 | **Long-term&nbsp;memory** | Facts that outlive any thread: preferences, standing rules, what was learned handling earlier cases | Until&nbsp;you&nbsp;delete&nbsp;it |
 | **Knowledge**&nbsp;(RAG) | Documents the agent retrieves rather than remembers | Your&nbsp;corpus |
+
+!!! example "Use case"
+    [AI agents with long-term memory](../use-cases/agent-memory.md): remember each user across conversations, scoped per user, kept in one database.
 
 ## Working memory
 

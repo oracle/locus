@@ -1,3 +1,7 @@
+---
+description: "OCI GenAI Sandboxes: a managed, temporary Linux workspace in your OCI tenancy where a coding agent runs code with its own file system and network."
+---
+
 # OCI GenAI Sandboxes
 
 An OCI GenAI Sandbox is a managed, temporary Linux workspace in your OCI

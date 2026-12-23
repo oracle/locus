@@ -247,7 +247,7 @@ class ChromaVectorStore(BaseVectorStore):
         )
 
     async def count(self) -> int:
-        return await asyncio.to_thread(lambda: self._get_collection().count())
+        return await asyncio.to_thread(lambda: int(self._get_collection().count()))
 
     def _clear_sync(self) -> int:
         collection = self._get_collection()

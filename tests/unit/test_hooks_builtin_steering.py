@@ -24,6 +24,7 @@ from locus.hooks.builtin.steering import (
     SteeringDecision,
     SteeringHook,
 )
+from locus.hooks.provider import BeforeToolCallEvent
 from locus.models.base import ModelResponse
 
 
@@ -188,12 +189,24 @@ class TestOnBeforeToolCall:
         assert "Steering blocked" in event.cancel
 
     @pytest.mark.asyncio
-    async def test_interrupt_decision_cancels_with_approval_message(self) -> None:
+    async def test_interrupt_decision_holds_the_call_for_a_person(self) -> None:
         hook = SteeringHook(model=_StubModel(content="INTERRUPT: confirm"))
-        event = _BeforeToolEvent(tool_name="write", arguments={})
+        event = BeforeToolCallEvent("write", "call-1", {"path": "a.txt"})
         await hook.on_before_tool_call(event)
+        held = event.hold_payload()
+        assert held is not None
+        assert held["question"] == "Approve the call to write? CONFIRM"
+        assert held["options"] == ["approve", "deny"]
+        assert held["metadata"] == {
+            "reason": "CONFIRM",
+            "source": "SteeringHook",
+            "held_by": "hook",
+            "tool": "write",
+            "arguments": {"path": "a.txt"},
+        }
+        # To a dispatcher that cannot pause, a held call is a refused one.
         assert isinstance(event.cancel, str)
-        assert "REQUIRES APPROVAL" in event.cancel
+        assert event.cancel.startswith("REQUIRES APPROVAL")
 
     @pytest.mark.asyncio
     async def test_interrupt_tool_short_circuits_without_llm(self) -> None:
@@ -201,11 +214,54 @@ class TestOnBeforeToolCall:
         # is NOT consulted — INTERRUPT is forced.
         stub = _StubModel(content="PROCEED")
         hook = SteeringHook(model=stub, interrupt_tools={"shell_exec"})
-        event = _BeforeToolEvent(tool_name="shell_exec", arguments={"cmd": "ls"})
+        event = BeforeToolCallEvent("shell_exec", "call-1", {"cmd": "ls"})
         await hook.on_before_tool_call(event)
-        assert "REQUIRES APPROVAL" in event.cancel
+        assert event.hold_payload() is not None
+        assert "shell_exec needs human approval" in event.hold_question()
+        assert hook.decisions[-1].action == SteeringAction.INTERRUPT
         # Stub model was never called.
         assert stub.calls == []
+
+    @pytest.mark.asyncio
+    async def test_on_interrupt_cancel_refuses_without_pausing(self) -> None:
+        hook = SteeringHook(
+            model=_StubModel(content="INTERRUPT: confirm"),
+            interrupt_tools={"shell_exec"},
+            on_interrupt="cancel",
+        )
+        for name in ("shell_exec", "write"):
+            event = BeforeToolCallEvent(name, "call-1", {})
+            await hook.on_before_tool_call(event)
+            assert event.interrupt is None
+            assert event.hold_payload() is None
+            assert isinstance(event.cancel, str)
+            assert event.cancel.startswith("REQUIRES APPROVAL")
+
+    def test_on_interrupt_takes_only_the_two_modes(self) -> None:
+        with pytest.raises(ValueError, match="on_interrupt"):
+            SteeringHook(model=_StubModel(), on_interrupt="ask")  # type: ignore[arg-type]
+
+    @pytest.mark.asyncio
+    async def test_a_call_a_person_approved_is_not_judged_or_held_again(self) -> None:
+        stub = _StubModel(content="INTERRUPT: confirm")
+        hook = SteeringHook(model=stub, interrupt_tools={"shell_exec"})
+        for name in ("shell_exec", "write"):
+            event = BeforeToolCallEvent(name, "call-1", {"cmd": "ls"}, approved=True)
+            await hook.on_before_tool_call(event)
+            assert event.interrupt is None
+            assert event.cancel is False
+            assert hook.decisions[-1].action == SteeringAction.PROCEED
+        assert stub.calls == []
+        assert [c["tool"] for c in hook._context.tool_calls] == ["shell_exec", "write"]
+
+    @pytest.mark.asyncio
+    async def test_a_hand_made_event_without_the_field_still_gets_the_hold(self) -> None:
+        # A plain object stands in for the event in older tests and custom
+        # dispatchers: the hook sets ``interrupt`` on whatever it is given.
+        hook = SteeringHook(model=_StubModel(content="INTERRUPT: confirm"))
+        event = _BeforeToolEvent(tool_name="write", arguments={})
+        await hook.on_before_tool_call(event)
+        assert event.interrupt["metadata"]["reason"] == "CONFIRM"  # type: ignore[attr-defined]
 
     @pytest.mark.asyncio
     async def test_evaluate_tools_disabled_skips_evaluation(self) -> None:

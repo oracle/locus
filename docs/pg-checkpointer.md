@@ -1,3 +1,7 @@
+---
+description: "PgCheckpointer: multi-tenant conversation threads in Postgres, with per-message retention so a thread used every day stops growing."
+---
+
 # PgCheckpointer and message retention
 
 Conversation threads in Postgres for a server that serves many companies, and

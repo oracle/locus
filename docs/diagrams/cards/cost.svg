@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Cost card: a budget (the band) fills as model calls spend it. Two spent
+  segments (the latest call is the subject), the remaining allowance dashed, and the run's stop at the end.
+  locus/agent/config.py: token_budget, max_cost_usd, time_budget_seconds;
+  locus/control/spend.py: the spend ledger behind gate_tool's spend limit.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 56">
+  <title>A budget band filling with two spent segments and a dashed remainder, ending in a stop</title>
+  <defs><marker id="ah" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto" markerUnits="userSpaceOnUse"><path class="arrowhead" d="M0,0 L6,3 L0,6 z"/></marker></defs>
+  <g class="lane"><rect x="4" y="16" width="62" height="24" rx="4"/></g>
+  <g class="node"><rect x="8" y="21" width="16" height="14" rx="3"/></g>
+  <g class="node primary"><rect x="26" y="21" width="16" height="14" rx="3"/></g>
+  <g class="node optional"><rect x="44" y="21" width="18" height="14" rx="3"/></g>
+  <path class="edge" marker-end="url(#ah)" d="M66,28 L72,28"/>
+  <g class="node end"><rect x="74" y="22" width="18" height="12" rx="6"/></g>
+</svg>

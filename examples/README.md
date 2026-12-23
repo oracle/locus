@@ -21,6 +21,14 @@ The numbered notebooks below each teach one idea against a worked scenario,
 which makes them longer than the API they demonstrate. That is deliberate, and
 it is the wrong first thing to read.
 
+[`war_room.py`](war_room.py) is the pipeline the documentation opens on: three
+agents, one after the other, on OCI Generative AI, over four stand-in tools:
+
+```bash
+export OCI_PROFILE=DEFAULT OCI_REGION=us-chicago-1
+python examples/war_room.py
+```
+
 ## How to run
 
 Every numbered notebook runs **offline by default** — with no API key set,

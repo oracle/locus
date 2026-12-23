@@ -1,3 +1,7 @@
+---
+description: "Model Context Protocol (MCP) in both directions: consume remote MCP servers as agent tools with MCPClient, or expose your own tools as an MCP server."
+---
+
 # MCP — Model Context Protocol
 
 Build a tool once — issue a refund, roll out a deploy, enrich an
@@ -19,6 +23,8 @@ means an SDK-built agent can be either side: pull data from a
 billing server *and* serve its own refund tools back to the
 operator's desktop.
 
+{{ locus_diagram mcp-both-ways }}
+
 Production use adds four things, each covered below: [signing in to a
 remote server with OAuth 2.1](#signing-in-to-a-remote-server-oauth-21),
 [shaping the imported toolset](#shaping-the-toolset-include-exclude-prefix)
@@ -26,6 +32,9 @@ so two servers mount side by side, [a server that asks the person a
 question mid-call](#when-the-server-asks-a-question-elicitation), and
 [trace context across the hop](#tracing-across-the-hop). Exposing an
 agent is [one command](#locus-mcp-serve).
+
+!!! example "Use case"
+    [MCP tools for Python agents](../use-cases/mcp-tools-for-agents.md): use any MCP server's tools, or publish your own.
 
 ## When to use MCP
 
@@ -42,8 +51,7 @@ agent is [one command](#locus-mcp-serve).
 ### 1. Install the MCP extras
 
 ```bash
-pip install "locus-sdk[mcp]"   # MCPClient (consumer side)
-pip install fastmcp            # also required by LocusMCPServer (producer side)
+pip install "locus-sdk[mcp]"   # MCPClient (consumer) and LocusMCPServer (producer)
 ```
 
 ### 2. Spawn the server and wrap it with `MCPClient`
@@ -351,7 +359,7 @@ call. A server that reads it files its own spans under that call, so one
 trace shows the model's decision, the tool call and the remote work. The
 server side is symmetric: a call served by `LocusMCPServer` runs under
 the context its `_meta` carries, so an agent exposed over MCP files its
-`agent.invocation` under the caller's span.
+`invoke_agent` span under the caller's span.
 
 ```python
 from locus.hooks.builtin.telemetry import TelemetryHook

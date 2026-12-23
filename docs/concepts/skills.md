@@ -1,3 +1,7 @@
+---
+description: "Agent skills: AgentSkills.io SKILL.md bundles with progressive disclosure, so an agent carries many skills and pays context only for the one it activates."
+---
+
 # Skills
 
 A skill is a reusable capability bundle the agent loads only when it needs it. You give the agent fifty skills; on every request it sees a catalog of fifty names and one-line descriptions, and it pays the context cost of only the one it activates. When the model decides a skill is relevant to the current task, the full instructions for *that one skill* enter the conversation.

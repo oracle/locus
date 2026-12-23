@@ -1,3 +1,7 @@
+---
+description: "Sandbox backends for coding agents: the workspace protocol, lifecycle and limits, and how local, OCI GenAI and OpenShell sandboxes compare."
+---
+
 # Sandbox backends
 
 The [coding harness](../harness.md) runs its tools against a workspace

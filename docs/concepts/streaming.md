@@ -1,3 +1,7 @@
+---
+description: "Streaming agent events: a typed, ordered event stream for every model and tool call, to render in a UI, forward to telemetry, or send over SSE."
+---
+
 # Streaming
 
 Every agent emits a typed event stream as it runs — a live, ordered trace of what the agent is doing. Each step (every model call, every tool call such as `issue_refund` or `deploy_service`) lands as a timestamped event the instant it happens, in the order it happened.
@@ -24,6 +28,9 @@ which yields partially parsed typed output as the tokens arrive.
 use these handlers.
 
 {{ locus_diagram streaming-paths }}
+
+!!! example "Use case"
+    [Connect an agent to a web UI](../use-cases/agent-web-ui.md): the same stream, rendered in a browser.
 
 ## When to consume the event stream
 

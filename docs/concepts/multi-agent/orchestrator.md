@@ -1,3 +1,7 @@
+---
+description: "Orchestrator and specialists: one coordinator routes a task to specialist agents, runs them in parallel, and correlates their results into one answer."
+---
+
 # Orchestrator + Specialists
 
 One coordinator picks which specialist handles each sub-task. The

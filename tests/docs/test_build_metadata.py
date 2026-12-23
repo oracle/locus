@@ -2,6 +2,8 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
+import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -10,11 +12,60 @@ from hooks import build_metadata
 
 def test_on_config_records_the_installed_sdk_version(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(build_metadata, "_sdk_version", lambda: "9.8.7")
+    monkeypatch.setattr(build_metadata, "_code_version", lambda: "1.2.3")
     monkeypatch.delenv("LOCUS_SDK_DIR", raising=False)
     config = {"extra": {"generator": False}}
 
     assert build_metadata.on_config(config) is config
-    assert config["extra"] == {"generator": False, "sdk_version": "9.8.7", "sdk_checkout": None}
+    assert config["extra"] == {
+        "generator": False,
+        "sdk_version": "9.8.7",
+        "code_version": "1.2.3",
+        "sdk_checkout": None,
+    }
+
+
+def _config_of_a_checkout(tmp_path: Path, version: str) -> dict:
+    (tmp_path / "pyproject.toml").write_text(
+        f'[project]\nname = "locus-sdk"\nversion = "{version}"\n', encoding="utf-8"
+    )
+    return {"extra": {}, "config_file_path": str(tmp_path / "mkdocs.yml")}
+
+
+def test_on_config_warns_when_the_installed_sdk_is_not_the_checkout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The header and the release links name the installed SDK. An environment
+    # that holds an older install would publish that number in silence; the
+    # warning is on a logger under ``mkdocs``, which stops a strict build.
+    monkeypatch.setattr(build_metadata, "_sdk_version", lambda: "6.11.1")
+    monkeypatch.delenv("LOCUS_SDK_DIR", raising=False)
+
+    with caplog.at_level("WARNING", logger="mkdocs"):
+        config = build_metadata.on_config(_config_of_a_checkout(tmp_path, "6.11.2"))
+
+    assert config["extra"]["sdk_version"] == "6.11.1"
+    [record] = caplog.records
+    assert record.name.startswith("mkdocs.")
+    assert "6.11.1" in record.getMessage()
+    assert "6.11.2" in record.getMessage()
+
+
+def test_on_config_is_quiet_when_the_installed_sdk_is_the_checkout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(build_metadata, "_sdk_version", lambda: "6.11.2")
+    monkeypatch.delenv("LOCUS_SDK_DIR", raising=False)
+
+    with caplog.at_level("WARNING", logger="mkdocs"):
+        build_metadata.on_config(_config_of_a_checkout(tmp_path, "6.11.2"))
+
+    assert caplog.records == []
+
+
+def test_the_header_of_the_locus_code_site_shows_the_version_in_the_tree() -> None:
+    pyproject = Path(build_metadata.__file__).resolve().parents[1] / "locus-code" / "pyproject.toml"
+    assert f'version = "{build_metadata._code_version()}"' in pyproject.read_text(encoding="utf-8")
 
 
 def test_page_tokens_expand_from_the_build_and_provider_registry(
@@ -133,6 +184,50 @@ def test_a_file_missing_at_the_release_stays_on_main(tmp_path) -> None:
     assert (
         build_metadata.pin_sdk_links(f"[x]({SDK_MAIN})", "2.16.0", tmp_path) == f"[x]({SDK_MAIN})"
     )
+
+
+def _git(repo, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=docs", "-c", "user.email=docs@example.com"]
+        + ["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args],
+        check=True,
+        capture_output=True,
+    )
+
+
+def test_a_path_added_to_main_after_the_release_stays_on_main(tmp_path) -> None:
+    """The site is built from main: a file on disk may not be in the release's tag."""
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/old.py").write_text("")
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "the release")
+    _git(tmp_path, "tag", "v2.16.0")
+    (tmp_path / "added").mkdir()
+    (tmp_path / "added/new.py").write_text("")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "after the release")
+    repo = "https://github.com/oracle/locus"
+
+    def pin(link: str) -> str:
+        return build_metadata.pin_sdk_links(link, "2.16.0", tmp_path)
+
+    assert pin(f"{repo}/blob/main/src/old.py") == f"{repo}/blob/v2.16.0/src/old.py"
+    assert pin(f"{repo}/tree/main/src") == f"{repo}/tree/v2.16.0/src"
+    assert pin(f"{repo}/blob/main/added/new.py") == f"{repo}/blob/main/added/new.py"
+    assert pin(f"{repo}/tree/main/added") == f"{repo}/tree/main/added"
+
+
+def test_a_link_into_locus_code_is_never_pinned_to_an_sdk_release(tmp_path) -> None:
+    """Locus Code has releases of its own; an SDK tag is not one of them."""
+    (tmp_path / "locus-code").mkdir()
+    (tmp_path / "locus-code/README.md").write_text("")
+    for link in (
+        "https://github.com/oracle/locus/tree/main/locus-code",
+        "https://github.com/oracle/locus/blob/main/locus-code/README.md",
+    ):
+        assert build_metadata.pin_sdk_links(link, "2.16.0", tmp_path) == link
+        assert build_metadata.pin_sdk_links(link, "2.16.0", None) == link
 
 
 def test_links_pin_without_a_checkout_to_check_against() -> None:
@@ -376,3 +471,47 @@ def test_the_command_line_page_carries_the_token_and_is_in_the_nav() -> None:
     page = (root / "docs" / "how-to" / "command-line.md").read_text(encoding="utf-8")
     assert "{{ locus_cli_reference }}" in page
     assert "how-to/command-line.md" in (root / "mkdocs.yml").read_text(encoding="utf-8")
+
+
+def test_first_table_quotes_the_table_below_a_heading(tmp_path) -> None:
+    page = tmp_path / "page.md"
+    page.write_text(
+        "# Title\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n## Reference\n\nProse.\n\n"
+        "| File | For |\n|---|---|\n| `r.md` | things |\n\nAfter.\n"
+    )
+    assert build_metadata.first_table(page) == "| a | b |\n|---|---|\n| 1 | 2 |"
+    assert build_metadata.first_table(page, after="## Reference") == (
+        "| File | For |\n|---|---|\n| `r.md` | things |"
+    )
+
+
+def test_first_table_fails_the_build_when_there_is_nothing_to_quote(tmp_path) -> None:
+    with pytest.raises(RuntimeError, match="does not exist"):
+        build_metadata.first_table(tmp_path / "missing.md")
+    page = tmp_path / "page.md"
+    page.write_text("# Title\n\nNo table here.\n")
+    with pytest.raises(RuntimeError, match="has no table"):
+        build_metadata.first_table(page)
+    with pytest.raises(RuntimeError, match="has no line"):
+        build_metadata.first_table(page, after="## Reference")
+
+
+def test_the_codex_page_quotes_the_scenarios_and_the_skill_references() -> None:
+    from pathlib import Path  # noqa: PLC0415
+
+    root = Path(__file__).resolve().parents[2]
+    page = (root / "docs" / "how-to" / "codex.md").read_text(encoding="utf-8")
+    assert "{{ locus_codex_scenarios }}" in page
+    assert "{{ locus_codex_references }}" in page
+    rendered = build_metadata.on_page_markdown(
+        "{{ locus_codex_scenarios }}\n\n{{ locus_codex_references }}",
+        config={"extra": {"sdk_version": "0.0.0"}, "config_file_path": str(root / "mkdocs.yml")},
+    )
+    scenarios = sorted(p.parent.name for p in (root / "codex" / "scenarios").glob("*/PROMPT.md"))
+    assert scenarios, "the series has scenarios"
+    for name in scenarios:
+        assert f"| `{name}` |" in rendered, f"{name} is missing from the page"
+    references = sorted((root / ".agents" / "skills" / "locus" / "references").glob("*.md"))
+    assert references, "the skill ships reference files"
+    for reference in references:
+        assert f"| `references/{reference.name}` |" in rendered, reference.name

@@ -1,3 +1,7 @@
+---
+description: "OCI Generative AI is the primary provider for the Locus SDK: OpenAI, Llama, Claude, Gemini, Grok, Mistral and Cohere models through Oracle Cloud."
+---
+
 # OCI Generative AI
 
 OCI Generative AI is the primary provider in the Oracle Generative AI – Multi-Agent Locus SDK. It exposes OpenAI commercial families,
@@ -16,6 +20,9 @@ The headline value over the direct providers:
   your OCI tenancy.
 - **Dedicated AI Cluster (DAC) endpoints** for predictable latency
   and isolation when on-demand isn't enough.
+
+!!! example "Use case"
+    [AI agents on OCI Generative AI](../../use-cases/oci-generative-ai-agents.md): a first agent, model families and auth from laptop to production.
 
 ## When to pick OCI
 
@@ -179,13 +186,14 @@ not selected by prefix. See the
 
 ## One auth surface — laptop, CI, OCI workloads
 
-`OCI_PROFILE` is read by the `oci:` factory for the V1 transport (every
-id that is not `cohere.*` or a DAC OCID), and a profile with
+The `oci:` factory reads `LOCUS_OCI_PROFILE`, then `OCI_PROFILE`, for
+every transport. On the V1 and Responses transports a profile with
 `security_token_file` is signed with a session token automatically, so
-the API-key and session-token paths need no code. The SDK transport
-(`OCIModel`) takes `profile_name=` instead (default `DEFAULT`) and is the
-only one that reads `OCI_AUTH_TYPE`; on the V1 and Responses transports
-pass the principal on the model —
+the API-key and session-token paths need no code.
+
+Built directly, the SDK transport (`OCIModel`) takes `profile_name=`
+(default `DEFAULT`), and it is the only one that reads `OCI_AUTH_TYPE`. On
+the V1 and Responses transports pass the principal on the model —
 `get_model("oci:openai.gpt-5.5", auth_type="instance_principal", compartment_id=...)`
 or `Agent(model="oci:...", model_kwargs={"auth_type": "instance_principal", "compartment_id": ...})`:
 

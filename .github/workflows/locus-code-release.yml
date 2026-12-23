@@ -1,0 +1,231 @@
+name: Locus Code release
+
+# The delivery half of Locus Code's pipeline (locus-code.yml is the other).
+#
+# A release of Locus Code is a GitHub release whose tag is
+# ``locus-code-v<version>``. Publishing one checks the tagged commit the way
+# a pull request is checked (the client, the engine), builds the downloads
+# from it on each kind of machine, and attaches them to the release with
+# their checksums. The one-line installers (locus-code/install.sh, and
+# install.ps1 for PowerShell) fetch them from there. Nothing is attached
+# unless every one of those passed. The last job then installs from the
+# release the way a person does, on each kind of machine: a release whose
+# install line does not work ends red.
+#
+# The SDK's own releases (tags ``v<version>``) are the Release workflow's.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release to attach the downloads to, for example locus-code-v0.1.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  # First, and in seconds: the tag has to name the version the tagged tree
+  # says it is. Five machines then build files named after that version.
+  version:
+    name: Version
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'locus-code-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      # actions/checkout@v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+      - name: The tag names the version in the tree
+        run: |
+          set -eu
+          case "$TAG" in
+            locus-code-v*) version="${TAG#locus-code-v}" ;;
+            *) echo "::error::$TAG is not a Locus Code release (locus-code-v<version>)"; exit 1 ;;
+          esac
+          tree="$(python3 locus-code/scripts/release.py --version)"
+          if [ "$tree" != "$version" ]; then
+            echo "::error::The tag says $version and the tree at that tag says $tree"
+            exit 1
+          fi
+          echo "Locus Code $version"
+
+  client:
+    name: Client
+    needs: version
+    uses: ./.github/workflows/_client.yml
+    with:
+      ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+  engine:
+    name: Engine
+    needs: version
+    uses: ./.github/workflows/_engine.yml
+    with:
+      ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+  download:
+    name: Download
+    needs: version
+    uses: ./.github/workflows/_download.yml
+    with:
+      ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+  attach:
+    name: Attach the downloads to the release
+    needs: [client, engine, download]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      # actions/download-artifact@v8.0.1
+      - name: Collect what the runners built
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          pattern: locus-code-*
+          path: dist
+          merge-multiple: true
+
+      - name: Check every download is there, at the release's version
+        run: |
+          set -eu
+          case "$TAG" in
+            locus-code-v*) version="${TAG#locus-code-v}" ;;
+            *) echo "::error::$TAG is not a Locus Code release (locus-code-v<version>)"; exit 1 ;;
+          esac
+          for file in \
+            "locus-code-$version-linux-x64.tar.gz" \
+            "locus-code-$version-linux-arm64.tar.gz" \
+            "locus-code-$version-macos-arm64.tar.gz" \
+            "locus-code-$version-macos-x64.tar.gz" \
+            "locus-code-$version-windows-x64.zip" \
+            "locus-code-$version-installer.tar.gz" \
+            "locus-code-$version.tgz" \
+            "locus_code-$version-py3-none-any.whl"; do
+            if [ ! -f "dist/$file" ]; then
+              echo "::error::$file was not built: the tag and the version in the tree disagree"
+              exit 1
+            fi
+          done
+
+      # The one-line installer checks a download against this file before it
+      # runs anything from it.
+      - name: Write the checksums
+        run: |
+          set -eu
+          cd dist
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Attach them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$TAG" dist/* --clobber
+
+  # The install line of the documentation, run against the release that was
+  # just filled. The installer is the one of the tagged tree, the downloads
+  # are the attached ones, and the runner's own Python and Node.js are off
+  # the PATH. A job that fails here fails the run: the release is then one
+  # whose install line does not work, and is taken back or fixed.
+  verify:
+    name: "Install line #${{ matrix.platform }}"
+    needs: attach
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-24.04
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+          - platform: macos-arm64
+            runner: macos-15
+          - platform: macos-x64
+            runner: macos-15-intel
+          - platform: windows-x64
+            runner: windows-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      LOCUS_CODE_DOWNLOADS: https://github.com/${{ github.repository }}/releases/download
+    steps:
+      - name: Keep line ends as they are
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      # actions/checkout@v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+      - name: install.sh, piped to sh
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${TAG#locus-code-v}"
+          # The system's own tools, and no Python, Node.js or uv.
+          bare="$RUNNER_TEMP/bare"
+          mkdir -p "$bare"
+          for folder in /usr/bin /bin; do
+            for tool in "$folder"/*; do
+              name="${tool##*/}"
+              case "$name" in python*|node*|npm*|npx*|uv*|pip*) continue ;; esac
+              [ -e "$bare/$name" ] || ln -s "$tool" "$bare/$name"
+            done
+          done
+          home="$RUNNER_TEMP/home"
+          mkdir -p "$home/project"
+          printf '# Project\n\nA small calculator.\n' > "$home/project/README.md"
+          bin="$RUNNER_TEMP/bin"
+          person() {
+            env -i PATH="$bin:$bare" HOME="$home" LANG=en_US.UTF-8 TERM=xterm-256color \
+              LOCUS_CODE_HOME="$home/.locus" LOCUS_CODE_OFFLINE=1 LOCUS_CODE_DEMO_DELAY=0 \
+              LOCUS_CODE_DOWNLOADS="$LOCUS_CODE_DOWNLOADS" \
+              LOCUS_CODE_PREFIX="$RUNNER_TEMP/app" LOCUS_CODE_BIN="$bin" "$@"
+          }
+          person sh < locus-code/install.sh
+          cd "$home/project"
+          said="$(person locus --version)"
+          echo "$said"
+          case "$said" in
+            *"Locus Code $version"*) ;;
+            *) echo "::error::locus --version does not name $version"; exit 1 ;;
+          esac
+          person locus -p "read README.md" -m demo:coder | tee "$RUNNER_TEMP/session.txt"
+          if ! grep -q "README.md" "$RUNNER_TEMP/session.txt"; then
+            echo "::error::the session did not read the file it was asked to read"
+            exit 1
+          fi
+          # The second name, which the Locus SDK's `locus` starts Locus Code through.
+          said="$(person locus-code --version)"
+          case "$said" in
+            *"Locus Code $version"*) ;;
+            *) echo "::error::locus-code --version does not name $version"; exit 1 ;;
+          esac
+
+      # try-install.ps1 runs install.ps1 as `irm ... | iex` does, starts
+      # `locus` from cmd and from both PowerShells, and uninstalls.
+      - name: install.ps1, in Windows PowerShell
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File locus-code\scripts\try-install.ps1 -Downloads "%LOCUS_CODE_DOWNLOADS%"
+
+      - name: install.ps1, in PowerShell 7
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: pwsh -NoLogo -NoProfile -File locus-code\scripts\try-install.ps1 -Downloads "%LOCUS_CODE_DOWNLOADS%"

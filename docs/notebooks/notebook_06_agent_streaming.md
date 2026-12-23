@@ -1,3 +1,7 @@
+---
+description: "Runnable example: stream an agent run as typed events with agent.run() and watch it think, call tools and stop, live and in order."
+---
+
 # Agent Streaming
 
 `agent.run(prompt)` returns an async iterator of events. Watch the agent

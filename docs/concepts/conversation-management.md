@@ -1,3 +1,7 @@
+---
+description: "Keep an agent conversation across requests, deploys and restarts: thread ids, checkpointers and trimming the message history."
+---
+
 # Conversation management
 
 An agent holds one user's
@@ -9,6 +13,9 @@ window; the drawing shows where the loop runs it and what each strategy
 keeps.
 
 {{ locus_diagram context-strategies }}
+
+!!! example "Use case"
+    [AI agents with long-term memory](../use-cases/agent-memory.md): where the context window fits among the layers of memory.
 
 ## The minimum
 
@@ -203,8 +210,9 @@ has none, and wins when both are given.
 
 `Native` is a fifth tier for a model whose provider compacts threads
 itself (`compact_history`, which `OCIResponsesModel` with `store=False`
-offers): `TieredCompaction.default_tiers(native=True)` puts it before
-`Summarize`, which then runs only when the model has no endpoint.
+offers): `default_tiers(native=True)`, a function in `locus.memory.tiers`,
+puts it before `Summarize`, which then runs only when the model has no
+endpoint.
 
 ```python
 from locus.agent import Agent

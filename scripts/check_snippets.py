@@ -60,7 +60,11 @@ from dataclasses import dataclass
 from typing import Any
 
 
-FENCE = re.compile(r"^([ \t]*)```(?:python|py)\s*$(.*?)^\1```[ \t]*$", re.MULTILINE | re.DOTALL)
+# A fence may carry attributes after the language (``title="agent.py"``,
+# ``hl_lines="2"``): the block under it is Python all the same.
+FENCE = re.compile(
+    r"^([ \t]*)```(?:python|py)(?:[ \t]+[^\n]*)?$(.*?)^\1```[ \t]*$", re.MULTILINE | re.DOTALL
+)
 SKIP_INLINE = "# docs: skip"
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_TARGETS = ("README.md", "examples/README.md", "docs/**/*.md")

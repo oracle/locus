@@ -1604,7 +1604,8 @@ class MCPClient(BaseModel):
             from mcp.client.session import ClientSession
         except ImportError as e:
             raise ImportError(
-                "mcp package required for HTTP transport. Install with: pip install mcp"
+                "mcp package required for HTTP transport. "
+                "Install with: pip install 'locus-sdk[mcp]'"
             ) from e
 
         # Pre-flight SSRF guard. Rejecting a model-supplied base_url that
@@ -1735,7 +1736,8 @@ class MCPClient(BaseModel):
             from mcp.client.stdio import stdio_client
         except ImportError as e:
             raise ImportError(
-                "mcp package required for stdio transport. Install with: pip install mcp"
+                "mcp package required for stdio transport. "
+                "Install with: pip install 'locus-sdk[mcp]'"
             ) from e
 
         from mcp import StdioServerParameters

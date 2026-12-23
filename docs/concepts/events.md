@@ -1,4 +1,5 @@
 ---
+description: "Every step of an agent run as a typed, frozen Pydantic event: model calls, tool calls, grounding, interrupts and errors you can filter and stream."
 table_filter: true
 ---
 
@@ -229,7 +230,7 @@ Their activity reaches the
 |---|---|
 | `SpecialistStartEvent` | Orchestrator dispatched to a specialist |
 | `SpecialistCompleteEvent` | Specialist returned a result |
-| `OrchestratorDecisionEvent` | Orchestrator picked its next step (`invoke_specialist`, `correlate`, `summarize`, `finalize`) |
+| `OrchestratorDecisionEvent` | Orchestrator picked its next step (`invoke_specialist`, `correlate`, `summarize`) |
 
 `Orchestrator.execute(task)` returns a result rather than yielding
 events, so these arrive on the opt-in `EventBus` as

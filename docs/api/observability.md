@@ -1,3 +1,7 @@
+---
+description: "API reference for observability: the in-process EventBus, typed run events and SSE telemetry for watching agent runs live."
+---
+
 # Observability
 
 Centralized in-process event bus + SSE telemetry. The `EventBus` is a
