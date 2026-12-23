@@ -276,3 +276,18 @@ describe("the sessions the banner lists", () => {
     expect(f.errors()).toEqual([]);
   });
 });
+
+describe("--notice at start", () => {
+  it("shows the line once the session is open, and nothing without it", async () => {
+    const plain = fake(["alpha-1"]);
+    await plain.controller.start({});
+    expect(plain.types()).toEqual(["banner"]);
+
+    const told = fake(["alpha-1"]);
+    await told.controller.start({ notice: "Locus Code 0.2.0 is available. Run: locus upgrade" });
+    expect(told.types()).toEqual(["banner", "notice"]);
+    expect(JSON.stringify(told.controller.getState())).toContain(
+      "Locus Code 0.2.0 is available. Run: locus upgrade",
+    );
+  });
+});

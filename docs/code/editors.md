@@ -43,5 +43,5 @@ The answer names the agent and what it can do:
 ```json
 {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1,
   "agentCapabilities": {"loadSession": true, "promptCapabilities": {"image": true, "embeddedContext": true}, ...},
-  "authMethods": [], "agentInfo": {"name": "locus-code", "title": "Locus Code", "version": "0.1.4"}}}
+  "authMethods": [], "agentInfo": {"name": "locus-code", "title": "Locus Code", "version": "0.1.5"}}}
 ```
