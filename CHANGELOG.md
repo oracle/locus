@@ -67,6 +67,18 @@ policy.
 - **On a phone or a tablet a bar under the header says where the page is.**
   A press on it opens the menu, and "On this page" lists the page's
   headings.
+- **The SDK site's home page is new.** It opens on the headline and a
+  three-agent pipeline in a code window, with the run drawn under it. Then
+  come the four anchors, the nine multi-agent shapes, each with its drawing
+  and its code, the two ways to build, three workloads, the Oracle Cloud
+  services and the ways in. Code is set at the size of code on an article
+  page or larger, and every line fits its window. The examples run on
+  `oci:openai.gpt-oss-120b`.
+- **The Locus Code site's home page is new.** It opens on a recorded
+  session and the install line for each operating system. Then come the
+  first three steps, what the agent does, a team of agents built from one
+  request, the ways to connect a model and the documentation by group.
+- **A home page ends with a footer that lists the pages of both sites.**
 
 ### Fixed
 

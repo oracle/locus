@@ -23,8 +23,8 @@
     const content = document.querySelector(".md-content");
     const inner = document.querySelector(".md-content__inner");
     if (!content || !inner || content.querySelector(".locus-page-actions")) return;
-    // The landing page is a marketing page, not a document to copy.
-    if (inner.querySelector(".locus-hero")) return;
+    // A home page is not a document to copy.
+    if (inner.querySelector(".lh")) return;
     // Nor is the not-found page: it has no Markdown twin to fetch.
     if (inner.querySelector(".locus-404")) return;
     const h1 = inner.querySelector("h1");

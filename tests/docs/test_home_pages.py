@@ -1,0 +1,363 @@
+# Copyright (c) 2025, 2026 Oracle and/or its affiliates.
+# Licensed under the Universal Permissive License v1.0 as shown at
+# https://oss.oracle.com/licenses/upl/
+"""The home page of each site: ``docs/index.md`` and ``docs/code/index.md``.
+
+Both are written in Markdown inside one ``.lh`` block and drawn by
+``docs/stylesheets/home.css``. A home page is laid out by hand, so what holds
+it together is not checked by a build: a tab set with one tab more than the
+stylesheet lays out, a class with a typing error, a model name Oracle Cloud
+does not offer, a picture without a description. Those are checked here, with
+the footer a home page gets.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import jinja2
+import material
+import pytest
+from hooks import sister_site
+
+
+ROOT = Path(__file__).resolve().parents[2]
+DOCS = ROOT / "docs"
+SDK_HOME = DOCS / "index.md"
+CODE_HOME = DOCS / "code" / "index.md"
+HOME_CSS = DOCS / "stylesheets" / "home.css"
+HOME_JS = DOCS / "javascripts" / "home.js"
+FOOTER = ROOT / "overrides" / "partials" / "footer.html"
+HOMES = pytest.mark.parametrize("home", [SDK_HOME, CODE_HOME], ids=["sdk", "code"])
+
+#: The model the Oracle Cloud examples and pictures of both sites run on.
+ORACLE_CLOUD_MODEL = "oci:openai.gpt-oss-120b"
+
+_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+_FENCE = re.compile(r"^[ \t]*```.*?^[ \t]*```[ \t]*$", re.MULTILINE | re.DOTALL)
+
+
+def _text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _prose(path: Path) -> str:
+    """A page without its code blocks."""
+    return _FENCE.sub("", _text(path))
+
+
+def _classes(path: Path) -> set[str]:
+    """The home-page classes a page, a template or a script names."""
+    text = _text(path)
+    found: set[str] = set()
+    for value in re.findall(r'class="([^"]*)"', text):
+        found.update(value.split())
+    for block in re.findall(r"\{((?:\s*\.[\w-]+)+\s*)\}", text):
+        found.update(re.findall(r"\.([\w-]+)", block))
+    if path.suffix == ".js":  # a script names a class as a string or a selector
+        found.update(re.findall(r"""["']\.?(lh-[\w-]+)["']""", text))
+    return {name for name in found if name == "lh" or name.startswith("lh-")}
+
+
+def _styled() -> set[str]:
+    css = _COMMENT.sub("", _text(HOME_CSS))
+    return set(re.findall(r"\.(lh(?:-[\w-]+)?)(?![\w-])", css))
+
+
+def _tabs(text: str, container: str) -> list[str]:
+    """The tab labels inside the block that carries the class ``container``."""
+    start = text.index(f'class="{container}')
+    end = text.index("</section>", start)
+    return re.findall(r'^=== "([^"]+)"$', text[start:end], re.MULTILINE)
+
+
+# ---------------------------------------------------------------- the pages
+
+
+@HOMES
+def test_a_home_page_is_one_block_of_the_home_stylesheet(home: Path) -> None:
+    text = _text(home)
+    assert len(re.findall(r'<div class="lh(?: lh--code)?" markdown>', text)) == 1
+    assert text.rstrip().endswith("</div>")
+    # The classes of the pages these replaced: their rules are gone.
+    assert not re.search(r"locus-(hero|ways|pill|links)|tl-band|action-demo", text)
+
+
+def test_the_sdk_home_page_keeps_its_headline_and_its_four_anchors() -> None:
+    text = _text(SDK_HOME)
+    assert '# Multi-agent workflows built for <span class="accent">production.</span>' in text
+    start = text.index('class="lh-anchors"')
+    anchors = text[start : text.index("</section>", start)]
+    assert re.findall(r"^## (.+)$", anchors, re.MULTILINE) == [
+        "The agentic harness",
+        "The coding harness, sandboxed",
+        "Eight multi-agent shapes",
+        "Oracle Cloud, native",
+    ]
+
+
+def test_the_gate_is_one_part_of_the_sdk_home_page_and_not_its_subject() -> None:
+    """The gate has an anchor and a workload. It has no band, and the hero leaves it out."""
+    text = _text(SDK_HOME)
+    hero = text[text.index('class="lh-hero"') : text.index("</section>")]
+    assert not re.search(r"admit|\bgated?\b", hero)
+    headings = re.findall(r"^\s*#{2,3} (.+)$", text, re.MULTILINE)
+    assert [h for h in headings if re.search(r"admit|\bgated?\b", h)] == []
+    # The workload that shows the gate is there, and it is not the open one.
+    workloads = _tabs(text, "lh-wrap lh-work")
+    assert "Support bot" in workloads[1:]
+    start = text.index('=== "Support bot"')
+    assert "gate_tool(" in text[start : text.index('<div class="lh-work__more"', start)]
+
+
+@HOMES
+def test_a_line_of_code_on_a_home_page_fits_its_window(home: Path) -> None:
+    """A window shows a line whole: its type is sized for lines of up to 75 characters.
+
+    The command boxes are left out: a long command wraps, or scrolls in its box.
+    """
+    long: list[str] = []
+    for block in re.finditer(
+        r"^([ \t]*)```python[^\n]*\n(.*?)^[ \t]*```[ \t]*$", _text(home), re.MULTILINE | re.DOTALL
+    ):
+        indent = len(block.group(1))
+        long.extend(
+            line[indent:] for line in block.group(2).splitlines() if len(line[indent:]) > 75
+        )
+    assert long == []
+
+
+def test_the_locus_code_home_page_keeps_its_headline() -> None:
+    assert '# Describe the workflow. <span class="accent">It builds the agents.</span>' in _text(
+        CODE_HOME
+    )
+
+
+@HOMES
+def test_a_home_page_names_the_product_in_full_for_a_phone(home: Path) -> None:
+    # The header of a phone has no room for the product's full name, so the
+    # page carries it over the headline (shown at that width only).
+    assert (
+        '<p class="lh-legal">Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK</p>'
+        in _text(home)
+    )
+
+
+@HOMES
+def test_a_home_page_names_no_oracle_cloud_model_but_the_one_examples_run_on(home: Path) -> None:
+    text = _text(home)
+    named = set(re.findall(r"oci:[a-z]+\.[\w.-]*\w", text))
+    assert named <= {ORACLE_CLOUD_MODEL}
+    # Names Oracle's public list of models does not carry.
+    assert not re.search(r"gpt-5\.5|gpt-4\.1", text)
+
+
+def test_the_sdk_home_page_shows_oracle_cloud_in_its_first_example() -> None:
+    hero = _text(SDK_HOME)
+    hero = hero[: hero.index('class="lh-after"')]
+    assert f'model = "{ORACLE_CLOUD_MODEL}"' in hero
+
+
+# ------------------------------------------------------------ classes, tabs
+
+
+def test_every_class_a_home_page_uses_is_styled_and_every_styled_class_is_used() -> None:
+    used = set().union(*(_classes(path) for path in (SDK_HOME, CODE_HOME, HOME_JS, FOOTER)))
+    styled = _styled()
+    assert sorted(used - styled) == [], "named on a page, absent from home.css"
+    assert sorted(styled - used) == [], "in home.css, named by no page"
+
+
+@pytest.mark.parametrize(
+    ("home", "container"),
+    [(SDK_HOME, "lh-explorer"), (SDK_HOME, "lh-wrap lh-work"), (CODE_HOME, "lh-get")],
+    ids=["shapes", "workloads", "install"],
+)
+def test_a_tab_set_of_a_home_page_has_no_more_tabs_than_the_stylesheet_lays_out(
+    home: Path, container: str
+) -> None:
+    # Each tab set is laid out by rules that name the tabs one by one
+    # (input:nth-child(N):checked): a tab beyond them would open unstyled.
+    tabs = _tabs(_text(home), container)
+    css = _COMMENT.sub("", _text(HOME_CSS))
+    block = container.rsplit(maxsplit=1)[-1]
+    laid_out = {
+        int(n) for n in re.findall(rf"\.{block}\b[^{{}}]*?input:nth-child\((\d+)\):checked", css)
+    }
+    assert tabs
+    assert laid_out == set(range(1, len(tabs) + 1))
+
+
+def test_every_shape_of_the_explorer_has_a_drawing_a_link_and_its_code() -> None:
+    text = _text(SDK_HOME)
+    start = text.index('class="lh-explorer"')
+    explorer = text[start : text.index("</section>", start)]
+    shapes = re.split(r'^=== "[^"]+"$', explorer, flags=re.MULTILINE)[1:]
+    assert len(shapes) == 9
+    for shape in shapes:
+        assert "{ .lh-figure }" in shape
+        assert re.search(r"\]\([^)]+\.md(#[^)]*)?\)\{ \.lh-go \}", shape)
+        assert re.search(r'^    ```python title="\w+\.py"$', shape, re.MULTILINE)
+
+
+def test_the_install_lines_of_the_locus_code_home_page_are_those_of_the_install_page() -> None:
+    lines = set(
+        re.findall(
+            r"^    ((?:curl|irm|npm install|pipx install) .+)$", _text(CODE_HOME), re.MULTILINE
+        )
+    )
+    assert len(lines) == 4
+    install = _text(DOCS / "code" / "install.md")
+    assert sorted(line for line in lines if line not in install) == []
+
+
+# ------------------------------------------------------------------ motion
+
+
+def test_the_moving_strip_stands_still_where_reduced_motion_is_asked_for() -> None:
+    css = _COMMENT.sub("", _text(HOME_CSS))
+    start = css.index("@media (prefers-reduced-motion: no-preference)")
+    depth, end = 0, start
+    for end in range(css.index("{", start), len(css)):
+        depth += {"{": 1, "}": -1}.get(css[end], 0)
+        if depth == 0:
+            break
+    outside = css[:start] + css[end:]
+    assert "animation:" in css[start:end]
+    assert not re.search(r"(?<![\w-])animation(-name)?:", outside)
+    # The Pause button is of no use on a strip that stands still.
+    assert "prefers-reduced-motion: reduce" in _text(HOME_JS)
+
+
+@HOMES
+def test_every_recording_of_a_home_page_has_a_still_for_reduced_motion(home: Path) -> None:
+    for picture in re.findall(r"<picture>.*?</picture>", _text(home), re.DOTALL):
+        sources = re.findall(r"<source [^>]*>", picture)
+        assert 'media="(prefers-reduced-motion: reduce)"' in sources[0]
+        assert sources[0].count(".png") == 1
+        assert 'type="image/avif"' in sources[1]
+        assert re.search(r'<img [^>]*src="[^"]+\.png"', picture)
+
+
+@HOMES
+def test_every_picture_of_a_home_page_is_described_and_sized(home: Path) -> None:
+    for image in re.findall(r"<img [^>]*>", _text(home)):
+        alt = re.search(r'alt="([^"]*)"', image)
+        assert alt is not None
+        assert len(alt.group(1)) > 40
+        assert re.search(r'width="\d+" height="\d+"', image)
+        source = re.search(r'src="([^"]+)"', image)
+        assert source is not None
+        assert (home.parent / source.group(1)).is_file()
+
+
+@HOMES
+def test_every_drawing_of_a_home_page_is_described(home: Path) -> None:
+    for svg in re.findall(r"<svg [^>]*>", _prose(home)):
+        if 'aria-hidden="true"' in svg or 'viewBox="0 0 24 24"' in svg:
+            continue  # a badge: decoration beside a heading that says the same
+        assert re.search(r'role="img" aria-label="[^"]{20,}"', svg)
+
+
+# ------------------------------------------------------------------ footer
+
+
+def _footer(site: str, *, home: bool, other: str | None = None) -> str:
+    env = jinja2.Environment(  # noqa: S701 - MkDocs renders its themes without autoescape
+        loader=jinja2.FileSystemLoader(
+            [str(ROOT / "overrides"), str(Path(material.__file__).parent / "templates")]
+        )
+    )
+    env.filters["url"] = lambda value: value if value.startswith("http") else f"/here/{value}"
+    extra: dict[str, Any] = {
+        "site": site,
+        "sites": {"sdk": "https://sdk.example/", "code": "https://sdk.example/code/"},
+        "product_name": "The Product",
+    }
+    if other is not None:
+        extra["other_site"] = other
+    config = SimpleNamespace(
+        extra=SimpleNamespace(**extra), site_name="locus", copyright="Copyright Oracle"
+    )
+    return env.get_template("partials/footer.html").render(
+        config=config,
+        page=SimpleNamespace(is_homepage=home),
+        nav=SimpleNamespace(homepage=SimpleNamespace(url="")),
+    )
+
+
+def _columns(html: str) -> dict[str, list[tuple[str, str]]]:
+    return {
+        title: re.findall(r'<a href="([^"]+)">([^<]+)</a>', body)
+        for title, body in re.findall(r"<h2>([^<]+)</h2>\s*<ul>(.*?)</ul>", html, re.DOTALL)
+    }
+
+
+def test_the_footer_of_the_sdk_home_page_leads_with_its_own_site() -> None:
+    columns = _columns(_footer("sdk", home=True, other="http://127.0.0.1:9/code/"))
+    assert list(columns) == ["Locus SDK", "Locus Code", "Project", "Oracle"]
+    # Its own pages by their path, so the links hold wherever the site is
+    # served; the other site's by the address this build has for it.
+    assert columns["Locus SDK"][0] == ("/here/how-to/quickstart/", "Quickstart")
+    assert all(href.startswith("/here/") for href, _ in columns["Locus SDK"])
+    assert all(href.startswith("http://127.0.0.1:9/code/") for href, _ in columns["Locus Code"])
+    assert ("/here/legal/", "Legal") in columns["Oracle"]
+    assert ("/here/release-notes/", "Release notes") in columns["Project"]
+
+
+def test_the_footer_of_the_locus_code_home_page_leads_with_its_own_site() -> None:
+    columns = _columns(_footer("code", home=True, other="http://127.0.0.1:9/"))
+    assert list(columns) == ["Locus Code", "Locus SDK", "Project", "Oracle"]
+    assert all(href.startswith("/here/") for href, _ in columns["Locus Code"])
+    assert all(href.startswith("http://127.0.0.1:9/") for href, _ in columns["Locus SDK"])
+    assert ("http://127.0.0.1:9/legal/", "Legal") in columns["Oracle"]
+
+
+def test_the_footer_links_the_other_site_as_the_config_names_it_without_a_preview() -> None:
+    columns = _columns(_footer("sdk", home=True))
+    assert columns["Locus Code"][0] == ("https://sdk.example/code/overview/", "Get started")
+
+
+@pytest.mark.parametrize("site", ["sdk", "code"])
+def test_the_pages_the_home_footer_links_exist(site: str) -> None:
+    here = DOCS if site == "sdk" else DOCS / "code"
+    there = DOCS / "code" if site == "sdk" else DOCS
+    columns = _columns(_footer(site, home=True, other="other:"))
+    for links in columns.values():
+        for href, text in links:
+            if href.startswith("https://"):
+                continue
+            folder, path = (
+                (there, href[len("other:") :])
+                if href.startswith("other:")
+                else (
+                    here,
+                    href[len("/here/") :],
+                )
+            )
+            stem = path.rstrip("/")
+            assert (folder / f"{stem}.md").is_file() or (folder / stem / "index.md").is_file(), text
+
+
+def test_a_page_of_the_documentation_keeps_the_one_row_footer() -> None:
+    html = _footer("sdk", home=False)
+    assert "locus-footer--home" not in html
+    assert "locus-footer__oracle" in html
+
+
+def test_the_build_tells_the_templates_where_the_other_site_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sites = {"sdk": "https://sdk.example/", "code": "https://sdk.example/code/"}
+    monkeypatch.delenv("LOCUS_SDK_SITE", raising=False)
+    monkeypatch.delenv("LOCUS_CODE_SITE", raising=False)
+    config: dict[str, Any] = {"extra": {"site": "sdk", "sites": dict(sites)}}
+    assert sister_site.on_config(config)["extra"]["other_site"] == sites["code"]
+
+    # A preview serves the other site somewhere else.
+    monkeypatch.setenv("LOCUS_SDK_SITE", "http://127.0.0.1:9/")
+    config = {"extra": {"site": "code", "sites": dict(sites)}}
+    assert sister_site.on_config(config)["extra"]["other_site"] == "http://127.0.0.1:9/"

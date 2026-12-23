@@ -86,6 +86,7 @@ hooks:
 
 extra_css:
 - stylesheets/locus.css
+- stylesheets/home.css
 
 extra_javascript:
 - javascripts/search-key.js
@@ -98,6 +99,7 @@ extra_javascript:
 - javascripts/notebook-filter.js
 - javascripts/sidebar-filter.js
 - javascripts/term-picture.js
+- javascripts/home.js
 
 copyright: <span class="footer-copy">Copyright &copy; 2025–2026 Oracle and/or its affiliates &middot; <a href="/legal/">Legal</a> &middot; <a href="https://github.com/oracle/locus/discussions">Discussions</a> &middot; <a href="/release-notes/">Release notes</a></span>
 

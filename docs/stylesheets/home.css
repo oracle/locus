@@ -1,0 +1,1686 @@
+/* ===========================================================================
+   The two home pages: the SDK site's (docs/index.md) and the Locus Code
+   site's (docs/code/index.md).
+
+   A home page is a column of bands, each as wide as the window, each holding
+   a column of 67rem, the width of the header's row. The page is written in Markdown inside `.lh`; every
+   class here starts with `lh-`. Colours are the tokens of locus.css, so the
+   page follows the light and the dark scheme. Sizes are in rem, as Material
+   sizes its own parts: 1rem is 20px on a desktop.
+
+   Contents
+     the page       full width, type, links, buttons, the command line
+     hero           copy, the window beside it
+     windows        code and terminal windows, the strip under the hero code
+     bands          sand and stage bands, heads, grids, cards
+     SDK home       anchors, the shape explorer, two doors, workloads,
+                    the tenancy, three ways in, the Codex strip
+     Locus Code     the install bar, the steps, the tiles, the request,
+                    the ways in, the documentation cards
+     closing        the last band, the footer with columns
+     small screens  one column
+   =========================================================================== */
+
+.lh {
+  --lh-faint: #8D929B;
+  --lh-stage-3: #22252D;
+  --lh-amber: #B0741A;
+  --lh-amber-soft: #F8EFDD;
+  --lh-win-rule: #2A2D36;
+  --lh-shadow-win: 0 2.5rem 4.5rem -2.5rem rgba(17, 18, 22, 0.6), 0 0.9rem 1.8rem -0.9rem rgba(17, 18, 22, 0.3);
+  /* Code in a window: the size of code on an article page, or a little over. */
+  --lh-code: 0.7rem;
+  color: var(--locus-body);
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+[data-md-color-scheme="slate"] .lh {
+  --lh-faint: #7D828C;
+  --lh-stage-3: #1B1D24;
+  --lh-amber: #D9A441;
+  --lh-amber-soft: #2A2110;
+  /* A window is darker than the dark page. A lit edge and a faint red glow
+     lift it off the page, where the light scheme has a shadow to do that. */
+  --lh-win-rule: #3A3E49;
+  --lh-shadow-win: 0 0 0 1px rgba(255, 255, 255, 0.03), 0 2rem 4rem -2rem rgba(0, 0, 0, 0.9), 0 0 5.5rem -2rem rgba(226, 113, 95, 0.3);
+}
+
+/* ---- The page: full width ------------------------------------------------- */
+.md-main__inner.md-grid:has(.lh) {
+  max-width: none;
+  margin-top: 0;
+}
+html .md-content__inner:has(> .lh) {
+  margin: 0;
+  padding: 0;
+}
+html .md-content__inner:has(> .lh)::before { display: none; }
+/* Material's edit and view-source buttons belong to an article. */
+.md-content__inner:has(> .lh) > .md-content__button { display: none; }
+.md-main:has(.lh) { overflow-x: clip; }
+
+.lh-wrap {
+  width: 67rem;
+  max-width: calc(100% - 3.2rem);
+  margin: 0 auto;
+}
+.lh-row { display: flex; gap: 3.2rem; }
+.lh-row--mid { align-items: center; }
+.lh-row--wide { gap: 3.6rem; }
+.lh-col { flex: 1 1 0; min-width: 0; }
+.lh-grid { display: grid; gap: 1.2rem; }
+.lh-grid--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lh-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.lh-grid--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.8rem; }
+
+/* ---- Type ----------------------------------------------------------------- */
+.md-typeset .lh :is(h1, h2, h3) { margin: 0; color: var(--locus-ink); text-wrap: balance; }
+.md-typeset .lh :is(h1, h2, h3) .headerlink { display: none; }
+.md-typeset .lh p { margin: 0; }
+.md-typeset .lh h1 {
+  font: 700 3.7rem/1 var(--locus-sans);
+  letter-spacing: -0.042em;
+}
+.md-typeset .lh h1 .accent { color: var(--tl-accent); }
+.md-typeset .lh h2 {
+  font: 700 2.3rem/1.06 var(--locus-sans);
+  letter-spacing: -0.034em;
+  border: 0;
+  padding: 0;
+}
+.md-typeset .lh h3,
+.md-typeset .lh .lh-anchor h2 {
+  font: 650 1.05rem/1.25 var(--locus-sans);
+  letter-spacing: -0.015em;
+}
+.md-typeset .lh :is(h2, h3) code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--tl-accent);
+  font-size: 0.84em;
+}
+.md-typeset .lh h3 a { color: inherit; }
+.md-typeset .lh h3 a:hover { color: var(--tl-red-deep); }
+.md-typeset .lh .lh-lead { max-width: 31em; font-size: 1rem; line-height: 1.55; }
+.md-typeset .lh .lh-sub { max-width: 36em; color: var(--tl-text-mute); font-size: 0.9rem; line-height: 1.6; }
+.md-typeset .lh .lh-small { color: var(--tl-text-mute); font-size: 0.7rem; }
+.md-typeset .lh .lh-eyebrow,
+.md-typeset .lh .lh-kick {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--tl-accent);
+  font: 600 0.6rem/1 var(--locus-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.md-typeset .lh .lh-eyebrow::before {
+  content: "";
+  width: 0.9rem;
+  height: 1.5px;
+  background: currentColor;
+}
+/* The product's full name, over the headline where the header has no room
+   for it (a phone). */
+.md-typeset .lh .lh-legal { display: none; }
+
+/* A link that leads on: ink, with a red arrow. */
+.md-typeset .lh a.lh-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--locus-ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.md-typeset .lh a.lh-go::after {
+  content: "→";
+  color: var(--tl-accent);
+  transition: transform 0.15s;
+}
+.md-typeset .lh a.lh-go:hover { color: var(--tl-red-deep); }
+.md-typeset .lh a.lh-go:hover::after { transform: translateX(3px); }
+.md-typeset .lh a.lh-go--cover::before { content: ""; position: absolute; inset: 0; }
+
+/* Buttons. */
+.md-typeset .lh .lh-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.md-typeset .lh a.lh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  height: 2.5rem;
+  padding: 0 1.2rem;
+  border: 1px solid var(--tl-rule-strong);
+  border-radius: 0.6rem;
+  background: var(--tl-surface);
+  box-shadow: 0 1px 0 rgba(21, 22, 26, 0.03);
+  color: var(--locus-ink);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: border-color 0.15s, background-color 0.15s, color 0.15s;
+}
+.md-typeset .lh a.lh-btn:hover { border-color: var(--locus-ink); }
+.md-typeset .lh a.lh-btn--primary {
+  border-color: #A03828;
+  background: #C74634;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0.5rem 1.1rem -0.6rem rgba(199, 70, 52, 0.8);
+  color: #FFFFFF;
+}
+.md-typeset .lh a.lh-btn--primary:hover { border-color: #A03828; background: #A03828; color: #FFFFFF; }
+.md-typeset .lh a.lh-btn--ghost {
+  padding: 0 0.6rem;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.md-typeset .lh a.lh-btn--ghost:hover { border-color: transparent; color: var(--tl-red-deep); }
+.md-typeset .lh a.lh-btn--ghost.lh-go { font-size: 0.8rem; }
+.md-typeset .lh a.lh-btn--github::before {
+  content: "";
+  width: 0.9rem;
+  height: 0.9rem;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* The pill over a headline. */
+.md-typeset .lh a.lh-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 1.7rem;
+  padding: 0 0.7rem 0 0.25rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 999px;
+  background: var(--tl-surface);
+  box-shadow: var(--locus-shadow-card);
+  color: var(--locus-body);
+  font-size: 0.7rem;
+  font-weight: 400;
+  text-decoration: none;
+  transition: border-color 0.15s;
+}
+.md-typeset .lh a.lh-pill strong {
+  padding: 0.3rem 0.45rem;
+  border: 1px solid var(--tl-red-line);
+  border-radius: 999px;
+  background: var(--tl-accent-subtle);
+  color: var(--tl-accent);
+  font: 700 0.525rem/1 var(--locus-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.md-typeset .lh a.lh-pill i { color: var(--tl-accent); font-style: normal; }
+.md-typeset .lh a.lh-pill:hover { border-color: var(--tl-rule-strong); color: var(--locus-ink); }
+
+/* A command to copy: one line, the prompt in red, Material's copy button at
+   its end. Written as a fenced block, so the build checks it like any code. */
+.md-typeset :is(.lh-cmd, .lh-get) :is(div.highlight, pre) {
+  --md-code-bg-color: var(--tl-surface);
+  --md-code-fg-color: var(--locus-ink);
+  --md-code-hl-keyword-color: var(--locus-ink);
+  --md-code-hl-function-color: var(--locus-ink);
+  --md-code-hl-string-color: var(--locus-ink);
+  --md-code-hl-number-color: var(--locus-ink);
+  --md-code-hl-constant-color: var(--locus-ink);
+  --md-code-hl-special-color: var(--locus-ink);
+  --md-code-hl-name-color: var(--locus-ink);
+  --md-code-hl-variable-color: var(--locus-ink);
+  --md-code-hl-operator-color: var(--locus-ink);
+  --md-code-hl-punctuation-color: var(--locus-ink);
+  --md-code-hl-generic-color: var(--locus-ink);
+}
+.md-typeset .lh-cmd div.highlight {
+  margin: 0;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.6rem;
+  background: var(--tl-surface);
+  box-shadow: 0 1px 0 rgba(21, 22, 26, 0.02);
+}
+.md-typeset .lh-cmd div.highlight::before {
+  content: "$";
+  position: absolute;
+  top: 0;
+  left: 0.8rem;
+  color: var(--tl-accent);
+  font: 500 0.7rem/2.5rem var(--locus-mono);
+}
+.md-typeset .lh-cmd pre > code {
+  padding: 0 2.6rem 0 1.75rem;
+  overflow: hidden;
+  background: transparent;
+  font-size: 0.7rem;
+  line-height: 2.5rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.md-typeset .lh-cmd .md-code__nav {
+  top: 0.4rem;
+  right: 0.4rem;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.md-typeset .lh-cmd .md-code__button,
+.md-typeset .lh-cmd .md-clipboard { color: var(--tl-text-mute); }
+.md-typeset .lh-cmd .md-code__button:hover,
+.md-typeset .lh-cmd .md-clipboard:hover { color: var(--locus-ink); }
+/* A command too long for its box: on two lines. */
+.md-typeset .lh-cmd--wrap pre > code {
+  padding: 0.6rem 2.6rem 0.6rem 1.75rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.md-typeset .lh-cmd--wrap div.highlight::before { top: 0.6rem; line-height: 1.6; }
+
+/* ---- Hero ----------------------------------------------------------------- */
+.lh-hero {
+  position: relative;
+  padding: 4.2rem 0 4.8rem;
+  overflow: hidden;
+}
+.lh-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--locus-ink) 13%, transparent) 1px, transparent 0);
+  background-size: 1.3rem 1.3rem;
+  -webkit-mask-image: radial-gradient(ellipse 62% 78% at 74% 44%, #000 0%, transparent 72%);
+  mask-image: radial-gradient(ellipse 62% 78% at 74% 44%, #000 0%, transparent 72%);
+}
+.lh-hero::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  top: -30%;
+  left: -8%;
+  width: 62%;
+  height: 120%;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgba(199, 70, 52, 0.13), rgba(226, 113, 95, 0.05) 55%, transparent 100%);
+}
+.lh-hero > .lh-wrap { position: relative; z-index: 1; }
+.lh-hero__copy { flex: 0 0 26.4rem; min-width: 0; }
+.md-typeset .lh-hero h1 { margin-top: 1.3rem; }
+.md-typeset .lh-hero .lh-lead { margin-top: 1.3rem; }
+.md-typeset .lh-hero .lh-btns { margin-top: 1.7rem; }
+.lh-hero .lh-cmd { width: 20.4rem; max-width: 100%; margin-top: 0.9rem; }
+.md-typeset .lh-hero .lh-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem 0.5rem;
+  margin-top: 1.1rem;
+  color: var(--tl-text-mute);
+  font-size: 0.7rem;
+}
+.md-typeset .lh-hero .lh-meta i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--lh-faint);
+}
+
+/* ---- Windows -------------------------------------------------------------- */
+/* A window holds one code block, or one picture of a terminal. */
+.md-typeset .lh-win {
+  overflow: hidden;
+  border: 1px solid var(--lh-win-rule);
+  border-radius: 0.9rem;
+  background: var(--tl-stage);
+  box-shadow: var(--lh-shadow-win);
+  color: var(--tl-stage-text);
+}
+.md-typeset .lh-win div.highlight {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.md-typeset .lh-win .highlight span.filename {
+  display: flex;
+  align-items: center;
+  height: 2.4rem;
+  padding: 0 0.9rem;
+  font: 400 0.675rem/1 var(--locus-mono);
+  color: #FFFFFF;
+}
+/* Three dots, then the name as the open tab of the window. */
+.md-typeset .lh-win .highlight span.filename::before {
+  content: "";
+  flex: none;
+  width: 2.25rem;
+  height: 0.55rem;
+  margin-right: 0.8rem;
+  background: radial-gradient(circle at 0.275rem 50%, #343843 0.275rem, transparent 0.3rem) 0 0 / 0.9rem 100% repeat-x;
+}
+.md-typeset .lh-win pre > code {
+  padding: 1.1rem 1.2rem;
+  font-size: var(--lh-code);
+  line-height: 1.72;
+}
+/* The copy button sits in the window's bar, clear of the code. Material
+   places it against the code, which starts under the bar. */
+.md-typeset .lh-win .md-code__nav,
+.md-typeset .lh :is(.lh-explorer, .lh-work) .tabbed-block > div.highlight .md-code__nav {
+  top: -1.95rem;
+  right: 0.5rem;
+  border-color: transparent;
+  background: transparent;
+}
+/* Numbered lines: the hero's window. */
+/* The hero's code is the largest on the page, and follows the window's width
+   so that its longest line always fits. */
+.md-typeset .lh-win--num pre > code { counter-reset: lh-line; font-size: clamp(0.6rem, 1vw, 0.75rem); }
+.md-typeset .lh-win--num pre > code > span[id^="__span"]::before {
+  counter-increment: lh-line;
+  content: counter(lh-line);
+  display: inline-block;
+  width: 2ch;
+  margin-right: 1.1rem;
+  color: #454954;
+  text-align: right;
+}
+/* A terminal: the name is not a file, so it is not drawn as a tab. */
+.md-typeset .lh-win--term .highlight span.filename { color: var(--tl-stage-mute); }
+/* A window on paper, beside a terminal: the light scheme only. */
+[data-md-color-scheme="default"] .md-typeset .lh-win--light {
+  border-color: var(--tl-rule);
+  background: var(--tl-surface);
+  box-shadow: var(--locus-shadow-card);
+}
+[data-md-color-scheme="default"] .md-typeset .lh-win--light :is(div.highlight, pre) {
+  --md-code-bg-color: var(--tl-surface);
+  --md-code-fg-color: #33363D;
+  --md-code-hl-keyword-color: #B8402F;
+  --md-code-hl-function-color: #2B62B8;
+  --md-code-hl-string-color: #2F7D5C;
+  --md-code-hl-number-color: #8A5A00;
+  --md-code-hl-constant-color: #8A5A00;
+  --md-code-hl-special-color: #B8402F;
+  --md-code-hl-name-color: #33363D;
+  --md-code-hl-variable-color: #33363D;
+  --md-code-hl-operator-color: #62666F;
+  --md-code-hl-punctuation-color: #62666F;
+  --md-code-hl-comment-color: #7A7F88;
+  --md-code-hl-generic-color: #33363D;
+}
+[data-md-color-scheme="default"] .md-typeset .lh-win--light div.highlight { background: var(--tl-surface); }
+[data-md-color-scheme="default"] .md-typeset .lh-win--light .highlight span.filename {
+  border-color: var(--tl-rule);
+  background: var(--tl-bg-soft);
+  color: var(--locus-ink);
+}
+[data-md-color-scheme="default"] .md-typeset .lh-win--light .highlight span.filename::before {
+  background-image: radial-gradient(circle at 0.275rem 50%, var(--tl-rule-strong) 0.275rem, transparent 0.3rem);
+}
+[data-md-color-scheme="default"] .md-typeset .lh-win--light .md-code__button { color: var(--tl-text-mute); }
+[data-md-color-scheme="default"] .md-typeset .lh-win--light .md-code__button:hover { color: var(--locus-ink); }
+
+/* Under the hero's code: what the code builds, as a strip of three agents. */
+.lh-win__foot {
+  padding: 0.9rem 1.1rem 1rem;
+  border-top: 1px solid var(--tl-stage-rule);
+  background: var(--tl-stage-raised);
+}
+.md-typeset .lh .lh-win__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.8rem;
+  color: #7F8591;
+  font: 600 0.575rem/1 var(--locus-mono);
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+.lh-pause {
+  padding: 0.15rem 0.4rem;
+  border: 1px solid var(--tl-stage-rule);
+  border-radius: 0.3rem;
+  background: none;
+  color: var(--tl-stage-mute);
+  font: 600 0.55rem/1.4 var(--locus-sans);
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+.lh-pause:hover,
+.lh-pause:focus-visible { border-color: #6C717C; color: #FFFFFF; }
+.lh-pipe { display: flex; align-items: center; }
+.lh-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  height: 2.3rem;
+  padding: 0 0.8rem;
+  border: 1px solid #3A3E49;
+  border-radius: 0.55rem;
+  background: var(--lh-stage-3);
+  color: #FFFFFF;
+  font: 600 0.725rem var(--locus-mono);
+  white-space: nowrap;
+}
+.lh-node i {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: #6C717C;
+}
+.lh-node small { margin-left: 0.15rem; color: #8F95A1; font: 500 0.6rem var(--locus-mono); }
+.lh-wire {
+  position: relative;
+  flex: 1 1 1.2rem;
+  min-width: 1.1rem;
+  height: 1.5px;
+  background: #4A4E59;
+}
+.lh-wire::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  right: -1px;
+  border-top: 4.5px solid transparent;
+  border-bottom: 4.5px solid transparent;
+  border-left: 7px solid #4A4E59;
+}
+/* The strip moves: the run passes from one agent to the next. It stands
+   still where the system asks for reduced motion, and when its Pause button
+   (javascripts/home.js) is pressed. */
+@media (prefers-reduced-motion: no-preference) {
+  .lh-pipe .lh-node:nth-child(1) i { animation: lh-run-1 7s infinite; }
+  .lh-pipe .lh-node:nth-child(3) i { animation: lh-run-2 7s infinite; }
+  .lh-pipe .lh-node:nth-child(5) i { animation: lh-run-3 7s infinite; }
+  .lh-pipe .lh-wire:nth-child(2)::before,
+  .lh-pipe .lh-wire:nth-child(4)::before {
+    content: "";
+    position: absolute;
+    top: -2px;
+    left: 0;
+    width: 5.5px;
+    height: 5.5px;
+    border-radius: 50%;
+    background: #B9D7A0;
+    opacity: 0;
+  }
+  .lh-pipe .lh-wire:nth-child(2)::before { animation: lh-run-wire-1 7s infinite; }
+  .lh-pipe .lh-wire:nth-child(4)::before { animation: lh-run-wire-2 7s infinite; }
+  .lh-pipe[data-paused] * ,
+  .lh-pipe[data-paused] *::before { animation-play-state: paused; }
+}
+@keyframes lh-run-1 {
+  0%, 3% { background: #6C717C; box-shadow: none; }
+  6%, 22% { background: #B9D7A0; box-shadow: 0 0 0 0.2rem rgba(185, 215, 160, 0.2); }
+  28%, 100% { background: #5FB38D; box-shadow: none; }
+}
+@keyframes lh-run-wire-1 {
+  0%, 22% { left: 0; opacity: 0; }
+  24% { left: 0; opacity: 1; }
+  30% { left: calc(100% - 8px); opacity: 1; }
+  32%, 100% { left: calc(100% - 8px); opacity: 0; }
+}
+@keyframes lh-run-2 {
+  0%, 30% { background: #6C717C; box-shadow: none; }
+  34%, 56% { background: #B9D7A0; box-shadow: 0 0 0 0.2rem rgba(185, 215, 160, 0.2); }
+  62%, 100% { background: #5FB38D; box-shadow: none; }
+}
+@keyframes lh-run-wire-2 {
+  0%, 62% { left: 0; opacity: 0; }
+  64% { left: 0; opacity: 1; }
+  70% { left: calc(100% - 8px); opacity: 1; }
+  72%, 100% { left: calc(100% - 8px); opacity: 0; }
+}
+@keyframes lh-run-3 {
+  0%, 70% { background: #6C717C; box-shadow: none; }
+  74%, 88% { background: #B9D7A0; box-shadow: 0 0 0 0.2rem rgba(185, 215, 160, 0.2); }
+  94%, 100% { background: #5FB38D; box-shadow: none; }
+}
+
+/* ---- Bands ---------------------------------------------------------------- */
+.lh-band { position: relative; padding: 5.6rem 0; }
+.lh-band--sand {
+  border-top: 1px solid var(--tl-rule);
+  border-bottom: 1px solid var(--tl-rule);
+  background: var(--tl-bg-soft);
+}
+.lh-band--stage,
+.lh-closing {
+  --tl-accent: #F08D7D;
+  --locus-ink: #FFFFFF;
+  --locus-body: #ECEDF0;
+  --tl-text-mute: var(--tl-stage-mute);
+  background: var(--tl-stage);
+  color: #ECEDF0;
+}
+.lh-head { margin-bottom: 2.8rem; }
+.md-typeset .lh-head h2 { margin-top: 0.9rem; }
+.md-typeset .lh-head .lh-sub { margin-top: 0.9rem; }
+.lh-head--center { text-align: center; }
+.md-typeset .lh-head--center .lh-sub { margin-right: auto; margin-left: auto; }
+.md-typeset .lh-head--center .lh-eyebrow { justify-content: center; }
+.lh-card {
+  position: relative;
+  padding: 1.4rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.9rem;
+  background: var(--tl-surface);
+  box-shadow: var(--locus-shadow-card);
+}
+.lh-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border: 1px solid var(--tl-red-line);
+  border-radius: 0.6rem;
+  background: var(--tl-accent-subtle);
+  color: var(--tl-accent);
+}
+.lh-badge svg { width: 1.05rem; height: 1.05rem; }
+.lh-band--stage .lh-badge { border-color: #5A2A22; background: #2A1917; color: #F08D7D; }
+.md-typeset .lh .lh-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.md-typeset .lh .lh-chip {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 999px;
+  background: var(--tl-surface);
+  color: var(--locus-body);
+  font: 500 0.625rem var(--locus-mono);
+  text-decoration: none;
+}
+.md-typeset .lh a.lh-chip { font-family: var(--locus-sans); font-size: 0.675rem; transition: border-color 0.15s, color 0.15s; }
+.md-typeset .lh a.lh-chip:hover { border-color: var(--tl-accent); color: var(--tl-red-deep); }
+.md-typeset .lh-band--stage .lh-chip { border-color: var(--tl-stage-rule); background: var(--tl-stage-raised); color: var(--tl-stage-mute); }
+.md-typeset .lh-band--stage .lh-chip--first { border-color: #B5503F; background: #2A1917; color: #FFFFFF; }
+
+.md-typeset :is(.lh-band--stage, .lh-closing) :is(p, li) > code {
+  border-color: var(--tl-stage-rule);
+  background: var(--lh-stage-3);
+  color: #ECEDF0;
+}
+
+/* ---- SDK home: the four anchors ------------------------------------------- */
+.lh-after { padding: 0 0 1.2rem; }
+.lh-anchors {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  overflow: hidden;
+  border: 1px solid var(--tl-rule);
+  border-radius: 1rem;
+  background: var(--tl-surface);
+  box-shadow: var(--locus-shadow-card);
+}
+.lh-anchor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1.5rem 1.4rem 1.4rem;
+  border-left: 1px solid var(--tl-rule);
+}
+.lh-anchor:first-child { border-left: 0; }
+.md-typeset .lh-anchor > p:first-child { margin-bottom: 0.3rem; line-height: 0; }
+.md-typeset .lh-anchor > p:not(:first-child):not(:last-child) {
+  flex: 1;
+  color: var(--locus-body);
+  font-size: 0.775rem;
+  line-height: 1.6;
+}
+.md-typeset .lh-anchor a.lh-go { font-size: 0.7rem; }
+
+/* ---- A drawing on the stage ------------------------------------------------ */
+.lh-dia {
+  position: relative;
+  overflow: hidden;
+  padding: 1.3rem;
+  border: 1px solid var(--tl-stage-rule);
+  border-radius: 1rem;
+  background: linear-gradient(180deg, #15171C, #101114);
+}
+.lh-dia::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.06) 1px, transparent 0);
+  background-size: 1.1rem 1.1rem;
+  -webkit-mask-image: radial-gradient(ellipse at 50% 40%, #000, transparent 75%);
+  mask-image: radial-gradient(ellipse at 50% 40%, #000, transparent 75%);
+}
+.lh-dia svg { position: relative; display: block; width: 100%; height: auto; }
+.lh-dia text { font-family: var(--locus-sans); }
+.lh-dia .mono { font-family: var(--locus-mono); }
+.lh-dia__tall { display: none !important; }
+
+/* ---- Tabs, as the home pages draw them ------------------------------------ */
+/* Material's tab sets hold the shape explorer, the workloads and the install
+   lines. Each is laid out by its own rules below; these are shared. */
+.md-typeset .lh .tabbed-set { margin: 0; }
+.md-typeset .lh .tabbed-labels { box-shadow: none; }
+.md-typeset .lh .tabbed-labels::before { display: none; }
+.md-typeset .lh .tabbed-labels > label {
+  border: 0;
+  color: var(--tl-text-mute);
+  font-family: var(--locus-sans);
+}
+.md-typeset .lh .tabbed-labels > label > a { padding: 0; color: inherit; }
+.md-typeset .lh .tabbed-control { display: none; }
+
+/* ---- SDK home: the shape explorer ----------------------------------------- */
+.lh-explorer {
+  overflow: hidden;
+  border: 1px solid var(--tl-rule);
+  border-radius: 1.1rem;
+  background: var(--tl-surface);
+  box-shadow: var(--locus-shadow-card);
+}
+.md-typeset .lh-explorer .tabbed-set {
+  display: grid;
+  grid-template-columns: 14.8rem minmax(0, 1fr);
+}
+.md-typeset .lh-explorer .tabbed-labels {
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.6rem;
+  overflow: visible;
+  border-right: 1px solid var(--tl-rule);
+  background: var(--tl-bg);
+  counter-reset: lh-shape;
+}
+.md-typeset .lh-explorer .tabbed-labels > label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.6rem;
+  border-radius: 0.6rem;
+  color: var(--locus-body);
+  font-size: 0.725rem;
+  font-weight: 550;
+  white-space: normal;
+  counter-increment: lh-shape;
+}
+.md-typeset .lh-explorer .tabbed-labels > label::before {
+  content: counter(lh-shape, decimal-leading-zero);
+  flex: none;
+  width: 0.9rem;
+  color: var(--lh-faint);
+  font: 600 0.55rem var(--locus-mono);
+}
+.md-typeset .lh-explorer .tabbed-labels > label:hover { color: var(--locus-ink); }
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(1):checked ~ .tabbed-labels > :nth-child(1),
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(2):checked ~ .tabbed-labels > :nth-child(2),
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(3):checked ~ .tabbed-labels > :nth-child(3),
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(4):checked ~ .tabbed-labels > :nth-child(4),
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(5):checked ~ .tabbed-labels > :nth-child(5),
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(6):checked ~ .tabbed-labels > :nth-child(6),
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(7):checked ~ .tabbed-labels > :nth-child(7),
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(8):checked ~ .tabbed-labels > :nth-child(8),
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(9):checked ~ .tabbed-labels > :nth-child(9) {
+  background: var(--tl-surface);
+  box-shadow: 0 0 0 1px var(--tl-rule), var(--locus-shadow-card);
+  color: var(--locus-ink);
+}
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(1):checked ~ .tabbed-labels > :nth-child(1)::before,
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(2):checked ~ .tabbed-labels > :nth-child(2)::before,
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(3):checked ~ .tabbed-labels > :nth-child(3)::before,
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(4):checked ~ .tabbed-labels > :nth-child(4)::before,
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(5):checked ~ .tabbed-labels > :nth-child(5)::before,
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(6):checked ~ .tabbed-labels > :nth-child(6)::before,
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(7):checked ~ .tabbed-labels > :nth-child(7)::before,
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(8):checked ~ .tabbed-labels > :nth-child(8)::before,
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(9):checked ~ .tabbed-labels > :nth-child(9)::before {
+  color: var(--tl-accent);
+}
+.md-typeset .lh-explorer .tabbed-content { padding: 1.7rem 1.7rem 1.8rem; }
+/* The open shape: its name, drawing, sentence and link on the left, its code
+   on the right. */
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(1):checked ~ .tabbed-content > :nth-child(1),
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(2):checked ~ .tabbed-content > :nth-child(2),
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(3):checked ~ .tabbed-content > :nth-child(3),
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(4):checked ~ .tabbed-content > :nth-child(4),
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(5):checked ~ .tabbed-content > :nth-child(5),
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(6):checked ~ .tabbed-content > :nth-child(6),
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(7):checked ~ .tabbed-content > :nth-child(7),
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(8):checked ~ .tabbed-content > :nth-child(8),
+.md-typeset .lh-explorer .tabbed-set > input:nth-child(9):checked ~ .tabbed-content > :nth-child(9) {
+  display: grid;
+  grid-template-columns: var(--lh-explorer-columns, minmax(0, 0.48fr) minmax(0, 1fr));
+  grid-template-rows: auto auto auto 1fr;
+  column-gap: 1.7rem;
+}
+.md-typeset .lh-explorer .tabbed-block > * { grid-column: 1; }
+.md-typeset .lh-explorer .tabbed-block > h3 { font-size: 1.3rem; letter-spacing: -0.025em; }
+.md-typeset .lh-explorer .tabbed-block > p { color: var(--locus-body); font-size: 0.775rem; }
+.md-typeset .lh-explorer .tabbed-block > p:last-of-type { align-self: end; padding-top: 1rem; }
+.md-typeset .lh-explorer .tabbed-block > div.highlight {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  align-self: stretch;
+  margin: 0;
+  border-color: var(--lh-win-rule);
+  border-radius: 0.9rem;
+}
+.md-typeset .lh-explorer .tabbed-block > div.highlight span.filename {
+  display: flex;
+  align-items: center;
+  height: 2.4rem;
+  padding: 0 0.9rem;
+  color: #FFFFFF;
+  font: 400 0.675rem/1 var(--locus-mono);
+}
+.md-typeset .lh-explorer .tabbed-block > div.highlight span.filename::before {
+  content: "";
+  flex: none;
+  width: 2.25rem;
+  height: 0.55rem;
+  margin-right: 0.8rem;
+  background: radial-gradient(circle at 0.275rem 50%, #343843 0.275rem, transparent 0.3rem) 0 0 / 0.9rem 100% repeat-x;
+}
+.md-typeset .lh-explorer .tabbed-block > div.highlight pre > code { padding: 1.1rem 1.1rem; font-size: var(--lh-code); line-height: 1.72; }
+/* The drawing of a shape. */
+.md-typeset .lh .lh-figure {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 9rem;
+  margin: 0.9rem 0 1rem;
+  padding: 0.9rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.8rem;
+  background: var(--tl-bg);
+}
+.md-typeset .lh .lh-figure > svg { display: block; width: 100%; height: auto; }
+.md-typeset .lh .lh-figure .tl-glyph { width: 100%; max-width: 12rem; margin: 0; }
+.md-typeset .lh .lh-figure .tl-glyph svg * { vector-effect: non-scaling-stroke; }
+
+/* Drawings in the home pages' own hand: boxes, wires, one red subject, one
+   amber wait. Used by the shape explorer and the workloads. */
+.lh-figure .n rect,
+.lh-fig rect.n { fill: var(--tl-surface); stroke: var(--tl-rule-strong); stroke-width: 1.2; }
+.lh-fig rect.n { fill: var(--tl-bg); }
+.lh-figure .n rect.hi,
+.lh-fig rect.n.hi { fill: var(--tl-accent-subtle); stroke: var(--tl-accent); }
+.lh-fig rect.n.dash { fill: none; stroke-dasharray: 4 4; }
+.lh-fig rect.n.am { fill: var(--lh-amber-soft); stroke: var(--lh-amber); }
+.lh-figure .w,
+.lh-fig .w { fill: none; stroke: var(--lh-faint); stroke-width: 1.2; }
+.lh-fig .w.amw { stroke: var(--lh-amber); }
+.lh-figure .ah,
+.lh-fig .ah { fill: var(--lh-faint); }
+.lh-fig .ahm { fill: var(--lh-amber); }
+.lh-figure .cap text { fill: var(--lh-faint); font: 600 10px var(--locus-mono); letter-spacing: 0.6px; }
+.lh-figure .nm text,
+.lh-fig .nm { fill: var(--locus-body); font: 600 11.5px var(--locus-sans); }
+.lh-fig .nm { fill: var(--locus-ink); font-size: 11.5px; }
+.lh-fig .sb,
+.lh-fig .lb { fill: var(--tl-text-mute); font: 500 9.5px var(--locus-sans); }
+.lh-fig .mo2 { fill: var(--locus-ink); font: 600 11px var(--locus-mono); }
+.lh-figure .nm text.hit,
+.lh-fig .hit { fill: var(--tl-link); }
+.lh-fig .amt { fill: var(--lh-amber); }
+
+/* ---- SDK home: two doors -------------------------------------------------- */
+.lh-door {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1.8rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 1.1rem;
+  background: var(--tl-surface);
+  box-shadow: var(--locus-shadow-card);
+}
+.md-typeset .lh-door h3 { font: 700 1.7rem/1.1 var(--locus-sans); letter-spacing: -0.03em; }
+.md-typeset .lh-door > p:not([class]) { color: var(--locus-body); font-size: 0.825rem; }
+.md-typeset .lh-door .lh-win { margin-top: 0.3rem; box-shadow: none; }
+.md-typeset .lh-door .lh-win--term pre > code { min-height: 6.6rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.md-typeset .lh-door .lh-btns { margin-top: auto; padding-top: 0.4rem; }
+
+/* ---- SDK home: workloads -------------------------------------------------- */
+/* One grid for the whole band. The tab set and its open block are taken out
+   of the box tree (display: contents), so the words of a workload sit under
+   the tabs on the left and its code stands on the right, from the top. */
+.lh-work {
+  display: grid;
+  grid-template-columns: 25rem minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto 1fr;
+  column-gap: 3rem;
+  align-items: start;
+}
+.lh-work__head { grid-column: 1; grid-row: 1; }
+.md-typeset .lh-work__head h2 { margin-top: 0.9rem; }
+.md-typeset .lh-work__head .lh-sub { margin-top: 0.9rem; }
+.md-typeset .lh-work > .tabbed-set,
+.md-typeset .lh-work > .tabbed-set > .tabbed-content { display: contents; }
+.md-typeset .lh-work .tabbed-labels {
+  grid-column: 1;
+  grid-row: 2;
+  justify-self: start;
+  gap: 0.2rem;
+  margin-top: 1.3rem;
+  padding: 0.2rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.6rem;
+  background: var(--tl-bg-soft);
+}
+.md-typeset .lh-work .tabbed-labels > label {
+  padding: 0.4rem 0.7rem;
+  border-radius: 0.45rem;
+  font-size: 0.725rem;
+  font-weight: 600;
+}
+.md-typeset .lh-work .tabbed-labels > label:hover { color: var(--locus-ink); }
+.md-typeset .lh-work > .tabbed-set > input:nth-child(1):checked ~ .tabbed-labels > :nth-child(1),
+.md-typeset .lh-work > .tabbed-set > input:nth-child(2):checked ~ .tabbed-labels > :nth-child(2),
+.md-typeset .lh-work > .tabbed-set > input:nth-child(3):checked ~ .tabbed-labels > :nth-child(3) {
+  background: var(--tl-surface);
+  box-shadow: 0 1px 2px rgba(21, 22, 26, 0.1), 0 0 0 1px var(--tl-rule);
+  color: var(--locus-ink);
+}
+.md-typeset .lh-work > .tabbed-set > input:nth-child(1):checked ~ .tabbed-content > :nth-child(1),
+.md-typeset .lh-work > .tabbed-set > input:nth-child(2):checked ~ .tabbed-content > :nth-child(2),
+.md-typeset .lh-work > .tabbed-set > input:nth-child(3):checked ~ .tabbed-content > :nth-child(3) {
+  display: contents;
+}
+.md-typeset .lh-work .tabbed-block > p:first-child {
+  grid-column: 1;
+  grid-row: 3;
+  margin-top: 1.1rem;
+  color: var(--locus-body);
+  font-size: 0.825rem;
+  line-height: 1.65;
+}
+.md-typeset .lh-work .tabbed-block > .lh-fig {
+  grid-column: 1;
+  grid-row: 4;
+  margin-top: 1.1rem;
+  padding: 1rem 0.9rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.8rem;
+  background: var(--tl-surface);
+  box-shadow: var(--locus-shadow-card);
+}
+.md-typeset .lh-work .lh-fig svg { display: block; width: 100%; height: auto; }
+.md-typeset .lh-work .tabbed-block > p:last-of-type { grid-column: 1; grid-row: 5; margin-top: 1.1rem; }
+.md-typeset .lh-work .tabbed-block > div.highlight {
+  grid-column: 2;
+  grid-row: 1 / span 5;
+  margin: 0;
+  border-color: var(--lh-win-rule);
+  border-radius: 0.9rem;
+  box-shadow: var(--lh-shadow-win);
+}
+.md-typeset .lh-work .tabbed-block > div.highlight span.filename {
+  display: flex;
+  align-items: center;
+  height: 2.4rem;
+  padding: 0 0.9rem;
+  color: #FFFFFF;
+  font: 400 0.675rem/1 var(--locus-mono);
+}
+.md-typeset .lh-work .tabbed-block > div.highlight span.filename::before {
+  content: "";
+  flex: none;
+  width: 2.25rem;
+  height: 0.55rem;
+  margin-right: 0.8rem;
+  background: radial-gradient(circle at 0.275rem 50%, #343843 0.275rem, transparent 0.3rem) 0 0 / 0.9rem 100% repeat-x;
+}
+.md-typeset .lh-work .tabbed-block > div.highlight pre > code { padding: 1.1rem 1.2rem; font-size: var(--lh-code); line-height: 1.8; }
+.lh-work__more {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 0.9rem;
+  margin-top: 2.2rem;
+  padding-top: 1.3rem;
+  border-top: 1px solid var(--tl-rule);
+}
+
+/* ---- SDK home: the tenancy ------------------------------------------------ */
+.lh-tenancy {
+  position: relative;
+  padding: 1.3rem 1.3rem 1rem;
+  border: 1px dashed #3A3E49;
+  border-radius: 1.3rem;
+}
+.md-typeset .lh .lh-tenancy__label {
+  position: absolute;
+  top: -0.55rem;
+  left: 1.4rem;
+  padding: 0 0.6rem;
+  background: var(--tl-stage);
+  color: var(--tl-stage-mute);
+  font: 600 0.575rem/1.1rem var(--locus-mono);
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+.lh-svc {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1.2rem;
+  border: 1px solid var(--tl-stage-rule);
+  border-radius: 0.8rem;
+  background: var(--tl-stage-raised);
+}
+.md-typeset .lh-svc > p:first-child { margin-bottom: 0.3rem; line-height: 0; }
+.md-typeset .lh-svc > p:not(:first-child):not(.lh-svc__api) {
+  flex: 1;
+  color: var(--tl-stage-mute);
+  font-size: 0.725rem;
+  line-height: 1.6;
+}
+.md-typeset .lh-svc .lh-svc__api { color: #F08D7D; font-size: 0.625rem; }
+.md-typeset .lh-svc .lh-svc__api code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #F08D7D;
+  font-size: 0.625rem;
+}
+/* The providers: a label and a link on one line, the prefixes under them. */
+.lh-providers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.6rem 1rem;
+  align-items: center;
+  margin-top: 1.2rem;
+  padding: 0 0.2rem;
+}
+.md-typeset .lh-providers .lh-chips { grid-column: 1 / -1; }
+.md-typeset .lh-providers a.lh-go { font-size: 0.7rem; }
+
+/* ---- SDK home: three ways in, the Codex strip ------------------------------ */
+.lh-path {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1.5rem;
+  transition: border-color 0.15s, transform 0.15s;
+}
+.lh-path:hover { border-color: var(--tl-rule-strong); transform: translateY(-2px); }
+.md-typeset .lh-path > p:not([class]):not(:last-child) { flex: 1; color: var(--locus-body); font-size: 0.775rem; }
+.md-typeset .lh .lh-path__no { color: var(--tl-accent); font: 600 0.6rem var(--locus-mono); letter-spacing: 0.1em; }
+.lh-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) auto;
+  gap: 1.8rem;
+  align-items: center;
+  margin-top: 1.2rem;
+  padding: 1.5rem 1.6rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 1rem;
+  background: var(--tl-surface);
+  box-shadow: var(--locus-shadow-card);
+}
+.md-typeset .lh-strip h3 { margin-top: 0.6rem; font-size: 1.15rem; letter-spacing: -0.02em; }
+.md-typeset .lh-strip__copy > p:last-child { margin-top: 0.5rem; color: var(--locus-body); font-size: 0.775rem; }
+.md-typeset .lh-strip .lh-cmd pre > code { font-size: 0.7rem; }
+
+/* ---- Locus Code home: hero ------------------------------------------------ */
+.lh--code .lh-hero { padding-bottom: 3.6rem; }
+.lh--code .lh-hero .lh-row { gap: 2.8rem; }
+.lh--code .lh-hero__copy { flex-basis: 27.4rem; }
+.md-typeset .lh--code h1 { font-size: 3.3rem; }
+/* The headline is two sentences: each starts on a line of its own. */
+.md-typeset .lh--code h1 .accent { display: block; }
+
+/* A terminal picture on a home page (figure.locus-term, as on every page of
+   the site): here it is a window of the page. */
+.md-typeset .lh figure.locus-term {
+  max-width: none;
+  margin: 0;
+  border-color: var(--lh-win-rule);
+  border-radius: 0.9rem;
+  box-shadow: var(--lh-shadow-win);
+}
+.md-typeset .lh .locus-term__bar {
+  gap: 0.35rem;
+  min-height: 2.2rem;
+  padding: 0 0.8rem;
+  border-bottom-color: var(--tl-stage-rule);
+  background: transparent;
+}
+.md-typeset .lh .locus-term__bar > span { width: 0.55rem; height: 0.55rem; background: #343843; }
+.md-typeset .lh .locus-term__bar > b {
+  min-width: 0;
+  margin-left: 0.55rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--tl-stage-mute);
+  font-size: 0.625rem;
+  font-weight: 400;
+}
+.md-typeset .lh .locus-term__toggle { color: var(--tl-stage-mute); font: 500 0.6rem/1.5 var(--locus-mono); }
+.md-typeset .lh .lh-caption { margin-top: 0.6rem; text-align: center; }
+/* A still cut to its first lines: the full width, a part of the height. */
+.md-typeset .lh figure.lh-crop .locus-term__screen {
+  height: 14.6rem;
+  object-fit: cover;
+  object-position: left top;
+}
+/* What to look at in the picture above. */
+.md-typeset .lh .lh-notice {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55rem;
+  margin-top: 0.7rem;
+  color: var(--tl-text-mute);
+  font-size: 0.725rem;
+}
+.md-typeset .lh .lh-notice::before {
+  content: "Notice";
+  flex: none;
+  color: var(--tl-accent);
+  font: 600 0.55rem/1 var(--locus-mono);
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+
+/* The install bar: the systems on the left, the line for the chosen one on
+   the right, its note under the bar. One Material tab set, laid out as a
+   grid; the bar itself is drawn behind the first row. */
+.lh-get { margin-top: 2.8rem; }
+.md-typeset .lh-get .tabbed-set {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.md-typeset .lh-get .tabbed-set::before {
+  content: "";
+  grid-column: 1 / -1;
+  grid-row: 1;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.8rem;
+  background: var(--tl-surface);
+  box-shadow: var(--locus-shadow-card);
+}
+.md-typeset .lh-get .tabbed-labels {
+  grid-column: 1;
+  grid-row: 1;
+  align-items: center;
+  gap: 2px;
+  margin: 1px 0 1px 1px;
+  padding: 0.4rem;
+  border-right: 1px solid var(--tl-rule);
+  border-radius: 0.75rem 0 0 0.75rem;
+  background: var(--tl-bg-soft);
+}
+.md-typeset .lh-get .tabbed-labels > label {
+  display: inline-flex;
+  align-items: center;
+  height: 2.2rem;
+  padding: 0 0.6rem;
+  border-radius: 0.5rem;
+  font-size: 0.725rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.md-typeset .lh-get .tabbed-labels > label:hover { color: var(--locus-ink); }
+.md-typeset .lh-get .tabbed-set > input:nth-child(1):checked ~ .tabbed-labels > :nth-child(1),
+.md-typeset .lh-get .tabbed-set > input:nth-child(2):checked ~ .tabbed-labels > :nth-child(2),
+.md-typeset .lh-get .tabbed-set > input:nth-child(3):checked ~ .tabbed-labels > :nth-child(3),
+.md-typeset .lh-get .tabbed-set > input:nth-child(4):checked ~ .tabbed-labels > :nth-child(4) {
+  background: var(--tl-surface);
+  box-shadow: 0 1px 2px rgba(21, 22, 26, 0.1), 0 0 0 1px var(--tl-rule);
+  color: var(--locus-ink);
+}
+.md-typeset .lh-get .tabbed-content,
+.md-typeset .lh-get .tabbed-set > input:nth-child(1):checked ~ .tabbed-content > :nth-child(1),
+.md-typeset .lh-get .tabbed-set > input:nth-child(2):checked ~ .tabbed-content > :nth-child(2),
+.md-typeset .lh-get .tabbed-set > input:nth-child(3):checked ~ .tabbed-content > :nth-child(3),
+.md-typeset .lh-get .tabbed-set > input:nth-child(4):checked ~ .tabbed-content > :nth-child(4) {
+  display: contents;
+}
+.md-typeset .lh-get .tabbed-block > div.highlight {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
+.md-typeset .lh-get div.highlight::before {
+  content: "$";
+  position: absolute;
+  top: 0.75rem;
+  left: 1rem;
+  color: var(--tl-accent);
+  font: 500 0.65rem/1.6 var(--locus-mono);
+}
+.md-typeset .lh-get div.language-powershell::before { content: ">"; }
+.md-typeset .lh-get pre > code {
+  padding: 0.75rem 2.8rem 0.75rem 1.9rem;
+  background: transparent;
+  font-size: 0.65rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.md-typeset .lh-get .md-code__nav {
+  top: 50%;
+  right: 0.5rem;
+  transform: translateY(-50%);
+  border-color: var(--tl-rule);
+  background: var(--tl-surface);
+}
+.md-typeset .lh-get .md-code__button { color: var(--tl-text-mute); }
+.md-typeset .lh-get .md-code__button:hover { color: var(--locus-ink); }
+.md-typeset .lh .lh-get__note {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin-top: 0.6rem;
+  color: var(--tl-text-mute);
+  font-size: 0.7rem;
+}
+
+/* ---- Locus Code home: three steps ----------------------------------------- */
+.lh-step {
+  display: grid;
+  grid-template-columns: minmax(0, 0.6fr) minmax(0, 1fr);
+  gap: 3.6rem;
+  align-items: center;
+}
+.lh-step + .lh-step { margin-top: 3.6rem; }
+.lh-step__show { min-width: 0; }
+.md-typeset .lh .lh-step__no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.6rem;
+  background: var(--locus-ink);
+  color: var(--tl-bg);
+  font: 700 0.75rem/1 var(--locus-mono);
+}
+.md-typeset .lh-step h3 { margin: 1rem 0 0.7rem; font: 700 1.6rem/1.1 var(--locus-sans); letter-spacing: -0.03em; }
+.md-typeset .lh-step__copy > p:not([class]) { color: var(--tl-text-mute); font-size: 0.85rem; }
+.md-typeset .lh-step__copy > p:last-child { margin-top: 1rem; }
+
+/* ---- Locus Code home: what it does ---------------------------------------- */
+.lh-bento {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 1.2rem;
+}
+.lh-tile {
+  grid-column: span 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1.5rem;
+}
+.md-typeset .lh-tile > p:first-child { margin-bottom: 0.3rem; line-height: 0; }
+.md-typeset .lh-tile > p:not([class]) { color: var(--tl-text-mute); font-size: 0.775rem; }
+.md-typeset .lh-tile:not(.lh-tile--big) > p:last-child { margin-top: auto; padding-top: 0.4rem; }
+.lh-tile--big { grid-column: span 3; padding: 1.6rem 1.6rem 0; overflow: hidden; }
+.md-typeset .lh-tile--big h3 { font-size: 1.25rem; letter-spacing: -0.02em; }
+.md-typeset .lh-tile--big > p:not([class]) { max-width: 30em; }
+/* The picture a big tile stands on: it runs out under the tile's lower edge. */
+.lh-tile__show {
+  height: 15rem;
+  margin: 0.9rem -1px -1px;
+  overflow: hidden;
+  border: 1px solid var(--lh-win-rule);
+  border-bottom: 0;
+  border-radius: 0.7rem 0.7rem 0 0;
+  background: #111318;
+}
+.lh-tile__show img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left bottom;
+}
+.lh-tile__show--draw {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.9rem 1.3rem 0;
+  background: linear-gradient(180deg, #15171C, #101114);
+}
+.lh-tile__show--draw svg { display: block; width: 100%; height: auto; }
+.lh-tile__show text { font-family: var(--locus-sans); }
+.lh-tile__show .mono { font-family: var(--locus-mono); }
+
+/* ---- Locus Code home: one request, a team --------------------------------- */
+.lh-team__copy { flex: 0 0 24rem; min-width: 0; }
+.md-typeset .lh-team__copy h2 { margin-top: 0.9rem; }
+.md-typeset .lh-team__copy .lh-sub { margin-top: 1rem; }
+.md-typeset .lh-team__copy > p:last-child { margin-top: 1.4rem; }
+.lh-quote {
+  margin-top: 1.4rem;
+  padding: 1.1rem 1.2rem;
+  border: 1px solid var(--tl-stage-rule);
+  border-radius: 0.8rem;
+  background: var(--tl-stage-raised);
+  color: #D5D8DE;
+  font: 0.725rem/1.7 var(--locus-mono);
+}
+.md-typeset .lh .lh-quote__who {
+  margin-bottom: 0.6rem;
+  color: #7F8591;
+  font: 600 0.55rem/1 var(--locus-mono);
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+.lh-quote__mark { color: #F08D7D; }
+.lh-moments {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.7rem;
+  margin-top: 0.9rem;
+}
+.lh-moment {
+  padding: 0.9rem;
+  border: 1px solid var(--tl-stage-rule);
+  border-radius: 0.7rem;
+  background: var(--tl-stage-raised);
+  color: var(--tl-stage-mute);
+  font-size: 0.7rem;
+  line-height: 1.55;
+}
+.md-typeset .lh-moment > h3 { margin-bottom: 0.3rem; color: #FFFFFF; font-size: 0.75rem; letter-spacing: 0; }
+.md-typeset .lh-moment code { font-size: 0.92em; }
+
+/* ---- Locus Code home: models ---------------------------------------------- */
+.lh-models__copy { flex: 0 0 25rem; min-width: 0; }
+.md-typeset .lh-models__copy h2 { margin-top: 0.9rem; }
+.md-typeset .lh-models__copy .lh-sub { margin-top: 1rem; }
+.md-typeset .lh-models__copy > p:last-child { margin-top: 1.3rem; }
+.lh-ways { display: grid; gap: 0.5rem; margin-top: 1.4rem; }
+.md-typeset .lh a.lh-way {
+  display: grid;
+  grid-template-columns: 9.8rem minmax(0, 1fr);
+  gap: 0.8rem;
+  align-items: center;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.6rem;
+  background: var(--tl-surface);
+  color: var(--tl-text-mute);
+  font-size: 0.75rem;
+  text-decoration: none;
+  transition: border-color 0.15s;
+}
+.md-typeset .lh a.lh-way strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--locus-ink);
+  font-weight: 650;
+}
+.md-typeset .lh a.lh-way strong::before {
+  content: "";
+  flex: none;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: var(--tl-rule-strong);
+}
+.md-typeset .lh a.lh-way--first { border-color: var(--tl-red-line); background: var(--tl-accent-subtle); }
+.md-typeset .lh a.lh-way--first strong::before {
+  background: var(--tl-accent);
+  box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--tl-accent) 18%, transparent);
+}
+.md-typeset .lh a.lh-way:hover { border-color: var(--tl-accent); }
+
+/* ---- Locus Code home: the SDK under it, the documentation ----------------- */
+.lh-row--docs { gap: 3.2rem; align-items: flex-start; }
+.lh-sdk__copy { flex: 0 0 21rem; min-width: 0; }
+.md-typeset .lh-sdk__copy h2 { margin-top: 0.9rem; font-size: 1.8rem; }
+.md-typeset .lh-sdk__copy .lh-sub { margin-top: 0.8rem; font-size: 0.825rem; }
+.md-typeset .lh-sdk__copy .lh-chips { margin-top: 1.1rem; }
+.md-typeset .lh-sdk__copy > p:last-child { margin-top: 1.2rem; }
+.md-typeset .lh .lh-chip code { padding: 0; border: 0; background: none; color: inherit; font-size: inherit; }
+.lh-docs { gap: 0.8rem; }
+.lh-doc { display: flex; flex-direction: column; gap: 0.4rem; padding: 1.3rem; }
+.md-typeset .lh-doc h3 { margin: 0.3rem 0 0.4rem; }
+[dir] .md-typeset .lh-doc ul { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+[dir] .md-typeset .lh-doc li { margin: 0; }
+.md-typeset .lh-doc li a { color: var(--tl-text-mute); font-size: 0.75rem; text-decoration: none; }
+.md-typeset .lh-doc li a:hover { color: var(--tl-red-deep); }
+
+/* ---- Closing -------------------------------------------------------------- */
+.lh-closing {
+  position: relative;
+  padding: 5.2rem 0;
+  overflow: hidden;
+  text-align: center;
+}
+.lh-closing::before {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 45rem;
+  height: 26rem;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(closest-side, rgba(199, 70, 52, 0.42), transparent);
+}
+.lh-closing > .lh-wrap { position: relative; }
+/* The last line of the page is a sentence. Its full stop is drawn here: the
+   Markdown lint takes one off a heading. */
+.md-typeset .lh-closing h2::after { content: "."; }
+.lh-closing .lh-cmd { width: 21.4rem; max-width: 100%; margin: 1.7rem auto 0; text-align: left; }
+.lh-closing .lh-cmd--long { width: 44rem; }
+.md-typeset .lh-closing .lh-btns { justify-content: center; margin-top: 0.9rem; }
+/* Buttons and the command line on the stage. */
+.md-typeset .lh-band--stage a.lh-btn:not(.lh-btn--primary),
+.md-typeset .lh-closing a.lh-btn:not(.lh-btn--primary) {
+  border-color: #4A4E59;
+  background: transparent;
+  color: #FFFFFF;
+}
+.md-typeset .lh-closing a.lh-btn:not(.lh-btn--primary):hover { border-color: #FFFFFF; }
+.md-typeset .lh-closing a.lh-btn--primary { border-color: #E2715F; }
+.md-typeset .lh-band--stage .lh-cmd :is(div.highlight, pre),
+.md-typeset .lh-closing .lh-cmd :is(div.highlight, pre) {
+  --md-code-bg-color: var(--tl-stage-raised);
+  --md-code-fg-color: #FFFFFF;
+  --md-code-hl-keyword-color: #FFFFFF;
+  --md-code-hl-function-color: #FFFFFF;
+  --md-code-hl-string-color: #FFFFFF;
+  --md-code-hl-number-color: #FFFFFF;
+  --md-code-hl-constant-color: #FFFFFF;
+  --md-code-hl-special-color: #FFFFFF;
+  --md-code-hl-name-color: #FFFFFF;
+  --md-code-hl-variable-color: #FFFFFF;
+  --md-code-hl-operator-color: #FFFFFF;
+  --md-code-hl-punctuation-color: #FFFFFF;
+  --md-code-hl-generic-color: #FFFFFF;
+}
+.md-typeset .lh-band--stage .lh-cmd div.highlight,
+.md-typeset .lh-closing .lh-cmd div.highlight {
+  border-color: var(--tl-stage-rule);
+  background: var(--tl-stage-raised);
+}
+.md-typeset .lh-closing .lh-cmd .md-code__button { color: var(--tl-stage-mute); }
+.md-typeset .lh-closing .lh-cmd .md-code__button:hover { color: #FFFFFF; }
+
+/* ---- The footer of a home page: columns ----------------------------------- */
+.locus-footer--home {
+  border-top: 1px solid var(--tl-stage-rule);
+  background: var(--tl-stage);
+  color: var(--tl-stage-mute);
+  font-size: 0.725rem;
+}
+.locus-footer__in {
+  width: 67rem;
+  max-width: calc(100% - 3.2rem);
+  margin: 0 auto;
+  padding: 3.6rem 0 1.8rem;
+}
+.locus-footer__cols {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr 1fr 1fr;
+  gap: 2rem;
+}
+.locus-footer__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: #FFFFFF;
+  font: 750 1.15rem/1 var(--locus-sans);
+  letter-spacing: -0.035em;
+  text-transform: lowercase;
+}
+.locus-footer__brand img { width: 1.7rem; height: 1.7rem; }
+.locus-footer__about { max-width: 23em; margin: 0.8rem 0 0; font-size: 0.675rem; line-height: 1.6; }
+.locus-footer__cols h2 {
+  margin: 0 0 0.8rem;
+  color: #FFFFFF;
+  font: 600 0.65rem/1.4 var(--locus-sans);
+  letter-spacing: 0.02em;
+}
+.locus-footer__cols ul { margin: 0; padding: 0; list-style: none; }
+.locus-footer__cols li { margin: 0.45rem 0; }
+.locus-footer__cols a { color: var(--tl-stage-mute); transition: color 0.15s; }
+.locus-footer__cols a:hover,
+.locus-footer__cols a:focus-visible { color: #FFFFFF; }
+.locus-footer__legal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 2.8rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--tl-stage-rule);
+  font-size: 0.65rem;
+}
+.locus-footer__legal img { display: block; width: auto; height: 0.65rem; filter: invert(1); opacity: 0.85; }
+
+/* ---- A desktop window narrower than the column ----------------------------- */
+/* Three columns still, with less room for each: the headline and the code
+   step down one size so that neither runs out of its column. */
+@media screen and (min-width: 76.25em) and (max-width: 86em) {
+  .lh { --lh-code: 0.65rem; }
+  .lh-row { gap: 2.6rem; }
+  .md-typeset .lh h1 { font-size: 3.4rem; }
+  .lh-hero__copy { flex-basis: 24.4rem; }
+  .lh-work { grid-template-columns: 22rem minmax(0, 1fr); column-gap: 2.4rem; }
+  .md-typeset .lh-explorer .tabbed-set { grid-template-columns: 13rem minmax(0, 1fr); }
+  .md-typeset .lh-explorer .tabbed-content { padding: 1.5rem 1.4rem 1.6rem; }
+  .lh-explorer { --lh-code: 0.6rem; }
+}
+
+/* ---- A laptop narrower than the column ------------------------------------ */
+@media screen and (max-width: 76.234375em) {
+  .lh { --lh-code: 0.65rem; }
+  .lh-row { gap: 2.2rem; }
+  /* The hero in one column: the words, then the window as wide as the page,
+     so that its code is shown whole. */
+  .lh-hero .lh-row { flex-direction: column; align-items: stretch; gap: 2.4rem; }
+  .lh-hero .lh-row > * { flex: 0 0 auto; width: 100%; }
+  .md-typeset .lh-hero .lh-lead { max-width: 34em; }
+  .md-typeset .lh-win--num pre > code { font-size: 0.7rem; }
+  /* The frame sizes every h1 below this width with !important: a home
+     page's headline keeps its own size the same way. */
+  .md-typeset .lh h1 { font-size: 3rem !important; }
+  /* A workload in one column: its words and drawing, then its code. */
+  .lh-work { grid-template-columns: minmax(0, 1fr); }
+  .lh-work__head,
+  .md-typeset .lh-work .tabbed-labels,
+  .md-typeset .lh-work .tabbed-block > p:first-child,
+  .md-typeset .lh-work .tabbed-block > .lh-fig,
+  .md-typeset .lh-work .tabbed-block > p:last-of-type,
+  .md-typeset .lh-work .tabbed-block > div.highlight { grid-column: 1; grid-row: auto; }
+  .md-typeset .lh-work .tabbed-block > p:first-child { max-width: 38em; }
+  .md-typeset .lh-work .tabbed-block > .lh-fig { max-width: 30rem; }
+  .md-typeset .lh-work .tabbed-block > div.highlight { margin-top: 1.4rem; }
+  /* A shape: its drawing and sentence, then its code. */
+  .lh-explorer { --lh-explorer-columns: minmax(0, 1fr); --lh-code: 0.625rem; }
+  /* Two doors side by side leave each window half the page. */
+  .lh-door { padding: 1.4rem 1.3rem; --lh-code: 0.575rem; }
+  .md-typeset .lh-explorer .tabbed-block > .lh-figure { max-width: 24rem; }
+  .md-typeset .lh-explorer .tabbed-block > p:last-of-type { padding-top: 0.2rem; }
+  .md-typeset .lh-explorer .tabbed-block > div.highlight { grid-column: 1; grid-row: auto; margin-top: 1.1rem; }
+  .lh-grid--4,
+  .lh-anchors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lh-anchor:nth-child(3) { border-left: 0; }
+  .lh-anchor:nth-child(n + 3) { border-top: 1px solid var(--tl-rule); }
+  .md-typeset .lh-explorer .tabbed-set { grid-template-columns: 13rem minmax(0, 1fr); }
+  .locus-footer__cols { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .locus-footer__cols > div:first-child { grid-column: 1 / -1; }
+  /* Locus Code home. */
+  .md-typeset .lh--code h1 { font-size: 2.8rem !important; }
+  .lh-step { gap: 2.2rem; }
+  .lh-team__copy { flex-basis: 20rem; }
+  .lh-models__copy { flex-basis: 21rem; }
+  .lh-row--docs { flex-direction: column; gap: 2rem; }
+  .lh-row--docs > * { flex: 0 0 auto; width: 100%; }
+}
+
+/* ---- Small screens: one column -------------------------------------------- */
+@media screen and (max-width: 59.984375em) {
+  .lh { font-size: 0.8rem; }
+  .lh-wrap,
+  .locus-footer__in { max-width: calc(100% - 2rem); }
+  .lh-row { flex-direction: column; align-items: stretch; gap: 1.8rem; }
+  .lh-row > * { flex: 0 0 auto; width: 100%; min-width: 0; }
+  .lh-grid--2,
+  .lh-grid--3 { grid-template-columns: minmax(0, 1fr); }
+  .lh-band { padding: 3.2rem 0; }
+  .lh-head { margin-bottom: 1.5rem; }
+  .lh-head--center { text-align: left; }
+  .md-typeset .lh-head--center .lh-sub { margin-left: 0; }
+  .md-typeset .lh-head--center .lh-eyebrow { justify-content: flex-start; }
+  .md-typeset .lh h1 { font-size: 2.05rem !important; line-height: 1.03; letter-spacing: -0.04em; }
+  .md-typeset .lh h2 { font-size: 1.5rem; line-height: 1.1; }
+  .md-typeset .lh .lh-lead { font-size: 0.875rem; }
+  .md-typeset .lh .lh-sub { font-size: 0.825rem; }
+
+  /* Hero: the full name first, the pill after the buttons. */
+  .lh-hero { padding: 1.5rem 0 2.6rem; }
+  .lh-hero::before {
+    -webkit-mask-image: radial-gradient(ellipse 90% 40% at 60% 78%, #000 0%, transparent 76%);
+    mask-image: radial-gradient(ellipse 90% 40% at 60% 78%, #000 0%, transparent 76%);
+  }
+  .lh-hero::after { top: -12%; left: -40%; width: 150%; height: 46%; }
+  .lh-hero__copy { display: flex; flex-direction: column; }
+  .md-typeset .lh .lh-legal {
+    display: block;
+    order: -1;
+    max-width: 22em;
+    color: var(--tl-text-mute);
+    font-size: 0.625rem;
+    font-weight: 550;
+    line-height: 1.4;
+    text-wrap: balance;
+  }
+  .md-typeset .lh-hero__copy > p:has(> .lh-pill) { order: 9; margin-top: 1.1rem; }
+  .md-typeset .lh a.lh-pill { max-width: 100%; overflow: hidden; font-size: 0.65rem; white-space: nowrap; }
+  .md-typeset .lh-hero h1 { margin-top: 0.5rem; }
+  .md-typeset .lh-hero .lh-lead { margin-top: 0.9rem; }
+  .md-typeset .lh-hero .lh-btns { gap: 0.5rem; margin-top: 1.3rem; }
+  .md-typeset .lh-hero a.lh-btn { flex: 1 1 0; padding: 0 0.6rem; }
+  .md-typeset .lh-hero a.lh-btn--primary { flex: 1 0 100%; }
+  .md-typeset .lh-hero a.lh-btn--ghost { border-color: var(--tl-rule-strong); background: var(--tl-surface); }
+  .lh-hero .lh-cmd { width: 100%; margin-top: 0.5rem; }
+  .md-typeset .lh-cmd pre > code { font-size: 0.6rem; }
+
+  /* Windows: code runs out under a fade and scrolls sideways. */
+  .md-typeset .lh-win { border-radius: 0.7rem; }
+  .md-typeset .lh-win pre > code,
+  .md-typeset .lh-explorer .tabbed-block > div.highlight pre > code,
+  .md-typeset .lh-work .tabbed-block > div.highlight pre > code { padding: 0.8rem; font-size: 0.6rem; line-height: 1.7; }
+  .md-typeset .lh-win--num pre > code > span[id^="__span"]::before { margin-right: 0.6rem; }
+  .lh-win__foot { padding: 0.7rem 0.7rem 0.8rem; }
+  .lh-node { height: 1.8rem; padding: 0 0.45rem; gap: 0.3rem; border-radius: 0.45rem; font-size: 0.6rem; }
+  .lh-node i { width: 0.35rem; height: 0.35rem; }
+  .lh-node small { margin-left: 0; font-size: 0.5rem; }
+  .lh-wire { flex: 1 1 0.5rem; min-width: 0.5rem; }
+
+  /* Anchors and services: the badge beside the words. */
+  .lh-after { padding-bottom: 0.4rem; }
+  .lh-grid--4,
+  .lh-anchors { grid-template-columns: minmax(0, 1fr); }
+  .lh-anchors { border-radius: 0.8rem; }
+  .lh-anchor,
+  .lh-svc {
+    display: grid;
+    grid-template-columns: 2.1rem minmax(0, 1fr);
+    column-gap: 0.8rem;
+    row-gap: 0.3rem;
+  }
+  .lh-anchor { padding: 1.1rem 1rem; border-top: 1px solid var(--tl-rule); border-left: 0; }
+  .lh-anchor:first-child { border-top: 0; }
+  .lh-svc { padding: 0.9rem 0.8rem; }
+  .md-typeset .lh-anchor > p:first-child,
+  .md-typeset .lh-svc > p:first-child { grid-row: 1 / span 3; margin: 0; }
+  .lh-anchor > :not(:first-child),
+  .lh-svc > :not(:first-child) { grid-column: 2; }
+
+  /* A drawing on the stage: the tall one. */
+  .lh-dia { padding: 0.7rem; border-radius: 0.8rem; }
+  .lh-dia__wide { display: none !important; }
+  .lh-dia__tall { display: block !important; }
+
+  /* The explorer: the shapes in one row that scrolls. */
+  .lh-explorer { border-radius: 0.8rem; }
+  .md-typeset .lh-explorer .tabbed-set { grid-template-columns: minmax(0, 1fr); }
+  .md-typeset .lh-explorer .tabbed-labels {
+    flex-direction: row;
+    gap: 0.3rem;
+    padding: 0.5rem;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--tl-rule);
+  }
+  .md-typeset .lh-explorer .tabbed-labels > label { flex: none; gap: 0.4rem; padding: 0.45rem 0.6rem; font-size: 0.7rem; white-space: nowrap; }
+  .md-typeset .lh-explorer .tabbed-labels > label::before { width: auto; }
+  .md-typeset .lh-explorer .tabbed-content { padding: 1.1rem 0.9rem; }
+
+  /* Doors, workloads, the tenancy, the strip. */
+  .lh-door { padding: 1.2rem 1rem; border-radius: 0.8rem; }
+  .md-typeset .lh-door h3 { font-size: 1.4rem; }
+  .md-typeset .lh-work .tabbed-labels { max-width: 100%; overflow-x: auto; }
+  .md-typeset .lh-work .tabbed-labels > label { padding: 0.4rem 0.4rem; font-size: 0.65rem; white-space: nowrap; }
+  .md-typeset .lh-work .tabbed-block > .lh-fig { padding: 0.7rem 0.5rem; }
+  .md-typeset .lh-work .tabbed-block > div.highlight { margin-top: 1.1rem; border-radius: 0.7rem; }
+  .lh-tenancy { padding: 1.2rem 0.7rem 0.8rem; border-radius: 0.9rem; }
+  .md-typeset .lh .lh-tenancy__label { left: 0.8rem; }
+  .lh-path { padding: 1.1rem; gap: 0.4rem; }
+  .lh-strip { grid-template-columns: minmax(0, 1fr); gap: 0.9rem; padding: 1.2rem 1rem; }
+
+  /* Locus Code home: the picture zoomed to a size that can be read, its
+     right side left out. */
+  .lh--code .lh-hero { padding-bottom: 2.4rem; }
+  .md-typeset .lh--code h1 { font-size: 2.05rem !important; }
+  .md-typeset .lh .locus-term__screen { width: 168%; max-width: none; }
+  .md-typeset .lh figure.lh-crop .locus-term__screen { height: 11.5rem; }
+  .lh-row--rev { flex-direction: column-reverse; }
+  .lh-get { margin-top: 1.8rem; }
+  .md-typeset .lh-get .tabbed-set { grid-template-columns: minmax(0, 1fr); }
+  .md-typeset .lh-get .tabbed-set::before { grid-row: 1 / span 2; }
+  .md-typeset .lh-get .tabbed-labels {
+    margin: 1px 1px 0;
+    padding: 0.3rem;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--tl-rule);
+    border-radius: 0.75rem 0.75rem 0 0;
+  }
+  .md-typeset .lh-get .tabbed-labels > label { height: 1.9rem; padding: 0 0.5rem; font-size: 0.675rem; }
+  .md-typeset .lh-get .tabbed-block > div.highlight { grid-column: 1; grid-row: 2; }
+  .md-typeset .lh .lh-get__note { grid-row: 3; }
+  .lh-step { grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
+  .lh-step + .lh-step { margin-top: 2.6rem; }
+  .md-typeset .lh-step h3 { margin: 0.8rem 0 0.5rem; font-size: 1.3rem; }
+  .lh-bento { grid-template-columns: minmax(0, 1fr); gap: 0.8rem; }
+  .lh-tile,
+  .lh-tile--big { grid-column: auto; padding: 1.2rem 1.1rem; }
+  .lh-tile--big { padding-bottom: 0; }
+  .lh-tile__show { height: 10.5rem; margin-top: 0.8rem; }
+  .lh-tile__show img { width: 168%; max-width: none; }
+  .lh-tile__show--draw { display: none; }
+  .lh-tile--big:has(> .lh-tile__show--draw) { padding-bottom: 1.2rem; }
+  .lh-moments { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+  .lh-quote { padding: 0.9rem; font-size: 0.675rem; }
+  .md-typeset .lh a.lh-way { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; }
+  .lh-doc { padding: 1.1rem; }
+  .md-typeset .lh-cmd--long pre > code {
+    padding: 0.6rem 2.6rem 0.6rem 1.75rem;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .md-typeset .lh-cmd--long div.highlight::before { top: 0.6rem; line-height: 1.6; }
+
+  /* Closing, footer. */
+  .lh-closing { padding: 3.4rem 0; }
+  .lh-closing .lh-cmd { width: 100%; }
+  .md-typeset .lh-closing a.lh-btn { flex: 1 1 0; }
+  .locus-footer__in { padding: 2.4rem 0 1.4rem; }
+  .locus-footer__cols { grid-template-columns: 1fr 1fr; gap: 1.4rem 1rem; }
+  .locus-footer__legal { flex-direction: column-reverse; align-items: flex-start; gap: 0.7rem; margin-top: 1.8rem; }
+}
