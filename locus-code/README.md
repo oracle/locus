@@ -31,12 +31,12 @@
 <p align="center">
   <picture>
     <source type="image/avif" srcset="../docs/code/img/locus-code-animated.avif">
-    <img src="../docs/img/locus-code.gif" width="840" alt="A terminal session. Locus Code starts on oci:google.gemini-2.5-pro and is asked for a discount on large orders. It shows the edit to pricing.py and the new test as diffs, waits for an answer to each, runs the tests, which pass, and sums up what it changed.">
+    <img src="../docs/img/locus-code.gif" width="840" alt="A terminal session, shortened. Locus Code starts on oci:xai.grok-4.7 and is asked for an incident war room on the Locus SDK: three specialists read the logs, the metrics and the deploys in parallel, a commander names the root cause, and the rollback is held for a person. It reads the SDK guide, writes war_room.py, asks before each edit and each command, runs the program on the collected telemetry, and ends with the cause named and the rollback held.">
   </picture>
 </p>
 
 <p align="center">
-  <sub>A recorded session on a model in Oracle Cloud. The waits on the model are cut.</sub>
+  <sub>A recorded session on a model in Oracle Cloud, shortened: the request and the answer in full, and between them one frame for each question Locus Code asked.</sub>
 </p>
 
 ---
