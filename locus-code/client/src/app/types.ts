@@ -18,6 +18,8 @@ export interface PickerRequest {
   items: PickerItem[];
   /** The item to start on, if any. */
   current: string | null;
+  /** A line under the list that says what choosing means: what it costs, say. */
+  note?: string;
   onSelect(id: string): void;
   onCancel?(): void;
 }

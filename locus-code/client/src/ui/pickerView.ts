@@ -6,7 +6,7 @@
  * The picker: a list to choose one entry from, with a filter.
  */
 
-import { type Line, sanitize, textWidth, truncate, truncateLine } from "../render/text";
+import { type Line, sanitize, textWidth, truncate, truncateLine, wrapText } from "../render/text";
 import { S, glyphs } from "../render/theme";
 import { boxLines } from "./itemParts";
 import { type PickerState, pickerMatches } from "./state";
@@ -46,6 +46,9 @@ export function pickerView(
   }
 
   const content: Line[] = [];
+  // The note goes under the list, where there is room for it beside one entry at least.
+  const noted = picker.request.note ? wrapText(sanitize(picker.request.note), room, S.dim) : [];
+  const note = listRoom - noted.length - 1 >= 1 ? noted : [];
   const field = textField(picker.filter, room, "filter: ");
   content.push(field.line);
   const cursor: Cursor = { x: 2 + field.x, y: 1 };
@@ -54,8 +57,9 @@ export function pickerView(
     content.push([{ text: nothing, style: S.dim }]);
   } else {
     // The position counter takes a row when the list does not show in full.
-    let visible = Math.min(PICKER_ROWS, matches.length, listRoom);
-    if (visible < matches.length && listRoom > 1) visible = Math.min(visible, listRoom - 1);
+    const entryRoom = note.length > 0 ? listRoom - note.length - 1 : listRoom;
+    let visible = Math.min(PICKER_ROWS, matches.length, entryRoom);
+    if (visible < matches.length && entryRoom > 1) visible = Math.min(visible, entryRoom - 1);
     const first = Math.min(
       Math.max(0, picker.selected - visible + 1),
       Math.max(0, matches.length - visible),
@@ -82,9 +86,10 @@ export function pickerView(
       }
       content.push(truncateLine(row, room));
     }
-    if (matches.length > visible && listRoom > visible)
+    if (matches.length > visible && entryRoom > visible)
       content.push([{ text: `  ${picker.selected + 1} of ${matches.length}`, style: S.dim }]);
   }
+  if (note.length > 0) content.push([], ...note);
   const lines = boxLines(content, width, S.accent, [
     { text: picker.request.title, style: S.accentBold },
   ]);

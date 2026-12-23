@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { memoryHistory } from "../src/input/history";
 import type { PictureRead, PictureReader } from "../src/input/pictures";
 import { textWidth } from "../src/render/text";
+import { suggestionsOption } from "../src/state/selectors";
 import { DIALOG_GUARD_MS } from "../src/ui/typeAhead";
 import { closeSessions, KEY, startSession, widestLine } from "./harness";
 
@@ -30,7 +31,10 @@ describe("first screen", () => {
     expect(screen).toContain("mode  Ask before changes");
     expect(screen).toContain("cwd   ~/project");
     expect(screen).toContain("/help for commands · @ to mention a file · ! to run a command");
-    expect(s.live()).toMatch(/│ > Try ".+" {2}tab to use it/);
+    // The example is the first the engine read from the project's git.
+    expect(s.live()).toMatch(
+      /│ > Try "review my changes to src\/auth\/login\.py" {2}tab to use it/,
+    );
     expect(s.live()).toContain("gpt-4.1 · 1% context");
     // The default mode shows no indicator.
     expect(s.live()).not.toContain("shift+tab");
@@ -42,6 +46,30 @@ describe("first screen", () => {
     expect(s.screen()).toContain("model oci:xai.grok-code-fast-1");
     expect(s.live()).toContain("⏸ plan mode on (shift+tab to cycle)");
     expect(s.live()).toContain("grok-code-fast-1");
+  });
+
+  it("shows the guess at the next message after a turn, and tab or → puts it in the prompt", async () => {
+    const s = await startSession();
+    await s.submit("suggest");
+    await s.waitFor(/│ > yes, run the tests {2}tab to use it/);
+    expect(s.live()).not.toContain("Try");
+
+    await s.send(KEY.tab);
+    await s.waitFor(() => s.interaction.getState().editor.text === "yes, run the tests");
+    // Nothing was sent by itself.
+    expect(s.controller.getState().turn.running).toBe(false);
+
+    // Emptied again, the prompt shows the same guess, and → takes it too.
+    for (const _ of "yes, run the tests") await s.send(KEY.backspace);
+    await s.waitFor(/│ > yes, run the tests {2}tab to use it/);
+    await s.send(KEY.right);
+    await s.waitFor(() => s.interaction.getState().editor.text === "yes, run the tests");
+
+    // The next turn takes the guess back: with no new one, the examples come again.
+    await s.send(KEY.enter);
+    await s.waitFor(() => s.controller.getState().suggestion === null);
+    await s.waitFor(() => !s.controller.getState().turn.running);
+    await s.waitFor(/│ > Try ".+" {2}tab to use it/);
   });
 
   it("sends the prompt given on the command line as the first turn", async () => {
@@ -639,6 +667,24 @@ describe("sessions", () => {
     await s.send(KEY.enter);
     await s.waitFor("ℹ Model  oci:xai.grok-code-fast-1");
     expect(s.live()).toContain("grok-code-fast-1 ·");
+  });
+
+  it("picks the model that suggests the next message, and says what it costs", async () => {
+    const s = await startSession();
+    await s.submit("/suggest");
+    await s.waitFor("╭─ Model that suggests your next message ─");
+    expect(s.live()).toMatch(/❯ off {2}\(current\) +No suggestions/);
+    // The person chooses from the models; none is recommended, and the cost is said.
+    expect(s.live()).not.toContain("recommended");
+    expect(s.live()).toContain("billed like any other request");
+    expect(s.live()).toContain("at that model's price");
+    await s.send(KEY.down);
+    await s.send(KEY.down);
+    await s.send(KEY.enter);
+    await s.waitFor("ℹ Suggestions by oci:xai.grok-code-fast-1");
+    await s.waitFor(
+      () => suggestionsOption(s.controller.getState())?.currentValue === "oci:xai.grok-code-fast-1",
+    );
   });
 
   it("picks an effort level from the list, and shows it from then on", async () => {

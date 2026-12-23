@@ -85,6 +85,11 @@ export function currentModel(state: AppState): string {
   return option?.currentValue || state.session.status.model || "";
 }
 
+/** The engine's choice of the model that guesses the next message; absent on an older engine. */
+export function suggestionsOption(state: AppState): ConfigOption | undefined {
+  return state.session.configOptions.find((o) => o.id === "suggestions");
+}
+
 /** The engine's choice of how hard the model thinks; absent on a model without one. */
 export function effortOption(state: AppState): ConfigOption | undefined {
   return state.session.configOptions.find((o) => o.id === "effort");

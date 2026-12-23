@@ -58,7 +58,8 @@ export class UiContext {
       question: null,
       hint: null,
       redraw: 0,
-      placeholder: Math.floor(this.now() / 1000) % PLACEHOLDERS.length,
+      placeholder: 0,
+      exampleSeed: Math.floor(this.now() / 1000) % PLACEHOLDERS.length,
       closed: false,
     };
   }

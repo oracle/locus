@@ -107,7 +107,10 @@ export interface UiState {
   hint: { text: string; until: number } | null;
   /** Bumped to clear the screen and print the transcript again. */
   redraw: number;
+  /** Messages sent so far: which example the empty prompt shows next. */
   placeholder: number;
+  /** Where the client's own examples start, so that one launch is not like the last. */
+  exampleSeed: number;
   /** The client is leaving: the live area is taken off the screen. */
   closed: boolean;
 }
@@ -131,9 +134,31 @@ export const PLACEHOLDERS = [
   "find where the main entry point is defined",
 ];
 
-/** The example the empty prompt shows now. */
-export function exampleShown(ui: Pick<UiState, "placeholder">): string {
-  return PLACEHOLDERS[ui.placeholder % PLACEHOLDERS.length]!;
+/**
+ * The example the empty prompt shows now: one of the engine's, made from the
+ * project's git (`status.examples`), or of the client's own where it sent none.
+ */
+export function exampleShown(
+  ui: Pick<UiState, "placeholder"> & Partial<Pick<UiState, "exampleSeed">>,
+  app?: Pick<AppState, "session">,
+): string {
+  const own = app?.session.status.examples ?? [];
+  // The engine's come most relevant first: the first is shown first.
+  if (own.length > 0) return own[ui.placeholder % own.length]!;
+  return PLACEHOLDERS[(ui.placeholder + (ui.exampleSeed ?? 0)) % PLACEHOLDERS.length]!;
+}
+
+/**
+ * What the empty prompt offers: after a turn, the engine's guess at the next
+ * message (`guessed`); before the first one, or when there is no guess, an example.
+ */
+export function promptOffer(
+  app: Pick<AppState, "suggestion" | "session">,
+  ui: Pick<UiState, "placeholder"> & Partial<Pick<UiState, "exampleSeed">>,
+): { text: string; guessed: boolean } {
+  return app.suggestion
+    ? { text: app.suggestion, guessed: true }
+    : { text: exampleShown(ui, app), guessed: false };
 }
 
 /** Commands for the slash menu: the exact name first, then prefix matches, then substring matches. */

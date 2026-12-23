@@ -16,6 +16,7 @@
  *   slow           runs until cancelled, answers `cancelled`
  *   loop           starts a loop: a round now, then `_locus/wake` for the next
  *   unloop         takes back the wake that is waiting
+ *   suggest        an answer, then `_locus/suggestion` with a guess at the next message
  *   anything else  a streamed Markdown answer with thinking first
  *
  * Bundled to `dist-test/mock-engine.js`; run directly it serves stdio.
@@ -65,6 +66,8 @@ interface Session {
   turns: number;
   /** How hard the model thinks: a level, or `default`. */
   effort: string;
+  /** The model that guesses the next message, or `off`. */
+  suggestions: string;
 }
 
 export const MOCK_MODELS = [
@@ -129,6 +132,11 @@ const COMMANDS = [
     name: "effort",
     description: "Show or change how hard the model thinks",
     input: { hint: "[level]" },
+  },
+  {
+    name: "suggest",
+    description: "Choose the model that suggests your next message",
+    input: { hint: "[provider:model | off]" },
   },
   {
     name: "review",
@@ -227,6 +235,8 @@ export function createMockAgent(options: MockOptions = {}): AgentApp {
     effort: session.effort,
     autoCheck: "on, no call looked at yet",
     answerCheck: "on, no answer checked yet · says so under the answer",
+    // As the engine reads them from git: what the empty prompt offers first.
+    examples: ["review my changes to src/auth/login.py", "summarize what this branch changes"],
     problems: [],
   });
 
@@ -251,6 +261,24 @@ export function createMockAgent(options: MockOptions = {}): AgentApp {
       currentValue: session.effort,
       options: MOCK_EFFORTS,
     },
+    {
+      id: "suggestions",
+      name: "Suggestions",
+      description:
+        "Suggestions send a short request to the model you choose after each of your turns, " +
+        "and it is billed like any other request: to your provider account, at that model's price.",
+      category: "_suggestions",
+      type: "select",
+      currentValue: session.suggestions,
+      options: [
+        {
+          value: "off",
+          name: "off",
+          description: "No suggestions: the empty prompt shows examples",
+        },
+        ...MOCK_MODELS.map((model) => ({ ...model, name: model.value })),
+      ],
+    },
   ];
 
   const openSession = (id: string, cwd: string, meta: unknown): Session => {
@@ -269,6 +297,7 @@ export function createMockAgent(options: MockOptions = {}): AgentApp {
       tokens: { input: 0, output: 0, cached: 0, total: 0 },
       turns: 0,
       effort: "default",
+      suggestions: "off",
     };
     sessions.set(id, session);
     return session;
@@ -857,6 +886,20 @@ export function createMockAgent(options: MockOptions = {}): AgentApp {
     askForRound(client, session, prompt);
     return stopReason(session);
   };
+  scenarios["suggest"] = async (client, session) => {
+    if (await say(client, session, "The parser is fixed. Want me to run the tests?"))
+      return stopReason(session);
+    // Sent once the turn has ended, the way the engine sends it.
+    setTimeout(() => {
+      void client
+        .notify("_locus/suggestion", {
+          sessionId: session.id,
+          text: "yes, run the tests",
+        } as never)
+        .catch(() => {});
+    }, delay);
+    return stopReason(session);
+  };
   scenarios["unloop"] = async (client, session) => {
     for (const wakeId of session.rounds.keys()) {
       await client.notify("_locus/wake", {
@@ -1033,6 +1076,19 @@ export function createMockAgent(options: MockOptions = {}): AgentApp {
     .onRequest(methods.agent.session.setConfigOption, async ({ params, client }) => {
       const session = requireSession(params.sessionId);
       const value = String(params.value);
+      if (params.configId === "suggestions") {
+        session.suggestions = value;
+        await update(client, session, {
+          sessionUpdate: "config_option_update",
+          configOptions: configOptions(session),
+        });
+        await update(client, session, {
+          sessionUpdate: "notice",
+          severity: "info",
+          title: value === "off" ? "Suggestions off" : `Suggestions by ${value}`,
+        });
+        return any({ configOptions: configOptions(session) });
+      }
       if (params.configId === "effort") {
         if (!MOCK_EFFORTS.some((effort) => effort.value === value))
           throw RequestError.invalidParams(undefined, `${value} is not an effort level`);

@@ -258,9 +258,10 @@ class LocusCodeAgent:
         self, config_id: str, session_id: str, value: str | bool, **kwargs: Any
     ) -> s.SetSessionConfigOptionResponse:
         session = self._session(session_id)
-        if config_id == "effort":
+        if config_id in ("effort", "suggestions"):
+            choose = session.choose_effort if config_id == "effort" else session.choose_suggestions
             try:
-                await session.choose_effort(str(value))
+                await choose(str(value))
             except (ValueError, models.ModelError) as exc:
                 raise acp.RequestError.invalid_params({"message": str(exc)}) from exc
             return s.SetSessionConfigOptionResponse(config_options=config_options(session))

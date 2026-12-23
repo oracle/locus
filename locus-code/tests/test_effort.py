@@ -556,13 +556,13 @@ async def test_the_interface_is_offered_the_levels_of_the_model(
 
     offered = {option.id: option for option in acp_agent.config_options(session)}
 
-    assert list(offered) == ["model", "effort"]
+    assert list(offered) == ["model", "effort", "suggestions"]
     shown = offered["effort"]
     assert (shown.category, shown.current_value) == ("thought_level", "medium")
     assert [choice.value for choice in shown.options] == [*ALL, "default"]
     assert all(choice.description for choice in shown.options)
     await session.set_model("demo:coder")
-    assert [o.id for o in acp_agent.config_options(session)] == ["model"]
+    assert [o.id for o in acp_agent.config_options(session)] == ["model", "suggestions"]
     await session.close()
 
 
@@ -576,7 +576,7 @@ async def test_the_interface_changes_the_level(
     answer = await agent.set_config_option("effort", session.id, "xhigh")
 
     chosen = {option.id: option.current_value for option in answer.config_options}
-    assert chosen == {"model": OPUS, "effort": "xhigh"}
+    assert chosen == {"model": OPUS, "effort": "xhigh", "suggestions": "off"}
     assert session.effort_held() == "xhigh" and effort.saved(OPUS) == "xhigh"
     # A level picked from a list is answered as one typed after /effort is.
     assert host.notices[-1][1:] == (

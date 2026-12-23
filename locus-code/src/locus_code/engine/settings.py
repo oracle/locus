@@ -162,6 +162,12 @@ class Settings:
     #: names the model that checks, ``{"timeout": 12}`` how long one check may
     #: take, in seconds. Read by :mod:`locus_code.engine.answercheck`.
     answer_check: dict[str, Any] = field(default_factory=dict)
+    #: The guess at the person's next message shown in the empty prompt after
+    #: a turn: ``false`` turns it off, ``{"model": "provider:model"}`` names
+    #: the model that guesses, ``{"timeout": 8}`` how long one guess may take,
+    #: in seconds, ``{"maxTokens": 100000}`` the most one session spends on
+    #: guesses. Read by :mod:`locus_code.engine.suggest`.
+    prompt_suggestions: dict[str, Any] = field(default_factory=dict)
     #: The files that were read, in order, and what was wrong with any of them.
     sources: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
@@ -330,6 +336,7 @@ def _merge_features(into: Settings, data: dict[str, Any], source: str) -> None:
         ("media", into.media),
         ("autoMode", into.auto_mode),
         ("answerCheck", into.answer_check),
+        ("promptSuggestions", into.prompt_suggestions),
     ):
         value = data.get(key)
         if isinstance(value, dict):
@@ -386,6 +393,7 @@ _WITHHELD_LABELS = {
     "reasoning": "reasoning settings",
     "autoMode": "settings for the check on automatic mode",
     "answerCheck": "settings for the check of an answer against the tool results",
+    "promptSuggestions": "settings for the guess at your next message",
     "media": "settings for making pictures, speech and video",
     "sandbox": "sandbox settings",
     "prices": "model prices",
@@ -494,6 +502,7 @@ _FIXED = {
     "reasoning": "reasoning",
     "autoMode": "auto_mode",
     "answerCheck": "answer_check",
+    "promptSuggestions": "prompt_suggestions",
     "media": "media",
     "sandbox": "sandbox",
 }

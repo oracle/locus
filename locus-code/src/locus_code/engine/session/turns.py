@@ -182,6 +182,7 @@ async def prompt(self: Session, blocks: list[dict[str, Any]]) -> TurnResult:
         raise RuntimeError("a turn is already running in this session")
     self._busy = True
     try:
+        await self._take_message(blocks)
         held = await self._unmanaged()
         return held or await self._prompt(blocks)
     except asyncio.CancelledError:
@@ -190,6 +191,7 @@ async def prompt(self: Session, blocks: list[dict[str, Any]]) -> TurnResult:
         return TurnResult(stop_reason="cancelled")
     finally:
         self._no_turn()
+        self._suggest_later()
 
 
 def _no_turn(self: Session) -> None:
@@ -240,6 +242,7 @@ async def wake(self: Session, wake_id: str) -> TurnResult:
     if woke is None:
         return TurnResult(stop_reason="end_turn")  # ended or taken back meanwhile
     self._busy = True
+    self._unsuggest()
     try:
         held = await self._unmanaged()
         if held is not None:
@@ -278,8 +281,8 @@ async def _own_command(self: Session, name: str, arguments: str, text: str) -> T
         return await self._artifacts_turn()
     if name == "skills":
         return await self._skills_turn()
-    if name == "effort":
-        return await self._effort_turn(arguments)
+    if name in ("effort", "suggest"):
+        return await (self._effort_turn if name == "effort" else self._suggest_turn)(arguments)
     if name == "sandbox":
         return await self._sandbox_turn(arguments)
     if name == "export":
@@ -449,6 +452,7 @@ async def _close_turn(self: Session, turn: _Turn, woke: wake_mod.Wake | None) ->
     await _say_ending(self, turn)
     stopped = turn.stop == "cancelled"
     self._check_later(turn)
+    self._guess_after = self._remembered(turn, woke)
     if woke is not None:
         await self.waker.finished(woke, stopped=stopped, failed=turn.error is not None)
     self._watch_background()
@@ -517,7 +521,7 @@ async def _prompt(
     self.backend.resume()
     for place in self._isolated:
         place.backend.resume()
-    turn = _Turn(number=self.meta.turns + 1)
+    turn = _Turn(number=self.meta.turns + 1, asked=text)
     self._turn = turn
     self._turn_task = asyncio.current_task()
     self._stopped.clear()

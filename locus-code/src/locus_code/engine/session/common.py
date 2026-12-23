@@ -51,6 +51,7 @@ _PERSON_ONLY = frozenset(
     {
         "artifacts",
         "effort",
+        "suggest",
         "export",
         "fork",
         "goal",
@@ -180,6 +181,8 @@ class _Turn:
     #: check of the answer reads them; and the answer that check has already seen.
     evidence: list[str] = field(default_factory=list)
     checked: str = ""
+    #: What the person sent, as they typed it.
+    asked: str = ""
 
     @property
     def message_id(self) -> str:

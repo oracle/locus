@@ -28,6 +28,7 @@ it, move with the arrow keys, and press Enter to run the one that is marked.
 |---|---|
 | `/model [id]` | choose the model from a list, or name it |
 | `/effort [level]` | how hard the model thinks: `low`, `medium`, `high`, `xhigh`, `max`, or `default` to forget the choice. A list without a level |
+| `/suggest [provider:model \| off]` | choose the model that [suggests your next message](suggestions.md), or turn the suggestions off. A list without a model, with what a suggestion costs |
 | `/mode [id]` | choose the permission mode from a list, or name it: `default`, `accept-edits`, `plan`, `auto` |
 | `/sandbox [on \| off]` | show what the sandbox lets the agent's commands do, or switch it for this session |
 
@@ -93,8 +94,8 @@ names. A few depend on where the session runs:
 A scheduled prompt can run a command, as in `/loop 1h /workflow nightly-check`.
 The commands that need a person there are refused in a scheduled prompt:
 `/artifacts`, `/effort`, `/export`, `/fork`, `/goal`, `/login`, `/logout`,
-`/loop`, `/mcp`, `/memory`, `/rename`, `/rewind`, `/sandbox`, `/tasks` and
-`/trust`.
+`/loop`, `/mcp`, `/memory`, `/rename`, `/rewind`, `/sandbox`, `/suggest`,
+`/tasks` and `/trust`.
 
 The interface answers these itself, so they work only when typed in it:
 `/audit`, `/clear`, `/new`, `/copy`, `/cost`, `/exit`, `/quit`, `/help`,

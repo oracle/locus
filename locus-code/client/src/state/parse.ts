@@ -103,6 +103,7 @@ export function parseConfigOptions(value: unknown): ConfigOption[] {
     out.push({
       id,
       name: str(entry["name"]) ?? id,
+      description: str(entry["description"]) ?? "",
       category: str(entry["category"]) ?? "",
       currentValue: str(entry["currentValue"]) ?? "",
       choices,

@@ -113,6 +113,7 @@ guide shipped with the SDK.
 | `wake` | `background`: `true` or `false` (`true`) | turns nobody typed: [loops, schedules](schedules.md) and going on when background work ends |
 | `goal` | `model`: `"provider:model"` (the session's model). `checks`: 1 to 50 (`10`) | [`/goal`](goals.md) |
 | `answerCheck` | `mode`: `"notice"` or `"revise"` (`"notice"`). `model`: `"provider:model"`. `timeout`: seconds, 2 to 60 (`12`) | the [check of an answer](answer-check.md) against what the tools returned |
+| `promptSuggestions` | `false`, or `model`: `"provider:model"` (none: off until `/suggest` chooses one). `timeout`: seconds, 2 to 30 (`8`). `maxTokens`: 5,000 to 2,000,000 (`100000`) | the [suggested next message](suggestions.md); a file that sets it holds over `/suggest` |
 
 ## Keys only the administrator's file can set
 

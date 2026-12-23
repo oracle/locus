@@ -52,6 +52,7 @@ LIFECYCLE = "tests/test_lifecycle.py"
 LEDGER = "tests/test_ledger.py"
 LEARN = "tests/test_learn.py"
 SKILLS = "tests/test_skills.py"
+SUGGEST = "tests/test_suggest.py"
 CLI = "tests/test_cli.py"
 LOGIN = "tests/test_login.py"
 TERMINAL = "tests/test_login_terminal.py"
@@ -117,6 +118,12 @@ ENGINE_COMMANDS: dict[str, list[str]] = {
         "tests/test_rewind.py::test_a_turn_that_is_not_there_is_refused",
     ],
     "/sandbox": ["tests/test_shellbox.py::test_the_command_shows_it_and_switches_it"],
+    "/suggest": [
+        f"{SUGGEST}::test_suggest_chooses_the_model_and_later_sessions_keep_it",
+        f"{SUGGEST}::test_suggest_alone_says_what_holds_and_what_to_choose",
+        f"{SUGGEST}::test_suggest_refuses_a_model_that_cannot_be_used_or_one_a_file_decides",
+        f"{APP}::picks the model that suggests the next message, and says what it costs",
+    ],
     "/skills": [
         f"{SKILLS}::test_skills_lists_each_skill_with_where_it_comes_from",
         f"{SKILLS}::test_skills_says_so_when_there_are_none",

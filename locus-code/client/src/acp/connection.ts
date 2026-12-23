@@ -47,6 +47,8 @@ export interface ConnectionHandlers {
   onWake?(params: Json): void;
   /** Called with the raw params of `_locus/moved`: the session works in another folder. */
   onMoved?(params: Json): void;
+  /** Called with the raw params of `_locus/suggestion`: a guess at the next message. */
+  onSuggestion?(params: Json): void;
   /**
    * Called with the raw params of `_locus/typed`: the agent takes what the
    * person typed while it worked. Returns the messages, oldest first.
@@ -142,6 +144,7 @@ export class EngineConnection {
       .onNotification("*", ({ method, params }) => {
         if (method === "_locus/wake" && isRecord(params)) handlers.onWake?.(params);
         if (method === "_locus/moved" && isRecord(params)) handlers.onMoved?.(params);
+        if (method === "_locus/suggestion" && isRecord(params)) handlers.onSuggestion?.(params);
       });
     const tapped = tapStream(stream, {
       trace,
