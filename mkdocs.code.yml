@@ -22,6 +22,8 @@ hooks:
 - hooks/cache_bust.py
 - hooks/build_metadata.py
 - hooks/search_exclude.py
+# {{ locus_section }} on a section's landing page lists the section as the nav has it.
+- hooks/section_pages.py
 # A link to a page of the SDK's site, written as a path, becomes its address.
 - hooks/sister_site.py
 - hooks/seo.py
@@ -48,6 +50,7 @@ nav:
   - Signing in, models and cost: models.md
   - Common tasks: workflows.md
 - Guides:
+  - guides/index.md
   - Understand it:
     - How Locus Code works: how-it-works.md
     - Building agents on the SDK: building-agents.md
@@ -88,18 +91,23 @@ nav:
     - Scoring on a set of tasks: eval.md
     - In an editor: editors.md
 - Reference:
-  - CLI reference: cli.md
-  - Slash commands: commands.md
-  - Keyboard shortcuts: keys.md
-  - Settings: settings.md
-  - Environment variables: env.md
-  - Permission rules: permission-rules.md
-  - Hooks reference: hooks-reference.md
-  - Tools reference: tools-reference.md
-  - Output formats: output.md
-  - Files and folders: files.md
-  - The protocol: protocol.md
-  - Troubleshooting: troubleshooting.md
-  - Glossary: glossary.md
-  - Release notes: releases.md
+  - reference/index.md
+  - Commands:
+    - CLI reference: cli.md
+    - Slash commands: commands.md
+    - Keyboard shortcuts: keys.md
+  - Configuration:
+    - Settings: settings.md
+    - Environment variables: env.md
+    - Permission rules: permission-rules.md
+    - Hooks reference: hooks-reference.md
+  - What it uses and writes:
+    - Tools reference: tools-reference.md
+    - Output formats: output.md
+    - Files and folders: files.md
+    - The protocol: protocol.md
+  - Help:
+    - Troubleshooting: troubleshooting.md
+    - Glossary: glossary.md
+    - Release notes: releases.md
 - Locus SDK: https://locusagents.ai/

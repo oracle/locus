@@ -72,6 +72,8 @@ hooks:
 - hooks/release_notes.py
 - hooks/build_metadata.py
 - hooks/search_exclude.py
+# {{ locus_section }} on a section's landing page lists the section as the nav has it.
+- hooks/section_pages.py
 # A link to a page of the Locus Code site, written as a path, becomes its address.
 - hooks/sister_site.py
 # Tabs named in extra.hidden_tabs stay off the tab row; their pages are built.

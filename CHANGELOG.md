@@ -102,6 +102,10 @@ policy.
   first three steps, what the agent does, a team of agents built from one
   request, the ways to connect a model and the documentation by group.
 - **A home page ends with a footer that lists the pages of both sites.**
+- **The Locus Code site has a page that opens Guides and one that opens
+  Reference.** Each lists its groups in the sidebar's order, with the number
+  of pages in a group and a card for every page. The Reference sidebar is in
+  four groups: Commands, Configuration, What it uses and writes, Help.
 
 ### Fixed
 

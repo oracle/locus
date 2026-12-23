@@ -292,6 +292,11 @@ def _headings(page: Path) -> frozenset[str]:
         slug = slugify(_LINK_TEXT.sub(r"\1", found.group(1)).replace("`", "").strip(), "-")
         out.add(f"{slug}_{seen[slug]}" if slug in seen else slug)
         seen[slug] = seen.get(slug, 0) + 1
+    text = page.read_text(encoding="utf-8")
+    if "{{ locus_section }}" in text:
+        # hooks/section_pages.py writes one heading for each group the page describes.
+        settings = yaml.safe_load(text.split("---\n", 2)[1])
+        out.update(slugify(name, "-") for name in settings["section_groups"])
     return frozenset(out)
 
 
@@ -316,10 +321,32 @@ def test_the_two_sites_do_link_each_other() -> None:
     assert "](code/index.md)" in home
 
 
+def _landing_pages() -> list[str]:
+    """The pages that open a tab: the first entry of a tab, written without a name."""
+    return [
+        items[0]
+        for items in _tabs(_code_config()["nav"]).values()
+        if isinstance(items, list) and isinstance(items[0], str)
+    ]
+
+
 def test_the_locus_code_pages_sit_in_one_folder() -> None:
-    """The site's addresses are one level deep, and the shared folders are beside the pages."""
+    """The site's addresses are one level deep, and the shared folders are beside the pages.
+
+    The page that opens a tab is the exception in the folder and not in the
+    address: the theme takes ``guides/index.md`` for the page of the Guides
+    tab, and it is served at ``guides/``, one level deep like the others.
+    """
+    landing = _landing_pages()
+    assert landing == ["guides/index.md", "reference/index.md"]
+    for page in landing:
+        assert not (CODE / f"{posixpath.dirname(page)}.md").exists()
     assert [
-        path for path in CODE.rglob("*.md") if path.parent != CODE and "diagrams" not in path.parts
+        path.relative_to(CODE).as_posix()
+        for path in CODE.rglob("*.md")
+        if path.parent != CODE
+        and "diagrams" not in path.parts
+        and path.relative_to(CODE).as_posix() not in landing
     ] == []
 
 
@@ -362,9 +389,11 @@ def test_the_footer_and_the_not_found_page_use_full_addresses() -> None:
 def _groups() -> list[tuple[str, list[str]]]:
     """The groups of the Locus Code sidebars: a tab of pages, or each group of a tab of groups."""
     out: list[tuple[str, list[str]]] = []
-    for tab, items in _tabs(_code_config()["nav"]).items():
-        if not isinstance(items, list):
+    for tab, entries in _tabs(_code_config()["nav"]).items():
+        if not isinstance(entries, list):
             continue
+        # The page that opens a tab is written without a name, and is in no group.
+        items = [item for item in entries if not isinstance(item, str)]
         if all(isinstance(next(iter(item.values())), str) for item in items):
             out.append((tab, _pages(items)))
         else:
@@ -404,8 +433,21 @@ def test_the_overview_page_lists_the_sidebars_group_by_group() -> None:
 
 
 def test_the_landing_page_opens_each_part_of_the_documentation() -> None:
+    """Each group is one press away: one of its pages, or its heading on the page that opens its tab."""
     text = (CODE / "index.md").read_text(encoding="utf-8")
     linked = set(_LINK.findall(text))
-    for _, pages in _groups():
-        assert linked & set(pages), f"the landing page links none of {pages}"
+    headings = set(re.findall(r"\]\(([^)#\s]+\.md#[^)\s]+)\)", text))
+    opening = {
+        name: f"{landing}#{slugify(name, '-')}"
+        for landing in _landing_pages()
+        for name in yaml.safe_load(
+            (CODE / landing).read_text(encoding="utf-8").split("---\n", 2)[1]
+        )["section_groups"]
+    }
+    for name, pages in _groups():
+        assert linked & set(pages) or opening.get(name) in headings, (
+            f"the landing page links none of {pages}, nor the heading {name!r}"
+        )
     assert "overview.md" in linked
+    for landing in _landing_pages():
+        assert landing in linked
