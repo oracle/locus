@@ -59,19 +59,19 @@ Start here
 
     One turn, step by step, and what a session reads when it starts.
 
-    ![A Locus Code session. The agent reads a test file, five lines of it are shown, and it answers what the project does.](../img/first-question.png){ width="992" height="652" loading="lazy" style="--from: -0.02" }
+    ![A Locus Code session. The agent has read pricing.py, the first lines of the file are shown, and it answers what the project does.](../img/first-question.png){ width="992" height="652" loading="lazy" style="--from: -0.02" }
 
 - [Working with the agent](../working.md)
 
     Asking, steering, approving, stopping: a turn from your side.
 
-    ![A Locus Code session. The agent sums up what it changed in pricing.py and its test, and the prompt waits for the next request.](../img/first-session-poster.png){ width="992" height="652" loading="lazy" style="--from: 0.36" }
+    ![A Locus Code session. A command that runs the linter and the formatter has passed, and the agent reports that the volume discounts are added and their boundaries tested.](../img/first-session-poster.png){ width="992" height="652" loading="lazy" style="--from: 0.33" }
 
 - [Permissions](../permissions.md)
 
     What runs unasked, what is asked first, and what never runs.
 
-    ![A Locus Code session. A dialog named Edit file shows a change to pricing.py as a diff and asks: Do you want to proceed?](../img/first-change.png){ width="992" height="652" loading="lazy" style="--from: 0.325" }
+    ![A dialog of Locus Code named Edit file. Under the last lines of a diff of pricing.py it asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead.](../img/first-change.png){ width="992" height="652" loading="lazy" style="--from: 0.5" }
 
 </div>
 
