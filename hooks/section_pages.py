@@ -25,6 +25,17 @@ build, and so does a group or a page left without a sentence: a landing page
 that has drifted from the sidebar is the thing this hook is here to prevent.
 
 Pages that sit in the section outside any group come first, without a heading.
+
+Three things a larger section needs:
+
+* ``{{ locus_section groups }}`` writes one card for each group in place of
+  one for each page: the group's name, its sentence, and its pages as a line
+  of links. No page needs a sentence then.
+* A group that opens on a page of its own (its first entry is an
+  ``index.md``) is one wide card that leads to that page, with the group's
+  other pages as a line of links below it. Only that page needs a sentence.
+* ``section_skip`` names groups to leave out, for a group the page presents
+  in its own words.
 """
 
 from __future__ import annotations
@@ -37,8 +48,8 @@ from typing import Any
 from mkdocs.utils import meta as mkdocs_meta
 
 
-#: ``{{ locus_section }}``, alone on its line.
-TOKEN = re.compile(r"^[ \t]*\{\{\s*locus_section\s*\}\}[ \t]*$", re.MULTILINE)
+#: ``{{ locus_section }}`` or ``{{ locus_section groups }}``, alone on its line.
+TOKEN = re.compile(r"^[ \t]*\{\{\s*locus_section(?:\s+(groups))?\s*\}\}[ \t]*$", re.MULTILINE)
 
 _FIRST_HEADING = re.compile(r"^#\s+(.+?)\s*#*\s*$", re.MULTILINE)
 
@@ -66,7 +77,9 @@ def pages_of(section: Any) -> list[Any]:
     return found
 
 
-def groups_of(section: Any, landing: Any) -> list[tuple[str | None, list[Any]]]:
+def groups_of(
+    section: Any, landing: Any, skip: frozenset[str] = frozenset()
+) -> list[tuple[str | None, list[Any]]]:
     """The groups of ``section`` as ``(name, pages)``; ``None`` names the pages outside a group."""
     loose: list[Any] = []
     groups: list[tuple[str | None, list[Any]]] = []
@@ -75,11 +88,19 @@ def groups_of(section: Any, landing: Any) -> list[tuple[str | None, list[Any]]]:
             continue
         if _is_page(child):
             loose.append(child)
-        elif _is_section(child):
+        elif _is_section(child) and child.title not in skip:
             groups.append((child.title, pages_of(child)))
     if loose:
         groups.insert(0, (None, loose))
     return groups
+
+
+def opens_on(pages: list[Any]) -> Any | None:
+    """The page a group opens on, where it has one of its own: an ``index.md`` as its first entry."""
+    first = pages[0] if pages else None
+    if first is not None and posixpath.basename(first.file.src_uri) == "index.md":
+        return first
+    return None
 
 
 def _front_matter(page: Any) -> tuple[str, dict[str, Any]]:
@@ -119,8 +140,11 @@ def _count(pages: list[Any]) -> str:
     return "1 page" if len(pages) == 1 else f"{len(pages)} pages"
 
 
-def render(landing: Any) -> str:
-    """The Markdown that stands in for the token on ``landing``."""
+def render(landing: Any, layout: str = "pages") -> str:
+    """The Markdown that stands in for the token on ``landing``.
+
+    ``layout`` is ``"pages"`` for a card for each page, ``"groups"`` for a card for each group.
+    """
     section = getattr(landing, "parent", None)
     children = getattr(section, "children", None) or []
     if section is None or not children or children[0] is not landing:
@@ -130,10 +154,17 @@ def render(landing: Any) -> str:
         )
     sentences: dict[str, str] = dict(landing.meta.get("section_groups") or {})
     cards: dict[str, str] = dict(landing.meta.get("section_cards") or {})
-    groups = groups_of(section, landing)
+    skip = frozenset(landing.meta.get("section_skip") or ())
+    every = {child.title for child in children if _is_section(child)}
+    groups = groups_of(section, landing, skip)
 
     names = {name for name, _ in groups if name is not None}
     listed = {page.file.src_uri for _, pages in groups for page in pages}
+    for key in skip - every:
+        raise SectionPageError(
+            f"{landing.file.src_uri}: section_skip names {key!r}, which is not a group of "
+            f"{section.title!r} in the nav"
+        )
     for key in sentences:
         if key not in names:
             raise SectionPageError(
@@ -146,15 +177,51 @@ def render(landing: Any) -> str:
                 f"{landing.file.src_uri}: section_cards names {key!r}, which is not a page of "
                 f"{section.title!r} in the nav"
             )
+    for name in names - set(sentences):
+        raise SectionPageError(
+            f"{landing.file.src_uri}: the group {name!r} has no sentence under section_groups"
+        )
 
-    here = posixpath.dirname(landing.file.src_uri)
+    here = posixpath.dirname(landing.file.src_uri) or "."
+
+    def link(page: Any) -> str:
+        return f"[{title_of(page)}]({posixpath.relpath(page.file.src_uri, here)})"
+
+    def page_cards(pages: list[Any], kind: str = "locus-pcards") -> list[str]:
+        block = [f'<div class="{kind}" markdown>', ""]
+        for page in pages:
+            block += [f"- {link(page)}", "", f"    {_sentence(page, cards, landing)}", ""]
+        return [*block, "</div>", ""]
+
+    def links(pages: list[Any]) -> list[str]:
+        # The dot stays with the name before it, so no line opens with one.
+        return ["&nbsp;·\n".join(link(page) for page in pages), "{ .locus-plinks }", ""]
+
     out: list[str] = []
+    if layout == "groups":
+        loose = [pages for name, pages in groups if name is None]
+        if loose:
+            out += page_cards(loose[0])
+        out += ['<div class="locus-gcards" markdown>', ""]
+        for name, pages in groups:
+            if name is None:
+                continue
+            out += [
+                '<div class="locus-gcard" markdown>',
+                "",
+                f'### {name} {{ data-pages="{_count(pages)}" }}',
+                "",
+                str(sentences[name]).strip(),
+                "",
+                *links(pages),
+                "</div>",
+                "",
+            ]
+        out += ["</div>", ""]
+        return "\n".join(out).rstrip("\n")
+
     for name, pages in groups:
         if name is not None:
-            if name not in sentences:
-                raise SectionPageError(
-                    f"{landing.file.src_uri}: the group {name!r} has no sentence under section_groups"
-                )
             out += [
                 f'## {name} {{ data-pages="{_count(pages)}" }}',
                 "",
@@ -162,21 +229,16 @@ def render(landing: Any) -> str:
                 "{ .locus-gdesc }",
                 "",
             ]
-        out += ['<div class="locus-pcards" markdown>', ""]
-        for page in pages:
-            link = posixpath.relpath(page.file.src_uri, here or ".")
-            out += [
-                f"- [{title_of(page)}]({link})",
-                "",
-                f"    {_sentence(page, cards, landing)}",
-                "",
-            ]
-        out += ["</div>", ""]
+        own = opens_on(pages) if name is not None else None
+        if own is None:
+            out += page_cards(pages)
+        else:
+            out += page_cards([own], "locus-pcards locus-pcards--one")
+            out += links(pages[1:]) if len(pages) > 1 else []
     return "\n".join(out).rstrip("\n")
 
 
 def on_page_markdown(markdown: str, *, page: Any, **_: Any) -> str:
     if "locus_section" not in markdown or not TOKEN.search(markdown):
         return markdown
-    block = render(page)
-    return TOKEN.sub(lambda _match: block, markdown)
+    return TOKEN.sub(lambda found: render(page, found.group(1) or "pages"), markdown)

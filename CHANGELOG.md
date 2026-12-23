@@ -106,6 +106,11 @@ policy.
   Reference.** Each lists its groups in the sidebar's order, with the number
   of pages in a group and a card for every page. The Reference sidebar is in
   four groups: Commands, Configuration, What it uses and writes, Help.
+- **The How-to and Concepts pages of the SDK site list what their sidebar
+  lists.** How-to has a card for every guide under its group. Concepts has a
+  card for each group with its pages as links, after the agent loop and six
+  pages to start with. Both are written from the sidebar when the site is
+  built, so a page added to the sidebar is on the page that opens its tab.
 
 ### Fixed
 

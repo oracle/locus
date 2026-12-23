@@ -148,6 +148,112 @@ def test_a_page_the_nav_does_not_name_takes_its_title_or_its_heading(tmp_path: P
     assert "- [From the heading](../b.md)" in lines
 
 
+# ------------------------------------------------- a larger section --
+
+
+@pytest.fixture
+def concepts(tmp_path: Path) -> SimpleNamespace:
+    """A tab with a reading path the page presents itself, and two groups."""
+    landing = _page(
+        tmp_path,
+        "concepts/index.md",
+        section_skip=["Start here"],
+        section_groups={"Agents": "What one agent carries.", "Project": "How it is run."},
+    )
+    _section(
+        "Concepts",
+        landing,
+        _section("Start here", _page(tmp_path, "concepts/agent.md", "The Agent")),
+        _section(
+            "Agents",
+            _page(tmp_path, "concepts/state.md", "State"),
+            _page(tmp_path, "concepts/hooks.md", "Hooks"),
+        ),
+        _section("Project", _page(tmp_path, "about.md", "About")),
+    )
+    return landing
+
+
+def test_the_groups_layout_is_a_card_for_each_group(concepts: SimpleNamespace) -> None:
+    lines = section_pages.render(concepts, "groups").splitlines()
+
+    assert lines[0] == '<div class="locus-gcards" markdown>'
+    assert [line for line in lines if line.startswith("### ")] == [
+        '### Agents { data-pages="2 pages" }',
+        '### Project { data-pages="1 page" }',
+    ]
+    assert lines.count('<div class="locus-gcard" markdown>') == 2
+    assert not [line for line in lines if line.startswith("## ")]
+
+
+def test_a_group_card_says_its_sentence_and_links_its_pages_in_order(
+    concepts: SimpleNamespace,
+) -> None:
+    lines = section_pages.render(concepts, "groups").splitlines()
+
+    at = lines.index('### Agents { data-pages="2 pages" }')
+    assert lines[at + 1 : at + 7] == [
+        "",
+        "What one agent carries.",
+        "",
+        "[State](state.md)&nbsp;·",
+        "[Hooks](hooks.md)",
+        "{ .locus-plinks }",
+    ]
+    assert "[About](../about.md)" in lines
+
+
+def test_a_group_card_needs_no_sentence_for_a_page(concepts: SimpleNamespace) -> None:
+    """The stand-in pages have no description: a card for each of them would stop the build."""
+    with pytest.raises(section_pages.SectionPageError, match="has no sentence"):
+        section_pages.render(concepts)
+
+    assert "[State](state.md)" in section_pages.render(concepts, "groups")
+
+
+def test_a_skipped_group_is_left_to_the_page(concepts: SimpleNamespace) -> None:
+    text = section_pages.render(concepts, "groups")
+
+    assert "Start here" not in text
+    assert "agent.md" not in text
+
+
+def test_a_group_with_a_page_of_its_own_is_one_wide_card_and_a_line_of_links(
+    tmp_path: Path,
+) -> None:
+    landing = _page(
+        tmp_path,
+        "how-to/index.md",
+        section_groups={"Use cases": "Start from a problem."},
+        section_cards={"use-cases/index.md": "The shortest code that solves it."},
+    )
+    _section(
+        "How-to",
+        landing,
+        _section(
+            "Use cases",
+            _page(tmp_path, "use-cases/index.md", text="---\ntitle: Use cases\n---\n"),
+            _page(tmp_path, "use-cases/memory.md", "Agent memory"),
+            _page(tmp_path, "use-cases/deploy.md", "Deploy agents"),
+        ),
+    )
+
+    lines = section_pages.render(landing).splitlines()
+
+    assert '## Use cases { data-pages="3 pages" }' in lines
+    at = lines.index('<div class="locus-pcards locus-pcards--one" markdown>')
+    assert lines[at + 2 : at + 5] == [
+        "- [Use cases](../use-cases/index.md)",
+        "",
+        "    The shortest code that solves it.",
+    ]
+    assert lines[-3:] == [
+        "[Agent memory](../use-cases/memory.md)&nbsp;·",
+        "[Deploy agents](../use-cases/deploy.md)",
+        "{ .locus-plinks }",
+    ]
+
+
 # ------------------------------------------------ what stops the build --
 
 
@@ -179,6 +285,20 @@ def test_a_sentence_for_a_page_outside_the_section_stops_the_build(
         section_pages.render(guides)
 
 
+def test_a_skipped_group_the_nav_does_not_have_stops_the_build(guides: SimpleNamespace) -> None:
+    guides.meta["section_skip"] = ["Start here"]
+    with pytest.raises(section_pages.SectionPageError, match="'Start here', which is not a group"):
+        section_pages.render(guides)
+
+
+def test_a_sentence_for_a_skipped_group_stops_the_build(guides: SimpleNamespace) -> None:
+    guides.meta["section_skip"] = ["Work with it"]
+    with pytest.raises(
+        section_pages.SectionPageError, match="'Work with it', which is not a group"
+    ):
+        section_pages.render(guides)
+
+
 def test_a_page_without_any_sentence_stops_the_build(
     guides: SimpleNamespace, tmp_path: Path
 ) -> None:
@@ -198,6 +318,15 @@ def test_the_token_is_replaced_on_a_line_of_its_own(guides: SimpleNamespace) -> 
     assert "locus_section" not in out
     assert out.startswith("# Guides\n\n<div")
     assert out.endswith("</div>\n\nThe end.\n")
+
+
+def test_the_token_can_ask_for_a_card_for_each_group(concepts: SimpleNamespace) -> None:
+    out = section_pages.on_page_markdown(
+        "# Concepts\n\n{{ locus_section groups }}\n", page=concepts
+    )
+
+    assert "locus_section" not in out
+    assert out.startswith('# Concepts\n\n<div class="locus-gcards" markdown>')
 
 
 def test_a_page_without_the_token_is_left_as_it_is(guides: SimpleNamespace) -> None:
@@ -241,7 +370,7 @@ def _landing_pages() -> list[tuple[str, Path, list[Any]]]:
                 if not isinstance(landing, str) or not landing.endswith("index.md"):
                     continue
                 path = folder / landing
-                if "{{ locus_section }}" in path.read_text(encoding="utf-8"):
+                if section_pages.TOKEN.search(path.read_text(encoding="utf-8")):
                     found.append((config, path, entries[1:]))
     return found
 
@@ -251,6 +380,15 @@ LANDING = _landing_pages()
 
 def _settings(path: Path) -> dict[str, Any]:
     return yaml.safe_load(path.read_text(encoding="utf-8").split("---\n", 2)[1])
+
+
+def test_the_sdk_site_writes_two_landing_pages_from_its_sidebar() -> None:
+    assert [
+        path.relative_to(DOCS).as_posix() for _, path, _ in LANDING if "code" not in path.parts
+    ] == [
+        "concepts/index.md",
+        "how-to/index.md",
+    ]
 
 
 def test_the_locus_code_site_has_a_landing_page_for_guides_and_for_reference() -> None:
@@ -271,12 +409,13 @@ def test_a_landing_page_describes_the_groups_and_pages_its_tab_has(
     path: Path, entries: list[Any]
 ) -> None:
     settings = _settings(path)
+    skipped = settings.get("section_skip") or []
     groups = [
         name
         for entry in entries
         if isinstance(entry, dict)
         for name, value in entry.items()
-        if isinstance(value, list)
+        if isinstance(value, list) and name not in skipped
     ]
 
     assert list(settings.get("section_groups") or {}) == groups
@@ -292,6 +431,7 @@ def test_a_landing_page_describes_the_groups_and_pages_its_tab_has(
 )
 def test_a_sentence_on_a_landing_page_is_one_short_line(path: Path) -> None:
     settings = _settings(path)
-    for sentence in [*settings["section_groups"].values(), *settings["section_cards"].values()]:
+    cards = settings.get("section_cards") or {}
+    for sentence in [*settings["section_groups"].values(), *cards.values()]:
         assert sentence.endswith(".")
         assert len(sentence) <= 110, sentence

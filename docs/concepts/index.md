@@ -1,6 +1,24 @@
 ---
 title: Concepts
 description: How the Locus agent SDK works — the Agent and its loop, the eight multi-agent shapes, tools, memory and RAG, reasoning, the control layer and model providers.
+hide:
+  - toc
+section_skip:
+  - Start here
+section_groups:
+  Multi-agent shapes: "Eight ways to combine agents, from a fixed pipeline to a swarm of peers, in one process or across services."
+  Oracle Cloud: "Oracle Database 26ai behind search, threads and memory, and the same work run across OCI tenancies."
+  Agents: "What one agent carries through a run and how you steer it: state, prompts, stops, pauses, hooks and retries."
+  Tools: "How tool calls run and are kept from acting twice, tools from MCP servers, and services beyond the model."
+  The coding harness: "File, search and shell tools for coding agents, run unchanged in a local, OCI or OpenShell sandbox."
+  Memory and RAG: "Working, thread and long-term memory, retrieval over your documents, and the stores that keep them."
+  Reasoning: "Reflexion and grounding catch a mistake before the next tool call; a typed decision scores each answer."
+  Skills and playbooks: "Instruction bundles the agent loads on demand, and ordered steps with the tools each one expects."
+  Observability and serving: "See every step as it happens, serve the agent over HTTP, then test and evaluate it."
+  Control layer: "Your policy allows a routed action, holds it for a person or denies it, and every decision is recorded."
+  Model providers: "One model string picks the provider: OCI Generative AI, OpenAI, Anthropic or any OpenAI-compatible server."
+  Research: "Findings from building the control layer, with public, runnable methods and scoring code."
+  Project: "What the SDK guarantees, which versions it supports, what changed in each release and who maintains it."
 ---
 
 # Concepts
@@ -10,8 +28,6 @@ together. To get something running first, follow the
 [quickstart](../how-to/quickstart.md); for task-by-task steps, see the
 [how-to guides](../how-to/index.md).
 
-## Start here: the agent loop
-
 Every agent, alone or inside a multi-agent shape, runs the same loop:
 
 {{ locus_diagram agent-loop }}
@@ -19,137 +35,48 @@ Every agent, alone or inside a multi-agent shape, runs the same loop:
 Each turn starts with the termination checks. The model thinks; if it asked
 for tools, they run and the loop goes round again. When it answers without a
 tool call, the answer can be checked against the evidence gathered before
-the run ends. Read [the Agent](agent.md) and [the agent loop](agent-loop.md)
-for each step, [Capabilities](../capabilities.md) for everything the SDK does
-in one table.
+the run ends.
 
-## By topic
+Start here
+{ .locus-eyebrow }
 
-<div class="grid cards locus-feature-cards" markdown>
+<div class="locus-feat" markdown>
 
-- {{ locus_glyph orchestrator }} **[Multi-agent shapes](multi-agent.md)**
+- [Multi-agent shapes](multi-agent.md)
 
-    ---
-    Eight ways to combine agents, from a fixed pipeline to a swarm of peers,
-    in one process or across services.
+    Pipelines, graphs, an orchestrator, a swarm, handoffs, debate, A2A and DeepAgent.
 
-    [Composition (pipelines)](multi-agent/composition.md) ·
-    [StateGraph](multi-agent/graph.md) ·
-    [Functional API](multi-agent/functional.md) ·
-    [Graph streaming](graph-streaming.md) ·
-    [Orchestrator](multi-agent/orchestrator.md) ·
-    [Swarm](multi-agent/swarm.md) ·
-    [Handoff](multi-agent/handoff.md) ·
-    [A2A protocol](multi-agent/a2a.md) ·
-    [DeepAgent](deepagent.md) ·
-    [Production-readiness](multi-agent/production.md)
+- [The Agent](agent.md)
 
-- {{ locus_glyph agent-loop }} **[Building agents](agent.md)**
+    Give it a model, tools and a system prompt, then add features as you need them.
 
-    ---
-    What one agent carries through a run, and how you steer it: state,
-    prompts, when it stops, pauses for a person, hooks and retries.
+- [Agent loop](agent-loop.md)
 
-    [State](state.md) ·
-    [Prompts](prompts.md) ·
-    [Conversation management](conversation-management.md) ·
-    [Structured output](structured-output.md) ·
-    [Termination](termination.md) ·
-    [Interrupts](interrupts.md) ·
-    [Hooks](hooks.md) ·
-    [Retry strategies](retry.md) ·
-    [Errors](errors.md)
+    Think, execute, reflect: what happens on every turn, and when the run stops.
 
-- {{ locus_glyph coding-harness }} **[Tools and the coding harness](tools.md)**
+- [Tools](tools.md)
 
-    ---
-    A Python function becomes a tool the model can call. MCP brings in tools
-    from other servers, and the coding harness runs file and shell tools in a
-    sandbox. Skills are instruction bundles the agent loads on demand;
-    playbooks are ordered steps with the tools each one expects.
+    A Python function becomes a tool the model can call.
 
-    [Idempotency](idempotency.md) ·
-    [Executors](executors.md) ·
-    [MCP](mcp.md) ·
-    [Multi-modal providers](multi-modal-providers.md) ·
-    [The coding harness](../harness.md) ·
-    [Sandbox backends](../harness/backends.md) ·
-    [OCI GenAI Sandboxes](../harness/oci-sandbox.md) ·
-    [NVIDIA OpenShell](../harness/openshell.md) ·
-    [Skills](skills.md) ·
-    [Playbooks](playbooks.md)
+- [Model providers](models.md)
 
-- {{ locus_glyph memory-rag }} **[Memory, RAG and Oracle Database 26ai](memory.md)**
+    One model string picks the provider, switched without code changes.
 
-    ---
-    Working, thread and long-term memory, retrieval over your documents, and
-    Oracle Database 26ai behind the parts that persist.
+- [Capabilities](../capabilities.md)
 
-    [Memory](memory.md) ·
-    [Checkpointers & Store](checkpointers.md) ·
-    [Long-term memory manager](memory-manager.md) ·
-    [RAG](rag.md) ·
-    [PgCheckpointer](../pg-checkpointer.md) ·
-    [Oracle Database 26ai](oracle-26ai.md)
-
-- {{ locus_glyph debate }} **[Reasoning](reasoning.md)**
-
-    ---
-    Add-ons that catch mistakes before the next tool call: reflexion for
-    wrong premises, grounding for unsupported claims, causal chains for
-    contradictions.
-
-    [Reasoning patterns](reasoning.md) ·
-    [GSAR (typed grounding)](gsar.md) ·
-    [Typed decisions](../decision.md)
-
-- {{ locus_glyph observability }} **[Observability and serving](observability.md)**
-
-    ---
-    See every step as it happens, with events, streaming and OpenTelemetry,
-    then serve the agent over HTTP and test and evaluate it.
-
-    [Observability](observability.md) ·
-    [Events](events.md) ·
-    [Streaming](streaming.md) ·
-    [SSE event catalogue](sse-events.md) ·
-    [Agent server](server.md) ·
-    [Testing](testing.md) ·
-    [Evaluation](evaluation.md)
-
-- {{ locus_glyph control }} **[Control layer](control-layer.md)**
-
-    ---
-    The admission gate in front of the actions you route through it: your
-    policy allows each call, holds it for a person or denies it, and every
-    decision is recorded.
-
-    [Control-layer architecture](control-layer.md) ·
-    [Writing a policy that holds](policy-authoring.md) ·
-    [Guardrails](safety.md) ·
-    [Guarantees & boundaries](../why-locus.md)
-
-- {{ locus_glyph oci-genai }} **[Model providers](models.md)**
-
-    ---
-    One model string picks the provider: OCI Generative AI, OpenAI, Anthropic
-    or any OpenAI-compatible server, switched without code changes.
-
-    [OCI Generative AI](providers/oci.md) ·
-    [Multi-tenancy on OCI](tenancy.md) ·
-    [OCI Responses API](oci-responses.md) ·
-    [OpenAI](providers/openai.md) ·
-    [Anthropic](providers/anthropic.md) ·
-    [OpenAI-compatible endpoints](providers/openai-compatible.md) ·
-    [Resilience](providers/resilience.md)
+    Everything the SDK does, in one table.
 
 </div>
 
-## Research and the project
+## By topic
 
-- **[Research](../research/index.md)**: findings from building the control layer, with public, runnable methods and scoring code.
-- **[Policy blindness](../research/policy-blindness.md)**: a measured study of the blind spots in admission policies and action classifiers.
-- **[Guarantees & boundaries](../why-locus.md)**: what the SDK enforces, what you configure, and what stays model-dependent.
-- **[Compatibility & releases](../compatibility.md)**: supported Python versions, API stability, deprecations and integration status.
-- **[Release notes](../release-notes.md)**: what changed in each release, newest first.
-- **[About & maintainers](../about.md)**: who maintains the SDK, and how releases, security reports and contributions are managed.
+{{ locus_section groups }}
+
+<div class="locus-onward" markdown>
+
+Ready to build something?
+{ .locus-onward__ask }
+
+[Open the how-to guides](../how-to/index.md){ .md-button }
+
+</div>

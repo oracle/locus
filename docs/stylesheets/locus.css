@@ -3437,6 +3437,73 @@ html .md-typeset.md-typeset details > summary:last-child { margin-bottom: 0; }
 .md-typeset .locus-feat li:hover > p:first-child > a { color: var(--tl-red-deep); }
 .md-typeset .locus-pcards li:hover > p:first-child::after,
 .md-typeset .locus-feat li:hover > p:first-child::after { transform: translateX(2px); }
+/* A group that opens on a page of its own: one wide card, then its pages. */
+.md-typeset .locus-pcards--one > ul { grid-template-columns: minmax(0, 1fr); }
+.md-typeset .locus-plinks {
+  margin: 0.7rem 0 0;
+  color: var(--tl-text-mute);
+  font-size: 0.72rem;
+  line-height: 1.95;
+}
+/* `p.` so the line reads the same in a card and in the page's own text,
+   where links in running text are underlined. */
+.md-typeset p.locus-plinks a {
+  color: var(--tl-link);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.md-typeset p.locus-plinks a:hover,
+.md-typeset p.locus-plinks a:focus-visible {
+  color: var(--tl-red-deep);
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+  text-underline-offset: 3px;
+}
+/* A larger section: a card for each group, its pages as a line of links. */
+.md-typeset .locus-gcards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+  margin-top: 1.1rem;
+}
+.md-typeset .locus-gcard {
+  padding: 1.05rem 1.2rem 1.1rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.8rem;
+  background: var(--tl-surface);
+}
+/* An odd card out closes the grid across both columns. */
+.md-typeset .locus-gcard:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.md-typeset .locus-gcard > h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.9rem;
+  letter-spacing: -0.01em;
+}
+.md-typeset .locus-gcard > h3 .headerlink { margin-left: 0; }
+.md-typeset .locus-gcard > h3::after {
+  content: attr(data-pages);
+  flex: none;
+  margin-left: auto;
+  color: var(--tl-text-mute);
+  font: 600 0.55rem/1 var(--locus-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.md-typeset .locus-gcard > p { margin: 0.35rem 0 0; }
+.md-typeset .locus-gcard > p:not(.locus-plinks) {
+  color: var(--tl-text-mute);
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
+.md-typeset .locus-gcard > .locus-plinks {
+  margin-top: 0.7rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--tl-rule);
+}
 /* Where to start: three larger cards, numbered. */
 .md-typeset .locus-feat > ul { counter-reset: locus-feat; gap: 1rem; margin-top: 0.8rem; }
 .md-typeset .locus-feat > ul > li {
@@ -3489,6 +3556,9 @@ html .md-typeset.md-typeset details > summary:last-child { margin-bottom: 0; }
 @media screen and (max-width: 76.234375em) {
   .md-typeset .locus-pcards > ul,
   .md-typeset .locus-feat > ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media screen and (max-width: 59.984375em) {
+  .md-typeset .locus-gcards { grid-template-columns: minmax(0, 1fr); }
 }
 @media screen and (max-width: 44.984375em) {
   .md-typeset .locus-pcards > ul,
