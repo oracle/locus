@@ -3877,7 +3877,7 @@ html.tl-dia-open body {
 @media screen and (min-width: 76.25em) {
   .md-sidebar--primary .md-sidebar__scrollwrap { margin: 0; }
   .md-sidebar--primary .md-sidebar__inner { padding: 0 1rem 0 1.2rem; }
-  .md-sidebar--primary .md-nav { font-size: 0.725rem; line-height: 1.35; }
+  .md-sidebar--primary .md-nav { font-size: 0.7rem; line-height: 1.4; }
   /* [dir] matches the weight of Material's own indents. */
   [dir] .md-sidebar--primary .md-nav__list { padding: 0; }
   [dir] .md-sidebar--primary .md-nav__item { padding: 0; }
@@ -3889,12 +3889,14 @@ html.tl-dia-open body {
   .md-sidebar--primary .md-nav__link {
     align-items: center;
     margin: 0;
-    padding: 0.36rem 0.6rem;
+    padding: 0.3rem 0.6rem;
     border-radius: 0.45rem;
     color: var(--tl-text-mute);
     transition: background-color 0.15s, color 0.15s;
   }
   [dir] .md-sidebar--primary .md-nav__item > .md-nav__link { margin-right: 0; }
+  /* A name that needs two lines breaks into two even ones. */
+  .md-sidebar--primary .md-nav__link .md-ellipsis { text-wrap: balance; }
   .md-sidebar--primary .md-nav__link[href]:hover,
   .md-sidebar--primary .md-nav__link[for]:hover,
   .md-sidebar--primary .md-nav__link[href]:focus-visible {
@@ -3913,8 +3915,9 @@ html.tl-dia-open body {
     display: none;
   }
   .md-sidebar--primary .md-nav--lifted > .md-nav__list > .md-nav__item--active > .md-nav__container {
-    padding: 0;
-    margin-bottom: 0.3rem;
+    padding: 0 0 0.6rem;
+    margin-bottom: 0.6rem;
+    border-bottom: 1px solid var(--tl-rule);
   }
   .md-sidebar--primary .md-nav--lifted > .md-nav__list > .md-nav__item--active > .md-nav__container > a.md-nav__link {
     font-weight: 650;
@@ -3928,18 +3931,18 @@ html.tl-dia-open body {
   /* A group: its name in ink, and a chevron that turns when it opens. */
   .md-sidebar--primary .md-nav[data-md-level="1"] .md-nav__item--nested > .md-nav__link {
     justify-content: space-between;
-    padding-top: 0.45rem;
-    padding-bottom: 0.45rem;
-    font-weight: 650;
+    padding-top: 0.4rem;
+    padding-bottom: 0.4rem;
+    font-weight: 600;
     color: var(--locus-ink);
   }
   .md-sidebar--primary .md-nav[data-md-level="1"] .md-nav__item--nested > .md-nav__container {
     padding: 0;
   }
   .md-sidebar--primary .md-nav[data-md-level="1"] .md-nav__item--nested > .md-nav__container > .md-nav__link {
-    padding-top: 0.45rem;
-    padding-bottom: 0.45rem;
-    font-weight: 650;
+    padding-top: 0.4rem;
+    padding-bottom: 0.4rem;
+    font-weight: 600;
     color: var(--locus-ink);
   }
   .md-sidebar--primary .md-nav[data-md-level="1"] .md-nav__item--nested > .md-nav__container > label.md-nav__link {
@@ -3963,9 +3966,23 @@ html.tl-dia-open body {
     display: flex;
     flex-direction: column;
     gap: 1px;
-    margin: 0.1rem 0 0.25rem 0.6rem;
+    margin: 0.1rem 0 0.45rem 0.6rem;
     padding: 0 0 0 0.6rem;
     border-left: 1px solid var(--tl-rule);
+  }
+  /* A group inside a group: one hairline is enough, so the inner one is an
+     indent and its name is set lighter than the group it belongs to. */
+  [dir] .md-sidebar--primary .md-nav[data-md-level="1"] .md-nav .md-nav > .md-nav__list {
+    margin: 0 0 0.2rem;
+    padding: 0 0 0 0.6rem;
+    border-left: 0;
+  }
+  .md-sidebar--primary .md-nav[data-md-level="1"] .md-nav .md-nav__item--nested > .md-nav__link,
+  .md-sidebar--primary .md-nav[data-md-level="1"] .md-nav .md-nav__item--nested > .md-nav__container > .md-nav__link {
+    padding-top: 0.3rem;
+    padding-bottom: 0.3rem;
+    font-weight: 550;
+    color: var(--locus-body);
   }
 
   /* The open page: a soft red pill, with a tick on the group's hairline. */
