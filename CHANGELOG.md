@@ -105,6 +105,12 @@ policy.
 
 ### Fixed
 
+- **A gpt-oss model's first read of a file succeeds in Locus Code.** A
+  gpt-oss model asks the `read` tool for `line_start` to `line_end`,
+  numbered from one, and the call failed until the model tried the tool's
+  own `offset` and `limit`: once in every session. The two names are now
+  accepted and read as that range. The tool's schema is unchanged, and
+  `offset` and `limit` win when a call carries both.
 - **The time beside a finished command in Locus Code is the time it ran.**
   A call that waited for your answer showed the wait as part of its time:
   a test run of a hundredth of a second read `exit 0 · 17.6s`. The wait for

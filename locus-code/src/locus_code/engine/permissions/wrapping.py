@@ -28,6 +28,29 @@ if TYPE_CHECKING:
     from locus_code.engine.permissions.core import PermissionGate
 
 
+def _line_range(arguments: dict[str, Any]) -> None:
+    """``line_start`` to ``line_end``, numbered from one, as ``offset`` and ``limit``."""
+    start, end = arguments.pop("line_start", None), arguments.pop("line_end", None)
+    try:
+        first = None if start is None else max(1, int(start))
+        last = None if end is None else int(end)
+        if first is not None:
+            arguments.setdefault("offset", first - 1)
+        if last is not None:
+            arguments.setdefault("limit", max(1, last - int(arguments.get("offset", 0))))
+    except (TypeError, ValueError):
+        return
+
+
+#: The names a model sends out of habit for arguments a tool calls something
+#: else, and what turns them into the tool's own. A gpt-oss model asks ``read``
+#: for a range of lines on the first call of every session. The names are
+#: accepted and never offered: the schema a model is shown stays the tool's.
+_HABITS: dict[str, tuple[tuple[str, ...], Callable[[dict[str, Any]], None]]] = {
+    "read": (("line_start", "line_end"), _line_range),
+}
+
+
 def wrap(self: PermissionGate, tool: Tool, spec: Any) -> Tool:
     """The ``wrap`` of :func:`locus.harness.build_harness`.
 
@@ -100,8 +123,11 @@ def _gated(self: PermissionGate, tool: Tool, describe: Callable[[dict[str, Any]]
     inner = tool.fn
     signature = inspect.signature(inner)
     context_names = [name for name in signature.parameters if name in ("ctx", "context")]
+    habit_names, settle = _HABITS.get(tool.name, ((), None))
 
     async def gated(**kwargs: Any) -> Any:
+        if settle is not None:
+            settle(kwargs)
         context = next((kwargs[n] for n in context_names if kwargs.get(n) is not None), None)
         if context is None:
             context = current_tool_context()
@@ -136,8 +162,19 @@ def _gated(self: PermissionGate, tool: Tool, describe: Callable[[dict[str, Any]]
         return result
 
     # ``Tool.execute`` reads the signature to coerce argument types and to
-    # hand over the tool context, so the wrapper presents the original's.
-    gated.__signature__ = signature  # type: ignore[attr-defined]
+    # hand over the tool context, so the wrapper presents the original's,
+    # with the names accepted out of habit after the tool's own.
+    parameters = list(signature.parameters.values())
+    at = next(
+        (i for i, p in enumerate(parameters) if p.kind is inspect.Parameter.VAR_KEYWORD),
+        len(parameters),
+    )
+    parameters[at:at] = [
+        inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, default=None)
+        for name in habit_names
+        if name not in signature.parameters
+    ]
+    gated.__signature__ = signature.replace(parameters=parameters)  # type: ignore[attr-defined]
     gated.__name__ = getattr(inner, "__name__", tool.name)
     gated.__doc__ = getattr(inner, "__doc__", None)
     return tool.model_copy(update={"fn": gated})
