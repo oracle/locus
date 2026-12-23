@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/macOS-Apple%20silicon%20%C2%B7%20Intel-blue.svg" alt="macOS: Apple silicon and Intel">
   <img src="https://img.shields.io/badge/Linux-x64%20%C2%B7%20ARM-blue.svg" alt="Linux: x64 and ARM">
   <img src="https://img.shields.io/badge/Windows-x64-blue.svg" alt="Windows: x64">
-  <img src="https://img.shields.io/badge/status-pre--release-orange.svg" alt="Status: pre-release">
+  <img src="https://img.shields.io/badge/status-generally%20available-brightgreen.svg" alt="Status: generally available">
   <img src="https://img.shields.io/badge/License-UPL--1.0-green.svg" alt="License: UPL-1.0">
 </p>
 
@@ -67,13 +67,13 @@ With npm, which needs Node.js 22 or later, and Python 3.11 or later or
 [uv](https://docs.astral.sh/uv/):
 
 ```bash
-npm install -g https://github.com/oracle/locus/releases/download/locus-code-v0.1.5/locus-code-0.1.5.tgz
+npm install -g https://github.com/oracle/locus/releases/download/locus-code-v1.0.0/locus-code-1.0.0.tgz
 ```
 
 With pipx, which needs Python 3.11 or later:
 
 ```bash
-pipx install https://github.com/oracle/locus/releases/download/locus-code-v0.1.5/locus_code-0.1.5-py3-none-any.whl
+pipx install https://github.com/oracle/locus/releases/download/locus-code-v1.0.0/locus_code-1.0.0-py3-none-any.whl
 ```
 
 - **Update:** run the install line again.

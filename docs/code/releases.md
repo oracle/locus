@@ -13,6 +13,23 @@ line again.
 [Update, pin, uninstall](install.md#update-pin-uninstall) says how to stay on
 one version.
 
+## 1.0.0
+
+Released 23 December 2026. The first general-availability release.
+
+**Locus Code is generally available.** This release carries everything the
+pre-releases 0.1.0 to 0.1.5 added, and one fix since 0.1.5.
+
+**Fixed: a gpt-oss model's first change to a file.** These models change
+files with `edit`, `multi_edit` and `write`, and the agent's instructions
+still named `apply_patch` among the ways to change a file. A gpt-oss model
+took the name as an offer: its first change to every file was a call to a
+tool the session does not have, shown as a failed call, before it used
+`edit`. A model that is not offered `apply_patch` is now told that the tool
+is not there.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v1.0.0)
+
 ## 0.1.5
 
 Released 23 December 2026. A pre-release.
