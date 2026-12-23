@@ -36,7 +36,7 @@
 </p>
 
 <p align="center">
-  <sub>A recorded session on a model in Oracle Cloud, shortened: the request and the answer in full, and between them one frame for each question Locus Code asked.</sub>
+  <sub>A real session on a model in Oracle Cloud, shortened from six minutes.</sub>
 </p>
 
 ---
