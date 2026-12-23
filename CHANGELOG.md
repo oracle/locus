@@ -61,6 +61,10 @@ policy.
 - **The Slash commands page of the Locus Code site has a filter field and a
   button for each group of commands.** Typing narrows the commands of every
   table, and a button shows one group alone.
+- **Both documentation sites open in the dark scheme.** A first visit is
+  dark whatever the operating system asks for. The toggle in the header
+  switches to light and back, and a choice of light made earlier is kept. A
+  phone's browser bar takes the colour of the page in either scheme.
 
 ### Fixed
 

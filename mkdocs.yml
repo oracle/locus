@@ -28,27 +28,22 @@ theme:
     text: Inter
     code: JetBrains Mono
   palette:
-  # First visit follows the operating system (the first entry has no scheme,
-  # so Material resolves it from prefers-color-scheme); the toggle then cycles
-  # system → light → dark and the choice is remembered per browser.
-  - media: (prefers-color-scheme)
+  # A first visit opens in the dark scheme, whatever the operating system
+  # asks for: the first entry is the default, and no entry has a media query.
+  # The toggle switches to light and back, and the choice is remembered per
+  # browser.
+  - scheme: slate
+    primary: custom
+    accent: custom
     toggle:
-      icon: material/brightness-auto
+      icon: material/brightness-4
       name: Switch to light mode
-  - media: '(prefers-color-scheme: light)'
-    scheme: default
+  - scheme: default
     primary: custom
     accent: custom
     toggle:
       icon: material/brightness-7
       name: Switch to dark mode
-  - media: '(prefers-color-scheme: dark)'
-    scheme: slate
-    primary: custom
-    accent: custom
-    toggle:
-      icon: material/brightness-4
-      name: Switch to system preference
   features:
   - navigation.instant
   - navigation.path

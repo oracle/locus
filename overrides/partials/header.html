@@ -51,7 +51,52 @@
       {% endif %}
     {% endif %}
     {% if not config.theme.palette is mapping %}
+      {# The toggle used to have three positions: follow the system, light,
+         dark. A choice stored then names a media query that no position has
+         now, so it is read once into the two there are: light stays light,
+         the other two are dark. It runs ahead of Material's script, which
+         applies the stored choice. #}
+      <script>
+        (function () {
+          var stored = __md_get("__palette");
+          if (!stored || !stored.color || !/prefers-color-scheme/.test(stored.color.media || "")) return;
+          var scheme = stored.color.media === "(prefers-color-scheme: light)" ? "default" : "slate";
+          var options = Array.prototype.slice.call(document.querySelectorAll("input[name=__palette]"));
+          var chosen = options.filter(function (option) {
+            return option.getAttribute("data-md-color-scheme") === scheme;
+          })[0];
+          if (!chosen) return;
+          __md_set("__palette", {
+            index: options.indexOf(chosen),
+            color: {
+              media: chosen.getAttribute("data-md-color-media"),
+              scheme: scheme,
+              primary: chosen.getAttribute("data-md-color-primary"),
+              accent: chosen.getAttribute("data-md-color-accent")
+            }
+          });
+        })();
+      </script>
       {% include "partials/javascripts/palette.html" %}
+      {# A phone's browser bar takes the page's background, in either scheme. #}
+      <script>
+        (function () {
+          var tag = document.querySelector("meta[name=theme-color]");
+          if (!tag) return;
+          function paint() {
+            var rgb = getComputedStyle(document.body).backgroundColor.match(/\d+/g);
+            if (!rgb || rgb.length !== 3) return;
+            tag.content = "#" + rgb.map(function (part) {
+              return (+part).toString(16).padStart(2, "0");
+            }).join("");
+          }
+          new MutationObserver(paint).observe(document.body, {
+            attributes: true,
+            attributeFilter: ["data-md-color-scheme"]
+          });
+          paint();
+        })();
+      </script>
     {% endif %}
     <a class="locus-header__oracle" href="https://www.oracle.com/artificial-intelligence/generative-ai/" title="Oracle Cloud Infrastructure Generative AI" target="_blank" rel="noopener">
       <img src="{{ 'img/oracle-black.svg' | url }}" alt="Oracle" width="62" height="13">

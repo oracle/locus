@@ -26,6 +26,7 @@ from typing import Any
 import jinja2
 import material
 import pytest
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -254,3 +255,61 @@ def test_a_phone_size_of_a_heading_follows_the_size_it_replaces(tag: str) -> Non
 
     assert len(phone) == 1
     assert phone[0] > every_width
+
+
+def _palette() -> list[dict[str, Any]]:
+    """The colour schemes of both sites: the Locus Code config inherits this block."""
+    config = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+    theme = re.search(r"^theme:.*\n(?:[ #\-].*\n|\n)*", config, re.MULTILINE)
+    assert theme is not None
+    palette: list[dict[str, Any]] = yaml.safe_load(theme.group(0))["theme"]["palette"]
+    return palette
+
+
+def test_a_first_visit_opens_in_the_dark_scheme() -> None:
+    """Material opens on the first scheme, unless a media query hands the choice to the system."""
+    palette = _palette()
+
+    assert [option["scheme"] for option in palette] == ["slate", "default"]
+    assert not any("media" in option for option in palette)
+    code = yaml.safe_load((ROOT / "mkdocs.code.yml").read_text(encoding="utf-8"))
+    assert "palette" not in code.get("theme", {})
+
+
+def test_the_toggle_says_what_a_press_does() -> None:
+    names = {option["scheme"]: option["toggle"]["name"] for option in _palette()}
+    assert names == {"slate": "Switch to light mode", "default": "Switch to dark mode"}
+
+
+def test_a_stored_choice_is_read_before_it_is_applied() -> None:
+    """A choice stored under the three-way toggle names a media query no position has.
+
+    Material's script looks that position up and fails on a visitor who has
+    one stored, so the header rewrites the stored choice ahead of it.
+    """
+    header = (OVERRIDES / "partials" / "header.html").read_text(encoding="utf-8")
+
+    rewrite = header.index('__md_set("__palette"')
+    apply = header.index('{% include "partials/javascripts/palette.html" %}')
+
+    assert rewrite < apply
+    assert '"(prefers-color-scheme: light)" ? "default" : "slate"' in header
+
+
+def test_the_browser_bar_opens_on_the_dark_page_and_follows_the_scheme() -> None:
+    """A browser takes the first theme-color tag, so the page writes one and keeps it right.
+
+    Material adds a tag of its own from the header's background, and the
+    header of this frame has none: its tag would name a transparent colour.
+    """
+    main = (OVERRIDES / "main.html").read_text(encoding="utf-8")
+    header = (OVERRIDES / "partials" / "header.html").read_text(encoding="utf-8")
+    css = (ROOT / "docs" / "stylesheets" / "locus.css").read_text(encoding="utf-8")
+
+    tags = re.findall(r'<meta name="theme-color"[^>]*>', main)
+    dark = re.search(r"--md-default-bg-color:\s+(#[0-9A-Fa-f]{6});", css)
+
+    assert dark is not None
+    assert tags == [f'<meta name="theme-color" content="{dark.group(1)}">']
+    assert 'document.querySelector("meta[name=theme-color]")' in header
+    assert 'attributeFilter: ["data-md-color-scheme"]' in header
