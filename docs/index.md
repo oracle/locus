@@ -120,6 +120,107 @@ OCI Generative AI on day 0, Dedicated AI Clusters, Oracle Database 26ai for vect
 </div>
 </section>
 
+<section class="lh-band lh-band--sand" id="two-ways-to-build" markdown>
+<div class="lh-wrap" markdown>
+<div class="lh-head lh-head--center" markdown>
+
+<p class="lh-eyebrow">Two ways to build</p>
+
+## Describe it, or write it
+
+Either way the result is the same: Locus agents in your repository, on the harness this page describes.
+{ .lh-sub }
+
+</div>
+<div class="lh-way" markdown>
+<div class="lh-way__copy" markdown>
+
+<p class="lh-kick">Describe it</p>
+
+### Locus Code
+
+The coding agent built on the SDK, in your terminal. You do not need to know the SDK to start: say what the workflow must do. It reads the SDK, writes the agents into your repository, asks before each change, and runs them.
+
+<div class="lh-cmd lh-cmd--wrap" markdown>
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
+```
+
+</div>
+
+[Locus Code](code/index.md){ .lh-btn .lh-btn--primary }
+[Install on Windows](code/install.md){ .lh-btn .lh-btn--ghost .lh-go }
+{ .lh-btns }
+
+</div>
+<div class="lh-way__show" markdown>
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus</b></div>
+<picture>
+<source srcset="code/img/locus-code-poster.png" media="(prefers-reduced-motion: reduce)">
+<source srcset="code/img/locus-code-animated.avif" type="image/avif">
+<img class="locus-term__screen" src="code/img/locus-code-poster.png" width="992" height="652" loading="lazy" alt="A terminal. locus -m oci:xai.grok-4.7 opens the start screen of Locus Code: its name, the model oci:xai.grok-4.7, the mode Ask before changes and the project folder. A request is typed: build an incident war room on Locus in war_room.py, on oci:openai.gpt-oss-120b, where three specialists read the logs, the metrics and the deploys in parallel, a commander names the root cause, and the rollback is held for a person; then run it on the telemetry folder. The agent plans three steps, reads the SDK, writes war_room.py and its offline tests, and asks before each command and each edit. Its answer gives the root cause, a deploy that cut a connection pool from 32 to 4, the evidence from the logs, the metrics and the deploys, and the rollback held for a person.">
+</picture>
+</figure>
+
+A real session, shortened from six minutes.
+{ .lh-small .lh-caption }
+
+</div>
+</div>
+<div class="lh-way lh-way--flip" markdown>
+<div class="lh-way__copy" markdown>
+
+<p class="lh-kick">Write it</p>
+
+### Locus SDK
+
+The Python library. An agent is a model, its tools and a prompt, as code in your repository. Memory, the multi-agent shapes and the gate in front of an action are added the same way, one argument at a time.
+
+<div class="lh-cmd" markdown>
+
+```bash
+pip install "locus-sdk[oci,oracledb]"
+```
+
+</div>
+
+[Quickstart](how-to/quickstart.md){ .lh-btn .lh-btn--primary }
+[Concepts](concepts/index.md){ .lh-btn .lh-btn--ghost .lh-go }
+{ .lh-btns }
+
+</div>
+<div class="lh-way__show" markdown>
+<div class="lh-win lh-win--num" markdown>
+
+```python title="support_agent.py"
+from locus import Agent, tool
+
+ORDERS = {"ORD-7842": "delivered", "ORD-7843": "awaiting payment"}
+
+
+@tool
+def lookup_order(order_id: str) -> str:
+    """Return the current status of an order."""
+    return ORDERS.get(order_id, "no such order")
+
+
+agent = Agent(
+    model="oci:openai.gpt-oss-120b",
+    tools=[lookup_order],
+    system_prompt="Answer support questions using the order lookup.",
+)
+print(agent.run_sync("What happened to order ORD-7842?").text)
+```
+
+</div>
+</div>
+</div>
+</div>
+</section>
+
 <section class="lh-band" markdown>
 <div class="lh-wrap" markdown>
 <div class="lh-head lh-head--center" markdown>
@@ -401,70 +502,6 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
     )
     ```
 
-</div>
-</div>
-</section>
-
-<section class="lh-band lh-band--sand" markdown>
-<div class="lh-wrap" markdown>
-<div class="lh-head lh-head--center" markdown>
-
-<p class="lh-eyebrow">Two ways to build</p>
-
-## Write it, or describe it
-
-Either way the result is the same: Locus agents in your repository, on the harness this page describes.
-{ .lh-sub }
-
-</div>
-<div class="lh-grid lh-grid--2" markdown>
-<div class="lh-door" markdown>
-
-<p class="lh-kick">Write it</p>
-
-### Locus SDK
-
-The Python library. Agents, tools and memory, as code in your repository.
-
-<div class="lh-win lh-win--light" markdown>
-
-```python title="agent.py"
-from locus.agent import Agent
-
-agent = Agent(model="oci:openai.gpt-oss-120b",
-              tools=[lookup, refund])
-print(agent.run_sync("Refund order 1042.").text)
-```
-
-</div>
-
-[Quickstart](how-to/quickstart.md){ .lh-btn .lh-btn--primary }
-[Concepts](concepts/index.md){ .lh-btn .lh-btn--ghost .lh-go }
-{ .lh-btns }
-
-</div>
-<div class="lh-door" markdown>
-
-<p class="lh-kick">Describe it</p>
-
-### Locus Code
-
-The coding agent built on the SDK, in your terminal. Say what the workflow must do; it writes the agents and runs them.
-
-<div class="lh-win lh-win--term" markdown>
-
-```bash title="terminal"
-cd your-project
-locus 'Build a support agent that looks up an order and drafts the reply. Add tests and run them.'
-```
-
-</div>
-
-[Locus Code](code/index.md){ .lh-btn }
-[Install](code/install.md){ .lh-btn .lh-btn--ghost .lh-go }
-{ .lh-btns }
-
-</div>
 </div>
 </div>
 </section>

@@ -69,7 +69,6 @@ html .md-content__inner:has(> .lh)::before { display: none; }
 .lh-row--wide { gap: 3.6rem; }
 .lh-col { flex: 1 1 0; min-width: 0; }
 .lh-grid { display: grid; gap: 1.2rem; }
-.lh-grid--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .lh-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .lh-grid--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.8rem; }
 
@@ -388,41 +387,6 @@ html .md-content__inner:has(> .lh)::before { display: none; }
   color: #454954;
   text-align: right;
 }
-/* A terminal: the name is not a file, so it is not drawn as a tab. */
-.md-typeset .lh-win--term .highlight span.filename { color: var(--tl-stage-mute); }
-/* A window on paper, beside a terminal: the light scheme only. */
-[data-md-color-scheme="default"] .md-typeset .lh-win--light {
-  border-color: var(--tl-rule);
-  background: var(--tl-surface);
-  box-shadow: var(--locus-shadow-card);
-}
-[data-md-color-scheme="default"] .md-typeset .lh-win--light :is(div.highlight, pre) {
-  --md-code-bg-color: var(--tl-surface);
-  --md-code-fg-color: #33363D;
-  --md-code-hl-keyword-color: #B8402F;
-  --md-code-hl-function-color: #2B62B8;
-  --md-code-hl-string-color: #2F7D5C;
-  --md-code-hl-number-color: #8A5A00;
-  --md-code-hl-constant-color: #8A5A00;
-  --md-code-hl-special-color: #B8402F;
-  --md-code-hl-name-color: #33363D;
-  --md-code-hl-variable-color: #33363D;
-  --md-code-hl-operator-color: #62666F;
-  --md-code-hl-punctuation-color: #62666F;
-  --md-code-hl-comment-color: #7A7F88;
-  --md-code-hl-generic-color: #33363D;
-}
-[data-md-color-scheme="default"] .md-typeset .lh-win--light div.highlight { background: var(--tl-surface); }
-[data-md-color-scheme="default"] .md-typeset .lh-win--light .highlight span.filename {
-  border-color: var(--tl-rule);
-  background: var(--tl-bg-soft);
-  color: var(--locus-ink);
-}
-[data-md-color-scheme="default"] .md-typeset .lh-win--light .highlight span.filename::before {
-  background-image: radial-gradient(circle at 0.275rem 50%, var(--tl-rule-strong) 0.275rem, transparent 0.3rem);
-}
-[data-md-color-scheme="default"] .md-typeset .lh-win--light .md-code__button { color: var(--tl-text-mute); }
-[data-md-color-scheme="default"] .md-typeset .lh-win--light .md-code__button:hover { color: var(--locus-ink); }
 
 /* Under the hero's code: what the code builds, as a strip of three agents. */
 .lh-win__foot {
@@ -830,22 +794,18 @@ html .md-content__inner:has(> .lh)::before { display: none; }
 .lh-fig .hit { fill: var(--tl-link); }
 .lh-fig .amt { fill: var(--lh-amber); }
 
-/* ---- SDK home: two doors -------------------------------------------------- */
-.lh-door {
-  display: flex;
-  flex-direction: column;
-  gap: 0.9rem;
-  padding: 1.8rem;
-  border: 1px solid var(--tl-rule);
-  border-radius: 1.1rem;
-  background: var(--tl-surface);
-  box-shadow: var(--locus-shadow-card);
-}
-.md-typeset .lh-door h3 { font: 700 1.7rem/1.1 var(--locus-sans); letter-spacing: -0.03em; }
-.md-typeset .lh-door > p:not([class]) { color: var(--locus-body); font-size: 0.825rem; }
-.md-typeset .lh-door .lh-win { margin-top: 0.3rem; box-shadow: none; }
-.md-typeset .lh-door .lh-win--term pre > code { min-height: 6.6rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-.md-typeset .lh-door .lh-btns { margin-top: auto; padding-top: 0.4rem; }
+/* ---- SDK home: two ways to build ------------------------------------------- */
+/* Each way is a row: its words beside what it looks like, the terminal of
+   Locus Code and a file written with the SDK. The second row is mirrored. */
+.lh-way { display: flex; align-items: center; gap: 3.2rem; margin-top: 3.2rem; }
+.lh-way + .lh-way { margin-top: 3.6rem; padding-top: 3.6rem; border-top: 1px solid var(--tl-rule); }
+.lh-way--flip { flex-direction: row-reverse; }
+.lh-way__copy { flex: 0 0 21rem; min-width: 0; }
+.lh-way__show { flex: 1 1 0; min-width: 0; }
+.md-typeset .lh-way h3 { margin: 0.7rem 0 0; font: 700 1.9rem/1.1 var(--locus-sans); letter-spacing: -0.03em; }
+.md-typeset .lh-way__copy > p:not([class]) { margin: 0.9rem 0 0; color: var(--locus-body); font-size: 0.85rem; line-height: 1.6; }
+.lh-way .lh-cmd { margin-top: 1.2rem; }
+.md-typeset .lh-way .lh-btns { margin-top: 1.2rem; }
 
 /* ---- SDK home: workloads -------------------------------------------------- */
 /* One grid for the whole band. The tab set and its open block are taken out
@@ -1512,6 +1472,9 @@ html .md-content__inner:has(> .lh)::before { display: none; }
 
 /* ---- A laptop narrower than the column ------------------------------------ */
 @media screen and (max-width: 76.234375em) {
+  /* Two ways to build: the words over the window. */
+  .lh-way, .lh-way--flip { flex-direction: column; align-items: stretch; gap: 1.8rem; }
+  .lh-way__copy { flex: 0 0 auto; max-width: 34rem; }
   .lh { --lh-code: 0.65rem; }
   .lh-row { gap: 2.2rem; }
   /* The hero in one column: the words, then the window as wide as the page,
@@ -1536,8 +1499,6 @@ html .md-content__inner:has(> .lh)::before { display: none; }
   .md-typeset .lh-work .tabbed-block > div.highlight { margin-top: 1.4rem; }
   /* A shape: its drawing and sentence, then its code. */
   .lh-explorer { --lh-explorer-columns: minmax(0, 1fr); --lh-code: 0.625rem; }
-  /* Two doors side by side leave each window half the page. */
-  .lh-door { padding: 1.4rem 1.3rem; --lh-code: 0.575rem; }
   .md-typeset .lh-explorer .tabbed-block > .lh-figure { max-width: 24rem; }
   .md-typeset .lh-explorer .tabbed-block > p:last-of-type { padding-top: 0.2rem; }
   .md-typeset .lh-explorer .tabbed-block > div.highlight { grid-column: 1; grid-row: auto; margin-top: 1.1rem; }
@@ -1564,7 +1525,6 @@ html .md-content__inner:has(> .lh)::before { display: none; }
   .locus-footer__in { max-width: calc(100% - 2rem); }
   .lh-row { flex-direction: column; align-items: stretch; gap: 1.8rem; }
   .lh-row > * { flex: 0 0 auto; width: 100%; min-width: 0; }
-  .lh-grid--2,
   .lh-grid--3 { grid-template-columns: minmax(0, 1fr); }
   .lh-band { padding: 3.2rem 0; }
   .lh-head { margin-bottom: 1.5rem; }
@@ -1657,9 +1617,10 @@ html .md-content__inner:has(> .lh)::before { display: none; }
   .md-typeset .lh-explorer .tabbed-labels > label::before { width: auto; }
   .md-typeset .lh-explorer .tabbed-content { padding: 1.1rem 0.9rem; }
 
-  /* Doors, workloads, the tenancy, the strip. */
-  .lh-door { padding: 1.2rem 1rem; border-radius: 0.8rem; }
-  .md-typeset .lh-door h3 { font-size: 1.4rem; }
+  /* Two ways to build, workloads, the tenancy, the strip. */
+  .lh-way { gap: 1.4rem; margin-top: 2.2rem; }
+  .lh-way + .lh-way { margin-top: 2.4rem; padding-top: 2.4rem; }
+  .md-typeset .lh-way h3 { font-size: 1.5rem; }
   .md-typeset .lh-work .tabbed-labels { max-width: 100%; overflow-x: auto; }
   .md-typeset .lh-work .tabbed-labels > label { padding: 0.4rem 0.4rem; font-size: 0.65rem; white-space: nowrap; }
   .md-typeset .lh-work .tabbed-block > .lh-fig { padding: 0.7rem 0.5rem; }
