@@ -43,8 +43,8 @@ else. Its tokens are counted in the session's cost.
 | Signed in to | The model that checks |
 |---|---|
 | Oracle Cloud Infrastructure Generative AI | `openai.gpt-4.1-mini` |
-| Anthropic | `claude-haiku-5-5` |
 | OpenAI | `gpt-4.1-mini` |
+| Anthropic | `claude-haiku-5-5` |
 | OpenRouter | `openai/gpt-4.1-mini` |
 | an endpoint of your own, a Dedicated AI Cluster, or another provider | the model the session is on |
 

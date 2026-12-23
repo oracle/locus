@@ -90,7 +90,7 @@ locus login --status        # what is signed in, and how
 
 | Option | What it does |
 |---|---|
-| `provider` | `anthropic`, `openai`, `openrouter`, `oci`, `oci-dedicated` (or `dedicated`), `custom`, or another provider by name |
+| `provider` | `oci`, `oci-dedicated` (or `dedicated`), `openai`, `anthropic`, `openrouter`, `custom`, or another provider by name |
 | `--url <address>` | the address of an endpoint of your own: a gateway, a proxy, a local server |
 | `--api <openai\|anthropic>` | the API that endpoint speaks. Asked for when left out; with `--key-stdin` nothing is asked, and it is taken to be `openai` |
 | `--name <name>` | what to call the connection; its models are written `name:model` |

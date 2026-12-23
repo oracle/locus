@@ -76,7 +76,7 @@ From nothing installed to a first agent, in one sitting.
 - **[Connect a model](connect.md)**
 
     ---
-    Oracle Cloud, Anthropic, OpenAI, another hosted provider, a local server
+    Oracle Cloud, OpenAI, Anthropic, another hosted provider, a local server
     or a gateway: each one step by step.
 
 - **[Signing in, models and cost](models.md)**
