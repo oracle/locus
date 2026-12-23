@@ -15,8 +15,6 @@ hide:
 
 <p class="lh-legal">Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK</p>
 
-[**Built on** the Locus SDK, Oracle's agentic harness <i aria-hidden="true">→</i>](../index.md){ .lh-pill }
-
 # Describe the workflow. <span class="accent">It builds the agents.</span>
 
 A coding agent in your terminal that asks before it changes anything. Sign in with Oracle Cloud, ask for a workflow, and it writes the agents on the Locus SDK, then runs them.
