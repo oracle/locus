@@ -33,8 +33,14 @@ HOME_JS = DOCS / "javascripts" / "home.js"
 FOOTER = ROOT / "overrides" / "partials" / "footer.html"
 HOMES = pytest.mark.parametrize("home", [SDK_HOME, CODE_HOME], ids=["sdk", "code"])
 
-#: The model the Oracle Cloud examples and pictures of both sites run on.
+#: The model the Oracle Cloud examples of both sites run on.
 ORACLE_CLOUD_MODEL = "oci:openai.gpt-oss-120b"
+#: The models the recorded sessions in the pictures ran on. The description of
+#: a picture names the model the picture shows.
+PICTURED_MODELS = {ORACLE_CLOUD_MODEL, "oci:google.gemini-2.5-pro"}
+
+_OCI_MODEL = re.compile(r"oci:[a-z]+\.[\w.-]*\w")
+_ALT = re.compile(r'alt="([^"]*)"')
 
 _COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 _FENCE = re.compile(r"^[ \t]*```.*?^[ \t]*```[ \t]*$", re.MULTILINE | re.DOTALL)
@@ -149,8 +155,11 @@ def test_a_home_page_names_the_product_in_full_for_a_phone(home: Path) -> None:
 @HOMES
 def test_a_home_page_names_no_oracle_cloud_model_but_the_one_examples_run_on(home: Path) -> None:
     text = _text(home)
-    named = set(re.findall(r"oci:[a-z]+\.[\w.-]*\w", text))
-    assert named <= {ORACLE_CLOUD_MODEL}
+    # In the words and the examples: the one model the examples run on.
+    assert set(_OCI_MODEL.findall(_ALT.sub("", text))) <= {ORACLE_CLOUD_MODEL}
+    # In the description of a picture: the model that picture shows.
+    for described in _ALT.findall(text):
+        assert set(_OCI_MODEL.findall(described)) <= PICTURED_MODELS
     # Names Oracle's public list of models does not carry.
     assert not re.search(r"gpt-5\.5|gpt-4\.1", text)
 
@@ -314,6 +323,38 @@ def test_every_picture_of_a_home_page_is_described_and_sized(home: Path) -> None
         source = re.search(r'src="([^"]+)"', image)
         assert source is not None
         assert (home.parent / source.group(1)).is_file()
+
+
+def _png_size(path: Path) -> tuple[int, int]:
+    """Width and height of a PNG file in pixels, read from its header."""
+    header = path.read_bytes()[:24]
+    assert header[:8] == b"\x89PNG\r\n\x1a\n", f"{path.name} is not a PNG file"
+    return int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+
+
+@HOMES
+def test_a_still_picture_of_a_home_page_is_sized_in_the_proportions_of_its_file(
+    home: Path,
+) -> None:
+    # A size that is not the file's reserves the wrong room for the picture
+    # before it loads, and the page jumps when it arrives.
+    for image in re.findall(r"<img [^>]*>", _text(home)):
+        source = re.search(r'src="([^"]+\.png)"', image)
+        size = re.search(r'width="(\d+)" height="(\d+)"', image)
+        if source is None or size is None:
+            continue
+        width, height = _png_size(home.parent / source.group(1))
+        asked = int(size.group(1)) / int(size.group(2))
+        assert abs(asked - width / height) < 0.01, source.group(1)
+
+
+@HOMES
+def test_no_description_of_a_picture_on_a_home_page_holds_an_angle_bracket(home: Path) -> None:
+    # A ">" in a description is read as the end of the tag by the checks of
+    # this file, and by more than one Markdown tool.
+    for described in _ALT.findall(_text(home)):
+        assert "<" not in described
+        assert ">" not in described
 
 
 @HOMES

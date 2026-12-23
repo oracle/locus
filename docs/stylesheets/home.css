@@ -1233,6 +1233,7 @@ html .md-content__inner:has(> .lh)::before { display: none; }
 .md-typeset .lh-tile--big > p:not([class]) { max-width: 30em; }
 /* The picture a big tile stands on: it runs out under the tile's lower edge. */
 .lh-tile__show {
+  flex: 1 0 auto;
   height: 15rem;
   margin: 0.9rem -1px -1px;
   overflow: hidden;
@@ -1247,6 +1248,20 @@ html .md-content__inner:has(> .lh)::before { display: none; }
   height: 100%;
   object-fit: cover;
   object-position: left bottom;
+}
+/* A screenshot of a terminal, 80 columns wide: drawn at the width that gives
+   its type about 14px, never narrower than its box and never so wide that a
+   line of the change is cut (in a narrow tile, an answer of the dialog), then
+   moved up and cut below to the rows that matter. The two shares are measured on first-change.png (992 by 652), from
+   the call that waits to the lower edge of its dialog: a retake with other
+   rows needs them measured again. */
+.lh-tile__show--shot { height: auto; container-type: inline-size; }
+.lh-tile__show--shot img {
+  --shot: clamp(100cqw, 34rem, 121cqw);
+  width: var(--shot);
+  max-width: none;
+  height: auto;
+  margin: calc(-0.139 * var(--shot)) 0 calc(-0.072 * var(--shot));
 }
 .lh-tile__show--draw {
   display: flex;
@@ -1488,6 +1503,7 @@ html .md-content__inner:has(> .lh)::before { display: none; }
 
 /* ---- A laptop narrower than the column ------------------------------------ */
 @media screen and (max-width: 76.234375em) {
+  .lh-tile__show--shot img { --shot: clamp(100cqw, 34rem, 140cqw); }
   .lh { --lh-code: 0.65rem; }
   .lh-row { gap: 2.2rem; }
   /* The hero in one column: the words, then the window as wide as the page,
@@ -1675,6 +1691,8 @@ html .md-content__inner:has(> .lh)::before { display: none; }
   .lh-tile--big { padding-bottom: 0; }
   .lh-tile__show { height: 10.5rem; margin-top: 0.8rem; }
   .lh-tile__show img { width: 168%; max-width: none; }
+  .lh-tile__show--shot { height: auto; }
+  .lh-tile__show--shot img { --shot: clamp(100cqw, 34rem, 168cqw); width: var(--shot); }
   .lh-tile__show--draw { display: none; }
   .lh-tile--big:has(> .lh-tile__show--draw) { padding-bottom: 1.2rem; }
   .lh-moments { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }

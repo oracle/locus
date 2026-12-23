@@ -201,7 +201,7 @@ Reading never asks. A file change shows its diff, a command shows its line, and 
 
 [Permissions](permissions.md){ .lh-go }
 
-<div class="lh-tile__show"><img src="img/first-change.png" width="992" height="652" loading="lazy" alt="A Locus Code session. The call Edit(pricing.py) waits for an answer. A dialog named Edit file shows the change as a diff: two lines added to order_total in green, if quantity >= 100 and subtotal *= 0.9, a 10% discount. It asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead."></div>
+<div class="lh-tile__show lh-tile__show--shot"><img src="img/first-change.png" width="992" height="652" loading="lazy" alt="A Locus Code session. The call Edit(pricing.py) waits for an answer. A dialog named Edit file shows the change as a diff: two lines added to order_total in green, which take 10% off when the quantity is 100 or more. It asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead."></div>
 
 </div>
 <div class="lh-card lh-tile lh-tile--big" markdown>
