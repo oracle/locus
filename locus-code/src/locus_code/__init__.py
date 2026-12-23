@@ -11,6 +11,6 @@ the Agent Client Protocol over the engine's standard input and output, so an
 editor that speaks it can drive the same engine.
 """
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 
 __all__ = ["__version__"]

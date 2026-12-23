@@ -40,7 +40,7 @@
     $options = @($input)[0]
 
     # The release this script installs. It moves with each release of Locus Code.
-    $LocusCodeVersion = "0.1.2"
+    $LocusCodeVersion = "0.1.3"
     $Downloads = "https://github.com/oracle/locus/releases/download"
     $Releases = "https://github.com/oracle/locus/releases"
     $ShellInstaller = "https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh"
