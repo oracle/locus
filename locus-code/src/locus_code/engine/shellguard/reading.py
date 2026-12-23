@@ -107,7 +107,8 @@ class Line:
     candidates: tuple[str, ...] = ()
     #: ``(program, arguments)`` of each command: what the read-only check reads.
     programs: tuple[tuple[str, tuple[str, ...]], ...] = ()
-    #: The files a ``<`` on the line reads from, as written, quotes removed.
+    #: What the commands on the line are fed: the file each ``<`` reads from and
+    #: the text each ``<<<`` hands over, as written, quotes removed.
     inputs: tuple[str, ...] = ()
 
     @property

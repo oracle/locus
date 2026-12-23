@@ -99,6 +99,7 @@ class _Scan:
             return
         sub = _Scan(inner, depth=self.depth + 1).run()
         self.candidates.extend(sub.candidates)
+        self.inputs.extend(sub.inputs)
         # What a nested line hands to cmd or PowerShell is as unread as on this one.
         for why in sub.opaque:
             if why.endswith(UNREAD_LANGUAGE):
@@ -479,7 +480,7 @@ class _Scan:
         text = target.text
         if op == "<" and text.startswith(("/dev/tcp/", "/dev/udp/")):
             self._bar("it opens a network connection through a redirection")
-        if op in ("<", "<>"):
+        if op in ("<", "<>", "<<<"):
             self.inputs.append(text)
         if op in ("<", "<<<", "<&"):
             return
