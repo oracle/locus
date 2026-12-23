@@ -54,6 +54,7 @@ import subprocess
 import tarfile
 import tempfile
 import time
+import tomllib
 import urllib.request
 import zipfile
 from collections.abc import Callable
@@ -62,6 +63,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 LICENSE = ROOT.parent / "LICENSE.txt"
+#: The Locus SDK of this repository: the download carries exactly its version.
+SDK_PROJECT = ROOT.parent / "pyproject.toml"
 INSTALLER = ROOT / "scripts" / "standalone-install.sh"
 ONE_LINE = ROOT / "install.sh"
 INSTALLER_WINDOWS = ROOT / "scripts" / "standalone-install.ps1"
@@ -269,7 +272,12 @@ def fetched_python(folder: Path) -> Path:
 
 
 def python_into(stage: Path, wheel: Path) -> None:
-    """A relocatable Python in ``stage``, with the wheel and what it depends on installed in it."""
+    """A relocatable Python in ``stage``, with the wheel and what it depends on installed in it.
+
+    The Locus SDK is pinned to the version of this repository, so a release
+    never carries an older SDK than the one released beside it.
+    """
+    sdk = sdk_version()
     say("A Python of its own, with Locus Code installed in it")
     if not shutil.which("uv"):
         raise Stop("uv is needed to fetch a relocatable Python: https://docs.astral.sh/uv/")
@@ -295,8 +303,10 @@ def python_into(stage: Path, wheel: Path) -> None:
             "--only-binary",
             ":all:",
             str(wheel),
+            f"locus-sdk=={sdk}",
         ]
     )
+    check_sdk(python, sdk)
     if WINDOWS:
         prune_windows(home)
         libraries = [home / "Lib"]
@@ -316,6 +326,34 @@ def python_into(stage: Path, wheel: Path) -> None:
     if license_file.is_file():
         (stage / "licenses").mkdir(exist_ok=True)
         shutil.copy2(license_file, stage / "licenses" / "python.txt")
+
+
+def sdk_version() -> str:
+    """The version of the Locus SDK in this repository."""
+    project = tomllib.loads(SDK_PROJECT.read_text(encoding="utf-8")).get("project", {})
+    if project.get("name") != "locus-sdk" or not project.get("version"):
+        raise Stop(f"{SDK_PROJECT} does not name a locus-sdk version")
+    return str(project["version"])
+
+
+def check_sdk(python: Path, expected: str) -> None:
+    """The Python of the download imports the Locus SDK at ``expected``; :class:`Stop` when not."""
+    done = subprocess.run(
+        [str(python), "-c", "import locus; print(locus.__version__)"],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=300,
+    )
+    found = done.stdout.strip()
+    if done.returncode != 0 or found != expected:
+        raise Stop(
+            f"the download carries locus-sdk {found or 'none'}, not {expected}: "
+            f"publish locus-sdk {expected} before releasing Locus Code"
+            + (f" ({done.stderr.strip()[-300:]})" if done.returncode != 0 else "")
+        )
 
 
 def prune(python: Path) -> None:
