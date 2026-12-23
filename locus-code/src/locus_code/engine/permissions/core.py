@@ -20,7 +20,7 @@ from locus.control import (
     PermissionRules,
 )
 
-from locus_code.engine import autocheck, sandbox
+from locus_code.engine import autocheck, sandbox, shells
 from locus_code.engine.permissions import (
     asking,
     audit,
@@ -65,6 +65,8 @@ class PermissionGate:
         self.harness: Harness | None = None
         #: The sandbox shell commands run in, when the session has one.
         self.box: sandbox.Sandbox | None = None
+        #: The language a command line is read as: that of the shell that runs it.
+        self.language: str = shells.BASH
         self._on_mode = on_mode
         self._on_stop = on_stop
         self._session_allow: list[str] = []
@@ -119,6 +121,7 @@ class PermissionGate:
     # Shell lines: ``shell``
     _weighed = shell._weighed
     _leaves_sandbox = shell._leaves_sandbox
+    _names_sign_ins = shell._names_sign_ins
     _bash_limit = shell._bash_limit
     _bash_allow = shell._bash_allow
     _bash_rest = shell._bash_rest
@@ -193,6 +196,7 @@ class _Follower(PermissionGate):
         self._records = leader._records
         self._hooked = leader._hooked
         self.box = leader.box
+        self.language = leader.language
         self.lasting = leader.lasting
         self.lasting_edits = leader.lasting_edits
 

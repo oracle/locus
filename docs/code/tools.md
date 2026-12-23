@@ -1,11 +1,12 @@
 ---
-description: "What the Locus Code agent can reach: code intelligence, a second opinion, tools on demand, its knowledge of Locus, the web, a browser, memory and media."
+description: "What the Locus Code agent can reach: code intelligence, a second opinion, tools on demand, the web, a browser, memory, media, and programs that call tools."
 ---
 
 # What the agent can reach
 
-Code intelligence, a second opinion, tools on demand, the web, a browser,
-memory and media.
+This page covers what the agent has beyond files and the shell: code
+intelligence, a second opinion, tools on demand, the web, a browser, memory,
+media, and programs that call its tools.
 
 ## Code intelligence
 
@@ -22,7 +23,8 @@ the type checker's diagnostics for a file.
 | C, C++ | `clangd` |
 
 A server is started on first use and kept for the session. Starting one asks
-first, in every mode but auto, because a server runs on the project.
+first, except in automatic and bypass mode, because a server runs on the
+project.
 
 ```json
 {"lsp": {"python": {"command": ["pylsp"]}}}
@@ -68,6 +70,8 @@ sources, all read-only.
 - A project's or a person's own skill named `locus` replaces the built-in one.
 - The documentation index is downloaded once a day and searched on the
   machine: a query is not sent anywhere.
+- The pages you are reading are in it too, so the agent answers a question
+  about Locus Code itself from them: ask it how a setting or a command works.
 - Without a network, or with `LOCUS_CODE_OFFLINE=1`, `locus_docs` answers
   from the guide.
 
@@ -79,26 +83,38 @@ sources, all read-only.
 
 ## Web search
 
-`web_search` is offered when the session's provider can search: OCI
-Generative AI runs the search itself for its OpenAI models, OpenAI has
-search models, and a Claude session searches with its own model. The tool
-returns a short answer and the pages it came from, and asks first like any
-other use of the network.
+`web_search` is offered when the session has a model that searches: OpenAI
+has search models, a Claude session searches with its own model, and a
+session on OCI Generative AI searches with the model the settings name. The
+tool returns a short answer and the pages it came from, and asks first like
+any other use of the network.
 
 - A question about Locus is answered from the Locus documentation, not the
   wider web.
-- `"webSearch": {"model": "oci:openai.gpt-4.1"}` names the model that
-  searches; `"webSearch": false` turns the tool off.
+- `"webSearch": {"model": "openai:gpt-5-search-api"}` names the model that
+  searches, at any provider you are signed in to; `"webSearch": false` turns
+  the tool off.
+- A session on OCI Generative AI, or on a
+  [Dedicated AI Cluster](models.md#dedicated-ai-clusters), searches only with
+  a model named this way.
+- A model of OCI Generative AI named there is asked on the service's
+  Responses endpoint, so it has to be one that has the search tool there.
 
 ## Browser
 
 `web_fetch` reads a public page. For a page behind a sign-in, an internal
-site or a page drawn by scripts, the agent drives a browser. The tools need
-Playwright:
+site or a page drawn by scripts, the agent drives a browser.
 
-```bash
-pip install "locus-code[browser]"
-```
+The tools are offered when Playwright is in the Python the engine runs on.
+`locus doctor` names that Python on its `python` line: it is `<python>` in
+the table. A session started after Playwright was added has the tools.
+
+| Installed with | Add Playwright |
+|---|---|
+| pipx | `pipx inject locus-code playwright` |
+| npm | `uv pip install --python <python> playwright` where uv set the engine up, `<python> -m pip install playwright` otherwise. Each version of Locus Code sets up an engine of its own, so add it again after an upgrade |
+| A source checkout | `.venv/bin/pip install playwright` |
+| The one command | not available: the download brings a Python of its own, with no package installer. Install with pipx or npm to use the browser tools |
 
 | Tool | What it does |
 |---|---|
@@ -116,8 +132,8 @@ Which browser is the `browser` setting's to say:
   (`--remote-debugging-port=9222`). The agent works in a tab of its own
   there, signed in to whatever you are signed in to.
 - Without `connect` the session starts a Chromium of its own, signed in to
-  nothing. `playwright install chromium` puts it on the machine, and
-  `{"headless": false}` shows its window.
+  nothing. `<python> -m playwright install chromium` puts it on the machine,
+  and `{"headless": false}` shows its window.
 - `{"allowedDomains": ["example.com"]}` keeps the pages to those hosts, and
   `"browser": false` turns the tools off.
 
@@ -154,11 +170,12 @@ message. `/model` marks the models that see pictures with `vision`.
 A model is shown a picture scaled to fit, and small print is lost on the
 way. With `zoom_image` the agent looks closer: it names a region of a
 picture file and is sent that region at its full size. The tool is offered
-where ImageMagick is installed, and on macOS without it.
+where ImageMagick is installed. On macOS it is offered without ImageMagick
+too.
 
-A model without it is not sent a picture, and Locus Code says so. Switching
-to such a model takes the pictures sent earlier out of the conversation,
-because a request that carries one would be refused.
+A model that does not see pictures is not sent one, and Locus Code says so.
+Switching to such a model takes the pictures sent earlier out of the
+conversation, because a request that carries one would be refused.
 
 ## Pictures, speech and video made for you
 
@@ -179,7 +196,39 @@ to a provider you are signed in to and save the result in the project, under
   in plan mode, and runs in `auto`.
 - What was made is listed by `/artifacts`.
 
+Say what you want in plain words, and the agent passes it on:
+
+| Kind | What you can ask for |
+|---|---|
+| A picture | a size (`1024x1024`), a shape (`16:9`, square, landscape, portrait), and up to four pictures of the project to edit or to draw on |
+| Speech | a voice of the provider, and the format, by the ending of the file's name |
+| A video | its length in seconds, and its size |
+
 | Setting | Effect |
 |---|---|
 | `"media": false` | none of the three tools is offered |
 | `"media": {"image": "openai:gpt-image-1.5"}` | who makes a kind: the name a provider is signed in under, then the model. The name alone takes the provider's usual model |
+
+## Programs that call tools
+
+Some work is many small steps: read forty files and count something in each,
+check every route against a table. Done one call at a time, every result
+passes through the model. With `run_code` the agent writes a short Python
+program that calls its tools and returns only what matters.
+
+- Every call the program makes is a tool call like any other. It is shown
+  under the program, checked against your permission rules and hooks, asked
+  for when it would be asked for, and written to the audit log.
+- The program itself runs in a sandbox: no network, no files, no other
+  programs. It can compute and call the tools, nothing else. The sandbox is
+  the system one on macOS and bubblewrap (`bwrap`) on Linux.
+- The sandbox is tried before it is relied on. On a machine where there is
+  none, or where it does not hold, `run_code` is not offered.
+- A program calls what a subagent can call. It cannot start a subagent, ask
+  you a question or run another program.
+
+| Setting | Effect |
+|---|---|
+| `"programs": false` | `run_code` is not offered |
+| `"programs": {"timeout": 900}` | the seconds a program may run: 600 unless set, 3600 at most |
+| `"programs": {"unconfined": true}` | offer `run_code` on a machine with no sandbox. Each program is then asked for, every time, with its code shown |

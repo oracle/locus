@@ -13,10 +13,12 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from locus_code.engine.shellguard.reading import FOREIGN_SHELLS
 from locus_code.engine.views import (
     Diff,
     ToolView,
 )
+from locus_code.engine.winpaths import on_windows, program_name
 
 if TYPE_CHECKING:
     pass
@@ -71,6 +73,19 @@ _NO_PREFIX_PROGRAMS = frozenset(
 )  # fmt: skip
 
 
+def runs_anything(program: str) -> bool:
+    """Whether "don't ask again" for ``program`` may cover the exact line only.
+
+    On Windows the program is known by its bare name however it is written
+    (``CMD.EXE``), and the programs that start another command language are
+    of this kind too: ``cmd``, ``wsl``, ``winpty``, ``start``.
+    """
+    if not on_windows():
+        return program in _NO_PREFIX_PROGRAMS
+    name = program_name(program)
+    return name in _NO_PREFIX_PROGRAMS or name in FOREIGN_SHELLS
+
+
 #: The tag of a call that acts where the person is signed in (their browser).
 ACTS_AS_THE_PERSON = "browser:as-the-person"
 
@@ -91,7 +106,13 @@ UNCONFINED_PROGRAM = "unconfined-program"
 RUNS_OUTSIDE = "exec:unsandboxed"
 
 
-_EVERY_TIME = frozenset({DISCARDS_WORK, UNCONFINED_PROGRAM, RUNS_OUTSIDE})
+#: A command that names where the sign-ins are stored, with no sandbox to keep
+#: it from reading them. The file tools refuse those places in every mode; a
+#: command is the person's to allow, each time.
+NAMES_SIGN_INS = "names-sign-ins"
+
+
+_EVERY_TIME = frozenset({DISCARDS_WORK, UNCONFINED_PROGRAM, RUNS_OUTSIDE, NAMES_SIGN_INS})
 
 
 #: The kind of a call that starts a language server in the project: a program
@@ -167,6 +188,9 @@ class CallRecord:
     #: A short label when refused: ``Declined``, ``Denied by rule``.
     label: str = ""
     diffs: list[Diff] = field(default_factory=list)
+    #: How long the call waited before it ran, for the person's answer or for the look
+    #: automatic mode takes. It is not part of how long the call took.
+    waited_ms: float = 0.0
 
 
 def _rule_text(match: Any) -> str:

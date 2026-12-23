@@ -1,10 +1,12 @@
-// Copy page — puts the page's Markdown twin on the clipboard.
+// Page actions: "Copy page" and "Edit", in a group at the top right of the
+// page, on the place line.
 //
 // hooks/llms_txt.py writes every page a second time as Markdown at
-// `<page-url>index.md` (and the site as /llms.txt and /llms-full.txt). This
-// adds a "Copy page" button beside the title that fetches that twin and copies
-// it, with a small menu for the raw file and the llms.txt files. Runs again on
-// every instant-navigation page change via Material's `document$`.
+// `<page-url>index.md` (and the site as /llms.txt and /llms-full.txt). "Copy
+// page" fetches that twin and copies it, with a small menu for the Markdown
+// itself and the llms.txt files. Material's edit link, an icon beside the
+// title, is moved into the group and given its word. Runs again on every
+// instant-navigation page change via Material's `document$`.
 
 (function () {
   const COPY_ICON =
@@ -18,10 +20,11 @@
   }
 
   function init() {
+    const content = document.querySelector(".md-content");
     const inner = document.querySelector(".md-content__inner");
-    if (!inner || inner.querySelector(".locus-copy-page")) return;
-    // The landing page is a marketing page, not a document to copy.
-    if (inner.querySelector(".locus-hero")) return;
+    if (!content || !inner || content.querySelector(".locus-page-actions")) return;
+    // A home page is not a document to copy.
+    if (inner.querySelector(".lh")) return;
     // Nor is the not-found page: it has no Markdown twin to fetch.
     if (inner.querySelector(".locus-404")) return;
     const h1 = inner.querySelector("h1");
@@ -44,7 +47,16 @@
       '<li role="none"><a role="menuitem" href="' + root.pathname + 'llms.txt">llms.txt</a></li>' +
       '<li role="none"><a role="menuitem" href="' + root.pathname + 'llms-full.txt">llms-full.txt</a></li>' +
       "</ul>";
-    inner.insertBefore(wrap, h1);
+    const group = document.createElement("div");
+    group.className = "locus-page-actions";
+    group.appendChild(wrap);
+    const edit = inner.querySelector('a.md-content__button[rel="edit"]');
+    if (edit) {
+      edit.className = "locus-page-actions__edit";
+      edit.textContent = "Edit";
+      group.appendChild(edit);
+    }
+    content.insertBefore(group, content.firstChild);
 
     const btn = wrap.querySelector(".locus-copy-page__btn");
     const label = btn.querySelector("span");

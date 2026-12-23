@@ -102,11 +102,15 @@ async def test_a_damaged_byte_costs_one_transcript_line(project: Path) -> None:
 
 
 def test_a_home_that_cannot_be_written_is_one_clear_line(tmp_path: Path, project: Path) -> None:
-    if os.geteuid() == 0:
-        pytest.skip("root can write anywhere")
     locked = tmp_path / "locked"
-    locked.mkdir()
-    locked.chmod(0o555)
+    if os.name == "posix":
+        if os.geteuid() == 0:
+            pytest.skip("root can write anywhere")
+        locked.mkdir()
+        locked.chmod(0o555)
+    else:
+        # Windows has no mode that takes the writing away: a home that cannot be made at all.
+        locked.write_text("a file, where a folder is asked for", encoding="utf-8")
     env = dict(os.environ, LOCUS_CODE_HOME=str(locked), PYTHONPATH=str(SRC))
     try:
         done = subprocess.run(
@@ -132,7 +136,9 @@ def test_a_home_that_cannot_be_written_is_one_clear_line(tmp_path: Path, project
 
 
 def test_file_names_from_git_are_the_real_names(project: Path) -> None:
-    names = ["日本語ファイル.txt", "café.md", "my file.txt", "quo'te\"d.txt"]
+    # Windows has no file name with a double quote in it.
+    quoted = "quo'te\"d.txt" if os.name == "posix" else "quo'ted.txt"
+    names = ["日本語ファイル.txt", "café.md", "my file.txt", quoted]
     for name in names:
         (project / name).write_text("x\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q"], cwd=project, check=True)
@@ -142,7 +148,7 @@ def test_file_names_from_git_are_the_real_names(project: Path) -> None:
     assert index.search("日本") == ["日本語ファイル.txt"]
     assert index.search("caf") == ["café.md"]  # codespell:ignore caf
     assert index.search("my") == ["my file.txt"]
-    assert index.search("quo") == ["quo'te\"d.txt"]
+    assert index.search("quo") == [quoted]
 
 
 # ---------------------------------------------------------------- questions --

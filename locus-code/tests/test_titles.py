@@ -141,9 +141,11 @@ async def test_a_command_without_a_description_is_titled_by_itself(
 
 async def test_the_model_is_told_to_describe_its_commands(project: Path) -> None:
     session = await Session.create(cwd=project, host=RecordingHost(), model="demo:coder")
-    for name in ("bash", "run_code"):
-        made = next(t for t in session.agent.config.tools if t.name == name)
-        described = made.parameters["properties"]["description"]
+    offered = {made.name: made for made in session.agent.config.tools}
+    assert "bash" in offered
+    # run_code is offered where this machine has a sandbox for it: not on Windows.
+    for name in {"bash", "run_code"} & set(offered):
+        described = offered[name].parameters["properties"]["description"]
         assert described["type"] == "string"
         assert "plain words" in described["description"]
     await session.close()

@@ -16,6 +16,7 @@ from locus_code.engine.permissions.base import (
     DISCARDS_WORK,
     KIND_MEDIA,
     KIND_SERVER,
+    NAMES_SIGN_INS,
     OWN_TOOLS,
     RUNS_OUTSIDE,
     UNCONFINED_PROGRAM,
@@ -38,7 +39,8 @@ def decide(self: PermissionGate, call: Pending) -> Decision:
     if "exec:never" in call.tags:
         why = ", ".join(call.reasons) or "it is on the never-run list"
         return Decision("deny", f"this command is never run ({why})", by="floor")
-    reading = _read(str(call.arguments.get("command", ""))) if call.tool == "bash" else None
+    command = str(call.arguments.get("command", ""))
+    reading = _read(command, self.language) if call.tool == "bash" else None
     match = self._match(self._views, call) if reading is None else self._bash_limit(reading)
     if match is not None and match.outcome == "deny":
         return Decision("deny", "a permission rule denies it", _rule_text(match), by="rule")
@@ -65,6 +67,11 @@ def decide(self: PermissionGate, call: Pending) -> Decision:
                 ),
             )
         return Decision("ask", "it would run outside the sandbox", by="guard")
+    if NAMES_SIGN_INS in call.tags:
+        # The file tools refuse these places in every mode. A command is
+        # the person's to allow, and only theirs: no mode, rule or hook
+        # answers for them, and what it prints is scrubbed all the same.
+        return Decision("ask", "it names where your sign-ins are stored", by="guard")
     if match is not None and match.outcome == "ask":
         return Decision("ask", "a permission rule asks for it", _rule_text(match), by="rule")
     hooked = self._hooked.get(self._hook_key(call.tool, call.arguments))

@@ -16,6 +16,7 @@ describe("parseArgs", () => {
       resume: false,
       continueLast: false,
       atExit: null,
+      notice: null,
       debug: false,
       version: false,
       help: false,
@@ -45,6 +46,13 @@ describe("parseArgs", () => {
       parseArgs(["--engine", "e", "--at-exit", "python -m locus_code worktree finish /w"]).atExit,
     ).toBe("python -m locus_code worktree finish /w");
     expect(() => parseArgs(["--engine", "e", "--at-exit"])).toThrow("--at-exit needs a value");
+  });
+
+  it("takes a line to show when the session opens", () => {
+    expect(parseArgs(["--engine", "e"]).notice).toBeNull();
+    expect(parseArgs(["--engine", "e", "--notice", "Locus Code 0.2.0 is available"]).notice).toBe(
+      "Locus Code 0.2.0 is available",
+    );
   });
 
   it("joins positional words into the first prompt", () => {

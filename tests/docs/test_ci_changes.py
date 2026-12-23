@@ -50,7 +50,13 @@ def test_a_change_to_locus_code_alone_runs_its_pipeline_and_not_the_sdk_s() -> N
 def test_its_pages_the_navigation_and_the_changelog_go_with_it() -> None:
     """What a change to Locus Code usually brings along does not start the SDK's tests."""
     assert needs(
-        ["locus-code/install.sh", "docs/code/install.md", "mkdocs.yml", "CHANGELOG.md"]
+        [
+            "locus-code/install.sh",
+            "docs/code/install.md",
+            "mkdocs.yml",
+            "mkdocs.code.yml",
+            "CHANGELOG.md",
+        ]
     ) == {"sdk": False, "code": True, "engine": True}
 
 
@@ -265,6 +271,72 @@ def test_a_release_of_locus_code_attaches_nothing_its_checks_did_not_pass() -> N
         assert jobs[name]["needs"] == "version"
     assert sorted(jobs["attach"]["needs"]) == ["client", "download", "engine"]
     assert "always()" not in str(jobs["attach"].get("if", ""))
+
+
+def _machines() -> list[dict[str, str]]:
+    """The kinds of machine a download is built on, and for."""
+    rows = _workflow("_download.yml")["jobs"]["build"]["strategy"]["matrix"]["include"]
+    return [dict(row) for row in rows]
+
+
+def test_the_download_is_built_and_tried_on_windows_too() -> None:
+    assert {"platform": "windows-x64", "runner": "windows-latest"} in _machines()
+    steps = _workflow("_download.yml")["jobs"]["build"]["steps"]
+    # Before the checkout: the scripts keep the line ends they are written with.
+    assert "core.autocrlf false" in steps[0]["run"]
+    assert steps[0]["if"] == "runner.os == 'Windows'"
+    # Installed where a person's install goes, once in each PowerShell.
+    tried = [step for step in steps if "try-install.ps1" in str(step.get("run", ""))]
+    assert [step["run"].split()[0] for step in tried] == ["powershell", "pwsh"]
+    for step in tried:
+        assert step["if"] == "runner.os == 'Windows'"
+    kept = next(step for step in steps if step.get("name") == "Keep this machine's download")
+    assert "-${{ matrix.platform }}.zip" in kept["with"]["path"]
+    assert "-${{ matrix.platform }}.tar.gz" in kept["with"]["path"]
+
+
+def test_a_release_attaches_the_download_of_every_machine_it_is_built_on() -> None:
+    attach = _workflow("locus-code-release.yml")["jobs"]["attach"]
+    listed = next(step["run"] for step in attach["steps"] if "is there" in step.get("name", ""))
+    for row in _machines():
+        kind = "zip" if row["platform"].startswith("windows") else "tar.gz"
+        assert f'"locus-code-$version-{row["platform"]}.{kind}"' in listed
+
+
+def test_a_release_proves_its_install_line_on_every_kind_of_machine() -> None:
+    """After the files are attached, and against them: a line that fails fails the run."""
+    verify = _workflow("locus-code-release.yml")["jobs"]["verify"]
+    tag = "${{ github.event.release.tag_name || inputs.tag }}"
+
+    assert verify["needs"] == "attach"
+    assert "if" not in verify, "it runs whenever the files were attached"
+    assert "continue-on-error" not in verify
+    assert verify["strategy"]["matrix"]["include"] == _machines()
+    assert verify["env"]["LOCUS_CODE_DOWNLOADS"] == (
+        "https://github.com/${{ github.repository }}/releases/download"
+    )
+    steps = verify["steps"]
+    for step in steps:
+        assert "continue-on-error" not in step
+    checkout = next(step for step in steps if str(step.get("uses", "")).startswith("actions/"))
+    assert checkout["with"] == {"ref": tag}, "the installer is the one of the tagged tree"
+
+    posix = [step for step in steps if "locus-code/install.sh" in str(step.get("run", ""))]
+    assert len(posix) == 1
+    assert posix[0]["if"] == "runner.os != 'Windows'"
+    # On its standard input, as `curl ... | sh` gives it, and with the
+    # runner's own Python and Node.js off the PATH.
+    assert "sh < locus-code/install.sh" in posix[0]["run"]
+    assert "env -i PATH=" in posix[0]["run"]
+    assert "python*|node*" in posix[0]["run"]
+    for line in ("locus --version", 'locus -p "read README.md" -m demo:coder'):
+        assert line in posix[0]["run"]
+
+    windows = [step for step in steps if "try-install.ps1" in str(step.get("run", ""))]
+    assert [step["run"].split()[0] for step in windows] == ["powershell", "pwsh"]
+    for step in windows:
+        assert step["if"] == "runner.os == 'Windows'"
+        assert '-Downloads "%LOCUS_CODE_DOWNLOADS%"' in step["run"]
 
 
 @pytest.mark.parametrize("name", ["_client.yml", "_engine.yml", "_download.yml"])

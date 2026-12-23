@@ -13,7 +13,9 @@ read last and has the last word.
 
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -40,7 +42,21 @@ class Instruction:
 #: name a program for git to run (``core.fsmonitor`` is consulted whenever the
 #: index is refreshed), and the engine looks at folders before they are
 #: trusted: what it runs there must not run anything the folder chose.
-GIT = ("git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
+#:
+#: What git prints is read as UTF-8 wherever the engine runs it, not as
+#: ``text=True`` would: on Windows that is the code page of the system, and a
+#: byte that is no character there ends the call with an error nobody catches.
+#:
+#: Its hooks are looked for where none can be. Elsewhere that is ``/dev/null``.
+#: Windows reads ``/dev/null`` as the folder ``\dev\null`` of the current drive,
+#: which anybody on the machine may make and fill, so there it is a path below
+#: a file (the program this runs in): such a path names nothing, and never can.
+NO_HOOKS = (
+    (Path(sys.executable or os.devnull) / "no-hooks").as_posix()
+    if sys.platform == "win32"
+    else "/dev/null"
+)
+GIT = ("git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={NO_HOOKS}")
 
 
 def git_root(cwd: Path) -> Path | None:
@@ -50,7 +66,8 @@ def git_root(cwd: Path) -> Path | None:
             [*GIT, "rev-parse", "--show-toplevel"],
             cwd=cwd,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
             check=False,
         )
@@ -67,7 +84,8 @@ def git_branch(cwd: Path) -> str | None:
             [*GIT, "rev-parse", "--abbrev-ref", "HEAD"],
             cwd=cwd,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
             check=False,
         )
@@ -83,7 +101,8 @@ def git_branch(cwd: Path) -> str | None:
             [*GIT, "rev-parse", "--short", "HEAD"],
             cwd=cwd,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
             check=False,
         ).stdout.strip()
@@ -139,7 +158,7 @@ def load_instructions(cwd: Path) -> list[Instruction]:
         for name in NAMES:
             path = directory / name
             try:
-                shown = str(path.relative_to(cwd))
+                shown = path.relative_to(cwd).as_posix()
             except ValueError:
                 shown = str(path)
             add(path, shown)

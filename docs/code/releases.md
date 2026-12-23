@@ -1,0 +1,173 @@
+---
+description: "Release notes of Locus Code: what each release added and changed, newest first, with the files of each release and how to move to it."
+---
+
+# Release notes
+
+What each release of Locus Code added, newest first. Every release is on
+[GitHub](https://github.com/oracle/locus/releases) with its files and their
+checksums.
+
+`locus upgrade` moves an install to the newest release, as does the install
+line again.
+[Update, pin, uninstall](install.md#update-pin-uninstall) says how to stay on
+one version.
+
+## 1.0.0
+
+Released 23 December 2026. The first general-availability release.
+
+**Locus Code is generally available.** This release carries everything the
+pre-releases 0.1.0 to 0.1.5 added, and one fix since 0.1.5.
+
+**Fixed: a gpt-oss model's first change to a file.** These models change
+files with `edit`, `multi_edit` and `write`, and the agent's instructions
+still named `apply_patch` among the ways to change a file. A gpt-oss model
+took the name as an offer: its first change to every file was a call to a
+tool the session does not have, shown as a failed call, before it used
+`edit`. A model that is not offered `apply_patch` is now told that the tool
+is not there.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v1.0.0)
+
+## 0.1.5
+
+Released 23 December 2026. A pre-release.
+
+**New: Locus Code tells you when a newer release is out, and upgrades
+itself.**
+
+- A line as a session opens says a newer release is out, and which. With
+  `-p` it goes to standard error, unless `--quiet`.
+- `locus upgrade` installs it the way Locus Code was installed: the install
+  line, npm, pipx or pip. `--check` only reports; `--version <number>`
+  installs one release.
+- The releases are read from GitHub at most once a day, in a process of its
+  own: a session never waits for it. `LOCUS_NO_UPDATE_CHECK=1` turns it off.
+
+[Update, pin, uninstall](install.md#update-pin-uninstall) has the details.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v0.1.5)
+
+## 0.1.4
+
+Released 23 December 2026. A pre-release.
+
+**Fixed: a gpt-oss model's first read of a file.** A gpt-oss model asks the
+`read` tool for `line_start` to `line_end`, numbered from one. That call
+failed, and the model tried again with the tool's own `offset` and `limit`:
+once in every session.
+
+- `read` now accepts `line_start` and `line_end` and reads that range.
+- The tool's schema is unchanged: a model is still offered `path`, `offset`
+  and `limit`, and those win when a call carries both.
+
+Nothing in your settings or your sign-ins changes. The
+[tools reference](tools-reference.md) lists every tool the agent has.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v0.1.4)
+
+## 0.1.3
+
+Released 23 December 2026. A pre-release.
+
+**Changed: the Oracle Cloud models named. Fixed: the time beside a command.**
+This release names the models on Oracle's public list wherever Locus Code
+names a model of OCI Generative AI, and shows how long a command ran without
+the wait for your answer.
+
+- A session signed in to OCI Generative AI starts on
+  `oci:openai.gpt-oss-120b`. The sign-in and the `/model` menu offer
+  `openai.gpt-oss-120b`, `google.gemini-2.5-pro`, `xai.grok-4.7` and
+  `meta.llama-4-maverick-17b-128e-instruct-fp8`. Any other model id your
+  account reaches can still be typed.
+- A gpt-oss model edits with `edit`, `multi_edit` and `write`. It is no
+  longer offered the patch tool, which it called wrongly.
+- On OCI Generative AI the second look in automatic mode asks
+  `meta.llama-3.3-70b-instruct`, then
+  `meta.llama-4-maverick-17b-128e-instruct-fp8`, which also reads the answer
+  check.
+- Web search on OCI Generative AI runs with the model the settings name. No
+  model is assumed to search there.
+- The time beside a finished command is the time it ran. The wait for your
+  answer, and for the second look in automatic mode, is no longer counted.
+
+A sign-in you already have keeps the model it starts on: `locus login oci`
+again, or `/model`, moves it. [Models and providers](models.md) has the
+models, and [Web search](tools.md#web-search) says how to name the one that
+searches.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v0.1.3)
+
+## 0.1.2
+
+Released 23 December 2026. A pre-release.
+
+**Fixed: the stored sign-ins and `locus -p`.** This release closes gaps in
+how the stored sign-ins are kept from the agent, and makes `locus -p` print
+what a command reports. Nothing else in the program changed since 0.1.1.
+
+- A command that names where the sign-ins are stored is asked for every
+  time, in every mode. That is the file of provider sign-ins or the
+  `mcp-tokens` folder: written out, from `~` or a variable, through a
+  pattern or a link, or after a `cd` into the folder.
+- A search, a copy or an archive of a folder that holds them asks as well:
+  `grep -r`, `cp -r`, `rsync`, `tar`, `zip`, and in PowerShell `Copy-Item`
+  and `Compress-Archive`. A copy into such a folder does not.
+- The file tools leave the sign-ins out of a search of a folder that holds
+  them. What a tool returns has a sign-in to an MCP server replaced, as a
+  provider key already was.
+- `locus -p "/mcp list"`, `locus -p "/skills"` and the other commands that
+  only report now print their answer, and the `result` of
+  `--output-format json` carries it.
+
+[Where the file tools reach](permissions.md#where-the-file-tools-reach) has
+the rules for the stored sign-ins, and [In a script](commands.md#in-a-script)
+says what a command does with `-p`.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v0.1.2)
+
+## 0.1.1
+
+Released 22 December 2026. A pre-release.
+
+**New: `/mcp`.** MCP servers are added, signed in to and removed from inside
+a session.
+
+- `/mcp` lists the servers of a session and where each one stands.
+  `/mcp add` asks for a name and then for a command line or an address,
+  tries the server and stores it, and its tools join the session at once.
+- A server that asks for a sign-in is signed in to in the browser, with a
+  token or with a header. `/mcp login`, `/mcp logout`, `/mcp tools`,
+  `/mcp reconnect` and `/mcp remove` do the rest.
+- What a sign-in returns, and what you type for a server, is kept under
+  `mcp-tokens` in the Locus Code home folder: readable by you alone, refused
+  to the agent's file tools and closed to its commands in the sandbox.
+- No session opens a browser by itself: a server with no usable sign-in is
+  reported with the command that signs in.
+
+[MCP servers](mcp.md) has the steps.
+
+Not in this release: MCP servers that speak only the older SSE transport,
+and servers whose sign-in needs a client registered beforehand.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v0.1.1)
+
+## 0.1.0
+
+Released 22 December 2026. The first release, a pre-release.
+
+- The coding agent in the terminal: it reads a codebase, edits files, runs
+  commands and reports what it did, and it asks before it changes anything.
+- One install line for macOS on Apple silicon and Intel, Linux on x64 and
+  ARM, and Windows 10 and 11 on x64. The download carries its own Python and
+  Node.js, and nothing needs an administrator.
+- On Windows the agent's commands run in Git Bash where Git for Windows is
+  installed, and in PowerShell where it is not.
+- Every install writes a `locus-code` command beside `locus`, which starts
+  the same thing.
+
+Not in this release: a sandbox for shell commands on Windows, and packages
+on PyPI and npm. The wheel and the npm package are files of the release.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v0.1.0)

@@ -8,6 +8,230 @@ policy.
 
 ## [Unreleased]
 
+### Changed
+
+- **The README is organized the way the documentation site is.** It opens
+  on installing the SDK and a first agent with a tool. Then come what the
+  SDK does, the multi-agent shapes, Locus Code, the guides by task, Oracle
+  Cloud, the harness, the notebooks and the documentation by group. Its
+  examples name models on Oracle's list, read credentials from the
+  environment and name their numbers. Every picture and link is a full
+  address, so each works on the package's page on PyPI, and the table of
+  notebooks lists the benchmarks.
+- **The two documentation sites have a new page frame.** The header is one
+  row: the name, the tabs, search, the version, GitHub, light or dark,
+  Oracle. The tabs are shown in full at every window width, and the search
+  field is the part that narrows. Command K, or Control K, opens search. The
+  sidebar's groups fold and the open page is marked. A line over the title
+  says where the page is, with "Copy page" and "Edit" at its right. The
+  Notebooks sidebar opens on its eight groups: the "By topic" level that
+  wrapped them is gone.
+- **Tables, code and the end of a page are drawn anew on both sites.** A
+  table is a card, and one wider than the column scrolls inside it. Code
+  blocks stand on a dark surface in the light scheme as in the dark one. A
+  page ends with the previous and the next page as two cards and a line to
+  edit the page or report a problem with it.
+- **On a phone or a tablet a bar under the header says where the page is.**
+  A press on it opens the menu, and "On this page" lists the page's
+  headings.
+- **The SDK site's home page is new.** It opens on the headline and a
+  three-agent pipeline in a code window, and nothing stands over the
+  headline. Under it are the two ways to build:
+  Locus Code, shown as a recorded session in its terminal over its install
+  line, and the SDK, shown as a whole file beside its own. Then come the
+  four anchors, the nine multi-agent shapes, each with its drawing and its
+  code, three workloads, the Oracle Cloud services and the ways in. Code is
+  set at the size of code on an article page or larger, and every line fits
+  its window. The examples run on `oci:openai.gpt-oss-120b`.
+- **The code on the SDK site's home page runs under its window.** As each
+  of the three agents works, its lines in the code are marked and the page
+  shows the tools it called and what they returned, then the answer. A
+  press on an agent shows its part, and Pause holds the run. The run plays
+  once: at the answer it stands still and the button reads Play again. What
+  is shown is one run of `examples/war_room.py`, the whole program, on OCI
+  Generative AI.
+- **A terminal recording plays once, and a press plays it again.** It
+  starts by itself. At its end it stands on its last frame, with Play again
+  in the window's bar and over the frame. Paused, or where the system asks
+  for reduced motion, it shows its first screen with Play. A recording that
+  comes back into view before its end starts from its first frame. The
+  buttons, and the one that holds the run on the SDK home page, are the red
+  of the page's first button.
+- **The Locus Code site's home page is new.** It opens on a recorded
+  session and the install line for each operating system. Then come the
+  first three steps, what the agent does, a team of agents built from one
+  request, the ways to connect a model and the documentation by group.
+- **A home page ends with a footer that lists the pages of both sites.**
+- **The Locus Code site has a page that opens Guides and one that opens
+  Reference.** Each lists its groups in the sidebar's order, with the number
+  of pages in a group and a card for every page. The three guides to start
+  with each show a part of a screenshot of a session. The Reference sidebar
+  is in four groups: Commands, Configuration, What it uses and writes, Help.
+- **The How-to and Concepts pages of the SDK site list what their sidebar
+  lists.** How-to has a card for every guide under its group. Concepts has a
+  card for each group with its pages as links, after the agent loop and six
+  pages to start with. Both are written from the sidebar when the site is
+  built, so a page added to the sidebar is on the page that opens its tab.
+- **The Slash commands page of the Locus Code site has a filter field and a
+  button for each group of commands.** Typing narrows the commands of every
+  table, and a button shows one group alone.
+- **Both documentation sites open in the dark scheme.** A first visit is
+  dark whatever the operating system asks for. The toggle in the header
+  switches to light and back, and a choice of light made earlier is kept. A
+  phone's browser bar takes the colour of the page in either scheme.
+
+### Fixed
+
+- **An approved call is performed when its id was used earlier in the
+  thread.** `resume` counted a call as answered when any tool result in the
+  thread carried its id. The OCI Cohere adapter, the OCI Generic adapter
+  when the model sends no id, and `locus.testing.tool_call` derive the id
+  from the tool name, so a second call to the same tool gets the id of the
+  first. An approved call could be skipped with its approval still
+  `approved` and its hold still in the checkpoint. In a separate case,
+  an `ask_user` answer was folded as a system note. Only results after
+  the latest group of tool calls now answer those calls (#714).
+- **A pipe in a command shown in a table has no backslash in front of it.**
+  Pages of both sites, such as the CLI reference of Locus Code, showed
+  `git diff \| locus -p "review this diff"`, which fails when it is copied
+  into a shell. The pages show the pipe alone.
+- **A gpt-oss model's first change to a file is no longer a call that
+  fails, in Locus Code.** These models edit with the replace tools, and the
+  instructions still named `apply_patch` among the ways to change a file.
+  A gpt-oss model took the name as an offer: its first change to every file
+  was a call to a tool that the session does not have, shown as a failed
+  call, before it used `edit`. A model that is not offered `apply_patch` is
+  now told that the tool is not there. In three sessions with the new
+  wording, none called it.
+
+## [6.12.0] - 2026-12-23
+
+### Added
+
+- **`locus upgrade`, and a line when a newer release is out.** The
+  `locus` command looks up the latest `locus-sdk` release on GitHub at most
+  once a day, in a process of its own so that no command waits for it, and
+  says on standard error when a newer one is out. `locus upgrade` installs
+  it into the Python that runs the command (`--check` only reports,
+  `--version` picks one). Locus Code does the same for itself, and upgrades
+  the way it was installed. Off in CI, outside a terminal, and with
+  `LOCUS_NO_UPDATE_CHECK=1`.
+
+- **`/mcp` in Locus Code.** `/mcp` lists the MCP servers of a session and
+  where each one stands. `/mcp add` asks for a name and then for a command
+  line or an address, tries the server and stores it, and its tools join
+  the session at once. A server that asks for a sign-in is signed in to in
+  the browser (OAuth 2.1, with the answer coming back to this machine),
+  with a token or with a header. `/mcp login`, `/mcp logout`, `/mcp tools`,
+  `/mcp reconnect` and `/mcp remove` do the rest. A settings file is written
+  whole and keeps its mode. A project's settings file is never written
+  through a link, and your own is, with the file it leads to named.
+- **A sign-in to an MCP server is kept apart, and no session opens a
+  browser on its own.** `"oauth": true` in a server's entry marks a server
+  signed in to in the browser. What the sign-in returns is kept under
+  `mcp-tokens` in the Locus Code home, readable by you alone, refused to
+  the agent's file tools and closed to its commands in the sandbox. A
+  server with no usable sign-in is reported with the command that signs
+  in, at the start of a session and with `-p`.
+  Esc stops the wait for the browser and keeps nothing half-made.
+  An address whose first answer is lost on the way, as can happen on
+  Windows with a server that answers and closes at once, is asked again.
+- **What you type for an MCP server is never written into a settings
+  file.** A token, the value of a header and the value of a variable a
+  program needs are kept under `mcp-tokens` as well, one file a server,
+  and the server's entry names them under `kept`. They belong to the
+  address or the command they were typed for, `/mcp logout` and
+  `/mcp remove` forget them, and a file that cannot be closed to the
+  other accounts of the machine is not written. A server's name written
+  into a settings file by hand never becomes part of a path: one that no
+  file can be named after is reported, with what to rename it to.
+- **The Locus Code pages say which API an OCI model is reached on.** The
+  models page lists the three APIs of OCI Generative AI, which models go
+  to which and what stays the same on all three; the page on connecting a
+  model points to it.
+- **The Locus Code guides and reference have a page for each subject.**
+  The sandbox, automatic mode, the audit log, sessions, worktrees, goals,
+  going back and the other subjects that were sections of a long page are
+  pages of their own, in six groups of guides. The reference gains
+  keyboard shortcuts, environment variables, permission rules, a hooks
+  reference, output formats, files and folders, a glossary and release
+  notes. New pages say how Locus Code works, how to get good results from
+  it, and how its security layers fit together.
+
+### Changed
+
+- **Locus Code names the models on Oracle's list.** A session signed in to
+  OCI Generative AI starts on `oci:openai.gpt-oss-120b`. The sign-in and
+  the `/model` menu offer `openai.gpt-oss-120b`, `google.gemini-2.5-pro`,
+  `xai.grok-4.7` and `meta.llama-4-maverick-17b-128e-instruct-fp8`, all of
+  them on the
+  [list of pretrained models](https://docs.oracle.com/en-us/iaas/Content/generative-ai/pretrained-models.htm).
+  Any other model id the account reaches can still be typed, and a model
+  named in the settings is kept.
+- **The gpt-oss models edit with the replace tools in Locus Code.** Offered
+  the patch tool as well, `openai.gpt-oss-120b` got its first edit calls
+  wrong in every run tried. A gpt-oss model is now given `edit`,
+  `multi_edit` and `write`, as other open-weight models are.
+- **The checks of a Locus Code session on OCI Generative AI are read by
+  Llama models.** The second look in automatic mode asks
+  `meta.llama-3.3-70b-instruct`, then
+  `meta.llama-4-maverick-17b-128e-instruct-fp8`, which also reads the
+  answer check. `autoMode.model` and `answerCheck.model` name another.
+- **Web search in a Locus Code session on OCI Generative AI needs a model
+  named for it.** No model is assumed to search there.
+  `"webSearch": {"model": "provider:model"}` names one, at any provider you
+  are signed in to.
+
+### Fixed
+
+- **A sign-in in Locus Code is used when the key in the shell is refused.**
+  With a provider's key variable set to a key that the provider no longer
+  accepts, `/login` answered "Connected" and the next message still went
+  out with the variable's key and failed with a 401. A sign-in now tries the
+  key in the environment once. When the provider refuses it, the stored key
+  is used and the sign-in says so, until the variable holds another key.
+  Only a short fingerprint of the refused key is kept, never the key.
+  `locus logout` no longer says that a key in the environment "still
+  works", which nothing had tried. The notice that the check on automatic
+  mode is off now says when the provider refused the sign-in, and no longer
+  says "in time" of a model that failed and was not slow.
+- **A gpt-oss model's first read of a file succeeds in Locus Code.** A
+  gpt-oss model asks the `read` tool for `line_start` to `line_end`,
+  numbered from one, and the call failed until the model tried the tool's
+  own `offset` and `limit`: once in every session. The two names are now
+  accepted and read as that range. The tool's schema is unchanged, and
+  `offset` and `limit` win when a call carries both.
+- **The time beside a finished command in Locus Code is the time it ran.**
+  A call that waited for your answer showed the wait as part of its time:
+  a test run of a hundredth of a second read `exit 0 · 17.6s`. The wait for
+  an answer, and for the second look in automatic mode, is no longer
+  counted.
+- **A command that names the stored sign-ins of Locus Code asks first.**
+  Without the sandbox, a read-only command such as
+  `cat ~/.locus/credentials.json` ran without a question, in every mode. A
+  command line that names the file of provider sign-ins or the `mcp-tokens`
+  folder is now asked for every time, and no rule, hook or mode answers for
+  you. That covers the name written from `~` or a variable, a pattern or
+  braces that cover it, a link that leads there, a `cd` into the folder,
+  and a search of a folder that holds them. A copy or an archive of such a
+  folder asks as well (`cp -r`, `rsync`, `tar`, `zip`, and in PowerShell
+  `Copy-Item` and `Compress-Archive`), and so does the name in the text a
+  `<<<` hands a command. A copy into such a folder does not. With the
+  sandbox on nothing is asked, since a command cannot read them there.
+- **The file tools of Locus Code keep the stored sign-ins out in two more
+  cases.** A search of a folder that holds them leaves their lines out,
+  which matters in a session started in your home folder. On a volume that
+  sets capitals aside, the file is refused under other capitals as well.
+- **A sign-in to an MCP server is replaced in what a tool returns**, where
+  its exact text turns up, before the model or the transcript sees it, as a
+  model provider key already was.
+- **`locus -p` prints what a command of Locus Code reports.**
+  `locus -p "/mcp list"`, `locus -p "/skills"` and the other commands that
+  only report printed nothing. Their answer is now printed, and the `result`
+  of `--output-format json` carries it.
+
+## [6.11.2] - 2026-12-22
+
 ### Added
 
 - **`locus` alone starts Locus Code, where it is installed.** Locus Code, the
@@ -15,14 +239,62 @@ policy.
   the same `locus` command. A line that starts with one of the SDK's
   subcommands (`locus run`, `locus serve`, `locus eval`, ...) is the SDK's, as
   before. Every other line (no argument, an option, a prompt) starts Locus
-  Code. Without Locus Code installed, nothing changes.
-- **Locus Code has a section of its own on the documentation site.** A new
-  tab, Locus Code, holds its documentation: a step-by-step quickstart,
-  installing it, building agents on the SDK, and the guides that were in
-  `locus-code/docs/` (models, working with the agent, tools, the interface,
-  permissions, settings, automation, the protocol). The home page opens with
-  Locus Code and a recording of a session that plays once, and the README
-  files carry the install lines.
+  Code. Without Locus Code installed, nothing changes. Locus Code is found
+  in the same Python environment, or as the `locus-code` command on the
+  `PATH`: its own installers keep it apart, so in a project's environment
+  that has the SDK, `locus` still starts it.
+- **Every install of Locus Code has a `locus-code` command.** The one-line
+  installers, the installer download and the npm package now write it beside
+  `locus`, as the wheel did: the same program under a name that is only its
+  own. It is what the SDK's `locus` starts Locus Code through, and what to
+  type in an environment whose `locus-sdk` is from before that. A
+  `locus-code` an installer did not write is left alone, and uninstalling
+  removes both commands.
+- **Locus Code has a site of its own.** Its pages (`docs/code/`) are built
+  apart from the SDK's (`mkdocs.code.yml`) and published in the `code/`
+  folder of the SDK's site, with the same addresses as before. The site has
+  a landing page, a menu of its own (Get started, Guides, Reference), its
+  own search, and a tab that leads back to the SDK. An overview page lists
+  every page, group by group.
+- **The SDK's site leads to Locus Code.** The menu ends with a Locus Code
+  tab, a line over the home page's headline announces it, and a "Two ways to
+  build" block puts the SDK and Locus Code side by side: write the agents,
+  or describe the workflow. The full product name over the headline shows
+  where the header does not carry it.
+- **Links between the two sites are written as paths.** A page of one site
+  links a page of the other by the path of its file; the build turns it into
+  the page's address and stops on a path that names no page
+  (`hooks/sister_site.py`). `LOCUS_SDK_SITE` and `LOCUS_CODE_SITE` move the
+  two addresses for a preview.
+- **A page takes each way to connect a model step by step.** "Connect a
+  model" on the Locus Code site goes through Oracle Cloud (OCI Generative
+  AI), Anthropic, OpenAI, the other hosted providers, a model server on the
+  machine and a gateway: what you need, each question of the sign-in, the
+  environment variables that do the same in a pipeline, how to check, switch
+  and sign out, and what each refusal means.
+- **The Locus Code pages cover what the program does.** New on the pages:
+  the commands that never run, the grammar of permission rules, the fields
+  of the audit log, where the file tools reach, the OCI sign-in step by
+  step, every provider `locus login` takes by name, every key, prompt
+  history, your own `!` commands, long conversations, the result object and
+  the events of `locus -p`, what an editor is told to start, what a turn
+  that stopped by itself means, what a Linux machine needs besides, every
+  file Locus Code keeps, and what leaves the machine. Tests hold the
+  provider names, the keys, the result object, the events and the stop
+  notices to the source.
+- **Locus Code looks its own pages up.** `locus_docs` reads the index of the
+  Locus Code site next to the SDK's, so a question about a setting or a
+  command of Locus Code is answered from its documentation. A mirror that
+  carries the SDK's site alone works as before.
+- **Locus Code builds agents that call a real model.** Asked for an agent,
+  a team or a workflow, it uses the model the project is set up for or the
+  one you name. The SDK's scripted test models stay in tests: they are not
+  put in the program you asked for, and an answer the agent is meant to reach
+  is not written into the code. Where no model can be reached, it says so.
+- **The Locus Code landing page shows a session that builds a team.** One
+  request, the file Locus Code wrote on the SDK and its run, as a picture
+  that moves by itself; where the system asks for reduced motion it is a
+  still. "Building agents on the SDK" carries the request and the file.
 - **Locus Code installs through npm and pipx by one line each.** Next to the
   one-command installer, the pages give an `npm install -g` and a
   `pipx install` line that name the release's files by their address.
@@ -36,12 +308,49 @@ policy.
   apply it to the request, and the skills are in the `/` menu under their
   own names. A skill written by hand is offered from the next message on,
   and a folder that does not load is reported when the session starts.
+- **Locus Code signs in to a Dedicated AI Cluster.** `locus login dedicated`,
+  the second row of the sign-in menu and `/login dedicated` connect the
+  endpoints of a Dedicated AI Cluster of OCI Generative AI with the Oracle
+  Cloud profile the shared models use. The endpoints the profile can see are
+  listed with the model each serves, so an OCID is pasted only for one that
+  is not listed: its region is read from the OCID and its compartment from
+  the endpoint. A model is written `oci-dedicated:<endpoint>`. On an endpoint
+  no effort level and no picture is sent, no cost is shown, and the check on
+  automatic mode and the check of the answer are asked of the session's own
+  model. The OCI Generative AI row of the menu no longer names model
+  families.
+- **Locus Code runs on Windows.** One command in PowerShell installs it on
+  Windows 10 and 11:
+  `irm https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.ps1 | iex`.
+  The download brings its own Python and Node.js, is checked against the
+  release's checksums and needs no administrator. `locus` starts from
+  PowerShell, Windows PowerShell 5.1, the Command Prompt and Windows
+  Terminal; the interface, the sign-in dialogs and the first run are drawn
+  in a Windows console as they are in a terminal elsewhere. A release
+  carries a `windows-x64` download beside the ones for macOS and Linux.
+- **Locus Code: on Windows the agent's commands run in Git Bash, or in
+  PowerShell where there is no Git for Windows.** A Windows machine with
+  nothing added still runs commands. `"shell"` in the settings and
+  `LOCUS_CODE_SHELL` choose `bash` or `powershell` on any system, and
+  `/status` names the shell. In PowerShell the permission check reads a
+  command in PowerShell's own language: a command that only reads runs
+  without a question, a rule written for `rm` covers `Remove-Item`, `del`
+  and `ri`, the never-run list has PowerShell's entries, and a line the
+  check cannot follow is asked about as a whole. PowerShell 7 is used where
+  it is installed, Windows PowerShell 5.1 otherwise.
+- **Locus Code on Windows keeps what it keeps elsewhere.** The sign-ins file
+  is closed to other accounts by an access list. The administrator's
+  settings are read from `Program Files`, where only an administrator
+  writes. A file name that Windows opens as something else (a stream name, a
+  trailing dot or space, a device name) is refused by the file tools. A
+  command that is stopped ends with everything it started. There is no
+  sandbox for shell commands on Windows.
 - **Reference pages for Locus Code.** The Locus Code tab gains a page for
   each thing a person extends or looks up: skills, subagents, hooks, MCP
   servers, instructions and memory, common tasks, the `locus` command line,
   every `/` command, every key of `settings.json` with every environment
   variable, every tool with what the permission gate counts it as, and
-  troubleshooting. The sidebar groups them as Get started, Work with it,
+  troubleshooting. The sidebars group them as Get started, Work with it,
   Extend it, Stay in control, Automate and Reference.
 - **Tests that keep Locus Code's commands tested and documented.** One test
   fails when a `/` command, a command of `locus` or one of its options has
@@ -81,20 +390,19 @@ policy.
 
 ### Fixed
 
+- **Locus Code starts on a machine without git.** A session ended with
+  `git was not found on PATH` before it opened. The folder it is started in
+  is now taken as the project.
+- **Locus Code on Windows: the interface is not started on a Node.js that
+  loses keys.** In a Windows console, Node.js before 22.17 hands Shift+Tab
+  over as Tab and drops a paste. The launcher names the versions that work,
+  and `locus doctor` marks the line. The download's own Node.js is not
+  affected.
 - **Locus Code says when a hook fails or refuses.** A hook that ended with an
   error, or that blocked a call, was meant to show a warning and showed
   nothing: the message was started from the thread the hook ran on, and
   lost. The warning now reaches the person, and a failure names the exit
   code with what the hook printed.
-- **An approved call is performed when its id was used earlier in the
-  thread.** `resume` counted a call as answered when any tool result in the
-  thread carried its id. The OCI Cohere adapter, the OCI Generic adapter
-  when the model sends no id, and `locus.testing.tool_call` derive the id
-  from the tool name, so a second call to the same tool gets the id of the
-  first. An approved call could be skipped with its approval still
-  `approved` and its hold still in the checkpoint. In a separate case,
-  an `ask_user` answer was folded as a system note. Only results after
-  the latest group of tool calls now answer those calls (#714).
 - **Three wordings of the Locus Code command line.** `locus acp --help`
   shows its usage as `locus acp`; `locus code eval` says `1 tool call`, not
   `1 tool calls`; and the help of `--debug` says that with `-p` the log goes

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -130,6 +131,70 @@ def test_a_failed_run_exits_1_and_says_why_once(home: Path, project: Path) -> No
     assert done.stderr.count("the demo model was asked to fail") == 1
 
 
+def test_a_command_that_only_reports_prints_what_it_reported(home: Path, project: Path) -> None:
+    done = run(home, project, "-p", "/mcp list", "-m", "demo:coder")
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == "MCP servers\nNone is set. /mcp add adds one.\n"
+    assert done.stderr == "", "the answer of the command is not also a note"
+
+
+def test_quiet_still_prints_what_a_command_reported(home: Path, project: Path) -> None:
+    done = run(home, project, "-p", "/skills", "-m", "demo:coder", "--quiet")
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith("Skills: "), "it is the answer, and the answer is never left out"
+
+
+def test_the_result_object_carries_what_a_command_reported(home: Path, project: Path) -> None:
+    done = run(home, project, "-p", "/mcp list", "-m", "demo:coder", "--output-format", "json")
+
+    result = json.loads(done.stdout)
+    assert done.returncode == 0, done.stderr
+    assert result["result"] == "MCP servers\nNone is set. /mcp add adds one."
+    assert result["isError"] is False
+
+
+def test_the_event_stream_has_the_notice_and_the_result_has_its_text(
+    home: Path, project: Path
+) -> None:
+    done = run(
+        home, project, "-p", "/mcp list", "-m", "demo:coder", "--output-format", "stream-json"
+    )
+
+    events = [json.loads(line) for line in done.stdout.splitlines()]
+    notices = [event for event in events if event["type"] == "notice"]
+    assert [notice["title"] for notice in notices] == ["MCP servers"]
+    assert events[-1]["result"] == "MCP servers\nNone is set. /mcp add adds one."
+
+
+def test_a_warning_from_a_command_is_not_its_answer(home: Path, project: Path) -> None:
+    done = run(home, project, "-p", "/nosuch", "-m", "demo:coder")
+
+    assert done.stdout == "", "a pipe is not handed a warning as if it were the answer"
+    assert "Unknown command /nosuch" in done.stderr
+
+
+def test_a_command_that_is_a_prompt_prints_the_agent_s_answer_alone(
+    home: Path, project: Path
+) -> None:
+    (home / "commands").mkdir()
+    (home / "commands" / "lines.md").write_text("read README.md\n", encoding="utf-8")
+
+    done = run(home, project, "-p", "/lines", "-m", "demo:coder", "--quiet")
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip().startswith("`README.md` has 3 lines")
+
+
+def test_what_the_session_says_while_the_agent_works_is_not_the_answer(
+    home: Path, project: Path
+) -> None:
+    done = run(home, project, "-p", "/goal read README.md", "-m", "demo:coder", "--quiet")
+
+    assert "Goal" not in done.stdout, "the notice that the goal is set stays out of the answer"
+
+
 def test_an_unknown_model_is_explained_before_anything_runs(home: Path, project: Path) -> None:
     done = run(home, project, "-p", "hello", "-m", "nowhere:nothing")
 
@@ -182,7 +247,7 @@ def test_version(home: Path, project: Path) -> None:
     done = run(home, project, "--version")
 
     assert done.returncode == 0
-    assert re.fullmatch(r"Locus Code 0\.\S+ \(Locus SDK \d\S+\)", done.stdout.strip())
+    assert re.fullmatch(r"Locus Code \d\S+ \(Locus SDK \d\S+\)", done.stdout.strip())
 
 
 # ------------------------------------------------- one name, two programs --
@@ -217,7 +282,7 @@ def test_the_two_programs_share_no_other_word() -> None:
     # hidden by the routing: it has to be named in SHARED, on purpose.
     theirs = cli.sdk_commands()
     assert {"run", "serve", "eval"} <= theirs, "the SDK's commands are read from its own parser"
-    assert set(cli.COMMANDS) & theirs == set(cli.SHARED)
+    assert set(cli.COMMANDS) & theirs == set(cli.SHARED) | set(cli.SHADOWED)
     assert cli.OWN not in theirs and cli.OWN not in cli.COMMANDS
 
 
@@ -242,7 +307,7 @@ def test_everything_else_under_the_name_is_locus_code(
     monkeypatch.chdir(project)
 
     assert cli.locus(["code", "doctor"]) in (0, 1)
-    assert capsys.readouterr().out.startswith("Locus Code 0.")
+    assert re.match(r"Locus Code \d", capsys.readouterr().out)
     assert cli.locus(["sessions"]) == 0
     capsys.readouterr()
 
@@ -264,7 +329,8 @@ def test_everything_else_under_the_name_is_locus_code(
 def test_both_names_are_installed_by_the_package() -> None:
     import tomllib
 
-    scripts = tomllib.loads((SRC.parent / "pyproject.toml").read_text())["project"]["scripts"]
+    text = (SRC.parent / "pyproject.toml").read_text(encoding="utf-8")
+    scripts = tomllib.loads(text)["project"]["scripts"]
 
     assert scripts == {"locus": "locus_code.cli:locus", "locus-code": "locus_code.cli:main"}
 
@@ -385,6 +451,9 @@ def test_the_welcome_draws_the_mark_where_the_terminal_can(
     monkeypatch.delenv("LC_ALL", raising=False)
     monkeypatch.delenv("LC_CTYPE", raising=False)
     monkeypatch.setenv("NO_COLOR", "1")
+    # On Windows it is the terminal naming itself that decides, not the locale.
+    for name in mark.NAMED_ON_WINDOWS:
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("TERM", "xterm-256color")
     monkeypatch.setattr(firstrun.shutil, "get_terminal_size", lambda: os.terminal_size((100, 30)))
 
@@ -398,6 +467,7 @@ def test_the_welcome_draws_the_mark_where_the_terminal_can(
     assert "Welcome to Locus Code" in narrow and mark.ROWS[2][0] not in narrow
 
     monkeypatch.setenv("LANG", "C")
+    monkeypatch.delenv("TERM")
     monkeypatch.setattr(firstrun.shutil, "get_terminal_size", lambda: os.terminal_size((100, 30)))
     cli._welcome()
     assert mark.ROWS[2][0] not in capsys.readouterr().out
@@ -451,6 +521,48 @@ def test_a_first_run_that_ends_signed_in_starts_the_interface(
 
     monkeypatch.setattr(entry, "_first_run", lambda: 0)
     assert cli.main([]) == 0 and len(started) == 1
+
+
+@pytest.mark.parametrize(
+    ("version", "kept"),
+    [
+        ((22, 0), False),
+        ((22, 16), False),
+        ((22, 17), True),
+        ((22, 24), True),
+        ((23, 11), False),
+        ((24, 0), False),
+        ((24, 2), True),
+        ((25, 0), True),
+        (None, True),
+    ],
+)
+def test_a_node_that_loses_keys_in_a_windows_console_is_told_apart(
+    version: tuple[int, int] | None, kept: bool
+) -> None:
+    from locus_code.cli import node
+
+    assert node.keeps_keys(version) is kept
+
+
+def test_on_windows_a_node_that_loses_keys_does_not_start_the_interface(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from locus_code.cli import node
+
+    client = tmp_path / "cli.js"
+    client.write_text("")
+    monkeypatch.setenv("LOCUS_CODE_CLIENT", str(client))
+    monkeypatch.setattr(node, "find_node", lambda: ("node", 22))
+    monkeypatch.setattr(node, "node_version", lambda _: (22, 12))
+    # Elsewhere the terminal hands the keys over itself.
+    monkeypatch.setattr(node.sys, "platform", "darwin")
+    assert node.interface() == ("node", "")
+    monkeypatch.setattr(node.sys, "platform", "win32")
+    found, why = node.interface()
+    assert found == "" and "Node.js 22.12" in why and "22.17" in why and "locus -p" in why
+    monkeypatch.setattr(node, "node_version", lambda _: (22, 17))
+    assert node.interface() == ("node", "")
 
 
 def test_the_debugger_signal_is_turned_off_where_node_can() -> None:
@@ -626,11 +738,11 @@ def test_acp_says_which_engine_it_is(home: Path, project: Path) -> None:
     done = run(home, project, "acp", "--version")
 
     assert done.returncode == 0
-    assert re.fullmatch(r"locus-code engine 0\.\S+", done.stdout.strip())
+    assert re.fullmatch(r"locus-code engine \d\S+", done.stdout.strip())
 
 
 @pytest.mark.parametrize(
-    "command", ["acp", "sessions", "doctor", "login", "logout", "worktree", "eval"]
+    "command", ["acp", "sessions", "doctor", "login", "logout", "worktree", "eval", "upgrade"]
 )
 @pytest.mark.parametrize("option", ["-h", "--help"])
 def test_every_command_explains_itself_and_does_nothing_else(
@@ -678,6 +790,8 @@ def launch(monkeypatch: pytest.MonkeyPatch, project: Path, tmp_path: Path, *argv
         raise Started(command)
 
     monkeypatch.setattr(entry.os, "execv", become)
+    # Windows cannot become the client: there the same command line is run and waited for.
+    monkeypatch.setattr(entry, "_wait_for_client", lambda command: become(command[0], command))
     with pytest.raises(Started) as started:
         cli.main(list(argv))
     command: list[str] = started.value.args[0]
@@ -685,13 +799,17 @@ def launch(monkeypatch: pytest.MonkeyPatch, project: Path, tmp_path: Path, *argv
     return command[3:]
 
 
+def engine_line(*options: str) -> str:
+    """The engine's command line as one word: a path of Windows is quoted in it."""
+    return shlex.join([sys.executable, "-m", "locus_code.engine", *options])
+
+
 def test_the_interface_is_started_on_the_engine_of_this_install(
     home: Path, project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     given = launch(monkeypatch, project, tmp_path)
 
-    engine = f"{sys.executable} -m locus_code.engine"
-    assert given == ["--engine", engine, "--cwd", str(project.resolve())]
+    assert given == ["--engine", engine_line(), "--cwd", str(project.resolve())]
 
 
 def test_the_interface_is_given_every_option_of_the_command_line(
@@ -705,7 +823,7 @@ def test_the_interface_is_given_every_option_of_the_command_line(
         *("--continue", "--debug", "fix", "the", "tests"),
     )
 
-    engine = f"{sys.executable} -m locus_code.engine --model demo:coder --mode plan --effort high"
+    engine = engine_line("--model", "demo:coder", "--mode", "plan", "--effort", "high")
     assert given == [
         *("--engine", engine),
         *("--cwd", str(project.resolve())),
@@ -734,7 +852,7 @@ def test_the_interface_starts_in_bypass_when_permissions_are_skipped(
 ) -> None:
     given = launch(monkeypatch, project, tmp_path, "--dangerously-skip-permissions")
 
-    assert given[:2] == ["--engine", f"{sys.executable} -m locus_code.engine --mode bypass"]
+    assert given[:2] == ["--engine", engine_line("--mode", "bypass")]
     assert given[-2:] == ["--mode", "bypass"]
 
 
@@ -767,4 +885,5 @@ def test_a_worktree_of_the_interface_is_finished_when_the_client_closes(
     made = Path(given[given.index("--cwd") + 1])
     assert made.is_dir() and made.name == "try-it" and made != project.resolve()
     assert given[-2] == "--at-exit"
-    assert given[-1] == f"{sys.executable} -m locus_code worktree finish {made}"
+    finish = [sys.executable, "-m", "locus_code", "worktree", "finish", str(made)]
+    assert given[-1] == shlex.join(finish)

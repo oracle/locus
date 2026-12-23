@@ -27,7 +27,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "install.sh"
-VERSION = "0.1.0"
+VERSION = "1.0.0"
 
 # The installer inside a made-up download: it says what it was started with.
 INNER = """#!/bin/sh
@@ -35,7 +35,16 @@ printf 'args=%s\\n' "$*" > "$LOCUS_CODE_PREFIX.ran"
 printf 'installed by the download\\n'
 """
 
-pytestmark = pytest.mark.skipif(shutil.which("curl") is None, reason="needs curl")
+pytestmark = [
+    pytest.mark.skipif(shutil.which("curl") is None, reason="needs curl"),
+    pytest.mark.skipif(
+        os.name != "posix",
+        reason=(
+            "install.sh is the installer for macOS and Linux, a POSIX shell script tried here "
+            "against made-up downloads for those two: Windows is installed another way"
+        ),
+    ),
+]
 
 
 def here() -> str:
@@ -325,12 +334,14 @@ def test_uninstall_removes_what_was_installed_and_downloads_nothing(tmp_path: Pa
     assert mark is not None
     (tmp_path / "app" / "standalone" / "bin").mkdir(parents=True)
     (tmp_path / "bin").mkdir()
-    (tmp_path / "bin" / "locus").write_text(f"#!/bin/sh\n{mark.group(1)}\n", encoding="utf-8")
+    for name in ("locus", "locus-code"):
+        (tmp_path / "bin" / name).write_text(f"#!/bin/sh\n{mark.group(1)}\n", encoding="utf-8")
 
     done = install(tmp_path, "--uninstall")
 
     assert done.returncode == 0, done.stderr
     assert not (tmp_path / "bin" / "locus").exists()
+    assert not (tmp_path / "bin" / "locus-code").exists()
     assert not (tmp_path / "app").exists()
     assert "were not touched" in done.stdout
 

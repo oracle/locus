@@ -22,7 +22,7 @@
 set -eu
 
 # The release this script installs. It moves with each release of Locus Code.
-VERSION="0.1.0"
+VERSION="1.0.0"
 DOWNLOADS="https://github.com/oracle/locus/releases/download"
 RELEASES="https://github.com/oracle/locus/releases"
 MARK="# Locus Code launcher, written by its installer."
@@ -101,11 +101,11 @@ digest() {
 }
 
 uninstall() {
-  command="$BIN/locus"
-  if [ -e "$command" ]; then
+  for command in "$BIN/locus" "$BIN/locus-code"; do
+    [ -e "$command" ] || continue
     if ours "$command"; then rm -f "$command"; say "Removed $(shown "$command")"
     else say "Left $(shown "$command") alone: this installer did not write it."; fi
-  fi
+  done
   if [ -d "$PREFIX/standalone" ]; then
     rm -rf "$PREFIX/standalone"; say "Removed $(shown "$PREFIX/standalone")"
   fi

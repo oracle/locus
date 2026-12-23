@@ -70,7 +70,10 @@ def stop_turn(self: Session) -> None:
 def cancel(self: Session) -> None:
     """Stop the running turn now (the person pressed Esc)."""
     if self._turn is None:
-        if self._shells_running:
+        waiting = self._own_wait
+        if waiting is not None and not waiting.done():
+            waiting.cancel()  # a command of the session's own, waiting on the browser
+        elif self._shells_running:
             self.backend.interrupt()  # their own `!` command
         return
     self._stopped.set()
@@ -291,6 +294,8 @@ async def _own_command(self: Session, name: str, arguments: str, text: str) -> T
         return await self._login_turn(arguments)
     if name == "logout":
         return await self._logout_turn(arguments)
+    if name == "mcp":
+        return await self._mcp_turn(arguments)
     return None
 
 

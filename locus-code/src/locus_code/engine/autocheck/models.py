@@ -25,7 +25,9 @@ class Candidate:
 def _both(model: str) -> list[Candidate]:
     """``model`` read by its probabilities where its provider may give them, then by letter."""
     found = [Candidate(model, LETTER)]
-    if models.kind_of(model) != "anthropic":
+    # An endpoint of a Dedicated AI Cluster is asked in the service's own way,
+    # which returns no probabilities.
+    if models.kind_of(model) != "anthropic" and models.endpoint_of(model) is None:
         found.insert(0, Candidate(model, LOGPROB))
     return found
 
@@ -38,7 +40,9 @@ def candidates(
     A model the person named comes alone. Otherwise the provider the session is
     signed in to decides: its small models where the provider is one whose
     models are known, and the model the session is on anywhere else, because
-    it is the only one known to be there.
+    it is the only one known to be there. An endpoint of the person's own and
+    a Dedicated AI Cluster are such places: nothing a session sends there is
+    sent on to a model of the provider's.
     """
     config = config if config is not None else Config.of(settings)
     if config.model:
@@ -48,7 +52,7 @@ def candidates(
         return []
     kind = models.kind_of(session_model)
     connection = connections.get(prefix)
-    described = connection is not None and connection.provider == connections.CUSTOM.id
-    if not described and kind in _SMALL:
+    own = connection is not None and connection.own
+    if not (own or models.endpoint_of(session_model) is not None) and kind in _SMALL:
         return [Candidate(f"{prefix}:{name}", how) for name, how in _SMALL[kind]]
     return _both(session_model)

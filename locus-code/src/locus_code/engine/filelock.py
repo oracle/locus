@@ -30,12 +30,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from locus_code.engine import oslock
 from locus_code.engine.settings import home
-
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - Windows: one engine's sessions still take turns
-    fcntl = None  # type: ignore[assignment]
 
 __all__ = ["WAIT", "crlf_text", "keep_line_endings", "writing"]
 
@@ -100,8 +96,6 @@ def _slot(key: str) -> int:
 
 async def _between_processes(slot: int) -> Any:
     """The advisory lock of ``slot``, or ``None`` where there is none to be had."""
-    if fcntl is None:
-        return None
     try:
         folder = home() / "locks"
         folder.mkdir(parents=True, exist_ok=True)
@@ -111,8 +105,8 @@ async def _between_processes(slot: int) -> Any:
     deadline = time.monotonic() + WAIT
     while True:
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+            oslock.take(handle)
+        except oslock.Held:
             if time.monotonic() >= deadline:
                 handle.close()
                 return None
@@ -127,8 +121,7 @@ async def _between_processes(slot: int) -> Any:
 def _release(handle: Any) -> None:
     if handle is None:
         return
-    with contextlib.suppress(OSError):
-        fcntl.flock(handle, fcntl.LOCK_UN)
+    oslock.release(handle)
     with contextlib.suppress(OSError):
         handle.close()
 

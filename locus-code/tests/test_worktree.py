@@ -22,6 +22,13 @@ from locus_code.engine import worktree
 from locus_code.engine.demo_model import DemoModel
 from locus_code.engine.session import Session
 from locus_code.engine.views import PermissionReply
+from locus_code.engine.winpaths import bash_path
+
+
+def printed(path: Path) -> str:
+    """How ``pwd`` prints ``path``: Git Bash writes a folder of Windows as ``/c/proj``."""
+    return bash_path(str(path)) if sys.platform == "win32" else str(path)
+
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 
@@ -540,7 +547,7 @@ async def test_the_agent_moves_the_session_into_a_worktree_and_works_there(
     (entered,) = host.by_tool("enter_worktree")
     assert entered.title == "Enter worktree(try-it)"
     (ran,) = host.by_tool("bash")
-    assert str(there) in (ran.text or "")
+    assert printed(there) in (ran.text or "")
     assert host.moves == [str(there)]
     assert ("info", "Moved into the worktree try-it", str(there)) in host.notices
     # The agent was built again for the folder it is in now.
@@ -788,7 +795,7 @@ async def test_a_subagent_works_in_a_worktree_of_its_own(
     assert (place.path / "tried.txt").read_text(encoding="utf-8") == "tried\n"
     assert not (repo / "tried.txt").exists(), "nothing of it is in the session's checkout"
     assert session.cwd == repo and host.moves == [], "the session itself did not move"
-    assert str(place.path) in seen["pwd"]
+    assert printed(place.path) in seen["pwd"]
     assert f"git worktree of your own: {place.path}, on branch {place.branch}" in seen["system"]
     assert "lsp" not in seen["offered"] and "task" not in seen["offered"].split(",")
     assert {"read", "write", "bash", "wait_shell"} <= set(seen["offered"].split(","))

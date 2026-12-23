@@ -196,7 +196,10 @@ _CONCERN_SAID = {
 
 #: A small model of each provider, in the order they are tried.
 _SMALL: dict[str, tuple[tuple[str, str], ...]] = {
-    "oci": (("meta.llama-3.3-70b-instruct", LOGPROB), ("openai.gpt-4.1-mini", LETTER)),
+    "oci": (
+        ("meta.llama-3.3-70b-instruct", LOGPROB),
+        ("meta.llama-4-maverick-17b-128e-instruct-fp8", LETTER),
+    ),
     "anthropic": (("claude-haiku-5-5", LETTER),),
     "openai": (("gpt-4.1-mini", LOGPROB), ("gpt-4.1-mini", LETTER)),
     "openrouter": (("openai/gpt-4.1-mini", LOGPROB), ("openai/gpt-4.1-mini", LETTER)),

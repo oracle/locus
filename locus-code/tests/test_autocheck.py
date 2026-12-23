@@ -182,9 +182,9 @@ def test_the_model_that_looks_comes_from_the_sign_in_of_the_session() -> None:
     def tried(model: str) -> list[tuple[str, str]]:
         return [(c.model, c.how) for c in autocheck.candidates(model, plain)]
 
-    assert tried("oci:openai.gpt-5.2") == [
+    assert tried("oci:openai.gpt-oss-120b") == [
         ("oci:meta.llama-3.3-70b-instruct", "logprob"),
-        ("oci:openai.gpt-4.1-mini", "letter"),
+        ("oci:meta.llama-4-maverick-17b-128e-instruct-fp8", "letter"),
     ]
     # Claude returns no probabilities: its small model is read by the letter it writes.
     assert tried("anthropic:claude-opus-5-5") == [("anthropic:claude-haiku-5-5", "letter")]
@@ -588,14 +588,15 @@ async def test_the_first_model_that_answers_a_practice_question_is_the_one() -> 
         built.append(f"{candidate.model}/{candidate.how}")
         return dead if candidate.how == autocheck.LOGPROB else alive
 
-    check = autocheck.Reviewer(Settings(), "oci:openai.gpt-5.2", building=building)
+    check = autocheck.Reviewer(Settings(), "oci:openai.gpt-oss-120b", building=building)
     check.warm()
     check.warm()  # asking twice starts one choice
     await check._choosing
 
-    assert built == ["oci:meta.llama-3.3-70b-instruct/logprob", "oci:openai.gpt-4.1-mini/letter"]
-    assert (check.model, check.how) == ("oci:openai.gpt-4.1-mini", "letter")
-    assert check.status() == "on, oci:openai.gpt-4.1-mini · 0 looked at, 0 held"
+    second = "oci:meta.llama-4-maverick-17b-128e-instruct-fp8"
+    assert built == ["oci:meta.llama-3.3-70b-instruct/logprob", f"{second}/letter"]
+    assert (check.model, check.how) == (second, "letter")
+    assert check.status() == f"on, {second} · 0 looked at, 0 held"
 
     await check.close()
     assert dead.closed and alive.closed
@@ -611,7 +612,23 @@ async def test_with_no_model_that_answers_the_check_is_off_and_says_so_once() ->
     ((severity, title, detail),) = check.told
     assert (severity, title) == ("warning", "The check on automatic mode is off for this session")
     assert "autoMode.model" in detail
+    assert "fake:small did not answer a practice question, so nothing takes" in detail
+    assert "in time" not in detail, "it failed: it was not slow"
     assert check.status() == "off: fake:small did not answer a practice question"
+
+
+async def test_a_check_whose_model_is_refused_the_sign_in_says_that_and_not_that_it_was_slow() -> (
+    None
+):
+    refusal = DecisionError("401 invalid x-api-key (type: authentication_error)")
+    check = reviewer(Scripted(admit=refusal))
+
+    assert await check.look("bash", bash("a"), "exec", "/w") is None
+
+    ((severity, title, detail),) = check.told
+    assert (severity, title) == ("warning", "The check on automatic mode is off for this session")
+    assert "the provider did not accept the sign-in" in detail
+    assert "in time" not in detail
 
 
 async def test_a_model_that_was_only_too_slow_is_tried_again_after_a_rest() -> None:

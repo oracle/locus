@@ -12,17 +12,21 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import logging
 import os
 import select
 import shlex
+import signal
 import stat
 import subprocess
 import sys
+import threading
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
+from locus_code import winconsole
 from locus_code.cli.base import COMMANDS, OWN, home_problem
 from locus_code.cli.doctor import _doctor
 from locus_code.cli.evals import _eval
@@ -32,6 +36,7 @@ from locus_code.cli.parser import build_parser
 from locus_code.cli.routing import route, sdk_commands
 from locus_code.cli.sessions import _sessions
 from locus_code.cli.signin import _login, _logout, _nothing_connected
+from locus_code.cli.upgrade import _upgrade, notice
 from locus_code.cli.worktree import _worktree
 
 #: How long a prompt given as an argument waits for piped input to start.
@@ -57,10 +62,61 @@ def _piped_input(*, wait: bool) -> str:
         if not (stat.S_ISFIFO(mode) or stat.S_ISREG(mode)):
             return ""
         if stat.S_ISFIFO(mode):
+            if sys.platform == "win32":
+                return _read_once_started(stream, PIPE_WAIT_SECONDS).strip()
             ready, _, _ = select.select([stream], [], [], PIPE_WAIT_SECONDS)
             if not ready:
                 return ""
     return stream.read().strip()
+
+
+def _read_once_started(stream: TextIO, seconds: float) -> str:
+    """All a pipe holds, when something arrives in it within ``seconds``; else nothing.
+
+    Windows cannot be asked whether a pipe has input: ``select`` takes sockets
+    only there. A thread reads instead, and this waits for its first bytes.
+    The read is the system's own, below Python's buffer, so a thread left
+    waiting on a silent pipe holds no lock the interpreter needs at exit.
+    """
+    chunks: list[bytes] = []
+    started = threading.Event()
+
+    def read() -> None:
+        with contextlib.suppress(OSError, ValueError):
+            while chunk := os.read(stream.fileno(), 65536):
+                chunks.append(chunk)
+                started.set()
+        started.set()  # the end of the input, or a pipe that cannot be read
+
+    reader = threading.Thread(target=read, name="locus-piped-input", daemon=True)
+    reader.start()
+    if not started.wait(seconds):
+        return ""
+    reader.join()
+    text = b"".join(chunks).decode(stream.encoding or "utf-8", stream.errors or "strict")
+    # The line ends a text stream would have translated.
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _utf8_streams() -> None:
+    """On Windows, read and write UTF-8 where the stream is a pipe or a file.
+
+    Such a stream uses the code page of the system there. An answer with a
+    character outside it would end the run with an encoding error, and what
+    ``git diff`` pipes in would be read as other text. The console is not
+    touched by this: it takes every character as it is.
+    """
+    if sys.platform != "win32":
+        return
+    for stream, errors in ((sys.stdin, "replace"), (sys.stdout, None), (sys.stderr, None)):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        with contextlib.suppress(OSError, ValueError):
+            if errors is None:
+                reconfigure(encoding="utf-8")
+            else:
+                reconfigure(encoding="utf-8", errors=errors)
 
 
 class _Refused(Exception):
@@ -162,6 +218,11 @@ def _headless(
 ) -> int:
     """One prompt, the answer printed, no interface."""
     piped = _piped_input(wait=not prompt)
+    # On Windows a program the session starts must not be handed this run's
+    # own input: a pipe nobody writes to would hold it at its first step.
+    from locus_code.engine import winstdin
+
+    winstdin.withhold()
     if piped:
         # The request first, then what it is about: `git diff | locus -p "review"`.
         prompt = f"{prompt}\n\n{piped}" if prompt else piped
@@ -197,6 +258,10 @@ def _headless(
             schema=schema,
         )
     )
+    if not args.quiet and sys.stderr.isatty():
+        newer = notice()
+        if newer:
+            print(newer, file=sys.stderr)
     if worktree is not None:
         from locus_code.engine import worktree as worktrees
 
@@ -222,6 +287,7 @@ def locus(argv: list[str] | None = None) -> int:
 def main(argv: list[str] | None = None, *, shared: bool = False) -> int:
     """Locus Code's own command line. ``shared`` says the name is shared with the SDK."""
     argv = list(sys.argv[1:] if argv is None else argv)
+    _utf8_streams()
     if argv and argv[0] == OWN:
         argv = argv[1:]
     if argv and argv[0] in COMMANDS:
@@ -273,6 +339,9 @@ def _interactive(
         command += ["--resume", args.resume]
     if args.debug:
         command.append("--debug")
+    newer = notice()
+    if newer:
+        command += ["--notice", newer]
     if worktree is not None:
         # The client runs this once the session and the engine are closed: a
         # worktree nothing was changed in is removed, another is reported.
@@ -285,7 +354,32 @@ def _interactive(
         # Become the client: the terminal, its signals and its exit code are
         # the client's own, with no parent in between.
         os.execv(node, command)
-    return subprocess.call(command)
+    return _wait_for_client(command)
+
+
+def _wait_for_client(command: list[str]) -> int:
+    """Run the client and wait for it, where this process cannot become it (Windows).
+
+    A Ctrl+C typed while the client is not reading keys is sent to both
+    processes. It is the client's to answer; here it must not end the wait
+    for the client's exit code with a traceback.
+    """
+    console = winconsole.system()
+    found = {
+        which: console.mode(which) if console else None
+        for which in (winconsole.INPUT, winconsole.OUTPUT)
+    }
+    previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        return subprocess.call(command)
+    finally:
+        signal.signal(signal.SIGINT, previous)
+        # Node.js tells the console to obey escape sequences and does not tell
+        # it back: the shell gets the console as it was before the session.
+        for which, mode in found.items():
+            if console is not None and mode is not None:
+                with contextlib.suppress(Exception):
+                    console.set_mode(which, mode)
 
 
 def _command(name: str, argv: list[str]) -> int:
@@ -303,4 +397,6 @@ def _command(name: str, argv: list[str]) -> int:
         return _worktree(argv)
     if name == "eval":
         return _eval(argv)
+    if name == "upgrade":
+        return _upgrade(argv)
     return _doctor(argv)

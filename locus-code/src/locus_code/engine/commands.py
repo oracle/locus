@@ -248,6 +248,15 @@ LOGOUT = CommandInfo(
     hint="[name]",
 )
 
+MCP = CommandInfo(
+    name="mcp",
+    description=(
+        "List the MCP servers and what each one stands at; /mcp add connects one: a program "
+        "on this machine or a server at an address, signed in to in the browser if it asks"
+    ),
+    hint="[add | login | logout | tools | reconnect | remove] [name]",
+)
+
 GOAL = CommandInfo(
     name="goal",
     description=(
@@ -361,6 +370,7 @@ ENGINE_HANDLED = frozenset(
         LOGIN,
         LOGOUT,
         LOOP,
+        MCP,
         MEMORY,
         RENAME,
         REWIND,

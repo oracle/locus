@@ -57,6 +57,7 @@ _PERSON_ONLY = frozenset(
         "login",
         "logout",
         "loop",
+        "mcp",
         "memory",
         "rename",
         "rewind",
@@ -270,7 +271,7 @@ def _relative(path: str, cwd: Path) -> str:
 def _short(path: Path) -> str:
     """``path`` as a person writes it: ``~`` for their home folder."""
     try:
-        return f"~/{path.relative_to(Path.home())}"
+        return "~/" + path.relative_to(Path.home()).as_posix()
     except ValueError:
         return str(path)
 

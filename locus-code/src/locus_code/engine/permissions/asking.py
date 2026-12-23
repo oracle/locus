@@ -15,6 +15,7 @@ from locus.control import (
 )
 
 from locus_code.engine import render
+from locus_code.engine.permissions import signins
 from locus_code.engine.permissions.base import _EVERY_TIME, FILE_TOOLS, Decision, Pending
 from locus_code.engine.permissions.rulesets import _Views
 from locus_code.engine.permissions.shell import _read, always_rule_for_command
@@ -47,7 +48,7 @@ def _request(
     elif call.tool == "bash":
         command = str(call.arguments.get("command", ""))
         view.text = command
-        offered = always_rule_for_command(command)
+        offered = always_rule_for_command(command, self.language)
         # Offered only when saving it would settle this very line next time.
         if offered is not None and self._would_allow(offered[0], command):
             rule, label = offered
@@ -87,19 +88,23 @@ def _would_allow(self: PermissionGate, rule: str, command: str) -> bool:
         saved = PermissionRules.from_settings({"allow": [rule]}, root=self.cwd)
     except (ValueError, TypeError):
         return False
-    return self._bash_allow(_Views.of(saved, self.cwd), _read(command)) is not None
+    reading = _read(command, self.language)
+    return self._bash_allow(_Views.of(saved, self.cwd), reading) is not None
 
 
 def _screened(self: PermissionGate, result: str, pattern: str) -> str:
-    """A ``grep`` result without the lines of files a rule keeps from being read.
+    """A ``grep`` result without the lines of files that are not for the agent to read.
 
-    The tool searches a tree; a ``Read`` rule names files in it. What is
-    returned depends only on the lines that may be shown: a search whose
-    every hit was in a protected file reads exactly like a search with no
-    hit at all, so searching cannot be used to learn what such a file
-    holds one pattern at a time.
+    The tool searches a tree. A ``Read`` rule names files in it, and the
+    stored sign-ins may be in it: the tree is then the person's home folder,
+    or holds the Locus Code home. What is returned depends only on the lines
+    that may be shown: a search whose every hit was in a protected file reads
+    exactly like a search with no hit at all, so searching cannot be used to
+    learn what such a file holds one pattern at a time.
     """
-    if not self._views.limits_read:
+    ruled = self._views.limits_read
+    places = signins.Places.now() if signins.held_by(self.cwd) else None
+    if not ruled and places is None:
         return result
     hidden: dict[str, bool] = {}
     kept: list[str] = []
@@ -111,14 +116,18 @@ def _screened(self: PermissionGate, result: str, pattern: str) -> str:
             continue
         name = found.group(1)
         if name not in hidden:
-            limit = self._path_match(self._views.limit_paths, "read", name)
-            hidden[name] = limit is not None
+            limit = self._path_match(self._views.limit_paths, "read", name) if ruled else None
+            hidden[name] = limit is not None or (
+                places is not None and places.which(self.cwd / name) is not None
+            )
         if not hidden[name]:
             kept.append(line)
             shown += 1
     if any(hidden.values()) and not shown:
         kept = [line for line in kept if line.startswith("... more matches")]
         kept = kept or [f"no matches for {pattern}"]
+    if not ruled:
+        return "\n".join(kept)
     return "\n".join(
         line + GREP_NOTE if line.startswith("no matches for ") else line for line in kept
     )

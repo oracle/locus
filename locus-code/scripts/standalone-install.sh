@@ -14,11 +14,17 @@
 #
 #   LOCUS_CODE_PREFIX   where Locus Code goes      (default ~/.local/share/locus-code)
 #   LOCUS_CODE_BIN      where the command goes     (default ~/.local/bin)
+#
+# Two commands are written: `locus`, and `locus-code`, the same program under
+# a name that is only its own. In a project's Python environment the `locus`
+# found first can be the Locus SDK's, which starts Locus Code through the
+# second name.
 set -eu
 
 PREFIX="${LOCUS_CODE_PREFIX:-$HOME/.local/share/locus-code}"
 BIN="${LOCUS_CODE_BIN:-$HOME/.local/bin}"
 COMMAND="$BIN/locus"
+ALSO="$BIN/locus-code"
 PLACE="$PREFIX/standalone"
 MARK="# Locus Code launcher, written by its installer."
 
@@ -36,10 +42,11 @@ shown() {
 }
 
 uninstall() {
-  if [ -e "$COMMAND" ]; then
-    if ours "$COMMAND"; then rm -f "$COMMAND"; say "Removed $(shown "$COMMAND")"
-    else say "Left $(shown "$COMMAND") alone: this installer did not write it."; fi
-  fi
+  for command in "$COMMAND" "$ALSO"; do
+    [ -e "$command" ] || continue
+    if ours "$command"; then rm -f "$command"; say "Removed $(shown "$command")"
+    else say "Left $(shown "$command") alone: this installer did not write it."; fi
+  done
   if [ -d "$PLACE" ]; then rm -rf "$PLACE"; say "Removed $(shown "$PLACE")"; fi
   # The folder itself goes only when nothing else is in it.
   rmdir "$PREFIX" 2>/dev/null || true
@@ -107,18 +114,48 @@ exec "$PLACE/bin/locus" "\$@"
 LAUNCHER
 chmod 755 "$COMMAND"
 
+# The second name. One that somebody else put there stays, unless --force.
+if [ -e "$ALSO" ] && ! ours "$ALSO" && [ "$FORCE" -ne 1 ]; then
+  say "Left $(shown "$ALSO") alone: this installer did not write it."
+else
+  cat > "$ALSO" <<LAUNCHER
+#!/bin/sh
+$MARK
+exec "$PLACE/bin/locus" code "\$@"
+LAUNCHER
+  chmod 755 "$ALSO"
+fi
+
 say ""
 "$COMMAND" --version || fail "the installed command did not start.
   On macOS, a download made with a browser can be held back by the system until
   it is allowed in System Settings, under Privacy & Security."
 say "Installed: $(shown "$COMMAND")"
 
+# The line that puts the command's folder on the PATH, for the shell the person
+# uses. Each shell reads a startup file of its own: zsh, the default on macOS,
+# does not read ~/.profile, and a bash that finds ~/.bash_profile skips it too.
+path_advice() {
+  line="export PATH=\"$BIN:\$PATH\""
+  shell="${SHELL:-}"
+  case "${shell##*/}" in
+    fish) say "    fish_add_path \"$BIN\"" ;;
+    zsh) say "    echo '$line' >> ~/.zshrc" ;;
+    bash)
+      if [ "$(uname -s)" != "Darwin" ]; then say "    echo '$line' >> ~/.bashrc"
+      elif [ -f "$HOME/.bash_profile" ]; then say "    echo '$line' >> ~/.bash_profile"
+      else say "    echo '$line' >> ~/.profile"
+      fi ;;
+    *) say "    echo '$line' >> ~/.profile" ;;
+  esac
+}
+
 case ":$PATH:" in
   *":$BIN:"*) ;;
   *)
     say ""
-    say "$(shown "$BIN") is not on your PATH. Add it, for example:"
-    say "    echo 'export PATH=\"$BIN:\$PATH\"' >> ~/.profile"
+    say "$(shown "$BIN") is not on your PATH. Add it, then open a new terminal:"
+    path_advice
     ;;
 esac
 
