@@ -1068,9 +1068,12 @@ html .md-content__inner:has(> .lh)::before { display: none; }
 }
 .md-typeset .lh .locus-term__toggle { color: var(--tl-stage-mute); font: 500 0.6rem/1.5 var(--locus-mono); }
 .md-typeset .lh .lh-caption { margin-top: 0.6rem; text-align: center; }
-/* A still cut to its first lines: the full width, a part of the height. */
+/* A still cut to its first lines: the full width, a part of the height. The
+   height follows the width, so the cut falls between the same two rows at
+   every size: under the welcome lines of start-poster.png (992 by 834). */
+.md-typeset .lh figure.lh-crop { container-type: inline-size; }
 .md-typeset .lh figure.lh-crop .locus-term__screen {
-  height: 14.6rem;
+  height: 36.8cqw;
   object-fit: cover;
   object-position: left top;
 }
@@ -1661,12 +1664,12 @@ html .md-content__inner:has(> .lh)::before { display: none; }
   .lh-path { padding: 1.1rem; gap: 0.4rem; }
   .lh-strip { grid-template-columns: minmax(0, 1fr); gap: 0.9rem; padding: 1.2rem 1rem; }
 
-  /* Locus Code home: the picture zoomed to a size that can be read, its
-     right side left out. */
+  /* Locus Code home: a picture narrower than its type can be read at is
+     zoomed, its right side left out. A tablet shows it whole. */
   .lh--code .lh-hero { padding-bottom: 2.4rem; }
   .md-typeset .lh--code h1 { font-size: 2.05rem !important; }
-  .md-typeset .lh .locus-term__screen { width: 168%; max-width: none; }
-  .md-typeset .lh figure.lh-crop .locus-term__screen { height: 11.5rem; }
+  .md-typeset .lh .locus-term__screen { width: clamp(100%, 34rem, 168%); max-width: none; }
+  .md-typeset .lh figure.lh-crop .locus-term__screen { height: calc(0.368 * clamp(100cqw, 34rem, 168cqw)); }
   .lh-row--rev { flex-direction: column-reverse; }
   .lh-get { margin-top: 1.8rem; }
   .md-typeset .lh-get .tabbed-set { grid-template-columns: minmax(0, 1fr); }
