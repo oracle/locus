@@ -225,19 +225,24 @@ def _decode_tool_arguments(raw: str | None) -> dict[str, Any]:
     (notably some non-OpenAI deployments) double-encode it so ``json.loads``
     yields a string that itself parses back to the dict — try once more before
     giving up. Returns ``{}`` on any unrecoverable error.
+
+    ``ValueError`` is caught, not only ``json.JSONDecodeError``: a number
+    longer than the interpreter converts (4300 digits by default) raises the
+    plain one, and arguments that are one runaway number are as unusable as
+    arguments that are not JSON.
     """
     if not raw:
         return {}
     try:
         decoded = json.loads(raw)
-    except json.JSONDecodeError:
+    except ValueError:
         return {}
     if isinstance(decoded, dict):
         return decoded
     if isinstance(decoded, str):
         try:
             second = json.loads(decoded)
-        except json.JSONDecodeError:
+        except ValueError:
             return {}
         if isinstance(second, dict):
             return second
@@ -250,7 +255,7 @@ def _malformed_tool_arguments(raw: str | None) -> str | None:
         return None
     try:
         json.loads(raw)
-    except json.JSONDecodeError:
+    except ValueError:
         return raw
     return None
 
@@ -1883,7 +1888,7 @@ class OpenAIModel(BaseModel):
                         try:
                             arguments = json.loads(raw) if raw else {}
                             malformed = None
-                        except json.JSONDecodeError:
+                        except ValueError:
                             arguments = {}
                             malformed = raw
                         tool_calls.append(

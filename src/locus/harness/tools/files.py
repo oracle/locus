@@ -380,8 +380,14 @@ def _tree(entries: list[FileInfo], top: str, depth: int) -> list[str]:
         if len(lines) > LS_MAX_LINES:
             lines.append("... truncated, use a smaller depth or a subdirectory")
             return False
-        subdirs = sorted((e for e in here if e.is_dir and level + 1 < depth), key=lambda e: e.path)
-        return all(visit(sub.path.removeprefix(prefix), level + 1) for sub in subdirs)
+        subdirs = sorted((e for e in here if e.is_dir), key=lambda e: e.path)
+        if level + 1 < depth:
+            return all(visit(sub.path.removeprefix(prefix), level + 1) for sub in subdirs)
+        # At the depth asked for, a directory is named and not opened: a listing
+        # that left it out said "(empty)" of a root holding only directories.
+        for sub in subdirs:
+            lines.append(f"{indent}  {posixpath.basename(sub.path)}/")
+        return True
 
     visit("", 0)
     return lines

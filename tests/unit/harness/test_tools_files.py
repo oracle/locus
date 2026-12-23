@@ -465,9 +465,25 @@ async def test_ls_stops_at_the_depth_it_was_given(workspace: WorkspaceBackend) -
     put(workspace, "a/b/c/deep.txt", "x")
     out = await call(harness(workspace), "ls", depth=2)
     assert "a/" in out
-    assert "b/" not in out
+    assert "b/" in out, "a directory at the depth asked for is named"
+    assert "c/" not in out, "and not opened"
     assert "deep.txt" not in out
     assert "deep.txt" in await call(harness(workspace), "ls", depth=4)
+
+
+async def test_ls_at_depth_one_names_the_directories(workspace: WorkspaceBackend) -> None:
+    """A workspace holding only directories is not empty: listed one level deep, it
+    answered ``(empty)``, and an agent told so went looking for a repository that was
+    there."""
+    put(workspace, "repo/README.md", "x")
+    put(workspace, "repo/tests/test_it.py", "x")
+    put(workspace, "notes.txt", "x")
+    out = await call(harness(workspace), "ls", depth=1)
+    assert "repo/" in out
+    assert "notes.txt" in out
+    assert "README.md" not in out
+    put(workspace, "only/inner/f.txt", "x")
+    assert (await call(harness(workspace), "ls", path="only", depth=1)).strip() == "inner/"
 
 
 async def test_ls_truncates_a_directory_with_too_many_files(workspace: WorkspaceBackend) -> None:

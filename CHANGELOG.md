@@ -100,6 +100,17 @@ policy.
 
 ### Fixed
 
+- **`ls` names the directories it does not open.** At the depth asked for, a
+  directory was left out of the listing instead of being named, so `ls` with
+  `depth=1` over a workspace holding only directories answered `(empty)`, and
+  `depth=2` hid every directory two levels down. A directory at the limit is
+  now listed by name, unopened.
+- **Tool arguments that are one runaway number are malformed arguments, not a
+  crash.** A number longer than Python converts (4300 digits by default) makes
+  `json.loads` raise a plain `ValueError`, which the OpenAI-compatible model
+  did not catch: the run ended with "Exceeds the limit (4300 digits) for
+  integer string conversion". It is now handled like any arguments that are
+  not JSON.
 - **A pipe in a command shown in a table has no backslash in front of it.**
   Pages of both sites, such as the CLI reference of Locus Code, showed
   `git diff \| locus -p "review this diff"`, which fails when it is copied
