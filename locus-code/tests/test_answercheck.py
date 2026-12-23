@@ -197,18 +197,22 @@ def test_the_model_that_checks_comes_from_the_sign_in_of_the_session() -> None:
         "anthropic:claude-haiku-5-5"
     ]
     # Not every small model is good at this judgment: one is left out.
-    assert answercheck.candidates("oci:openai.gpt-4.1", Settings()) == ["oci:openai.gpt-4.1-mini"]
+    assert answercheck.candidates("oci:openai.gpt-oss-120b", Settings()) == [
+        "oci:meta.llama-4-maverick-17b-128e-instruct-fp8"
+    ]
     assert "oci:meta.llama-3.3-70b-instruct" in answercheck.LEFT_OUT
     assert answercheck.candidates("openai:gpt-5", Settings()) == ["openai:gpt-4.1-mini"]
     # The offline model has none: nothing is checked, and nothing is sent anywhere.
     assert answercheck.candidates("demo:coder", Settings()) == []
     # A model the person named comes alone. The one named for the check on
     # automatic mode is that check's, not this one's.
-    named = settings_with(model="oci:openai.gpt-4.1-mini")
-    assert answercheck.candidates("anthropic:claude-opus-5-5", named) == ["oci:openai.gpt-4.1-mini"]
+    named = settings_with(model="oci:google.gemini-2.5-pro")
+    assert answercheck.candidates("anthropic:claude-opus-5-5", named) == [
+        "oci:google.gemini-2.5-pro"
+    ]
     # ... and a person may name the one that is left out.
     left_out = settings_with(model="oci:meta.llama-3.3-70b-instruct")
-    assert answercheck.candidates("oci:openai.gpt-4.1", left_out) == [
+    assert answercheck.candidates("oci:openai.gpt-oss-120b", left_out) == [
         "oci:meta.llama-3.3-70b-instruct"
     ]
     other = Settings()
@@ -544,9 +548,10 @@ async def test_models_that_cannot_be_set_up_turn_the_check_off_and_the_status_sa
 
 
 async def test_the_first_check_of_a_session_is_given_more_time() -> None:
-    small = Small(lambda: asyncio.sleep(0.12, CONTRADICTED))
+    # Wide apart: the clock of Windows moves in steps of about 16 ms.
+    small = Small(lambda: asyncio.sleep(0.35, CONTRADICTED))
     made = one(small)
-    made.checker.config = answercheck.Config(model=JUDGE, timeout=0.05)
+    made.checker.config = answercheck.Config(model=JUDGE, timeout=0.2)
 
     # A model's first request is its slowest: three times the limit.
     assert await made.checker.check(ANSWER, PIECES) is not None

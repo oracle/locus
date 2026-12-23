@@ -13,6 +13,10 @@ Three output formats:
 ``text``
     The answer on standard output. Tool activity goes to standard error, so a
     pipe receives the answer alone.
+
+    A command the session answers itself (``/mcp list``, ``/skills``) answers
+    in notices and the agent writes nothing: what it reported is the answer,
+    in every format.
 ``json``
     One JSON object when the run ends: the answer, how it stopped, usage.
 ``stream-json``
@@ -27,10 +31,11 @@ import contextlib
 import json
 import signal
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TextIO
 
-from locus_code.engine import models
+from locus_code.engine import commands, models
 from locus_code.engine.session import Session
 from locus_code.engine.store import SessionStore, find_session, list_sessions
 from locus_code.engine.views import (
@@ -59,6 +64,8 @@ class HeadlessHost(NullHost):
         self.notices: list[dict[str, str]] = []
         #: What the person has already been shown on the error stream.
         self.noted: set[str] = set()
+        #: Whether the agent did anything: wrote, reasoned, or called a tool.
+        self.worked = False
 
     def _emit(self, **event: Any) -> None:
         if self.fmt == "stream-json":
@@ -71,13 +78,16 @@ class HeadlessHost(NullHost):
             self.err.flush()
 
     async def agent_text(self, text: str, message_id: str) -> None:
+        self.worked = True
         self.messages[message_id] = self.messages.get(message_id, "") + text
         self._emit(type="text", messageId=message_id, text=text)
 
     async def agent_thought(self, text: str, message_id: str) -> None:
+        self.worked = True
         self._emit(type="thought", messageId=message_id, text=text)
 
     async def tool(self, view: ToolView, *, started: bool) -> None:
+        self.worked = True
         self._emit(
             type="tool",
             id=view.id,
@@ -110,6 +120,20 @@ class HeadlessHost(NullHost):
 
 #: Why a run that was given a schema failed when the agent ended without the answer.
 NO_OUTPUT = "the agent ended without an answer that matches the schema"
+
+
+def reported(notices: list[dict[str, str]]) -> str:
+    """What a command that only reports said, as text.
+
+    Such a command answers in notices. Each is its title, and below it what
+    the notice adds. A warning or an error is not part of it: those go to
+    standard error, and the run's result says whether it failed.
+    """
+    return "\n".join(
+        notice["title"] + (f"\n{notice['description']}" if notice["description"] else "")
+        for notice in notices
+        if notice["severity"] == "info"
+    )
 
 
 def _effort_of(session: Session) -> dict[str, str]:
@@ -175,6 +199,40 @@ def _fail_unfinished(session: Session, result: TurnResult, schema: dict[str, Any
         result.error = "the goal could not be checked"
 
 
+def _on_signals(
+    loop: asyncio.AbstractEventLoop, interrupt: Callable[[], None]
+) -> Callable[[], None]:
+    """Call ``interrupt`` on Ctrl+C and on a request to end. Returns what undoes it.
+
+    The event loop of Windows takes no signal handlers. Left at that, Ctrl+C
+    ends the run where it stands: the turn is not cancelled and the result is
+    never written. There the handler is Python's own, and hands the call on
+    to the loop.
+    """
+    previous: dict[int, Any] = {}
+
+    def handed_on(signum: int, frame: Any) -> None:
+        with contextlib.suppress(RuntimeError):  # the loop has closed
+            loop.call_soon_threadsafe(interrupt)
+
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(signum, interrupt)
+        except NotImplementedError:
+            # Python gives a handler to the main thread only.
+            with contextlib.suppress(ValueError, OSError):
+                previous[signum] = signal.signal(signum, handed_on)
+        except RuntimeError:
+            pass  # not the main thread: no handler, as before
+
+    def undo() -> None:
+        for signum, handler in previous.items():
+            with contextlib.suppress(ValueError, OSError, TypeError):
+                signal.signal(signum, handler)
+
+    return undo
+
+
 async def run_headless(
     prompt: str,
     *,
@@ -230,10 +288,7 @@ async def run_headless(
         if checking is not None:
             checking.cancel()
 
-    for signum in (signal.SIGINT, signal.SIGTERM):
-        # Not every platform or thread can take a signal handler.
-        with contextlib.suppress(NotImplementedError, RuntimeError):
-            loop.add_signal_handler(signum, on_interrupt)
+    undo_signals = _on_signals(loop, on_interrupt)
 
     host._emit(
         type="init",
@@ -244,10 +299,15 @@ async def run_headless(
         **_effort_of(session),
     )
     await session.tell_opening()
+    opening = len(host.notices)
     said: list[str] = []
     unbacked: dict[str, Any] | None = None
     try:
         result = await session.prompt([{"type": "text", "text": prompt}])
+        if not result.text and not host.worked and commands.split_command(prompt) is not None:
+            # The session answered the command itself, in notices: a script
+            # that ran `/mcp list` reads what it reported as the answer.
+            result.text = reported(host.notices[opening:])
         if fmt == "text" and schema is None and result.text:
             # The answer first: the check of it takes a moment, and a pipe
             # should not wait for that.
@@ -265,6 +325,7 @@ async def run_headless(
         unbacked = found.record() if found is not None else None
     finally:
         said = await session.close()
+        undo_signals()
     # A worktree the run moved into: a quiet run says only that one is left.
     for line in said:
         if not quiet or "is kept" in line or line.startswith("  "):

@@ -135,6 +135,8 @@ export class Controller {
 
   async start(options: StartOptions): Promise<void> {
     await this.sessions.start(options);
+    if (options.notice)
+      this.ctx.dispatch({ type: "add_notice", severity: "info", title: options.notice });
     if (options.prompt) this.submit(options.prompt);
     // What was typed while the engine was starting waited for a session: the
     // prompt of the command line goes first, then this.

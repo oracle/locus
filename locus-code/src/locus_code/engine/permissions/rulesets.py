@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import fnmatch
+import ntpath
 import os
 import re
 import sys
@@ -17,9 +19,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from locus.control import (
+    PermissionMatch,
     PermissionRule,
     PermissionRules,
 )
+from locus.control.permissions import OUTCOMES
+
+from locus_code.engine.winpaths import on_windows, slashed
 
 if TYPE_CHECKING:
     pass
@@ -85,6 +91,8 @@ def _anchored(spec: str, root: Path) -> str | None:
     Anchored as the SDK's matcher anchors it: ``//abs``, ``~/home``, and
     everything else under the project.
     """
+    if on_windows():
+        return _anchored_windows(spec, str(root))
     if "/" not in spec:
         return None
     if spec.startswith("//"):
@@ -100,8 +108,112 @@ def _resolved(pattern: str) -> str:
     """An absolute pattern, with the symbolic links of its literal part followed."""
     parts = pattern.split("/")
     literal = next((at for at, part in enumerate(parts) if _GLOB.search(part)), len(parts))
-    head = os.path.realpath("/".join(parts[:literal]) or "/")
+    head = "/".join(parts[:literal]) or "/"
+    if on_windows():
+        # ``C:`` alone is the folder last used on the drive, not the top of it.
+        head = slashed(os.path.realpath(head + "/" if head.endswith(":") else head))
+    else:
+        head = os.path.realpath(head)
     return "/".join([head.rstrip("/"), *parts[literal:]]) if literal < len(parts) else head
+
+
+def _absolute(pattern: str) -> str:
+    """An anchored pattern, written as the rule for an absolute path: ``//abs``."""
+    if on_windows() and not pattern.startswith("/"):
+        return "//" + pattern  # it begins with its drive, not with a slash
+    return "/" + pattern
+
+
+# ------------------------------------------------------------------ Windows --
+#
+# The SDK's matcher splits a path and a pattern on ``/`` alone, so on Windows a
+# pattern with a folder in it matches no path at all: ``./secrets/**`` does not
+# cover ``C:\proj\secrets\key.pem``, and a deny rule for a folder does nothing.
+# Until the SDK compares the two in one form, path rules are matched here on
+# Windows, by the same reading of a pattern.
+
+
+_DRIVE = re.compile(r"[A-Za-z]:")
+
+
+def _anchored_windows(spec: str, root: str) -> str | None:
+    r""":func:`_anchored` on Windows, in the form :func:`slashed` gives a path.
+
+    A rule is written there with either slash. One that begins with a drive
+    is absolute as it stands (``C:/Users/me/keys/**``), and so is the same
+    after ``//``, as on other systems. ``//Users/me`` is on the project's
+    drive.
+    """
+    spec = spec.replace("\\", "/")
+    if "/" not in spec:
+        return None
+    if spec.startswith("//"):
+        rest = spec[2:] if _DRIVE.match(spec, 2) else spec[1:]
+    elif spec.startswith("~/"):
+        rest = ntpath.join(str(Path.home()), spec[2:])
+    else:
+        rest = spec.removeprefix("./").lstrip("/")
+    return slashed(ntpath.normpath(ntpath.join(root, rest)))
+
+
+@lru_cache(maxsize=512)
+def _glob(pattern: str) -> re.Pattern[str]:
+    """A path pattern as the SDK reads one.
+
+    ``**`` crosses folders, ``*`` and ``?`` do not, and ``/**`` at the end
+    covers the folder itself as well as what is in it.
+    """
+    out: list[str] = []
+    at = 0
+    while at < len(pattern):
+        if pattern.startswith("/**", at) and at + 3 == len(pattern):
+            out.append("(?:/.*)?")
+            at += 3
+        elif pattern.startswith("**/", at):
+            out.append("(?:.*/)?")
+            at += 3
+        elif pattern.startswith("**", at):
+            out.append(".*")
+            at += 2
+        elif pattern[at] == "*":
+            out.append("[^/]*")
+            at += 1
+        elif pattern[at] == "?":
+            out.append("[^/]")
+            at += 1
+        else:
+            out.append(re.escape(pattern[at]))
+            at += 1
+    return re.compile("".join(out))
+
+
+def _covers_windows(spec: str | None, path: str, root: str) -> bool:
+    """Whether a rule's pattern covers ``path``, both brought to one form first."""
+    if spec is None:
+        return True
+    if spec.startswith("domain:"):
+        return False
+    target = slashed(ntpath.normpath(ntpath.join(root, path)))
+    anchored = _anchored_windows(spec, root)
+    if anchored is None:
+        return fnmatch.fnmatchcase(target.rsplit("/", 1)[-1], spec)
+    return _glob(anchored).fullmatch(target) is not None
+
+
+def _decides(rules: PermissionRules, tool: str, path: str) -> PermissionMatch | None:
+    """The rule in ``rules`` that decides what ``tool`` may do with ``path``.
+
+    The SDK's answer everywhere but on Windows, where its matcher cannot give
+    one; there the strongest outcome wins in the same order.
+    """
+    if not on_windows():
+        return rules.match(tool, path=path)
+    root = str(rules.root or Path.cwd())
+    for outcome in OUTCOMES:
+        for rule in getattr(rules, outcome):
+            if _covers(rule, tool, rules.aliases) and _covers_windows(rule.specifier, path, root):
+                return PermissionMatch(outcome=outcome, rule=rule)
+    return None
 
 
 @dataclass(frozen=True)
@@ -143,11 +255,11 @@ class _Paths:
 
         def followed(spec: str) -> str:
             anchored = _anchored(spec, root)
-            return spec if anchored is None else "/" + _resolved(anchored)
+            return spec if anchored is None else _absolute(_resolved(anchored))
 
         def folded(spec: str) -> str:
             anchored = _anchored(spec, root)
-            return _fold(spec if anchored is None else "/" + anchored)
+            return _fold(spec if anchored is None else _absolute(anchored))
 
         resolved = rewritten(rules, followed)
         spelled = (rules,) if resolved == rules else (rules, resolved)
@@ -216,6 +328,10 @@ def _strictest(matches: Iterable[Any]) -> Any:
 @lru_cache(maxsize=512)
 def _ignores_case(directory: str) -> bool:
     """Whether the volume ``directory`` is on treats ``A`` and ``a`` as one name."""
+    if on_windows():
+        # Case counts there only in a folder somebody set up for it, so a rule
+        # is read the strict way: ``Secrets`` and ``secrets`` are one folder.
+        return True
     swapped = directory.swapcase()
     if swapped == directory:
         return sys.platform in ("darwin", "win32")

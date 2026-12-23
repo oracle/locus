@@ -91,7 +91,8 @@ async def test_a_skill_that_does_not_load_is_said_so(
 
     assert "half-a-skill" not in names(session)
     (warning,) = [n for n in host.notices if n[1] == "A skill did not load"]
-    assert "half-a-skill/SKILL.md" in warning[2] and "description" in warning[2]
+    # Outside the home folder a path of Windows is written its own way.
+    assert "half-a-skill/SKILL.md" in warning[2].replace("\\", "/") and "description" in warning[2]
     await session.close()
 
 

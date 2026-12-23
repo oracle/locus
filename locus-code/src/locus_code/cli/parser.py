@@ -29,7 +29,8 @@ def build_parser(sdk: frozenset[str] = frozenset()) -> argparse.ArgumentParser:
         "removes a sign-in; 'locus acp' runs the engine on stdio for an editor; "
         "'locus sessions' lists saved sessions; 'locus worktree' lists and removes "
         "the worktrees of sessions; 'locus code eval' runs it on a set of tasks and scores "
-        "the results; 'locus doctor' checks the install."
+        "the results; 'locus doctor' checks the install; 'locus upgrade' installs the "
+        "latest release."
     )
     if sdk:
         epilog += (
@@ -50,7 +51,9 @@ def build_parser(sdk: frozenset[str] = frozenset()) -> argparse.ArgumentParser:
         action="store_true",
         help="run the prompt, print the answer and exit (no interface)",
     )
-    parser.add_argument("-m", "--model", help="the model, as provider:model (oci:openai.gpt-4.1)")
+    parser.add_argument(
+        "-m", "--model", help="the model, as provider:model (oci:openai.gpt-oss-120b)"
+    )
     parser.add_argument("--mode", choices=MODES, help="the permission mode to start in")
     parser.add_argument(
         "--effort",
@@ -108,7 +111,9 @@ def build_parser(sdk: frozenset[str] = frozenset()) -> argparse.ArgumentParser:
         help="work in a git worktree of its own, on its own branch: a new one, or the one named",
     )
     parser.add_argument(
-        "--debug", action="store_true", help="log the engine and the wire to ~/.locus/logs"
+        "--debug",
+        action="store_true",
+        help="log the engine and the wire to ~/.locus/logs; with -p, to standard error",
     )
     parser.add_argument("-v", "--version", action="version", version=version_line())
     return parser

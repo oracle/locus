@@ -11,7 +11,7 @@ from typing import Any
 
 from locus import Agent, tool
 
-DEFAULT_MODEL = "oci:openai.gpt-5.5"
+DEFAULT_MODEL = "oci:openai.gpt-oss-120b"
 
 SYSTEM_PROMPT = (
     "You keep the stock of a small shop. Use the tools to look at the stock and to reserve "

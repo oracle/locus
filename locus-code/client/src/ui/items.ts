@@ -7,7 +7,7 @@
  * give the same lines, and no line is wider than `ctx.width`.
  */
 
-import { plural, tildify } from "../render/format";
+import { isAbsolutePath, plural, tildify } from "../render/format";
 import { renderPart, renderTail } from "../render/stream";
 import {
   BLANK,
@@ -190,7 +190,7 @@ function renderInfo(item: InfoItem, ctx: RenderContext): Line[] {
     const name = truncate(sanitize(label), labelWidth).padEnd(labelWidth);
     const valueRoom = Math.max(8, room - labelWidth - 2);
     // A path under the home directory is shown with `~`.
-    const shown = value.startsWith("/") ? tildify(value, ctx.home) : value;
+    const shown = isAbsolutePath(value) ? tildify(value, ctx.home) : value;
     const rows = wrapText(sanitize(shown), valueRoom);
     body.push(
       ...prefixLines(

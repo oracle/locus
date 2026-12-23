@@ -35,7 +35,9 @@ from typing import Protocol
 from locus.tools import tool
 from locus.tools.decorator import Tool
 
+from locus_code.engine import oslock
 from locus_code.engine.instructions import GIT
+from locus_code.engine.winpaths import device_name, on_windows
 
 #: Where worktrees are made, under the top folder of the main checkout.
 DIR = Path(".locus") / "worktrees"
@@ -104,7 +106,13 @@ class State:
 def _run(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
-            [*GIT, *args], cwd=cwd, capture_output=True, text=True, timeout=60, check=False
+            [*GIT, *args],
+            cwd=cwd,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+            check=False,
         )
     except FileNotFoundError as exc:
         raise WorktreeError("git was not found on PATH") from exc
@@ -148,6 +156,11 @@ def check_name(name: str) -> str:
         raise WorktreeError(
             f"'{name}' cannot be a worktree name: use letters, digits, '.', '_' and '-', "
             "starting with a letter or a digit (64 at most)"
+        )
+    if on_windows() and device_name(name):
+        raise WorktreeError(
+            f"'{name}' cannot be a worktree name: Windows keeps it for a device, "
+            "and no folder can have it"
         )
     return name
 
@@ -350,10 +363,6 @@ def open_sessions(path: Path) -> int:
     root = sessions_root()
     if not root.is_dir():
         return 0
-    try:
-        import fcntl
-    except ImportError:  # a platform without advisory locks
-        return 0
     path = path.resolve()
     count = 0
     for mark in root.glob("*/*/in-use"):
@@ -366,8 +375,9 @@ def open_sessions(path: Path) -> int:
             continue
         try:
             with mark.open("a+", encoding="utf-8") as handle:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+                oslock.take(handle)
+                oslock.release(handle)
+        except (oslock.Held, OSError):
             count += 1
     return count
 

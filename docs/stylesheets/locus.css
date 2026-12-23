@@ -28,18 +28,26 @@ html {
 
 :root {
   /* locus brand greys (logo-derived) */
-  --locus-ink:      #18181B;
-  --locus-mute:     #52525B;
-  --locus-paper:    #FAFAFC;
+  --locus-ink:      #15161A;
+  --locus-body:     #2C2E35;   /* running text; headings and labels take the ink */
+  --locus-mute:     #62666F;
+  --locus-paper:    #FAF9F7;
   --locus-surface:  #FFFFFF;   /* elevated surface (header, cards, focused inputs) */
-  --locus-table-stripe: rgba(244, 239, 236, 0.45);
-  --locus-code-inline: #4A434C;
+  --locus-table-stripe: rgba(243, 241, 236, 0.5);
+  --locus-code-inline: #15161A;
 
-  /* locus palette */
-  --tl-text:        #18181B;
-  --tl-bg:          #FAFAFC;
-  --tl-bg-soft:     #F4F4F5;
-  --tl-rule:        #E4E4E7;
+  /* locus palette: warm paper, sand for the quiet fills, hairlines to match */
+  --tl-text:        #15161A;
+  --tl-bg:          #FAF9F7;
+  --tl-bg-soft:     #F3F1EC;
+  --tl-rule:        #E7E4DE;
+
+  /* The stage: the dark surface code and terminals stand on, in both schemes. */
+  --tl-stage:        #111216;
+  --tl-stage-raised: #181A20;
+  --tl-stage-rule:   #2C2F38;
+  --tl-stage-text:   #D5D8DE;
+  --tl-stage-mute:   #A0A5AF;
 
   /* Legacy names, kept so the ~45 existing call sites keep working. They are
      aliases now, not values — the design-system token is the single source. */
@@ -91,13 +99,13 @@ html {
   --tl-surface-raised: #FFFFFF;
   /* Diagram lane bands. Light keeps the soft background; dark needs its own
      step above the figure surface, which --tl-bg-soft equals there. */
-  --tl-lane-bg:        #F4F4F5;
-  --tl-text-soft:      #52525B;
-  --tl-text-mute:      #67676F;   /* 5.2:1 on the soft background, so lane titles and notes clear AA */
+  --tl-lane-bg:        #F3F1EC;
+  --tl-text-soft:      #4A4D55;
+  --tl-text-mute:      #62666F;   /* 5.2:1 on the soft background, so lane titles and notes clear AA */
   --tl-text-inverse:   #FFFFFF;
   --tl-on-accent:      #FFFFFF;
-  --tl-rule-subtle:    #F4F4F7;
-  --tl-rule-strong:    #D3D3DB;
+  --tl-rule-subtle:    #F0EDE8;
+  --tl-rule-strong:    #D5D1C9;
   --tl-focus:          #C74634;
 
   /* Status quad. Every one of these is paired with a word in the markup —
@@ -112,9 +120,9 @@ html {
   --tl-deny-fg:       #B91C1C;
   --tl-deny-bg:       #FEF2F2;
   --tl-deny-border:   #FCA5A5;
-  --tl-abstain-fg:    #52525B;
-  --tl-abstain-bg:    #F4F4F7;
-  --tl-abstain-border:#D3D3DB;
+  --tl-abstain-fg:    #55585F;
+  --tl-abstain-bg:    #F3F1EC;
+  --tl-abstain-border:#D5D1C9;
 
   /* 4px spacing scale and radius scale. */
   --tl-space-3xs: 2px;
@@ -143,7 +151,7 @@ html {
   --md-primary-fg-color:        #FFFFFF;
   --md-primary-fg-color--light:  var(--tl-red-light);
   --md-primary-fg-color--dark:   var(--tl-red-deep);
-  --md-primary-bg-color:        #241F2B;
+  --md-primary-bg-color:        #15161A;
   --md-primary-bg-color--light: #FFFFFFcc;
 
   --md-accent-fg-color:         var(--tl-link);
@@ -152,21 +160,21 @@ html {
 
   --md-default-bg-color:        var(--tl-bg);
   --md-default-fg-color:        var(--tl-text);
-  --md-default-fg-color--light: #4a4f4f;
-  --md-default-fg-color--lighter: #7a7e7e;
-  --md-default-fg-color--lightest: #c5c8c8;
+  --md-default-fg-color--light: #4A4D55;
+  --md-default-fg-color--lighter: #7C8089;
+  --md-default-fg-color--lightest: #D5D1C9;
 
   --md-typeset-color:           var(--tl-text);
   --md-typeset-a-color:          var(--tl-link);
   --md-typeset-mark-color:       rgba(247, 162, 30, 0.45);  /* sand */
 
-  --md-footer-bg-color:         #1F2424;
-  --md-footer-bg-color--dark:    #161A1A;
+  --md-footer-bg-color:         #111216;
+  --md-footer-bg-color--dark:    #111216;
   --md-footer-fg-color:         #FFFFFF;
-  --md-footer-fg-color--light:   #C9CCCC;
+  --md-footer-fg-color--light:   #A0A5AF;
 
-  --md-code-bg-color:           #F4EFEC;
-  --md-code-fg-color:           #312D2A;
+  --md-code-bg-color:           #F3F1EC;
+  --md-code-fg-color:           #15161A;
 }
 
 /* ---------------------------------------------------------------------------
@@ -177,20 +185,26 @@ html {
 
   /* locus warm-dark palette (the same tokens the site uses in dark mode).
      Same canvas, same red, same sage links. */
-  --locus-ink:        #F4F4F5;
-  --locus-mute:       #B4B4BC;
-  --locus-paper:      #111318;
-  --locus-surface:    #1B1E26;
-  --locus-table-stripe: rgba(244, 244, 245, 0.04);
-  --locus-code-inline: #D4D4D8;
+  --locus-ink:        #F3F3F5;
+  --locus-body:       #D9DBE0;
+  --locus-mute:       #A0A5AF;
+  --locus-paper:      #0E0F12;
+  --locus-surface:    #17191E;
+  --locus-table-stripe: rgba(244, 244, 245, 0.03);
+  --locus-code-inline: #ECEDF0;
 
-  --tl-text:          #F4F4F5;
-  --tl-text-soft:     #D4D4D8;
-  --tl-text-mute:     #A1A1AA;
-  --tl-bg:            #111318;
-  --tl-bg-soft:       #1B1E26;
-  --tl-surface:       #1B1E26;
-  --tl-rule:          #343843;
+  --tl-text:          #F3F3F5;
+  --tl-text-soft:     #D9DBE0;
+  --tl-text-mute:     #A0A5AF;
+  --tl-bg:            #0E0F12;
+  --tl-bg-soft:       #17191E;
+  --tl-surface:       #17191E;
+  --tl-rule:          #2A2D36;
+
+  /* On the dark canvas the stage sits a step below the page. */
+  --tl-stage:        #08090B;
+  --tl-stage-raised: #111216;
+  --tl-stage-rule:   #272A32;
 
   /* Warm rose-coral primary; lighter in dark for contrast */
   --tl-red:           var(--tl-accent);
@@ -202,33 +216,33 @@ html {
   --tl-green:         #16A34A;
 
   /* Material overrides — deep header slab, white text/icons on it. */
-  --md-primary-fg-color:        #111318;
+  --md-primary-fg-color:        #0E0F12;
   --md-primary-fg-color--light: #E2715F;
   --md-primary-fg-color--dark:  #E2715F;
   --md-primary-bg-color:        #FFFFFF;
-  --md-primary-bg-color--light: #111318cc;
+  --md-primary-bg-color--light: #0E0F12cc;
 
   --md-accent-fg-color:         #E2715F;
   --md-accent-fg-color--transparent: rgba(244, 166, 194, 0.15);
-  --md-accent-bg-color:         #1B1E26;
+  --md-accent-bg-color:         #17191E;
 
-  --md-default-bg-color:        #111318;
-  --md-default-fg-color:        #F4F4F5;
-  --md-default-fg-color--light: #D4D4D8;
-  --md-default-fg-color--lighter: #A1A1AA;
-  --md-default-fg-color--lightest: #52525B;
+  --md-default-bg-color:        #0E0F12;
+  --md-default-fg-color:        #F3F3F5;
+  --md-default-fg-color--light: #D9DBE0;
+  --md-default-fg-color--lighter: #A0A5AF;
+  --md-default-fg-color--lightest: #4A4E59;
 
-  --md-typeset-color:           #F4F4F5;
+  --md-typeset-color:           #F3F3F5;
   --md-typeset-a-color:         #E2715F;
   --md-typeset-mark-color:      rgba(247, 162, 30, 0.28);
 
-  --md-footer-bg-color:         #0D0F13;
-  --md-footer-bg-color--dark:   #090A0D;
-  --md-footer-fg-color:         #F4F4F5;
-  --md-footer-fg-color--light:  #B4B4BC;
+  --md-footer-bg-color:         #08090B;
+  --md-footer-bg-color--dark:   #08090B;
+  --md-footer-fg-color:         #F3F3F5;
+  --md-footer-fg-color--light:  #A0A5AF;
 
-  --md-code-bg-color:           #15181E;
-  --md-code-fg-color:           #F4F4F5;
+  --md-code-bg-color:           #1B1D24;
+  --md-code-fg-color:           #ECEDF0;
 
   --md-shadow-z1: 0 0 0.2rem rgba(0,0,0,.4), 0 0.2rem 0.4rem rgba(0,0,0,.3);
   --md-shadow-z2: 0 0 0.2rem rgba(0,0,0,.5), 0 0.2rem 0.8rem rgba(0,0,0,.4);
@@ -238,18 +252,18 @@ html {
      pair keeps its contrast instead of inverting into mud. */
   --tl-accent:        #E2715F;
   --tl-accent-hover:  #C74634;
-  --tl-accent-subtle: #4A0A26;
+  --tl-accent-subtle: #2A1714;
 
-  --tl-surface:        #1B1E26;
-  --tl-surface-raised: #252932;
-  --tl-lane-bg:        #252932;
-  --tl-text-soft:      #D3D3DB;
-  --tl-text-mute:      #A1A1AA;
-  --tl-text-inverse:   #18181B;
+  --tl-surface:        #17191E;
+  --tl-surface-raised: #20232A;
+  --tl-lane-bg:        #20232A;
+  --tl-text-soft:      #D9DBE0;
+  --tl-text-mute:      #A0A5AF;
+  --tl-text-inverse:   #15161A;
   /* Dark-mode accent is a light pink, so text on it must be dark, not white. */
-  --tl-on-accent:      #111318;
-  --tl-rule-subtle:    #252932;
-  --tl-rule-strong:    #434A56;
+  --tl-on-accent:      #0E0F12;
+  --tl-rule-subtle:    #20232A;
+  --tl-rule-strong:    #3A3E49;
   --tl-focus:          #E2715F;
 
   --tl-allow-fg:      #6EE7A8;
@@ -261,9 +275,9 @@ html {
   --tl-deny-fg:       #FCA5A5;
   --tl-deny-bg:       #3B1113;
   --tl-deny-border:   #B91C1C;
-  --tl-abstain-fg:    #D3D3DB;
-  --tl-abstain-bg:    #252932;
-  --tl-abstain-border:#434A56;
+  --tl-abstain-fg:    #D9DBE0;
+  --tl-abstain-bg:    #20232A;
+  --tl-abstain-border:#3A3E49;
 }
 
 /* ---------------------------------------------------------------------------
@@ -321,19 +335,17 @@ html {
 .md-typeset h3,
 .md-typeset h4,
 .md-typeset h5,
-.md-header__topic > .md-ellipsis,
 .md-nav__title {
   font-family: var(--locus-sans);
 }
 
-
 .md-typeset h1 {
   color: var(--locus-ink);
-  font-weight: 700;
-  font-size: 2.4rem;
-  line-height: 1.10;
-  letter-spacing: -0.04em;       /* wordmark tracking */
-  margin: 0 0 1.2rem;
+  font-weight: 750;
+  font-size: 2.3rem;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+  margin: 0 0 0.9rem;
 }
 @media (max-width: 76em) {
   .md-typeset h1 { font-size: 1.7rem !important; }
@@ -341,184 +353,296 @@ html {
 @media (max-width: 48em) {
   .md-typeset h1 { font-size: 1.6rem !important; line-height: 1.15; }
   .md-typeset h1 a.headerlink { display: none; }
-  .md-typeset h2 { font-size: 1.25rem; }
-  .md-typeset h3 { font-size: 1.05rem; }
 }
 @media (max-width: 36em) {
   .md-typeset h1 { font-size: 1.45rem !important; }
 }
 .md-typeset h2 {
   color: var(--locus-ink);
+  font-size: 1.4rem;
   font-weight: 700;
-  letter-spacing: -0.02em;
-  border-bottom: 1px solid var(--tl-rule);
-  padding-bottom: 0.4rem;
-  margin-top: 1.6rem;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  margin: 2.8rem 0 0.8rem;
 }
 .md-typeset h3 {
-  color: var(--tl-red-deep);
-  font-weight: 700;
+  color: var(--locus-ink);
+  font-size: 1.05rem;
+  font-weight: 650;
+  line-height: 1.25;
   letter-spacing: -0.015em;
+  margin: 1.8rem 0 0.6rem;
 }
 .md-typeset h4 {
   color: var(--locus-ink);
   font-weight: 700;
 }
+/* On a phone the headings step down with the title. This follows the rules
+   above: placed before them it would lose to them. */
+@media (max-width: 48em) {
+  .md-typeset h2 { font-size: 1.15rem; margin-top: 2.2rem; }
+  .md-typeset h3 { font-size: 0.95rem; }
+}
 
 .md-typeset p,
 .md-typeset li {
-  line-height: 1.65;
+  line-height: 1.7;
 }
 
-/* Homepage hero — split layout (copy left, code right) with
-   soft-glow background blobs for visual warmth without
-   enterprise stiffness. */
-.md-typeset .locus-hero {
-  position: relative;
-  display: grid;
-  grid-template-columns: 1.05fr 1fr;
-  gap: 2.4rem;
-  align-items: start;          /* both columns top-align — no dead vertical space */
-  margin: -0.4rem 0 1.4rem;
-  padding: 0.4rem 0 0.8rem;
-  isolation: isolate;
-  overflow: hidden;
+/* The caret after the command blinks, as one waiting for input does. */
+
+@keyframes locus-caret {
+  50% { opacity: 0; }
 }
-/* Tighten the gap between the tabs strip and the hero on the home page —
-   the default Material content padding leaves dead space above the H1. */
-.md-content__inner:has(> .locus-hero),
-.md-content__inner:has(> div > .locus-hero) {
-  padding-top: 0.2rem;
-  margin-top: 0;
-}
-/* locus-red soft glow behind the H1 — the warm spotlight */
-.md-typeset .locus-hero::before {
-  content: "";
-  position: absolute;
-  top: -180px; left: -220px;
-  width: 760px; height: 760px;
-  background: radial-gradient(circle,
-              rgba(237, 47, 126, 0.12) 0%,
-              rgba(247, 101, 30, 0.07) 35%,   /* sand */
-              transparent 70%);
-  z-index: -1;
-  border-radius: 50%;
-  pointer-events: none;
-}
-/* Sage glow on the right side — accent6, behind the code editor */
-.md-typeset .locus-hero::after {
-  content: "";
-  position: absolute;
-  top: 60px; right: -160px;
-  width: 560px; height: 560px;
-  background: radial-gradient(circle,
-              rgba(22, 163, 74, 0.10) 0%,    /* sage green */
-              rgba(244, 166, 194, 0.05) 40%,   /* sage teal */
-              transparent 70%);
-  z-index: -1;
-  border-radius: 50%;
-  pointer-events: none;
-}
-.md-typeset .locus-hero h1:first-of-type {
-  font-family: var(--locus-sans);
-  font-size: 2.9rem;
-  line-height: 1.05;
-  letter-spacing: -0.035em;
-  font-weight: 700;
-  text-transform: lowercase;
-  color: var(--locus-ink);
-  margin: 0 0 0.6rem;
-}
-/* Grid items must have min-width:0 so the 1fr track isn't forced to
-   max-content width (the Python code block is ~492px and would otherwise
-   blow past the hero's 358px container on mobile). */
-.md-typeset .locus-hero__copy,
-.md-typeset .locus-hero__code {
-  min-width: 0;
-}
-/* Indent the hero copy column so the wordmark + H1 + kicker don't sit
-   flush against the content edge. Mobile drops the indent (handled by the
-   responsive block further down — the single-column stack already has the
-   container's own padding). */
-.md-typeset .locus-hero__copy {
-  padding-left: 1.75rem;
-}
-/* Full product name above the hero headline (PR Legal 2026-11-05): the same
-   small red tracked line as the header slogan. */
-.md-typeset .locus-hero__kicker {
-  font-family: var(--locus-sans);
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--tl-red);
-  margin: 0 0 0.8rem;
-}
-.md-typeset .locus-hero h1 .accent {
-  color: var(--tl-red);
-}
+
 /* Keeps a token such as a licence id on one line where a phone-width column
    would otherwise break it at the hyphen. */
 .md-typeset .locus-nowrap { white-space: nowrap; }
-.md-typeset .locus-hero p {
-  font-size: 1.05rem;
-  line-height: 1.55;
-  color: var(--locus-ink);
-  margin: 0 0 1rem;
-}
-.md-typeset .locus-hero__copy > p:first-of-type strong {
-  font-size: 1.15rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-.md-typeset .locus-hero p em {
+
+/* A terminal recording: a window frame around an animated picture
+   (figure.locus-term > picture). Dark in both schemes, as the terminal it
+   shows is; the colours are the recording's own, so the frame and the
+   picture meet without a seam. The picture starts by itself and plays once;
+   where the system asks for reduced motion it is a still.
+   docs/javascripts/term-picture.js adds the controls and says where the
+   recording is (data-state on the figure): playing, paused on its first
+   screen, or ended on its last frame. A still takes the picture's place
+   while the recording does not move. */
+.md-typeset figure.locus-term {
   display: block;
-  margin-top: 1rem;
-  font-style: normal;
-  font-size: 0.78rem;
-  color: var(--locus-mute);
-  letter-spacing: 0.04em;
+  width: 100%;
+  max-width: 46rem;
+  margin: 1.2rem 0;
+  border: 1px solid #2A2E39;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #111318;
+  box-shadow: 0 18px 50px -16px rgba(17, 19, 24, 0.45);
+  text-align: left;
 }
-.md-typeset .locus-hero .md-button {
-  margin: 0.5rem 0.5rem 0.5rem 0;
-  padding: 0.55rem 1.4rem;
-  font-size: 0.85rem;
+.md-typeset .locus-term__bar {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 1.9rem;
+  padding: 0.4rem 0.7rem;
+  background: #1B1E26;
+  border-bottom: 1px solid #2A2E39;
 }
-.md-typeset .locus-hero pre {
+.md-typeset .locus-term__bar > span {
+  width: 0.58rem;
+  height: 0.58rem;
+  border-radius: 50%;
+  background: #3A3F4B;
+}
+.md-typeset .locus-term__bar > b {
+  margin-left: 0.45rem;
+  font-family: var(--locus-mono);
+  font-size: 0.64rem;
+  font-weight: 500;
+  color: #B4B4BC;
+}
+/* The controls are the red of the site's first button: the thing to press. */
+.md-typeset .locus-term__toggle,
+.md-typeset .locus-term__play {
+  border: 1px solid #A03828;
+  border-radius: 999px;
+  background: #C74634;
+  color: #FFFFFF;
+  font-family: var(--locus-sans);
+  font-weight: 600;
+  cursor: pointer;
+}
+.md-typeset .locus-term__toggle:hover,
+.md-typeset .locus-term__toggle:focus-visible,
+.md-typeset .locus-term__play:hover,
+.md-typeset .locus-term__play:focus-visible {
+  background: #A03828;
+}
+.md-typeset .locus-term__toggle:focus-visible,
+.md-typeset .locus-term__play:focus-visible {
+  outline: 2px solid #E2715F;
+  outline-offset: 2px;
+}
+.md-typeset .locus-term__toggle {
+  margin-left: auto;
+  padding: 0.05rem 0.6rem;
+  font-size: 0.6rem;
+  line-height: 1.5;
+}
+/* The picture and the stills that can take its place stand in one cell, so
+   the frame keeps its size whichever of them is shown. One that is not shown
+   is unseen and stays laid out: a browser starts an animated image again
+   only while it is. */
+.md-typeset .locus-term__stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.md-typeset .locus-term__stage > picture,
+.md-typeset .locus-term__stage > .locus-term__still {
+  grid-area: 1 / 1;
+}
+.md-typeset .locus-term__off {
+  visibility: hidden;
+}
+.md-typeset figure.locus-term picture {
+  display: block;
+}
+.md-typeset .locus-term__screen {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #111318;
+}
+/* Paused: the first screen stands where the picture was. Ended: its last
+   frame does. Either way the frame is dimmed and a button over it starts the
+   recording, so that one that does not move can be started. */
+.md-typeset .locus-term__play {
+  display: none;
+}
+.md-typeset figure.locus-term:is([data-state="paused"], [data-state="ended"]) .locus-term__stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(17, 19, 24, 0.45);
+  pointer-events: none;
+}
+.md-typeset figure.locus-term:is([data-state="paused"], [data-state="ended"]) .locus-term__play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.4rem;
+  padding: 0 1.1rem 0 0.95rem;
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.7);
+  font-size: 0.75rem;
+  line-height: 1;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+.md-typeset .locus-term__play::before {
+  content: "";
+  border-top: 0.34rem solid transparent;
+  border-bottom: 0.34rem solid transparent;
+  border-left: 0.56rem solid currentColor;
+}
+.md-typeset figure.locus-term figcaption {
+  max-width: none;
+  margin: 0;
+  padding: 0.5rem 0.8rem 0.6rem;
+  border-top: 1px solid #2A2E39;
+  background: #1B1E26;
+  color: #B4B4BC;
   font-size: 0.68rem;
-  line-height: 1.45;
-  overflow-x: auto;
-  max-width: 100%;
-}
-.md-typeset .locus-hero .locus-hero__code .highlight {
-  border-radius: 8px;
-  box-shadow: 0 18px 50px -16px rgba(49, 45, 42, 0.18);
-  border-left: 0;
-}
-/* Inline `pip install` chip in the hero — clean rounded pill, no duplicate
-   left-rule. The global `.md-typeset .highlight` rule already adds the red
-   left border + rounded corners; we override it inside the hero so the
-   chip reads as a single piece, not stacked borders. */
-.md-typeset .locus-hero__copy .highlight {
-  border-left: 0;
-  border-radius: 6px;
-  display: inline-block;
-  max-width: 100%;
-}
-.md-typeset .locus-hero__copy pre {
-  background: var(--tl-bg-soft);
-  border: 0;
-  border-radius: 6px;
-  /* extra right padding clears the floating copy button so the closing
-     quote of `pip install "locus-sdk[anthropic]"` stays visible */
-  padding: 0.45rem 2.2rem 0.45rem 0.9rem;
-  margin: 0.6rem 0;
-  font-size: 0.78rem;
+  font-style: normal;
+  line-height: 1.5;
+  text-align: left;
 }
 
-/* Hide the ¶ permalink on the hero h1. */
-.md-typeset .locus-hero h1 a.headerlink {
-  display: none;
+/* The install lines: one tab for each way to install, the command, a line
+   under it. Material's own tabs and copy button, in a card. */
+.md-typeset .locus-get {
+  grid-column: 1 / -1;
+  width: 100%;
+  max-width: 47rem;
+  min-width: 0;
+  margin: 0.4rem 0 0;
+  border: 1px solid var(--tl-rule);
+  border-radius: 10px;
+  background: var(--tl-surface);
+  box-shadow: 0 14px 40px -24px rgba(17, 19, 24, 0.35);
+  text-align: left;
+  overflow: hidden;
+}
+.md-typeset .locus-get .tabbed-set {
+  margin: 0;
+}
+.md-typeset .locus-get .tabbed-labels {
+  padding: 0 0.5rem;
+  background: var(--tl-bg-soft);
+  box-shadow: 0 -1px var(--tl-rule) inset;
+}
+.md-typeset .locus-get .tabbed-labels > label {
+  padding: 0.5rem 0.8rem 0.45rem;
+  font-family: var(--locus-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+.md-typeset .locus-get .tabbed-block > .highlight {
+  display: block;
+  margin: 0;
+  border-left: 0;
+  border-radius: 0;
+}
+.md-typeset .locus-get pre {
+  margin: 0;
+  padding: 0.85rem 2.8rem 0.35rem 1rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 0.76rem;
+}
+.md-typeset .locus-get pre > code {
+  padding: 0;
+  background: transparent;
+}
+.md-typeset .locus-get .locus-get__note {
+  max-width: none;
+  margin: 0;
+  padding: 0.15rem 1rem 0.75rem;
+  font-size: 0.7rem;
+  line-height: 1.5;
+  color: var(--locus-mute);
+}
+
+/* Four cards in a row, two by two on a narrower page: never three and one.
+   Named with the feature cards' class, so it outranks their fit-what-fits
+   columns further down this file. */
+.md-typeset .grid.cards.locus-feature-cards.locus-cards-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@media (max-width: 76em) {
+  .md-typeset .grid.cards.locus-feature-cards.locus-cards-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 44em) {
+  .md-typeset .grid.cards.locus-feature-cards.locus-cards-4 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Cards that are steps: 1, 2, 3 before the titles. */
+.md-typeset .locus-steps > ul {
+  counter-reset: step;
+}
+.md-typeset .grid.cards.locus-steps > ul > li {
+  counter-increment: step;
+}
+.md-typeset .grid.cards.locus-steps > ul > li strong::before {
+  content: counter(step);
+  display: inline-block;
+  width: 1.3rem;
+  height: 1.3rem;
+  margin-right: 0.5rem;
+  border: 1px solid var(--tl-red);
+  border-radius: 50%;
+  font-size: 0.66rem;
+  line-height: 1.25rem;
+  text-align: center;
+  vertical-align: 0.1em;
+}
+
+@media (max-width: 44em) {
+
+
+  .md-typeset .locus-get pre {
+    font-size: 0.68rem;
+  }
 }
 
 /* Feature card grid — tighter, icon-first cards for the six-things section. */
@@ -568,49 +692,6 @@ html {
   outline: 2px solid var(--tl-accent, #C74634);
   outline-offset: 2px;
 }
-@media (max-width: 76em) {
-  .md-typeset .locus-hero {
-    grid-template-columns: 1fr;
-    gap: 1.4rem;
-    overflow: visible;
-  }
-  /* Drop the desktop hero-copy indent when columns stack. */
-  .md-typeset .locus-hero__copy {
-    padding-left: 0;
-  }
-  .md-typeset .locus-hero::before,
-  .md-typeset .locus-hero::after {
-    display: none;
-  }
-  .md-typeset .locus-hero h1:first-of-type {
-    font-size: 2.2rem;
-  }
-  .md-typeset .locus-hero p {
-    font-size: 1rem;
-  }
-  .md-typeset .locus-hero__copy > p:first-of-type strong {
-    font-size: 1rem;
-    font-weight: 600;
-  }
-}
-@media (max-width: 48em) {
-  .md-typeset .locus-hero h1:first-of-type {
-    font-size: 1.9rem;
-    letter-spacing: -0.04em;
-  }
-  .md-typeset .locus-hero p {
-    font-size: 0.95rem;
-  }
-}
-@media (max-width: 36em) {
-  .md-typeset .locus-hero h1:first-of-type {
-    font-size: 1.65rem;
-    letter-spacing: -0.035em;
-  }
-  .md-typeset .locus-hero p {
-    font-size: 0.9rem;
-  }
-}
 
 /* Grid cards (workflows you can build) */
 .md-typeset .grid.cards {
@@ -637,166 +718,370 @@ html {
 }
 
 /* ---------------------------------------------------------------------------
-   Header — white slab, hairline locus-red rule below.
-   Layout: locus mark (icon) left · "locus" + tagline middle · GitHub right.
+   Header: one row. From the left: the brand (the mark, the wordmark and the
+   product name under it), the tabs, then search, the version, GitHub, light
+   or dark, Oracle. The markup is overrides/partials/header.html.
+
+   Material sizes its chrome in rem, and 1rem is 20px on a desktop: 3.6rem is
+   the 72px row of the design.
    --------------------------------------------------------------------------- */
-.md-header {
-  background-color: var(--locus-surface);
+.md-header.locus-header {
+  background: none;
   color: var(--locus-ink);
   border-bottom: 1px solid var(--tl-rule);
-  box-shadow: 0 6px 16px -12px rgba(49, 45, 42, 0.18);
+  box-shadow: none;
 }
-/* (The brand hairline under the header is the 2px gradient border-image in
-   the dev-brand section near the end of this file — one line, not two.) */
-.md-header__inner {
-  min-height: 4rem;
-  padding: 0.45rem 1rem 0.7rem;
+/* The frosted paper is a layer under the row, not the header itself: a
+   backdrop filter on the header would make it the box that the full-screen
+   search of a phone is laid out in, and the results would have no room. */
+.md-header.locus-header::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-color: color-mix(in srgb, var(--tl-bg) 88%, transparent);
+  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  backdrop-filter: saturate(1.4) blur(14px);
 }
-
-/* Bigger locus mark on the left — always visible, including mobile where
-   Material hides it by default. */
-.md-header__button.md-logo {
-  display: inline-flex;
-  margin: 0 0.15rem 0 0;
-  padding: 0;
-}
-.md-header__button.md-logo img,
-.md-header__button.md-logo svg {
-  height: 2.6rem;
-  max-height: 56px;
-  width: auto;
-}
-/* Scale the mark down on narrow screens to give the title breathing room. */
-@media (max-width: 56em) {
-  .md-header__button.md-logo img,
-  .md-header__button.md-logo svg {
-    height: 1.8rem;
-    max-height: 32px;
-  }
-}
-.md-header__button.md-logo:hover {
-  opacity: 0.85;
+.locus-header .md-header__inner {
+  gap: 0;
+  min-height: 3.6rem;
+  padding: 0 1.2rem;
 }
 
-/* Title block in the middle — "locus" wordmark with the product name
-   stacked beneath it (see the ::after rule below; the topic swap that
-   used to fight the stacked layout is disabled site-wide further down).
-   `flex: 0 0 auto` keeps the title from taking the full available row;
-   that leaves room for the palette toggle, search, and source slot to
-   cluster together on the right (see `form.md-header__option { margin-left: auto }` below). */
-.md-header .md-header__title {
+/* The brand: one link. Material hides the logo under 76.25em; here it is the
+   wordmark as well, so it shows at every width. */
+.locus-header .md-header__button.md-logo.locus-brand {
   display: flex;
   align-items: center;
-  /* tight lockup: the mark and the wordmark read as one logo.
-     Extra class in the selector: Material sets this margin via
-     [dir=ltr] rules that outrank a lone class. */
-  margin-left: 0.15rem;
-  align-self: center;
-  flex: 0 0 auto;
-}
-/* Push the palette toggle, search, and source slot to the right side
-   of the header inner row, leaving a clean gap after the title. */
-form.md-header__option {
-  margin-left: auto;
-}
-/* Stack the first topic vertically: "locus" wordmark + the slogan
-   beneath (the full product name, PR Legal 2026-11-05). One line, so it fits
-   alongside the dark-mode toggle and the search slot at desktop widths; the
-   mobile block below hides it. */
-.md-header__ellipsis > .md-header__topic:first-of-type {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 0.15rem;
-}
-.md-header__ellipsis > .md-header__topic:first-of-type > .md-ellipsis {
-  font-family: var(--locus-sans);
-  font-weight: 700;
-  font-size: 1.55rem;
-  line-height: 1;
-  letter-spacing: -0.04em;
-  text-transform: lowercase;
+  flex: none;
+  gap: 0.55rem;
+  margin: 0 0.5rem 0 0;
+  padding: 0;
   color: var(--locus-ink);
 }
-.md-header__ellipsis > .md-header__topic:first-of-type::after {
-  content: "Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK";
-  font-family: var(--locus-sans);
-  font-size: 0.55rem;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  color: var(--tl-red);
-  line-height: 1.25;
+.locus-header .locus-brand:hover {
+  opacity: 1;
+}
+.locus-header .locus-brand img,
+.locus-header .locus-brand svg {
+  width: 1.7rem;
+  height: 1.7rem;
+  max-height: none;
+}
+.locus-brand__text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.locus-brand__name {
+  font: 750 1.15rem/1 var(--locus-sans);
+  letter-spacing: -0.035em;
+  text-transform: lowercase;
+}
+/* The product's full name (PR Legal, 2026-11-05), small under the wordmark. */
+.locus-brand__legal {
+  margin-top: 0.2rem;
+  font: 500 0.525rem/1.2 var(--locus-sans);
+  letter-spacing: 0.005em;
+  color: var(--tl-text-mute);
   white-space: nowrap;
-  /* Push the line away from the dark-mode toggle that sits immediately
-     to the right of the title slot, so they don't visually touch. */
-  padding-right: 1rem;
 }
-@media (max-width: 56em) {
-  /* Mobile: the full product name does not fit beside the controls, so the
-     slogan line is hidden; the tab title still carries the short name. */
-  .md-header__ellipsis > .md-header__topic:first-of-type::after {
+
+/* The tabs, in the row. Material draws them as a second row with its own
+   background; here they are links with a quiet fill on the open tab. They
+   keep their width: when the row is short of room it is the search field
+   that gives way, never a tab name. */
+.locus-header .md-tabs {
+  display: block;
+  flex: none;
+  width: auto;
+  margin-left: 0.3rem;
+  overflow: visible;
+  background: none;
+  color: inherit;
+  border: 0;
+}
+.locus-header .md-tabs > .md-grid {
+  max-width: none;
+  margin: 0;
+}
+.locus-header .md-tabs__list {
+  display: flex;
+  gap: 0.1rem;
+  margin: 0;
+  overflow: visible;
+  contain: none;
+}
+.locus-header .md-tabs__item {
+  height: auto;
+  padding: 0;
+}
+.locus-header .md-tabs__link {
+  margin: 0;
+  padding: 0.4rem 0.5rem;
+  border-radius: 0.45rem;
+  font: 550 0.725rem/1.3 var(--locus-sans);
+  letter-spacing: 0;
+  color: var(--locus-body);
+  opacity: 1;
+  white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s;
+}
+.locus-header .md-tabs__link:hover,
+.locus-header .md-tabs__link:focus-visible,
+.locus-header .md-tabs__item--active .md-tabs__link {
+  background-color: var(--tl-bg-soft);
+  color: var(--locus-ink);
+}
+/* A tab that leads to the other site says so. */
+.locus-header .md-tabs__item--away .md-tabs__link::after {
+  content: "↗";
+  margin-left: 0.2rem;
+  font-size: 0.55rem;
+  color: var(--tl-text-mute);
+}
+@media screen and (max-width: 76.234375em) {
+  .locus-header .md-tabs {
     display: none;
-  }
-  /* Always show "locus" (site title) in the mobile header — suppress
-     Material's page-title swap so users always see the brand name. */
-  .md-header__ellipsis > .md-header__topic:not(:first-of-type) {
-    display: none;
-  }
-  .md-header__ellipsis > .md-header__topic:first-of-type {
-    transform: translateY(0) !important;
-    opacity: 1 !important;
-    pointer-events: auto;
   }
 }
 
-/* Mobile/tablet (whenever the drawer hamburger is visible): Material's DOM
-   order is logo · hamburger · title, which splits the brand lockup in half —
-   the mark sits alone in the corner and "locus" lands on the far side
-   of the menu button. Reorder so the hamburger comes first and the mark +
-   wordmark read as one logo, same as desktop. */
-@media (max-width: 76.1875em) {
-  .md-header__inner > label[for="__drawer"] {
-    order: -1;
-    margin-right: 0.2rem;
+.locus-header__space {
+  flex: 1 1 0;
+  min-width: 1rem;
+}
+
+/* Search: a field in the row, and the part of the row that gives up width.
+   It is 12.5rem where there is room and narrows, down to the magnifier,
+   before anything beside it is pushed. Opened, it grows to the left over the
+   tabs: the field is a float on the right of a box that keeps the width of
+   the row's slot, so nothing beside it moves. */
+.locus-search {
+  display: contents;
+}
+.locus-search__key {
+  display: none;
+}
+@media screen and (min-width: 60em) {
+  .locus-search {
+    display: block;
+    position: relative;
+    flex: 0 1 12.5rem;
+    min-width: 2.2rem;
+    height: 2rem;
+    margin-right: 0.5rem;
+  }
+  .locus-header .md-search {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: 4;   /* over the tabs it grows across */
+    margin: 0;
+    padding: 0;
+  }
+  .locus-header .md-search__inner {
+    float: right;
+    width: 100%;
+    padding: 0;
+  }
+  .locus-header .md-search__form {
+    height: 2rem;
+    border: 1px solid var(--tl-rule);
+    border-radius: 0.55rem;
+    background-color: var(--tl-surface);
+    box-shadow: 0 1px 0 rgba(21, 22, 26, 0.02);
+  }
+  .locus-header .md-search__form:hover {
+    background-color: var(--tl-surface);
+    border-color: var(--tl-rule-strong);
+  }
+  [data-md-toggle="search"]:checked ~ .md-header.locus-header .md-search__form {
+    border-color: var(--tl-rule-strong);
+    border-radius: 0.55rem 0.55rem 0 0;
+    background-color: var(--tl-surface);
+  }
+  .locus-header .md-search__input,
+  .locus-header .md-search__suggest {
+    padding-left: 1.85rem;
+    font-size: 0.7rem;
+  }
+  .locus-header .md-search__input {
+    color: var(--locus-ink);
+    background: transparent;
+  }
+  .locus-header .md-search__input::placeholder,
+  .locus-header .md-search__input + .md-search__icon {
+    color: var(--tl-text-mute);
+  }
+  .locus-header .md-search__icon[for="__search"] {
+    top: 0.55rem;
+    left: 0.6rem;
+    width: 0.85rem;
+    height: 0.85rem;
+  }
+  .locus-header .md-search__icon[for="__search"] svg {
+    width: 0.85rem;
+    height: 0.85rem;
+  }
+  .locus-header .md-search__output {
+    top: 2rem;
+    border: 1px solid var(--tl-rule-strong);
+    border-top: 0;
+    border-radius: 0 0 0.55rem 0.55rem;
+    box-shadow: 0 24px 48px -24px rgba(17, 18, 22, 0.45);
+  }
+  /* The key that opens search (javascripts/search-key.js). */
+  .locus-search__key {
+    display: block;
+    position: absolute;
+    top: 50%;
+    right: 0.5rem;
+    z-index: 5;   /* over the field, which is over the tabs */
+    transform: translateY(-50%);
+    padding: 0.1rem 0.3rem;
+    border: 1px solid var(--tl-rule);
+    border-radius: 0.3rem;
+    background-color: var(--tl-bg);
+    font: 600 0.55rem/1.3 var(--locus-mono);
+    color: var(--tl-text-mute);
+    pointer-events: none;
+  }
+  [data-md-toggle="search"]:checked ~ .md-header .locus-search__key {
+    display: none;
+  }
+  /* Material folds the palette button away while search is open, which would
+     move the field and everything beside it. The row stays as it is. */
+  [data-md-toggle="search"]:checked ~ .md-header.locus-header .md-header__option {
+    max-width: 100%;
+    opacity: 1;
   }
 }
 
-/* The wordmark anchors to the top of the title box (Material sizes
-   .md-header__ellipsis to the full row for its scroll-swap animation, which
-   we disable). Center it so the wordmark sits on the mark's midline. */
-.md-header__ellipsis {
+/* The version of what this site documents. */
+.locus-header__version {
+  flex: none;
+  margin-right: 0.3rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: var(--tl-radius-pill);
+  background-color: var(--tl-surface);
+  font: 600 0.6rem/1 var(--locus-mono);
+  color: var(--tl-text-mute);
+  white-space: nowrap;
+  transition: color 0.15s, border-color 0.15s;
+}
+.locus-header__version:hover {
+  border-color: var(--tl-rule-strong);
+  color: var(--locus-ink);
+}
+
+/* GitHub and the palette toggle: two icon buttons of one size. The palette
+   labels carry [hidden] for the schemes that are not next; keep that. */
+.locus-header .md-header__button.locus-header__github,
+.locus-header form.md-header__option > label.md-header__button:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 1.9rem;
+  height: 1.9rem;
+  margin: 0;
+  padding: 0;
+  border-radius: 0.5rem;
+  color: var(--locus-body);
+  transition: background-color 0.15s, color 0.15s;
+}
+.locus-header .md-header__button.locus-header__github:hover,
+.locus-header form.md-header__option > label.md-header__button:hover {
+  background-color: var(--tl-bg-soft);
+  color: var(--locus-ink);
+  opacity: 1;
+}
+.locus-header__github svg,
+.locus-header form.md-header__option > label.md-header__button svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+.locus-header form.md-header__option {
+  display: flex;
+  flex: none;
+  margin: 0;
+}
+
+/* Oracle, at the end of the row, after a hairline. */
+.locus-header__oracle {
   display: flex;
   align-items: center;
-  height: 100%;
+  flex: none;
+  height: 1.3rem;
+  margin-left: 0.5rem;
+  padding-left: 0.9rem;
+  border-left: 1px solid var(--tl-rule);
+}
+.locus-header__oracle img {
+  display: block;
+  width: auto;
+  height: 0.65rem;
+}
+[data-md-color-scheme="slate"] .locus-header__oracle img {
+  filter: invert(1);
 }
 
-/* Site-wide: never let Material swap the header topic on scroll. The default
-   behaviour translates topic #1 (site name + our tagline) up and fades in
-   topic #2 (page title), which strips the approved product-name line and
-   replaces it with the current page's name. Pin topic #1 and hide #2 on every
-   page so the brand banner (diamond mark + "locus" + product name) stays put
-   as the user scrolls.
-   `position: static` matters: Material absolutely-positions the topic for
-   its swap animation, which collapses .md-header__title to 0 width — the
-   wordmark only rendered on desktop because it spilled out of that empty
-   box, and on mobile (where the title gets overflow:hidden) it vanished
-   entirely. With the swap disabled the absolute positioning serves nothing;
-   static lets the wordmark size its box and actually show on phones. */
-.md-header__ellipsis > .md-header__topic:first-of-type {
-  position: static !important;
-  transform: translateY(0) !important;
-  opacity: 1 !important;
-  pointer-events: auto !important;
-}
-.md-header__ellipsis > .md-header__topic:not(:first-of-type) {
-  display: none !important;
+/* The buttons that open search and the drawer on a narrow screen. */
+.locus-header .md-header__button.md-icon[for="__search"],
+.locus-header .md-header__button.md-icon[for="__drawer"] {
+  flex: none;
+  margin: 0;
+  padding: 0.45rem;
+  border-radius: 0.5rem;
+  color: var(--locus-ink);
 }
 
-/* Header right slot — keep the PyPI badge and GitHub icon on one row.
-   Material wraps source.html in `<div class="md-header__source">`, and our
-   anchors inside it are also `md-header__source` (block, width:100%). Force the
-   parent slot to flex-row and let the children size to content. */
+/* A laptop: the row keeps the brand, the tabs and Oracle, and saves width
+   where it costs least: the margins first, then the version and the key hint
+   of the search field. */
+@media screen and (min-width: 76.25em) and (max-width: 90em) {
+  .locus-header .md-header__inner { padding: 0 0.8rem; }
+}
+@media screen and (min-width: 76.25em) and (max-width: 84em) {
+  .locus-header .md-tabs { margin-left: 0; }
+  .locus-header .md-tabs__link { padding: 0.4rem 0.4rem; }
+  .locus-header__version { display: none; }
+  .locus-search__key { display: none; }
+}
+
+/* A tablet: no tabs (they are in the drawer), the drawer button at the end. */
+@media screen and (max-width: 76.234375em) {
+  .locus-header__version,
+  .locus-header__oracle {
+    display: none;
+  }
+}
+/* A phone: the mark, the wordmark, search and the menu. The product name is
+   over the headline of the home pages at this width; the scheme follows the
+   system, so the toggle goes as well. */
+@media screen and (max-width: 59.984375em) {
+  .locus-header .md-header__inner {
+    min-height: 3rem;
+    padding: 0 0.7rem;
+  }
+  .locus-header .locus-brand img,
+  .locus-header .locus-brand svg {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+  .locus-brand__name { font-size: 1.05rem; }
+  .locus-brand__legal,
+  .locus-header .md-header__button.locus-header__github,
+  .locus-header form.md-header__option {
+    display: none !important;
+  }
+}
+
+/* What the drawer shows under its title: Oracle, GitHub and the package
+   (overrides/partials/source.html). */
 .md-header__source:has(> .md-header__pypi) {
   display: flex !important;
   align-items: center;
@@ -805,126 +1090,34 @@ form.md-header__option {
   width: auto;
   max-width: none;
 }
-
-@media (max-width: 60em) {
-  /* Tighten header inner padding so logo + hamburger + title + icons fit. */
-  .md-header__inner {
-    padding-left: 0.5rem;
-    padding-right: 0.5rem;
-  }
-  /* Scale the locus mark down on narrow screens. */
-  .md-header__button.md-logo img,
-  .md-header__button.md-logo svg {
-    height: 1.6rem;
-    max-height: 28px;
-  }
-}
-
-/* GitHub icon in the mobile drawer uses ink on the drawer surface. */
 .md-nav--primary .md-header__source.md-header__github,
 .md-drawer .md-header__source.md-header__github {
   color: var(--locus-ink);
 }
-
-/* Header right slot — PyPI version badge sits to the right of the GitHub
-   icon, hugging the far right edge of the header. */
+.md-nav--primary .md-header__source.md-header__github:hover {
+  color: var(--tl-red);
+  opacity: 0.8;
+}
 .md-header__source.md-header__pypi {
   display: inline-flex;
   align-items: center;
   margin-left: 0.4rem;
   padding: 0;
   border-radius: 4px;
-  transition: transform 0.15s;
-}
-.md-header__source.md-header__pypi:hover {
-  transform: translateY(-1px);
 }
 .md-header__sdk-badge {
   display: block;
   padding: 0.18rem 0.42rem;
-  border: 1px solid color-mix(in srgb, var(--tl-red-light) 60%, transparent);
+  border: 1px solid var(--tl-rule-strong);
   border-radius: 4px;
-  color: var(--md-primary-bg-color);
+  color: var(--locus-ink);
   font: 600 0.56rem/1 var(--locus-mono);
   white-space: nowrap;
 }
-@media (max-width: 60em) {
-  /* Honor "always show PyPI": Material hides .md-header__source below 60em,
-     so force the PyPI badge to stay in the header on mobile too. */
-  .md-header__source.md-header__pypi {
-    display: inline-flex !important;
-    margin-left: 0.25rem;
-  }
-  .md-header__sdk-badge { font-size: 0.5rem; }
-  /* Drop the palette toggle on mobile (the scheme follows the system there)
-     to free the width the brand title needs. */
-  .md-header__option { display: none !important; }
-  /* The palette form used to carry margin-left:auto (it right-aligned the
-     controls); now that it's hidden, move that onto the search button so
-     search + PyPI + GitHub hug the right edge, leaving the left for the
-     brand title. */
-  .md-header__button.md-icon[for="__search"] { margin-left: auto !important; }
-  /* Show the brand title ("locus" wordmark + the slogan line) on mobile
-     — small and hard-clamped so it stays clear of the right-aligned
-     controls. The slogan line is hidden on mobile, so the clamp only ever bites on
-     the wordmark. Target the REAL title span (.md-header__title .md-ellipsis)
-     directly. */
-  .md-header__title {
-    display: flex !important;
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 13.5rem;
-    overflow: hidden;
-    margin-left: 0.4rem;
-  }
-  .md-header__title .md-ellipsis {
-    font-size: 0.85rem !important;
-    line-height: 1.2;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-}
-.md-nav--primary .md-header__source.md-header__github:hover {
-  color: var(--tl-red);
-  opacity: 0.8;
-}
-
-.md-tabs {
-  background-color: var(--tl-bg);
-  color: var(--locus-ink);
-  border-bottom: 1px solid var(--tl-rule);
-}
-/* Tighter tab strip — Material defaults to a 2.4rem item height with a
-   0.8rem top-margin on each link, leaving a tall empty band above the
-   labels. Compact both so the tabs sit closer to the banner. */
-.md-tabs__item {
-  height: 1.8rem;
-}
-.md-tabs__link {
-  color: var(--locus-mute);
-  font-weight: 600;
-  opacity: 1;
-  letter-spacing: 0.01em;
-  margin-top: 0.35rem;
-}
-.md-tabs__link:hover {
-  color: var(--tl-red);
-}
-.md-tabs__link--active {
-  color: var(--locus-ink);
-  position: relative;
-}
-.md-tabs__link--active::after {
-  content: "";
-  position: absolute;
-  left: 0; right: 0; bottom: -1px;
-  height: 2px;
-  background: var(--tl-red);
-}
 
 /* ---------------------------------------------------------------------------
-   Side-nav — calmer, off-white feel.
+   The drawer (the sidebar on a phone or a tablet): its title and what sits
+   under it. The sidebar of a desktop is in "The frame of a page" below.
    --------------------------------------------------------------------------- */
 .md-nav__title {
   color: var(--tl-text);
@@ -936,7 +1129,7 @@ form.md-header__option {
 .md-nav--primary .md-nav__title[for="__drawer"] {
   background-color: var(--locus-surface);
   color: var(--locus-ink);
-  border-bottom: 2px solid var(--tl-red);
+  border-bottom: 1px solid var(--tl-rule);
   box-shadow: none;
 }
 .md-nav--primary .md-nav__title[for="__drawer"] .md-nav__button {
@@ -953,140 +1146,9 @@ form.md-header__option {
   color: var(--tl-text);
 }
 
-/* Mobile: float the palette toggle into the right rail. At cramped
-   widths the toggle was rendering on top of the "s" in "locus" because
-   the flex flow placed it immediately after the wordmark, where the
-   title block doesn't end cleanly. ``margin-left: auto`` shoves it to
-   the right edge of the header__inner row, joining the search +
-   source-link cluster — no more overlap, and the toggle stays
-   discoverable next to the other header actions. */
-@media (max-width: 56em) {
-  form.md-header__option {
-    margin-left: auto;
-    margin-right: 0.25rem;
-    flex: 0 0 auto;
-  }
-}
-
-/* Section headers (Multi-agent, Agents, Tools …) — teal accent, uppercase,
-   small caps so they read as category labels not nav items. */
-.md-nav--primary .md-nav__item--section > .md-nav__link,
-.md-nav--primary .md-nav__item--section > .md-nav__link:not(.md-nav__link--active) {
-  color: var(--locus-mute) !important;
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  margin-top: 0.5rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--tl-rule);
-  opacity: 1;
-}
-.md-nav--primary .md-nav__item--section:first-child > .md-nav__link {
-  border-top: none;
-  margin-top: 0;
-  padding-top: 0.2rem;
-}
-
-.md-nav__link--active,
-.md-nav__link[aria-current="true"] {
-  color: var(--tl-red-deep) !important;
-  font-weight: 600;
-}
-.md-nav__item .md-nav__link:hover {
-  color: var(--tl-link);
-}
-
 /* ---------------------------------------------------------------------------
-   Code blocks — soft sand background, locus red filename tab.
+   Code. Inline code and code blocks are drawn in "The frame of a page".
    --------------------------------------------------------------------------- */
-.md-typeset code {
-  background-color: rgba(128, 128, 128, 0.14);
-  color: var(--locus-code-inline);
-  border-radius: 3px;
-  font-size: 0.85em;
-}
-.md-typeset pre > code {
-  background-color: var(--tl-bg-soft);
-  color: var(--tl-text);
-}
-.md-typeset .highlight {
-  border-left: 3px solid var(--tl-red);
-  border-radius: 0 4px 4px 0;
-}
-
-/* The hero example is the showcase — a notch larger than body code. */
-.md-typeset .locus-hero__code pre > code,
-.md-typeset .locus-hero__code .highlight code {
-  font-size: 0.92rem;
-  line-height: 1.6;
-}
-/* On mobile the hero example must fit a ~390px column — at 0.92rem (≈18px)
-   it overflowed and looked cramped, so drop it to a compact size. */
-@media (max-width: 60em) {
-  .md-typeset .locus-hero__code pre > code,
-  .md-typeset .locus-hero__code .highlight code {
-    font-size: 0.7rem;
-    line-height: 1.5;
-  }
-}
-
-/* ---------------------------------------------------------------------------
-   Tables — off-white striping, subtle red header underline.
-   --------------------------------------------------------------------------- */
-.md-typeset table:not([class]) {
-  border: 1px solid var(--tl-rule);
-  border-radius: 4px;
-  overflow: hidden;
-  font-size: 0.84rem;
-}
-.md-typeset table:not([class]) th {
-  background-color: var(--tl-bg-soft);
-  color: var(--tl-text);
-  font-weight: 700;
-  border-bottom: 2px solid var(--tl-red);
-}
-.md-typeset table:not([class]) tr:nth-child(even) {
-  background-color: var(--locus-table-stripe);
-}
-
-/* ---------------------------------------------------------------------------
-   Admonitions — re-tint to accents.
-   --------------------------------------------------------------------------- */
-.md-typeset .admonition.note,
-.md-typeset details.note {
-  border-left-color: var(--tl-link);
-}
-.md-typeset .admonition.note > .admonition-title,
-.md-typeset details.note > summary {
-  background-color: var(--tl-bg-soft);
-  color: var(--tl-link);
-}
-/* Warning and tip take the status tokens (hold and allow), not the brand
-   pink: pink means Locus or an interactive element, never a status. The
-   tokens are defined per scheme, so the title keeps its contrast in dark. */
-.md-typeset .admonition.warning,
-.md-typeset details.warning {
-  border-left-color: var(--tl-hold-border);
-}
-.md-typeset .admonition.warning > .admonition-title,
-.md-typeset details.warning > summary {
-  background-color: var(--tl-hold-bg);
-  color: var(--tl-hold-fg);
-}
-.md-typeset .admonition.warning > .admonition-title::before,
-.md-typeset details.warning > summary::before {
-  background-color: var(--tl-hold-fg);
-}
-.md-typeset .admonition.tip,
-.md-typeset details.tip {
-  border-left-color: var(--tl-allow-border);
-}
-.md-typeset .admonition.tip > .admonition-title,
-.md-typeset details.tip > summary {
-  background-color: var(--tl-allow-bg);
-  color: var(--tl-allow-fg);
-}
 
 /* ---------------------------------------------------------------------------
    Buttons / pills — locus red CTA.
@@ -1116,99 +1178,16 @@ form.md-header__option {
 }
 
 /* ---------------------------------------------------------------------------
-   Footer — dark bar with red micro-accent + locus wordmark.
-   --------------------------------------------------------------------------- */
-.md-footer-meta {
-  background-color: var(--md-footer-bg-color--dark);
-}
-.md-footer__inner {
-  border-top: 2px solid var(--tl-red);
-}
-
-/* Footer brand block — product title + copyright line.
-   Driven by HTML in mkdocs.yml `copyright:`. */
-.md-copyright {
-  font-size: 0.72rem;
-  letter-spacing: 0.04em;
-  line-height: 1.45;
-}
-.md-copyright__highlight {
-  display: block;
-  padding: 0;
-}
-
-.footer-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.55rem;
-  font-family: var(--locus-sans);
-  font-weight: 700;
-  font-size: 1.05rem;
-  letter-spacing: -0.005em;
-  color: #FFFFFF;
-  margin: 0 0 0.25rem;
-  text-transform: none;
-}
-.footer-copy {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.55rem;
-  flex-wrap: wrap;
-  color: rgba(255, 255, 255, 0.72);
-}
-
-/* ---------------------------------------------------------------------------
-   Search input — keep neutral, red focus ring.
-   --------------------------------------------------------------------------- */
-.md-search__input {
-  background-color: var(--tl-bg-soft);
-  color: var(--locus-ink);
-}
-.md-search__input::placeholder {
-  color: var(--locus-mute);
-}
-.md-search__input + .md-search__icon {
-  color: var(--locus-mute);
-}
-.md-search__input:focus,
-.md-search__input:hover {
-  background-color: var(--locus-surface);
-  box-shadow: 0 0 0 2px rgba(229, 72, 103, 0.20);
-}
-
-/* ---------------------------------------------------------------------------
-   Hero treatment for the index page (`# Locus` h1).
-   --------------------------------------------------------------------------- */
-.md-typeset h1:first-of-type {
-  font-size: 2.8rem;
-  letter-spacing: -0.01em;
-}
-
-/* ---------------------------------------------------------------------------
    SDK-distinctive callout — used on the Capabilities page to highlight
-   wedge features. locus-red border + warm sand tint, red star icon.
+   wedge features: the callout card with a red edge and a star (the edge is
+   set with the other callouts, in "The frame of a page").
    Trigger with: `!!! sdk-distinctive "Distinctive to locus"`
    --------------------------------------------------------------------------- */
 :root {
   --md-admonition-icon--sdk-distinctive: url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>');
 }
-.md-typeset .admonition.sdk-distinctive,
-.md-typeset details.sdk-distinctive {
-  border-color: var(--tl-red);
-  background: linear-gradient(135deg,
-    rgba(229, 72, 103, 0.04) 0%,
-    rgba(173, 46, 92, 0.04) 100%);
-}
-.md-typeset .sdk-distinctive > .admonition-title,
-.md-typeset .sdk-distinctive > summary {
-  background-color: rgba(229, 72, 103, 0.08);
-  color: var(--tl-red-deep);
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-.md-typeset .sdk-distinctive > .admonition-title::before,
-.md-typeset .sdk-distinctive > summary::before {
-  background-color: var(--tl-red);
+.md-typeset.md-typeset .sdk-distinctive > .admonition-title::before,
+.md-typeset.md-typeset .sdk-distinctive > summary::before {
   -webkit-mask-image: var(--md-admonition-icon--sdk-distinctive);
           mask-image: var(--md-admonition-icon--sdk-distinctive);
 }
@@ -1250,16 +1229,6 @@ form.md-header__option {
   width: 22px;
   height: 22px;
   display: block;
-}
-
-/* Hide the ¶ permalink anchor on the hero h1 — noise on a marketing page. */
-.md-typeset .locus-hero h1 a.headerlink {
-  display: none;
-}
-
-/* Header title area — pointer cursor so users know it goes home. */
-.md-header__ellipsis {
-  cursor: pointer;
 }
 
 /* ---------------------------------------------------------------------------
@@ -1401,36 +1370,6 @@ form.md-header__option {
 }
 
 /* ---------------------------------------------------------------------------
- * Mobile header — keep the wordmark, tagline, search icon, and source
- * badges from colliding at narrow widths.
- *
- *   At ~480–560px the "locus" + tagline title block grows wide enough to
- *   visually overlap the search magnifier sitting in the right rail. We
- *   stage the trimming in two steps:
- *     - ≤ 56em: shrink the wordmark, tighten the tagline letter-spacing.
- *     - ≤ 30em: drop the tagline + the PyPI version pill entirely; the
- *       wordmark and brand/GitHub icons stay.
- * --------------------------------------------------------------------- */
-@media (max-width: 56em) {
-  .md-header__ellipsis > .md-header__topic:first-of-type > .md-ellipsis {
-    font-size: 1.2rem;
-  }
-  /* Title takes only the space it needs; the right rail keeps its slot. */
-  .md-header__title { flex: 0 0 auto; }
-}
-@media (max-width: 30em) {
-  /* Drop the PyPI badge to free up room on small phones.
-     !important: the <=60em rule above force-shows the badge with
-     !important, so the narrow-phone hide must outrank it. */
-  .md-header__source.md-header__pypi { display: none !important; }
-  .md-header__ellipsis > .md-header__topic:first-of-type > .md-ellipsis {
-    font-size: 1.1rem;
-  }
-  /* Tighter spacing between right-rail icons. */
-  .md-header__source.md-header__github { margin-left: 0.2rem; }
-}
-
-/* ---------------------------------------------------------------------------
  * Code-block copy button
  *
  * mkdocs-material's default ``.md-clipboard`` uses
@@ -1470,28 +1409,9 @@ form.md-header__option {
    this file — single source of truth.)
    =================================================================== */
 
-/* Header + tabs: soft elevation + a pink->rose hairline at the bottom. */
-.md-header {
-  box-shadow: 0 1px 0 rgba(0,0,0,0.04), 0 2px 12px rgba(0,0,0,0.05);
-  border-bottom: 2px solid transparent;
-  /* Signature hairline — fades at both edges so it garnishes instead of
-     shouting a full-width saturated rule. */
-  border-image: linear-gradient(90deg,
-      transparent 0%, #C74634 18%, #AD2E5C 82%, transparent 100%) 1;
-}
-.md-tabs { border-bottom: 1px solid rgba(0,0,0,0.06); }
-[data-md-color-scheme="slate"] .md-tabs { border-bottom-color: rgba(255,255,255,0.06); }
-
-/* Logo mark: a touch larger so the bloom reads clearly. */
-.md-header__button.md-logo img { height: 1.7rem; width: auto; }
-
-/* Wordmark next to the logo — lowercase, tight. */
-.md-header__topic > .md-ellipsis { font-weight: 700; letter-spacing: -0.02em; }
-
 /* Links + active/hover — via --tl-link so each scheme keeps its own
    luminance (hardcoding the light value made dark-mode links ~3:1). */
 .md-typeset a { color: var(--tl-link); }
-.md-nav__link--active, .md-nav__item .md-nav__link--active { color: var(--tl-link); }
 
 /* Primary CTA in the brand red; hover deepens the same red, never shifts hue. */
 .md-typeset .md-button--primary {
@@ -1502,15 +1422,6 @@ form.md-header__option {
   background-color: var(--tl-red-deep); border-color: var(--tl-red-deep); color: #FFFFFF;
 }
 
-/* Gradient garnish: hero accent word + footer wordmark. */
-.md-typeset .locus-hero h1 .accent,
-.md-footer-meta .footer-brand__text {
-  background: var(--locus-grad);
-  -webkit-background-clip: text; background-clip: text;
-  -webkit-text-fill-color: transparent; color: transparent;
-}
-.md-footer-meta .footer-brand__text { font-weight: 700; }
-
 /* ===================================================================
    locus — "modern dev-brand" redesign (distinct from the stock
    Material template): sans headings and wordmark, and bordered
@@ -1519,9 +1430,7 @@ form.md-header__option {
 
 /* Product and documentation headings stay crisp and technical. */
 .md-typeset h1, .md-typeset h2, .md-typeset h3,
-.md-typeset .locus-hero h1,
-.md-tabs__link,
-.md-footer-meta .footer-brand__text {
+.md-tabs__link {
   font-family: var(--locus-sans);
   letter-spacing: -0.02em;
 }
@@ -1544,33 +1453,6 @@ form.md-header__option {
 }
 .md-typeset .grid.cards.locus-feature-cards strong { color: var(--locus-ink); }
 .md-typeset .grid.cards.locus-feature-cards .lg.middle { color: #C74634; }
-
-/* ===================================================================
-   Two-column hero (left copy / right code) refinements.
-   =================================================================== */
-.md-typeset .locus-hero h1:first-of-type {
-  text-transform: none;
-  font-size: 2.9rem;
-  line-height: 1.06;
-}
-.md-typeset .locus-hero .locus-hero__code .highlight {
-  border-radius: 14px;
-  box-shadow: 0 24px 60px -20px rgba(20, 16, 24, 0.28);
-  overflow: hidden;
-}
-
-/* Header title is clickable → home (see header-home.js). */
-.md-header__title { cursor: pointer; }
-
-/* ===================================================================
-   Nav section labels — hover accent tint
-   =================================================================== */
-
-.md-nav--primary .md-nav__item--section > .md-nav__link:not(.md-nav__link--active):hover {
-  background: var(--md-accent-fg-color--transparent);
-  border-top-color: var(--tl-red-light);
-  color: var(--tl-link) !important;
-}
 
 /* ===================================================================
    Code — warm syntax palette (both schemes).
@@ -1611,31 +1493,12 @@ form.md-header__option {
 }
 
 /* ===================================================================
-   Dark-mode tuning — hero glow + kicker.
-   =================================================================== */
-
-/* The light-mode glow's orange stop turns brown on the dark canvas —
-   keep the spotlight rose-on-rose in dark. */
-[data-md-color-scheme="slate"] .md-typeset .locus-hero::before {
-  background: radial-gradient(circle,
-              rgba(236, 90, 119, 0.15) 0%,
-              rgba(214, 51, 108, 0.07) 40%,
-              transparent 70%);
-}
-[data-md-color-scheme="slate"] .md-typeset .locus-hero::after {
-  background: radial-gradient(circle,
-              rgba(22, 163, 74, 0.06) 0%,
-              rgba(244, 166, 194, 0.04) 40%,
-              transparent 70%);
-}
-/* ===================================================================
    Mobile — CTA buttons stack full-width (no orphan third button on a
    row of its own), kicker tightens to fit the narrow column.
    =================================================================== */
 
 @media screen and (max-width: 36em) {
-  .md-typeset .md-button,
-  .md-typeset .locus-hero .md-button {
+  .md-typeset .md-button{
     display: flex;
     justify-content: center;
     width: 100%;
@@ -1643,18 +1506,13 @@ form.md-header__option {
   }
   /* The one-line pill is ~400px; on phones stack brand over name inside a
      rounded tag instead of overflowing the column. */
-  /* At 0.78rem the one-liner spills past the copy button; at 0.7rem the
-     whole command fits a 390px column with no scroll. */
-  .md-typeset .locus-hero__copy pre {
-    font-size: 0.7rem;
-  }
+
 }
 
 /* ===================================================================
-   Mobile — code blocks. Material full-bleeds top-level blocks below
-   45em, which turns the rose left rule into a stray sliver at the
-   screen edge, and long lines clipped mid-token with no hint that
-   they scroll. Square the blocks off, and fade sliced glyphs into
+   Mobile — code blocks. A block stays a rounded card inside the column
+   (Material would full-bleed it below 45em). Long lines are clipped
+   mid-token with no hint that they scroll, so sliced glyphs fade into
    the block background at the clipped edge: the <code> scrolls under
    a thin veil pinned to the <pre>. The veil is narrower than the
    code's own end padding, so at full scroll it covers only padding,
@@ -1662,10 +1520,6 @@ form.md-header__option {
    =================================================================== */
 
 @media screen and (max-width: 44.9375em) {
-  .md-content__inner > .highlight {
-    border-left: 0;
-    border-radius: 0;
-  }
   .md-typeset pre {
     position: relative;
   }
@@ -1679,7 +1533,7 @@ form.md-header__option {
     pointer-events: none;
     border-top-right-radius: inherit;
     border-bottom-right-radius: inherit;
-    background: linear-gradient(to left, var(--tl-bg-soft) 15%, transparent);
+    background: linear-gradient(to left, var(--md-code-bg-color) 15%, transparent);
   }
   /* The copy button sits in the veil's corner — keep it above. Material
      renamed .md-clipboard to .md-code__button; cover both. */
@@ -1700,49 +1554,6 @@ form.md-header__option {
 .md-typeset > ol,
 .md-typeset > blockquote {
   max-width: 48rem;
-}
-
-.md-typeset .execution-flow {
-  display: grid;
-  grid-template-columns: minmax(8rem, 1fr) auto minmax(9rem, 1.1fr) auto minmax(9rem, 1fr);
-  gap: 0.65rem;
-  align-items: center;
-  max-width: 58rem;
-  margin: 1.25rem 0 0.75rem;
-  padding: 1rem;
-  border: 1px solid var(--tl-rule);
-  border-radius: 0.65rem;
-  background: var(--locus-surface);
-}
-.execution-flow__node,
-.execution-flow__audit {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-.execution-flow__node,
-.execution-flow__audit {
-  padding: 0.75rem;
-  border: 1px solid var(--tl-rule);
-  border-radius: 0.45rem;
-  background: var(--tl-bg-soft);
-}
-.execution-flow__node span,
-.execution-flow__audit span {
-  color: var(--locus-mute);
-  font-size: 0.72rem;
-}
-.execution-flow__node--gate {
-  border-color: var(--tl-red);
-}
-.execution-flow__arrow {
-  color: var(--tl-red);
-  font-size: 1.4rem;
-  font-weight: 700;
-}
-.execution-flow__audit {
-  grid-column: 3 / 6;
-  border-style: dashed;
 }
 
 /* mkdocstrings signatures should wrap at tokens instead of forcing the API
@@ -1770,8 +1581,10 @@ form.md-header__option {
   font-family: var(--locus-mono);
   font-size: 0.78rem;
   line-height: 1.55;
-  background: var(--tl-bg-soft);
-  border-left: 3px solid var(--tl-red);
+  border: 1px solid var(--tl-stage-rule);
+  border-radius: 0.7rem;
+  background: var(--tl-stage);
+  color: var(--tl-stage-text);
 }
 .md-typeset math[display="block"] {
   margin: 1.4rem auto;
@@ -1800,161 +1613,6 @@ form.md-header__option {
 [data-md-color-scheme="slate"] .md-clipboard {
   color: #F4F4F5;
   opacity: 0.82;
-}
-
-/* Homepage control workspace. Status colors carry a text label and symbol as
-   well as hue, and the selected rule gets a visible left marker. */
-.md-typeset .action-demo {
-  max-width: 58rem;
-  margin: 1.25rem 0 0.8rem;
-  overflow: hidden;
-  border: 1px solid var(--tl-rule);
-  border-radius: 0.8rem;
-  background: var(--locus-surface);
-  box-shadow: 0 20px 50px -38px rgba(24, 24, 27, 0.45);
-}
-.action-demo__tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--tl-space-2xs);
-  padding: var(--tl-space-sm);
-  border-bottom: 1px solid var(--tl-rule);
-}
-.action-demo__tabs button {
-  flex: 0 1 auto;
-  padding: 0.4rem 0.68rem;
-  border: 1px solid transparent;
-  border-radius: 0.45rem;
-  color: var(--locus-mute);
-  background: transparent;
-  font: 600 0.72rem/1.25 var(--locus-sans);
-  cursor: pointer;
-}
-.action-demo__tabs button:hover,
-.action-demo__tabs button:focus-visible {
-  color: var(--locus-ink);
-  background: var(--tl-bg-soft);
-}
-.action-demo__tabs button[aria-selected="true"] {
-  border-color: var(--tl-accent);
-  color: var(--tl-accent);
-  background: var(--tl-accent-subtle);
-  font-weight: 700;
-}
-/* Keyboard focus needs its own ring: the selected-tab rule above overrides
-   the focus tint, so without an outline the focused selected tab shows no
-   change at all. */
-.action-demo__tabs button:focus-visible {
-  outline: 2px solid var(--tl-focus);
-  outline-offset: 2px;
-}
-.action-demo__workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(17rem, 0.92fr);
-}
-.action-demo__code {
-  min-width: 0;
-  border-right: 1px solid var(--tl-rule);
-  background: var(--md-code-bg-color);
-}
-.action-demo__bar {
-  display: flex;
-  justify-content: space-between;
-  padding: 0.55rem 0.8rem;
-  border-bottom: 1px solid var(--tl-rule);
-  color: var(--locus-mute);
-  font: 500 0.62rem/1.3 var(--locus-mono);
-}
-.md-typeset .action-demo__code pre {
-  margin: 0;
-  padding: 0.8rem 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-.action-demo__code code > span {
-  display: block;
-  min-height: 1.4em;
-  padding: 0 1rem;
-  border-left: 3px solid transparent;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-/* Brand pink is correct here: this marks "look at this line", an interactive
-   pointer, not a decision outcome. */
-.action-demo__code code > span.is-active {
-  border-left-color: var(--tl-accent);
-  background: color-mix(in srgb, var(--tl-accent) 12%, transparent);
-}
-.action-demo__result { padding: 1rem 1.1rem; }
-.action-demo__result p { min-height: 3.4em; margin: 0.7rem 0 0.9rem; }
-.action-demo__status {
-  display: inline-flex;
-  padding: var(--tl-space-2xs) var(--tl-space-xs);
-  border-radius: var(--tl-radius-pill);
-  font: 700 0.7rem/1.2 var(--locus-mono);
-}
-/* The same status tokens the execution flow uses. These pills previously
-   carried a second, different set of greens and reds, so the same decision
-   was one colour in the diagram and another in the demo. The tokens flip with
-   the colour scheme, so no per-scheme duplicate rules are needed.
-
-   `revise` is the abstain case: the agent withheld rather than acted. It reads
-   neutral grey on purpose — it is not a failure, and it is not a denial. */
-.action-demo__status--allow {
-  color: var(--tl-allow-fg);
-  background: var(--tl-allow-bg);
-  border: 1px solid var(--tl-allow-border);
-}
-.action-demo__status--hold {
-  color: var(--tl-hold-fg);
-  background: var(--tl-hold-bg);
-  border: 1px solid var(--tl-hold-border);
-}
-.action-demo__status--deny {
-  color: var(--tl-deny-fg);
-  background: var(--tl-deny-bg);
-  border: 1px solid var(--tl-deny-border);
-}
-.action-demo__status--abstain {
-  color: var(--tl-abstain-fg);
-  background: var(--tl-abstain-bg);
-  border: 1px solid var(--tl-abstain-border);
-}
-.action-demo__result dl { margin: 0; font-size: 0.72rem; }
-.action-demo__result dt {
-  margin-top: 0.55rem;
-  color: var(--locus-mute);
-  font: 600 0.6rem/1.4 var(--locus-mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.action-demo__result dd { margin: 0.08rem 0 0; overflow-wrap: anywhere; }
-.md-typeset .action-demo__note {
-  max-width: none;
-  margin: 0;
-  padding: 0.55rem 0.8rem;
-  border-top: 1px solid var(--tl-rule);
-  color: var(--locus-mute);
-  font-size: 0.65rem;
-  text-align: center;
-}
-
-@media screen and (max-width: 48em) {
-  .action-demo__workspace { grid-template-columns: 1fr; }
-  .action-demo__code { border-right: 0; border-bottom: 1px solid var(--tl-rule); }
-}
-
-@media screen and (max-width: 60em) {
-  .md-typeset .execution-flow {
-    grid-template-columns: 1fr;
-  }
-  .execution-flow__arrow {
-    transform: rotate(90deg);
-    justify-self: center;
-  }
-  .execution-flow__audit {
-    grid-column: 1;
-  }
 }
 
 /* ===================================================================
@@ -2097,219 +1755,6 @@ form.md-header__option {
 }
 .md-typeset .tl-dia--tap { cursor: zoom-in; }
 
-/* ---------------------------------------------------------------------------
-   Homepage bands and the hero bloom motif.
-
-   The landing page is one long markdown article, so its only rhythm used to be
-   heading spacing. These two pieces give it a shape without touching a word of
-   the copy:
-
-   1. `.tl-band` sections break out of the centred article column and run the
-      full width of the viewport, so the page reads as bands — paper, tint,
-      ink, paper, tint, paper — instead of one flat scroll.
-   2. `.locus-hero__motif` puts the mark's own petal geometry behind the hero
-      as a large, low-contrast outline drawing. Brand presence, not a logo
-      pasted at size.
-   --------------------------------------------------------------------------- */
-
-:root {
-  --tl-band-tint: #F1F1F5;
-  --tl-band-deep: #131317;
-}
-[data-md-color-scheme="slate"] {
-  --tl-band-tint: #171A21;
-  --tl-band-deep: #0A0C10;
-}
-
-/* A band is 100vw wide and centred on the article column, which is itself
-   centred in the viewport — so the escape is symmetric. 100vw counts the
-   scrollbar, which would otherwise leave the page scrollable sideways by a few
-   pixels; clipping on `.md-main` (which spans the same area) removes that
-   without touching the sticky header, and `clip` rather than `hidden` means no
-   new scroll container is created. */
-.md-main:has(.tl-band) {
-  overflow-x: clip;
-}
-
-.md-typeset .tl-band {
-  position: relative;
-  width: 100vw;
-  max-width: 100vw;
-  margin-inline: calc(50% - 50vw);
-  margin-block: 0;
-  padding-block: clamp(2.4rem, 5vw, 3.8rem);
-}
-
-/* Re-constrain the band's contents to the same column the unbanded sections
-   use: Material's 61rem grid with its 0.8rem content inset. Keeping both
-   numbers here is what makes a banded heading line up exactly with the hero
-   above it. */
-.md-typeset .tl-band__inner {
-  max-width: 61rem;
-  margin-inline: auto;
-  padding-inline: 0.8rem;
-}
-
-/* `.md-typeset > p` caps prose at a readable measure. Inside a band the text is
-   a grandchild, so the cap has to be restated or the banded paragraphs run the
-   full 61rem while the unbanded ones stay at 48rem. */
-.md-typeset .tl-band__inner > p,
-.md-typeset .tl-band__inner > ul,
-.md-typeset .tl-band__inner > ol,
-.md-typeset .tl-band__inner > blockquote {
-  max-width: 48rem;
-}
-
-/* A band opens with its own heading, so drop the heading's top margin — the
-   band's padding is the spacing. */
-.md-typeset .tl-band__inner > h2:first-child {
-  margin-top: 0;
-}
-
-.md-typeset .tl-band--tint {
-  background: var(--tl-band-tint);
-  border-block: 1px solid var(--tl-rule-subtle);
-}
-
-/* The ink band carries the dark token set in BOTH colour schemes: in light mode
-   that inverts it against the page, and in dark mode it simply stays dark and a
-   shade deeper than the canvas. Every component inside it — the control demo,
-   the execution flow, the status pills — is already token-driven, so redefining
-   the tokens here is all the inversion that is needed. */
-.md-typeset .tl-band--deep {
-  background: var(--tl-band-deep);
-  color: #F4F4F5;
-
-  --locus-ink:         #F4F4F5;
-  --locus-mute:        #B4B4BC;
-  --locus-paper:       #131317;
-  --locus-surface:     #1E222B;
-  --locus-code-inline: #D4D4D8;
-
-  --tl-text:           #F4F4F5;
-  --tl-text-soft:      #D3D3DB;
-  --tl-text-mute:      #A1A1AA;
-  --tl-bg:             #131317;
-  --tl-bg-soft:        #1E212A;
-  --tl-surface:        #1E222B;
-  --tl-surface-raised: #272C36;
-  --tl-rule:           #383D49;
-  --tl-rule-subtle:    #252932;
-  --tl-rule-strong:    #434A56;
-
-  /* `--tl-red` and `--tl-red-deep` are aliases resolved on `:root`, so they do
-     not follow a redefined `--tl-accent` here — they have to be set too. */
-  --tl-accent:        #E2715F;
-  --tl-accent-hover:  #C74634;
-  --tl-accent-subtle: #4A0A26;
-  --tl-red:           #E2715F;
-  --tl-red-deep:      #C74634;
-  --tl-red-light:     #E2715F;
-  --tl-link:          #E2715F;
-  --tl-on-accent:     #111318;
-  --tl-focus:         #E2715F;
-
-  --tl-allow-fg:      #6EE7A8;
-  --tl-allow-bg:      #0B2E1B;
-  --tl-allow-border:  #15803D;
-  --tl-hold-fg:       #FCD34D;
-  --tl-hold-bg:       #3A2708;
-  --tl-hold-border:   #B45309;
-  --tl-deny-fg:       #FCA5A5;
-  --tl-deny-bg:       #3B1113;
-  --tl-deny-border:   #B91C1C;
-  --tl-abstain-fg:    #D3D3DB;
-  --tl-abstain-bg:    #252932;
-  --tl-abstain-border:#434A56;
-
-  --md-typeset-color:           #F4F4F5;
-  --md-typeset-a-color:         #E2715F;
-  --md-default-fg-color:        #F4F4F5;
-  --md-default-fg-color--light: #D4D4D8;
-  --md-code-bg-color:           #15181E;
-  --md-code-fg-color:           #F4F4F5;
-}
-
-/* Headings and body text inside the ink band take the inverted ink directly:
-   several base rules name `--locus-ink` at a specificity the band cannot win
-   by token redefinition alone when the rule hardcodes a colour. */
-.md-typeset .tl-band--deep h2,
-.md-typeset .tl-band--deep h3,
-.md-typeset .tl-band--deep p,
-.md-typeset .tl-band--deep li,
-.md-typeset .tl-band--deep dd,
-.md-typeset .tl-band--deep strong {
-  color: var(--locus-ink);
-}
-.md-typeset .tl-band--deep a {
-  color: var(--tl-link);
-}
-
-/* The brand hairline that runs under the site header, reused as the ink band's
-   top edge so the dark slab reads as part of the same system. */
-.md-typeset .tl-band--deep::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 2px;
-  background: var(--locus-grad);
-}
-
-/* Hero bloom — the mark's petals, opened and drawn as outlines. The hero clips
-   its overflow on desktop, so the drawing bleeds off the left edge instead of
-   sitting in a box. */
-.locus-hero__motif {
-  position: absolute;
-  z-index: -2;
-  /* Anchored to the hero's bottom-left corner and mostly clipped by it, so
-     what shows is the upper sweep of the petals in the sparse area beside the
-     install chip — never a watermark behind the headline. */
-  bottom: -15rem;
-  left: -11rem;
-  width: min(32rem, 52vw);
-  aspect-ratio: 1;
-  transform: rotate(-12deg);
-  background: none;  /* the former petal motif; the Oracle mark carries no decorative bloom */
-  opacity: 0.13;
-  pointer-events: none;
-}
-[data-md-color-scheme="slate"] .locus-hero__motif {
-  opacity: 0.2;
-}
-
-@media (max-width: 76em) {
-  /* The stacked hero switches to `overflow: visible` so the code column can
-     breathe; `clip` on the inline axis alone keeps the motif from adding a few
-     pixels of sideways scroll without re-clipping the vertical overflow.
-     (`clip` + `visible` is the one legal mixed pair.) */
-  .md-typeset .locus-hero {
-    overflow-x: clip;
-    overflow-y: visible;
-  }
-  .locus-hero__motif {
-    bottom: auto;
-    top: -2rem;
-    left: auto;
-    right: -4.5rem;
-    width: 13rem;
-    transform: rotate(-12deg);
-    opacity: 0.1;
-  }
-  [data-md-color-scheme="slate"] .locus-hero__motif {
-    opacity: 0.14;
-  }
-}
-
-@media (max-width: 48em) {
-  .md-typeset .tl-band {
-    padding-block: 2rem;
-  }
-  .locus-hero__motif {
-    right: -5rem;
-    width: 10rem;
-  }
-}
-
 /* ===================================================================
    Oracle brand — carried over from the original Locus site.
    The header keeps the OCI rounded-O mark and the Oracle wordmark next to
@@ -2359,17 +1804,6 @@ form.md-header__option {
 }
 
 @media (max-width: 60em) {
-  /* Tighten header inner padding so logo + hamburger + title + icons fit. */
-  .md-header__inner {
-    padding-left: 0.5rem;
-    padding-right: 0.5rem;
-  }
-  /* Scale the locus mark down on narrow screens. */
-  .md-header__button.md-logo img,
-  .md-header__button.md-logo svg {
-    height: 1.6rem;
-    max-height: 28px;
-  }
   /* Show Oracle mark at reduced size; hide wordmark. */
   .md-header__oracle-wordmark { display: none; }
   .md-header__oci-mark { width: 20px; height: 20px; }
@@ -2403,94 +1837,15 @@ form.md-header__option {
   filter: brightness(0) invert(1);
 }
 
-.footer-brand__o {
-  display: inline-block;
-  width: 22px;
-  height: 22px;
-  background-image: url("../img/oci-mark.svg");
-  background-size: contain;
-  background-position: center;
-  background-repeat: no-repeat;
-  flex: 0 0 auto;
-}
-
-.oracle-mark {
-  display: inline-block;
-  height: 14px;
-  aspect-ratio: 109.36 / 22.96;
-  width: auto;
-  min-width: 66.7px;
-  background-image: url("../img/oracle.svg");
-  background-position: left center;
-  background-repeat: no-repeat;
-  background-size: contain;
-  filter: brightness(0) invert(1) opacity(0.85);
-  vertical-align: middle;
-}
-
 [data-md-color-scheme="slate"] .md-header__oracle-wordmark {
   content: url("../img/oracle-white.svg");
 }
 
-[data-md-color-scheme="slate"] .oracle-mark {
-  background-image: url("../img/oracle-white.svg");
-  filter: none;
-}
-
 @media (max-width: 30em) {
-  /* Drop the tagline and the PyPI badge to free up room on small phones. */
-  .md-header__ellipsis > .md-header__topic:first-of-type::after { display: none; }
   .md-header__source.md-header__pypi { display: none; }
-  .md-header__ellipsis > .md-header__topic:first-of-type > .md-ellipsis {
-    font-size: 1.1rem;
-  }
   /* Tighter spacing between right-rail icons. */
   .md-header__source.md-header__oci { margin-left: 0.15rem; padding: 0.15rem 0.25rem; }
   .md-header__source.md-header__github { margin-left: 0.2rem; }
-}
-
-/* ---------------------------------------------------------------------------
-   Model chips on the home page ("Oracle Cloud, native"): small pills with
-   a check mark. Both schemes read from the palette vars.
-   --------------------------------------------------------------------------- */
-.md-typeset .locus-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem 0.45rem;
-  margin: 0.5rem 0 1rem;
-  padding: 0;
-  list-style: none;
-}
-.md-typeset .locus-chips span,
-.md-typeset .locus-chips li {
-  margin: 0;
-  padding: 0.22rem 0.65rem 0.22rem 0.5rem;
-  border: 1px solid var(--tl-rule);
-  border-radius: 999px;
-  font-family: var(--locus-mono);
-  font-size: 0.66rem;
-  line-height: 1.4;
-  color: var(--locus-ink);
-  background: var(--md-default-bg-color);
-}
-.md-typeset .locus-chips span::before,
-.md-typeset .locus-chips li::before {
-  content: "✓";
-  margin-right: 0.4rem;
-  font-weight: 700;
-  color: var(--tl-red);
-}
-.md-typeset .locus-chips li.is-partial::before { content: "◐"; }
-/* Provider-prefix chips: the string you type, no check mark. */
-.md-typeset .locus-chips--prefixes span::before { content: none; }
-.md-typeset .locus-chips--prefixes span { font-family: var(--locus-mono); }
-.md-typeset .locus-chips__vendor {
-  margin: 0.6rem 0 0.1rem;
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--locus-mute);
 }
 
 /* ===================================================================
@@ -2534,45 +1889,58 @@ form.md-header__option {
 .md-typeset dl.locus-facts dd code { font-size: 0.66rem; }
 
 /* ===================================================================
-   Copy page — the button docs/javascripts/copy-page.js adds beside the
-   page title. It copies the page's Markdown twin (…/index.md, written by
-   hooks/llms_txt.py) and offers the raw file and llms.txt in a menu. Floats
-   right next to Material's edit/view icons.
+   Page actions: the group docs/javascripts/copy-page.js puts at the top right
+   of a page, on the place line. "Copy page" copies the page's Markdown twin
+   (…/index.md, written by hooks/llms_txt.py) and offers the Markdown and the
+   llms.txt files in a menu; "Edit" is Material's edit link with its word.
    =================================================================== */
-.md-content__inner .locus-copy-page {
-  position: relative;
-  float: right;
-  display: inline-flex;
+.md-content { position: relative; }
+.locus-page-actions {
+  position: absolute;
+  top: 1.05rem;
+  right: 0.8rem;
+  z-index: 2;
+  display: flex;
   align-items: stretch;
-  margin: 0.45rem 0 0.4rem 0.6rem;
+  gap: 0.4rem;
   font-family: var(--locus-sans);
 }
+.locus-copy-page {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+}
 .locus-copy-page__btn,
-.locus-copy-page__more {
+.locus-copy-page__more,
+.locus-page-actions__edit {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+  height: 1.7rem;
   margin: 0;
-  padding: 0.28rem 0.6rem;
+  padding: 0 0.6rem;
   border: 1px solid var(--tl-rule);
+  border-radius: 0.45rem;
   background: var(--tl-surface);
-  color: var(--tl-text-soft);
-  font: 600 0.62rem/1.2 var(--locus-sans);
+  color: var(--locus-body);
+  font: 600 0.675rem/1 var(--locus-sans);
+  text-decoration: none;
   cursor: pointer;
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
-.locus-copy-page__btn { border-radius: var(--tl-radius-pill) 0 0 var(--tl-radius-pill); }
-.locus-copy-page__more { border-left: 0; border-radius: 0 var(--tl-radius-pill) var(--tl-radius-pill) 0; padding: 0.28rem 0.45rem; }
-.locus-copy-page__btn:hover, .locus-copy-page__more:hover,
-.locus-copy-page__btn:focus-visible, .locus-copy-page__more:focus-visible {
-  border-color: var(--tl-accent);
-  color: var(--tl-accent);
+.locus-copy-page__btn { border-radius: 0.45rem 0 0 0.45rem; }
+.locus-copy-page__more { border-left: 0; border-radius: 0 0.45rem 0.45rem 0; padding: 0 0.4rem; }
+.locus-copy-page__btn:hover, .locus-copy-page__more:hover, .locus-page-actions__edit:hover,
+.locus-copy-page__btn:focus-visible, .locus-copy-page__more:focus-visible, .locus-page-actions__edit:focus-visible {
+  border-color: var(--tl-rule-strong);
+  background: var(--tl-bg-soft);
+  color: var(--locus-ink);
   outline: none;
 }
-.locus-copy-page__btn svg, .locus-copy-page__more svg { width: 0.8rem; height: 0.8rem; fill: currentColor; }
+.locus-copy-page__btn svg, .locus-copy-page__more svg { width: 0.75rem; height: 0.75rem; fill: currentColor; }
 .locus-copy-page__btn.is-done { border-color: var(--tl-allow-border); color: var(--tl-allow-fg); background: var(--tl-allow-bg); }
 .locus-copy-page__btn.is-failed { border-color: var(--tl-deny-border); color: var(--tl-deny-fg); background: var(--tl-deny-bg); }
-.md-typeset .locus-copy-page__menu {
+.locus-copy-page__menu {
   position: absolute;
   top: calc(100% + 0.3rem);
   right: 0;
@@ -2582,24 +1950,28 @@ form.md-header__option {
   padding: 0.3rem;
   list-style: none;
   border: 1px solid var(--tl-rule);
-  border-radius: var(--tl-radius-md);
+  border-radius: 0.6rem;
   background: var(--tl-surface);
-  box-shadow: 0 12px 32px -12px rgba(20, 16, 24, 0.35);
+  box-shadow: 0 12px 32px -12px rgba(17, 18, 22, 0.35);
 }
-.md-typeset .locus-copy-page__menu[hidden] { display: none; }
-.md-typeset .locus-copy-page__menu li { margin: 0; padding: 0; }
-.md-typeset .locus-copy-page__menu a {
+.locus-copy-page__menu[hidden] { display: none; }
+.locus-copy-page__menu li { margin: 0; padding: 0; }
+.locus-copy-page__menu a {
   display: block;
   padding: 0.4rem 0.7rem;
-  border-radius: var(--tl-radius-sm);
-  color: var(--tl-text);
-  font-size: 0.66rem;
+  border-radius: 0.35rem;
+  color: var(--locus-body);
+  font-size: 0.675rem;
   text-decoration: none;
 }
-.md-typeset .locus-copy-page__menu a:hover,
-.md-typeset .locus-copy-page__menu a:focus-visible { background: var(--tl-accent-subtle); color: var(--tl-accent); outline: none; }
-/* Material's own content buttons float right too; keep the cluster aligned. */
+.locus-copy-page__menu a:hover,
+.locus-copy-page__menu a:focus-visible { background: var(--tl-bg-soft); color: var(--locus-ink); outline: none; }
+/* Before the script has run, Material's edit link is an icon beside the title. */
 .md-content__inner > .md-content__button { margin-top: 0.45rem; }
+/* A phone has the edit link at the end of the page; the row is for the title. */
+@media screen and (max-width: 44.984375em) {
+  .locus-page-actions { display: none; }
+}
 
 /* Identifiers in table cells never break mid-token. Material's code spans use
    word-break: break-word, which turned `SlidingWindowManager` into four
@@ -2612,17 +1984,14 @@ form.md-header__option {
   overflow-wrap: normal;
 }
 
-/* The landing page is a marketing page: no edit/view-source icons over the hero. */
-.md-content__inner:has(> .locus-hero) > .md-content__button,
-.md-content__inner:has(> div > .locus-hero) > .md-content__button { display: none; }
-
 /* ===================================================================
    Page width. Material's 61rem grid leaves a 43rem article column once both
    sidebars are open, which rendered a 940-unit diagram at two-thirds scale and
-   pushed four-column tables into horizontal scroll. 68rem fits a 1280px laptop
-   with room to spare and gives the column about 50rem.
+   pushed four-column tables into horizontal scroll. 69.6rem is the 1392px
+   frame of the design: a 300px sidebar, the article and a 256px list of the
+   page's headings.
    =================================================================== */
-.md-grid { max-width: 68rem; }
+.md-grid { max-width: 69.6rem; }
 
 /* ===================================================================
    Diagram expand. docs/javascripts/diagram-zoom.js adds an "Expand" button to
@@ -2745,28 +2114,50 @@ form.md-header__option {
   font-variant-numeric: tabular-nums;
 }
 
+/* A catalogue in a few groups: a button for each, on a row under the field. */
+.md-typeset .locus-table-filter--groups { flex-wrap: wrap; row-gap: 0.6rem; }
+.md-typeset .locus-table-filter__groups {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.md-typeset .locus-table-filter__group {
+  padding: 0.42rem 0.75rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 999px;
+  background: var(--tl-surface);
+  color: var(--locus-ink);
+  font: 600 0.65rem/1.1 var(--locus-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+}
+.md-typeset .locus-table-filter__group:hover {
+  border-color: var(--tl-red-deep);
+  color: var(--tl-red-deep);
+}
+.md-typeset .locus-table-filter__group:focus-visible {
+  outline: 2px solid var(--tl-accent);
+  outline-offset: 2px;
+}
+.md-typeset .locus-table-filter__group[aria-pressed="true"] {
+  border-color: var(--locus-ink);
+  background: var(--locus-ink);
+  color: var(--tl-bg);
+}
+
 /* Catalogue filter: rows and sections it hides, and a legible placeholder in
    both schemes (the browser default is too faint on the dark surface). */
 .locus-filter-hidden { display: none !important; }
 .md-typeset .locus-table-filter__input::placeholder,
 .notebook-filter__input::placeholder { color: var(--tl-text-mute); opacity: 1; }
 
-
 /* ===================================================================
    Mobile pass. Everything below applies to phones and tablets only (the
    drawer breakpoint, 60em, and the one-column breakpoint, 48em) or to touch
    screens (hover: none). Desktop layout is untouched.
    =================================================================== */
-
-/* Header: 80px of a 844px screen was the sticky header. 56px holds the mark
-   (28px) and the wordmark (24px) with room to spare, like a native app bar. */
-@media (max-width: 60em) {
-  .md-header__inner {
-    min-height: 2.8rem;
-    padding-top: 0.25rem;
-    padding-bottom: 0.3rem;
-  }
-}
 
 /* Inputs: iPhone Safari zooms the page when a focused field is under 16px and
    leaves it zoomed. Every filter field is 16px below the drawer breakpoint
@@ -2788,9 +2179,6 @@ form.md-header__option {
   .md-content__inner > h1,
   .md-content__inner > .md-typeset > h1 {
     clear: both;
-  }
-  .md-content__inner .locus-copy-page {
-    margin: 0 0 0.9rem 0.5rem;
   }
   .md-content__inner > .md-content__button {
     margin-top: 0;
@@ -2911,9 +2299,9 @@ html.tl-dia-open body {
   .md-typeset table[data-stack] > tbody > tr {
     display: block;
     margin: 0 0 var(--tl-space-xs);
-    padding: var(--tl-space-xs) var(--tl-space-sm) var(--tl-space-sm);
+    padding: 0.65rem 0.8rem 0.75rem;
     border: 1px solid var(--tl-rule);
-    border-radius: var(--tl-radius-md);
+    border-radius: 0.7rem;
     background: var(--tl-surface);
   }
   .md-typeset table[data-stack] > tbody > tr:nth-child(even) {
@@ -2942,18 +2330,18 @@ html.tl-dia-open body {
     content: attr(data-label);
     display: block;
     margin-bottom: 2px;
-    font-size: 0.6rem;
-    font-weight: 600;
-    letter-spacing: 0.08em;
+    font: 600 0.55rem/1.4 var(--locus-mono);
+    letter-spacing: 0.1em;
     text-transform: uppercase;
     color: var(--tl-text-mute);
   }
   .md-typeset table[data-stack] td:first-child {
-    padding: 0 0 0.3rem;
-    margin-bottom: 0.15rem;
-    border-bottom: 1px solid var(--tl-rule-subtle);
+    padding: 0 0 0.45rem;
+    margin-bottom: 0.3rem;
+    border-bottom: 1px solid var(--tl-rule);
     font-size: 0.8rem;
-    font-weight: 600;
+    font-weight: 650;
+    color: var(--locus-ink);
   }
   .md-typeset table[data-stack] td:first-child::before {
     display: none;
@@ -3013,11 +2401,7 @@ html.tl-dia-open body {
     width: 1.4rem;
     height: 1.4rem;
   }
-  /* The larger copy button needs more clearance in the hero's install chip,
-     or it covers the closing quote of the command. */
-  .md-typeset .locus-hero__copy pre {
-    padding-right: 3rem;
-  }
+
 }
 
 /* Dark scheme: the holder behind the code copy button is a translucent light
@@ -3210,25 +2594,6 @@ html.tl-dia-open body {
   }
 }
 
-/* The hero's install command wraps on small phones instead of running under
-   the copy button: at the space, with the quoted package name kept whole. */
-@media (max-width: 36em) {
-  .md-typeset .locus-hero__copy pre > code {
-    white-space: pre-wrap;
-    overflow-wrap: normal;
-  }
-  .md-typeset .locus-hero__copy pre > code .s2 {
-    white-space: nowrap;
-  }
-}
-
-/* Link rows on the home page: each link stays on one line, so a row wraps
-   between links and the arrow never starts a line on its own. */
-.md-typeset .locus-links a {
-  display: inline-block;
-  white-space: nowrap;
-}
-
 /* Docstring example fallback paragraphs match the code size and never
    break an identifier or ligate an arrow. */
 .md-typeset .doc details.usage > p,
@@ -3244,26 +2609,18 @@ html.tl-dia-open body {
    the title started 97px below it. Tighter margins bring the title to about
    60px under the header while the actions keep their own row. */
 @media (max-width: 48em) {
-  .md-main__inner {
-    margin-top: 0.6rem;
-  }
   .md-content__inner {
     padding-top: 0;
-  }
-  .md-content__inner .locus-copy-page {
-    margin-bottom: 0.5rem;
   }
   .md-content__inner > .md-content__button {
     margin-bottom: 0.5rem;
   }
 }
 
-/* Header controls on phones: the Oracle mark and the home mark get the same
-   40px box as Material's own buttons; the tagline is 12px rather than 10px
-   where it is shown (481px to 896px). */
+/* The Oracle mark in the drawer gets the same 40px box as Material's own
+   buttons. */
 @media (max-width: 60em) {
-  .md-header__source.md-header__oci,
-  .md-header__button.md-logo {
+  .md-header__source.md-header__oci {
     min-width: 2rem;
     min-height: 2rem;
     display: inline-flex;
@@ -3271,20 +2628,14 @@ html.tl-dia-open body {
     justify-content: center;
   }
 }
-@media (max-width: 56em) and (min-width: 30.0625em) {
-  .md-header__ellipsis > .md-header__topic:first-of-type::after {
-    font-size: 0.6rem;
-    letter-spacing: 0.05em;
-  }
-}
 
-/* Drawer: every level's title takes the surface, ink and red hairline the
+/* Drawer: every level's title takes the surface, ink and hairline the
    root level already had, instead of Material's grey slab. */
 @media (max-width: 76.1875em) {
   .md-nav--primary .md-nav__title {
     background-color: var(--locus-surface);
     color: var(--locus-ink);
-    border-bottom: 2px solid var(--tl-red);
+    border-bottom: 1px solid var(--tl-rule);
     box-shadow: none;
   }
   .md-nav--primary .md-nav__title .md-nav__button,
@@ -3293,18 +2644,7 @@ html.tl-dia-open body {
   }
 }
 
-/* Footer on phones: the Next title wraps instead of truncating, the social
-   icons get finger-sized boxes, and the copyright line clears AA. */
-.md-footer-meta .md-copyright,
-.md-footer-meta .footer-copy {
-  color: rgba(255, 255, 255, 0.8);
-}
-@media (max-width: 44.9375em) {
-  .md-footer__link--next .md-footer__title,
-  .md-footer__link--next .md-ellipsis {
-    white-space: normal;
-  }
-}
+/* Footer on phones: the social icons get finger-sized boxes. */
 @media (hover: none) {
   .md-social {
     gap: 0.4rem;
@@ -3315,18 +2655,6 @@ html.tl-dia-open body {
     height: 2.2rem;
     align-items: center;
     justify-content: center;
-  }
-}
-
-/* Code blocks inside content tabs take the same full-bleed treatment as
-   top-level blocks on phones, so one page does not show two code styles. */
-@media screen and (max-width: 44.9375em) {
-  .md-typeset .tabbed-block > .highlight,
-  .md-typeset .tabbed-block > .highlighttable {
-    margin-left: -0.8rem;
-    margin-right: -0.8rem;
-    border-left: 0;
-    border-radius: 0;
   }
 }
 
@@ -3414,10 +2742,6 @@ html.tl-dia-open body {
 [data-md-color-scheme="slate"] .md-typeset .md-button--primary:focus {
   color: #FFFFFF;
 }
-[data-md-color-scheme="slate"] .md-nav__link--active,
-[data-md-color-scheme="slate"] .md-nav__link[aria-current="true"] {
-  color: var(--tl-link) !important;
-}
 
 /* Examples filter: how many entries are left, and a plain line when none. */
 .notebook-filter__status {
@@ -3465,4 +2789,1051 @@ html.tl-dia-open body {
 .md-typeset .locus-404__links span {
   flex: 1 1 14rem;
   color: var(--tl-text-mute);
+}
+
+/* ===========================================================================
+   The frame of a page. Everything around the text of a documentation page,
+   and the parts every page is made of:
+
+     columns     a 300px sidebar, the article, a 240px list of headings
+     sidebar     groups that fold; the open page is a soft red pill
+     place line  tab / group / page, with the page actions at its right
+     the text    title, opening paragraph, headings, links, lists
+     tables      cards with a quiet header row
+     code        inline chips; blocks on the stage in both schemes
+     callouts    a card with a ruled left edge
+     page end    previous and next as two cards, then the edit line
+     footer      one dark row
+     page bar    phones and tablets: where the page is, and its headings
+
+   The header is its own section above. The home pages opt out of the article
+   rules: their sidebar is hidden, which is what `.md-sidebar--primary[hidden]`
+   tells apart.
+   =========================================================================== */
+:root {
+  --locus-shadow-card: 0 1px 0 rgba(21, 22, 26, 0.02), 0 14px 30px -22px rgba(21, 22, 26, 0.28);
+  --tl-red-line: #F1CBC3;
+}
+[data-md-color-scheme="slate"] {
+  --locus-shadow-card: 0 1px 0 rgba(255, 255, 255, 0.02), 0 18px 36px -22px rgba(0, 0, 0, 0.7);
+  --tl-red-line: #5A2A22;
+}
+
+/* ---- Columns -------------------------------------------------------------- */
+.md-main__inner { margin-top: 0; }
+/* The header is one 3.6rem row; Material leaves room for a second. */
+@media screen and (min-width: 76.25em) {
+  .md-header--lifted ~ .md-container .md-sidebar { top: 3.6rem; }
+}
+.md-typeset :target,
+.md-header--lifted ~ .md-container .md-typeset :target { --md-scroll-margin: 4.6rem; }
+
+@media screen and (min-width: 76.25em) {
+  .md-sidebar--primary { width: 15rem; padding: 1.6rem 0 1.2rem; }
+  .md-sidebar--secondary { width: 12rem; padding: 2.3rem 0 1.2rem; }
+  /* The rule between the sidebar and the article runs the height of the page. */
+  .md-main__inner:has(> .md-sidebar--primary:not([hidden])) { position: relative; }
+  .md-main__inner:has(> .md-sidebar--primary:not([hidden]))::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 15rem;
+    width: 1px;
+    background: var(--tl-rule);
+  }
+  /* [dir] matches the weight of Material's own left and right margins. */
+  [dir] .md-sidebar--primary:not([hidden]) ~ .md-content > .md-content__inner {
+    margin: 0 2.8rem 4.4rem 3.2rem;
+    padding-top: 0.2rem;
+  }
+  [dir] .md-sidebar--primary:not([hidden]) ~ .md-content > .md-path {
+    margin: 0 2.8rem 0 3.2rem;
+    padding-top: 1.95rem;
+  }
+  .md-sidebar--primary:not([hidden]) ~ .md-content > .locus-page-actions {
+    top: 1.6rem;
+    right: 2.8rem;
+  }
+}
+/* A laptop: the same three columns, with narrower side columns and gutters. */
+@media screen and (min-width: 76.25em) and (max-width: 86em) {
+  .md-sidebar--primary { width: 13.2rem; }
+  .md-sidebar--secondary { width: 11rem; }
+  .md-main__inner:has(> .md-sidebar--primary:not([hidden]))::before { left: 13.2rem; }
+  [dir] .md-sidebar--primary:not([hidden]) ~ .md-content > .md-content__inner { margin: 0 2.2rem 4rem; }
+  [dir] .md-sidebar--primary:not([hidden]) ~ .md-content > .md-path { margin: 0 2.2rem; }
+  .md-sidebar--primary:not([hidden]) ~ .md-content > .locus-page-actions { right: 2.2rem; }
+}
+
+/* ---- Sidebar -------------------------------------------------------------- */
+@media screen and (min-width: 76.25em) {
+  .md-sidebar--primary .md-sidebar__scrollwrap { margin: 0; }
+  .md-sidebar--primary .md-sidebar__inner { padding: 0 1rem 0 1.2rem; }
+  .md-sidebar--primary .md-nav { font-size: 0.7rem; line-height: 1.4; }
+  /* [dir] matches the weight of Material's own indents. */
+  [dir] .md-sidebar--primary .md-nav__list { padding: 0; }
+  [dir] .md-sidebar--primary .md-nav__item { padding: 0; }
+  [dir] .md-sidebar--primary .md-nav--lifted > .md-nav__list > .md-nav__item > .md-nav:not(.md-nav--secondary) {
+    margin-left: 0;
+  }
+
+  /* Every row: a quiet line that fills in on hover. */
+  .md-sidebar--primary .md-nav__link {
+    align-items: center;
+    margin: 0;
+    padding: 0.3rem 0.6rem;
+    border-radius: 0.45rem;
+    color: var(--tl-text-mute);
+    transition: background-color 0.15s, color 0.15s;
+  }
+  [dir] .md-sidebar--primary .md-nav__item > .md-nav__link { margin-right: 0; }
+  /* A name that needs two lines breaks into two even ones. */
+  .md-sidebar--primary .md-nav__link .md-ellipsis { text-wrap: balance; }
+  .md-sidebar--primary .md-nav__link[href]:hover,
+  .md-sidebar--primary .md-nav__link[for]:hover,
+  .md-sidebar--primary .md-nav__link[href]:focus-visible {
+    background-color: var(--tl-bg-soft);
+    color: var(--locus-ink);
+  }
+
+  /* The tab's own name is in the header. Where the tab opens with a page of
+     its own, the row stays as the way back to it. */
+  .md-sidebar--primary .md-nav--lifted > .md-nav__list > .md-nav__item--active > .md-nav__link {
+    position: static;
+    box-shadow: none;
+    background: none;
+  }
+  .md-sidebar--primary .md-nav--lifted > .md-nav__list > .md-nav__item--active > .md-nav__link:not(.md-nav__container) {
+    display: none;
+  }
+  .md-sidebar--primary .md-nav--lifted > .md-nav__list > .md-nav__item--active > .md-nav__container {
+    padding: 0 0 0.6rem;
+    margin-bottom: 0.6rem;
+    border-bottom: 1px solid var(--tl-rule);
+  }
+  .md-sidebar--primary .md-nav--lifted > .md-nav__list > .md-nav__item--active > .md-nav__container > a.md-nav__link {
+    font-weight: 650;
+    color: var(--locus-ink);
+  }
+  .md-sidebar--primary .md-nav--lifted > .md-nav__list > .md-nav__item--active > .md-nav__container > label.md-nav__link {
+    display: none;
+  }
+  .md-sidebar--primary .md-nav--lifted .md-nav[data-md-level="1"] { grid-template-rows: 1fr; }
+
+  /* A group: its name in ink, and a chevron that turns when it opens. */
+  .md-sidebar--primary .md-nav[data-md-level="1"] .md-nav__item--nested > .md-nav__link {
+    justify-content: space-between;
+    padding-top: 0.4rem;
+    padding-bottom: 0.4rem;
+    font-weight: 600;
+    color: var(--locus-ink);
+  }
+  .md-sidebar--primary .md-nav[data-md-level="1"] .md-nav__item--nested > .md-nav__container {
+    padding: 0;
+  }
+  .md-sidebar--primary .md-nav[data-md-level="1"] .md-nav__item--nested > .md-nav__container > .md-nav__link {
+    padding-top: 0.4rem;
+    padding-bottom: 0.4rem;
+    font-weight: 600;
+    color: var(--locus-ink);
+  }
+  .md-sidebar--primary .md-nav[data-md-level="1"] .md-nav__item--nested > .md-nav__container > label.md-nav__link {
+    flex: none;
+  }
+  /* A page that sits in a tab outside every group reads like a group's name. */
+  .md-sidebar--primary .md-nav[data-md-level="1"] > .md-nav__list > .md-nav__item > a.md-nav__link {
+    font-weight: 550;
+    color: var(--locus-body);
+  }
+  .md-sidebar--primary .md-nav__icon {
+    width: 0.8rem;
+    height: 0.8rem;
+    color: var(--md-default-fg-color--lighter);
+  }
+  .md-sidebar--primary .md-nav__icon:hover { background: none; }
+  .md-sidebar--primary .md-nav__toggle:checked ~ .md-nav__link .md-nav__icon { color: var(--locus-ink); }
+
+  /* The pages of a group hang from a hairline. */
+  [dir] .md-sidebar--primary .md-nav[data-md-level="1"] .md-nav > .md-nav__list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    margin: 0.1rem 0 0.45rem 0.6rem;
+    padding: 0 0 0 0.6rem;
+    border-left: 1px solid var(--tl-rule);
+  }
+  /* A group inside a group: one hairline is enough, so the inner one is an
+     indent and its name is set lighter than the group it belongs to. */
+  [dir] .md-sidebar--primary .md-nav[data-md-level="1"] .md-nav .md-nav > .md-nav__list {
+    margin: 0 0 0.2rem;
+    padding: 0 0 0 0.6rem;
+    border-left: 0;
+  }
+  .md-sidebar--primary .md-nav[data-md-level="1"] .md-nav .md-nav__item--nested > .md-nav__link,
+  .md-sidebar--primary .md-nav[data-md-level="1"] .md-nav .md-nav__item--nested > .md-nav__container > .md-nav__link {
+    padding-top: 0.3rem;
+    padding-bottom: 0.3rem;
+    font-weight: 550;
+    color: var(--locus-body);
+  }
+
+  /* The open page: a soft red pill, with a tick on the group's hairline. */
+  .md-sidebar--primary .md-nav__item .md-nav__link--active,
+  .md-sidebar--primary .md-nav[data-md-level="1"] > .md-nav__list > .md-nav__item > a.md-nav__link--active,
+  .md-sidebar--primary .md-nav--lifted > .md-nav__list > .md-nav__item--active > .md-nav__container > a.md-nav__link--active {
+    background-color: var(--tl-accent-subtle);
+    color: var(--tl-red-deep);
+    font-weight: 650;
+  }
+  .md-sidebar--primary .md-nav[data-md-level="1"] .md-nav .md-nav__link--active {
+    box-shadow: -0.675rem 0 0 -0.575rem var(--tl-accent);
+  }
+  [data-md-color-scheme="slate"] .md-sidebar--primary .md-nav__item .md-nav__link--active,
+  [data-md-color-scheme="slate"] .md-sidebar--primary .md-nav--lifted > .md-nav__list > .md-nav__item--active > .md-nav__container > a.md-nav__link--active {
+    color: #F3A093;
+  }
+}
+
+/* The drawer keeps Material's rows; the open page takes the link colour. */
+@media screen and (max-width: 76.234375em) {
+  .md-nav--primary .md-nav__item .md-nav__link--active { color: var(--tl-link); font-weight: 600; }
+}
+
+/* ---- On this page --------------------------------------------------------- */
+@media screen and (min-width: 60em) {
+  .md-sidebar--secondary .md-sidebar__scrollwrap { margin: 0; }
+  .md-sidebar--secondary .md-sidebar__inner { padding: 0 1.2rem 0 0.4rem; }
+  .md-sidebar--secondary .md-nav { font-size: 0.7rem; line-height: 1.4; }
+  .md-sidebar--secondary .md-nav__title {
+    padding: 0 0 0.7rem;
+    box-shadow: none;
+    font: 600 0.575rem/1.2 var(--locus-mono);
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--locus-ink);
+  }
+  [dir] .md-sidebar--secondary .md-nav__list { padding: 0; }
+  [dir] .md-sidebar--secondary .md-nav__item { padding: 0; }
+  [dir] .md-sidebar--secondary .md-nav__item > .md-nav__link {
+    margin: 0;
+    padding: 0.3rem 0 0.3rem 0.7rem;
+    border-left: 1.5px solid var(--tl-rule);
+    color: var(--tl-text-mute);
+  }
+  [dir] .md-sidebar--secondary .md-nav .md-nav .md-nav__link { padding-left: 1.4rem; }
+  .md-sidebar--secondary .md-nav__link:hover { color: var(--locus-ink); }
+  .md-sidebar--secondary .md-nav__link--passed { color: var(--tl-text-mute); }
+  .md-sidebar--secondary .md-nav__item > .md-nav__link--active {
+    border-left-color: var(--tl-accent);
+    color: var(--locus-ink);
+    font-weight: 650;
+  }
+}
+.locus-toc-help {
+  margin: 1.5rem 0 0;
+  padding: 0.8rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.6rem;
+  background: var(--tl-surface);
+  font: 400 0.675rem/1.55 var(--locus-sans);
+  color: var(--tl-text-mute);
+}
+.locus-toc-help b { display: block; margin-bottom: 0.2rem; color: var(--locus-ink); font-weight: 650; }
+.locus-toc-help a { color: var(--tl-link); font-weight: 600; white-space: nowrap; }
+.locus-toc-help a:hover { color: var(--tl-red-deep); text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---- Place line ----------------------------------------------------------- */
+.md-path {
+  overflow: visible;
+  padding-top: 1.35rem;
+  font-size: 0.675rem;
+  line-height: 1.4;
+}
+.md-path__list { flex-wrap: wrap; gap: 0.15rem 0.45rem; }
+.md-path__item:not(:first-child) { gap: 0.45rem; }
+.md-path__item:not(:first-child)::before {
+  content: "/";
+  width: auto;
+  height: auto;
+  background: none;
+  -webkit-mask-image: none;
+  mask-image: none;
+  color: var(--md-default-fg-color--lighter);
+}
+.md-path__link { color: var(--tl-text-mute); }
+.md-path__link:hover, .md-path__link:focus-visible { color: var(--tl-red-deep); }
+.locus-path__here { color: var(--locus-ink); font-weight: 600; }
+/* Room for the page actions at the right of the line. */
+@media screen and (min-width: 45em) {
+  .md-path .md-path__list { padding-right: 9.5rem; }
+}
+
+/* ---- The text ------------------------------------------------------------- */
+.md-typeset { color: var(--locus-body); }
+.md-content__inner::before { display: none; }
+/* A page without a place line (the not-found page) still starts below the header. */
+[dir] .md-content:not(:has(> .md-path)) > .md-content__inner:not(:has(.lh)) { padding-top: 1.8rem; }
+.md-path ~ .md-content__inner > h1:first-of-type,
+.md-path ~ .md-content__inner > h1 { margin-top: 0.75rem; }
+/* The paragraph a page opens with. */
+.md-sidebar--primary:not([hidden]) ~ .md-content > .md-content__inner > h1 + p {
+  max-width: 37em;
+  margin-top: 0;
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--locus-body);
+}
+@media screen and (max-width: 44.984375em) {
+  .md-sidebar--primary:not([hidden]) ~ .md-content > .md-content__inner > h1 + p { font-size: 0.875rem; }
+}
+/* Links in running text: deep red, on a quiet underline. */
+.md-content__inner > p a:not(.md-button),
+.md-content__inner > ul a:not(.md-button),
+.md-content__inner > ol a:not(.md-button),
+.md-content__inner > dl a,
+.md-content__inner > blockquote a,
+.md-typeset table:not([class]) a,
+.md-typeset .admonition a:not(.md-button),
+.md-typeset details a:not(.md-button),
+.md-typeset .tabbed-block > p a,
+.md-typeset .tabbed-block > ul a,
+.md-typeset .tabbed-block > ol a {
+  color: var(--tl-link);
+  font-weight: 550;
+  text-decoration: underline;
+  text-decoration-color: var(--tl-red-line);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: color 0.15s, text-decoration-color 0.15s;
+}
+.md-content__inner > p a:not(.md-button):hover,
+.md-content__inner > ul a:not(.md-button):hover,
+.md-content__inner > ol a:not(.md-button):hover,
+.md-content__inner > dl a:hover,
+.md-content__inner > blockquote a:hover,
+.md-typeset table:not([class]) a:hover,
+.md-typeset .admonition a:not(.md-button):hover,
+.md-typeset details a:not(.md-button):hover,
+.md-typeset .tabbed-block > p a:hover,
+.md-typeset .tabbed-block > ul a:hover,
+.md-typeset .tabbed-block > ol a:hover {
+  color: var(--tl-red-deep);
+  text-decoration-color: currentColor;
+}
+.md-typeset a code { color: inherit; }
+.md-typeset :is(ul, ol):not([class]) > li::marker { color: var(--tl-accent); }
+.md-typeset ol:not([class]) > li::marker { font-weight: 600; }
+
+/* ---- Tables --------------------------------------------------------------- */
+/* Material wraps a table in a scroll box when the page loads. The box is the
+   card, so a table wider than the column scrolls inside a whole card; until
+   the box is there (and without scripts) the table carries the card itself. */
+.md-typeset__scrollwrap {
+  margin: 1.1rem 0;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.7rem;
+  background-color: var(--tl-surface);
+  box-shadow: var(--locus-shadow-card);
+}
+.md-typeset__table { display: block; padding: 0; margin: 0; }
+/* On a phone a wide table is a list of cards (data-stack, set by
+   docs/javascripts/mobile-tables.js); those have their own rules above. */
+.md-typeset table:not([class]):not([data-stack]) {
+  display: table;
+  width: 100%;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.7rem;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+  background-color: var(--tl-surface);
+  font-size: 0.775rem;
+  line-height: 1.55;
+}
+.md-typeset__table > table:not([class]):not([data-stack]) {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.md-typeset table:not([class]):not([data-stack]) th {
+  min-width: 0;
+  padding: 0.65rem 0.9rem;
+  border-bottom: 1px solid var(--tl-rule);
+  background-color: var(--tl-bg-soft);
+  color: var(--tl-text-mute);
+  font: 600 0.575rem/1.3 var(--locus-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+.md-typeset table:not([class]) th code {
+  border: 0;
+  padding: 0;
+  background: none;
+  font-size: 1em;
+  text-transform: none;
+  letter-spacing: 0;
+  color: inherit;
+}
+.md-typeset table:not([class]):not([data-stack]) td {
+  padding: 0.7rem 0.9rem;
+  border-top: 1px solid var(--tl-rule);
+  color: var(--locus-body);
+}
+.md-typeset table:not([class]):not([data-stack]) tbody tr:first-child td { border-top: 0; }
+/* A first cell that is one name stays on one line: a chip is not broken. */
+.md-typeset table:not([class]):not([data-stack]) td:first-child > code:only-child { white-space: nowrap; }
+.md-typeset table:not([class]):not([data-stack]) tbody tr:hover {
+  background-color: color-mix(in srgb, var(--tl-bg-soft) 55%, transparent);
+  box-shadow: none;
+}
+.md-typeset table:not([class]) + * { margin-top: 0; }
+@media (max-width: 48em) {
+  .md-typeset__scrollwrap:has(> .md-typeset__table > table[data-stack]) {
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+}
+
+/* ---- Code ----------------------------------------------------------------- */
+/* Inline: a chip. */
+.md-typeset code {
+  padding: 0.08em 0.38em;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.3rem;
+  background-color: var(--tl-bg-soft);
+  color: var(--locus-code-inline);
+  font-size: 0.86em;
+}
+.md-typeset :is(h1, h2, h3, h4) code { font-size: 0.9em; }
+
+/* Blocks: on the stage, in the light scheme as in the dark one. The palette
+   is set here, on the block, so the rest of the page keeps its own. */
+.md-typeset .highlight,
+.md-typeset pre {
+  --md-code-bg-color:             var(--tl-stage);
+  --md-code-fg-color:             var(--tl-stage-text);
+  --md-code-hl-color:             rgba(240, 141, 125, 0.16);
+  --md-code-hl-keyword-color:     #F08D7D;
+  --md-code-hl-function-color:    #9CC4F2;
+  --md-code-hl-string-color:      #B9D7A0;
+  --md-code-hl-number-color:      #E6C384;
+  --md-code-hl-constant-color:    #E6C384;
+  --md-code-hl-special-color:     #F2B8AE;
+  --md-code-hl-name-color:        var(--tl-stage-text);
+  --md-code-hl-variable-color:    var(--tl-stage-text);
+  --md-code-hl-operator-color:    #A0A5AF;
+  --md-code-hl-punctuation-color: #A0A5AF;
+  --md-code-hl-comment-color:     #8D929B;   /* 6:1 on the stage */
+  --md-code-hl-generic-color:     var(--tl-stage-text);
+}
+.md-typeset pre > code {
+  padding: 0.85rem 0.95rem;
+  border: 0;
+  border-radius: 0.7rem;
+  background-color: var(--md-code-bg-color);
+  color: var(--md-code-fg-color);
+  line-height: 1.65;
+  scrollbar-color: #4A4E59 transparent;
+}
+.md-typeset pre > code:hover { scrollbar-color: #6C717C transparent; }
+.md-typeset div.highlight {
+  position: relative;
+  margin: 1.1rem 0;
+  border: 1px solid var(--tl-stage-rule);
+  border-radius: 0.7rem;
+  overflow: hidden;
+  background-color: var(--tl-stage);
+}
+.md-typeset div.highlight > pre,
+.md-typeset div.highlight > .highlighttable { margin: 0; }
+.md-typeset div.highlight pre > code { border-radius: 0; }
+/* A named block: the name is a bar over the code. */
+.md-typeset .highlight span.filename {
+  margin: 0;
+  padding: 0.55rem 0.95rem;
+  border-bottom: 1px solid var(--tl-stage-rule);
+  border-radius: 0;
+  background-color: var(--tl-stage-raised);
+  color: var(--tl-stage-mute);
+  font: 500 0.6rem/1.4 var(--locus-mono);
+}
+.md-typeset .highlighttable .linenos {
+  background-color: var(--tl-stage);
+  color: #5A5F6B;
+}
+.md-typeset .highlight .hll { background-color: var(--md-code-hl-color); }
+/* The copy button. */
+.md-typeset .highlight .md-code__nav,
+.md-typeset pre .md-code__nav {
+  top: 0.4rem;
+  right: 0.4rem;
+  padding: 0.15rem;
+  border: 1px solid var(--tl-stage-rule);
+  border-radius: 0.35rem;
+  background-color: var(--tl-stage-raised);
+}
+.md-typeset .highlight .md-code__button,
+.md-typeset pre .md-code__button,
+.md-typeset .highlight .md-clipboard,
+.md-typeset pre .md-clipboard {
+  color: var(--tl-stage-mute);
+  opacity: 1;
+}
+.md-typeset .highlight .md-code__button:hover,
+.md-typeset .highlight .md-code__button:focus-visible,
+.md-typeset pre .md-code__button:hover,
+.md-typeset .highlight .md-clipboard:hover,
+.md-typeset pre .md-clipboard:hover {
+  color: #FFFFFF;
+}
+/* Keys. */
+.md-typeset kbd {
+  padding: 0.05em 0.4em;
+  border: 1px solid var(--tl-rule-strong);
+  border-bottom-width: 2px;
+  border-radius: 0.3rem;
+  background: var(--tl-surface);
+  box-shadow: none;
+  color: var(--locus-ink);
+  font: 600 0.82em var(--locus-mono);
+}
+
+/* ---- Callouts ------------------------------------------------------------- */
+/* Material colours every kind of callout (border, title band, icon) with a
+   rule of its own; `.md-typeset.md-typeset` outweighs those, so a callout is
+   one card whose left edge and icon carry the kind. */
+.md-typeset.md-typeset .admonition,
+.md-typeset.md-typeset details {
+  --locus-callout: var(--locus-ink);
+  margin: 1.1rem 0;
+  padding: 0 1rem;
+  border: 1px solid var(--tl-rule);
+  border-left: 3px solid var(--locus-callout);
+  border-radius: 0.6rem;
+  background: var(--tl-surface);
+  box-shadow: none;
+  color: var(--locus-body);
+  font-size: 0.775rem;
+}
+.md-typeset.md-typeset .admonition > .admonition-title,
+.md-typeset.md-typeset details > summary {
+  margin: 0 -1rem;
+  padding: 0.75rem 1rem 0.75rem 2.75rem;
+  border: 0;
+  background: none;
+  color: var(--locus-ink);
+  font-weight: 650;
+  letter-spacing: 0;
+}
+.md-typeset.md-typeset details > summary { padding-right: 2.4rem; }
+.md-typeset.md-typeset .admonition > .admonition-title::before,
+.md-typeset.md-typeset details > summary::before {
+  top: 0.78rem;
+  left: 1rem;
+  width: 1rem;
+  height: 1rem;
+  background-color: var(--locus-callout);
+}
+.md-typeset.md-typeset details > summary::after { top: 0.8rem; right: 0.9rem; }
+.md-typeset .admonition-title + *,
+.md-typeset details > summary + * { margin-top: 0; }
+html .md-typeset.md-typeset .admonition > :last-child,
+html .md-typeset.md-typeset details[open] > :last-child { margin-bottom: 0.85rem; }
+html .md-typeset.md-typeset .admonition > .admonition-title:last-child,
+html .md-typeset.md-typeset details > summary:last-child { margin-bottom: 0; }
+.md-typeset .admonition .md-typeset__scrollwrap,
+.md-typeset details .md-typeset__scrollwrap { margin: 1em 0 0; }
+.md-typeset .admonition .md-typeset__table,
+.md-typeset details .md-typeset__table { padding: 0; }
+/* Warning and tip take the status tokens (hold and allow); the brand red is
+   for Locus and for what can be pressed, never a status. Danger is a refusal.
+   The quiet kinds (a quotation, an example, a source listing) keep a grey edge. */
+.md-typeset.md-typeset :is(.admonition, details):is(.warning, .caution, .attention) { --locus-callout: var(--tl-hold-fg); }
+.md-typeset.md-typeset :is(.admonition, details):is(.tip, .hint, .success) { --locus-callout: var(--tl-allow-fg); }
+.md-typeset.md-typeset :is(.admonition, details):is(.danger, .error, .failure, .bug) { --locus-callout: var(--tl-deny-fg); }
+.md-typeset.md-typeset :is(.admonition, details).sdk-distinctive { --locus-callout: var(--tl-accent); }
+.md-typeset.md-typeset :is(.admonition, details):is(.quote, .abstract, .example) { --locus-callout: var(--tl-text-mute); }
+.md-typeset.md-typeset :is(.admonition, details):is(.quote, .abstract, .example) { border-left-color: var(--tl-rule-strong); }
+
+/* ---- Page end ------------------------------------------------------------- */
+.locus-page-end {
+  margin-top: 3.2rem;
+  padding-top: 1.6rem;
+  border-top: 1px solid var(--tl-rule);
+}
+.locus-pn {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+.md-typeset .locus-pn__link {
+  display: block;
+  padding: 0.9rem 1.1rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.7rem;
+  background: var(--tl-surface);
+  color: var(--locus-ink);
+  text-decoration: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.locus-pn__link small {
+  display: block;
+  margin-bottom: 0.2rem;
+  font-size: 0.65rem;
+  color: var(--tl-text-mute);
+}
+.locus-pn__link b {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--locus-ink);
+  transition: color 0.15s;
+}
+.locus-pn__link--next { grid-column: 2; text-align: right; }
+.md-typeset .locus-pn__link:hover,
+.md-typeset .locus-pn__link:focus-visible {
+  border-color: var(--tl-red-deep);
+  box-shadow: var(--locus-shadow-card);
+}
+.locus-pn__link:hover b,
+.locus-pn__link:focus-visible b { color: var(--tl-red-deep); }
+.md-typeset .locus-page-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+  flex-wrap: wrap;
+  margin: 1.4rem 0 0;
+  font-size: 0.675rem;
+  line-height: 1.5;
+  color: var(--tl-text-mute);
+}
+.md-typeset .locus-page-foot a { color: inherit; text-decoration: none; }
+.md-typeset .locus-page-foot a:hover { color: var(--tl-red-deep); text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---- Section pages -------------------------------------------------------- */
+/* The page that opens a section. Its groups come from the nav, in the
+   sidebar's order (hooks/section_pages.py): a ruled heading with the number
+   of its pages, a sentence about the group, and a card for every page. */
+.md-typeset .locus-eyebrow {
+  margin: 2.2rem 0 0;
+  color: var(--tl-accent);
+  font: 600 0.6rem/1 var(--locus-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.md-typeset h2[data-pages] {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 3rem 0 0;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--tl-rule);
+}
+.md-typeset h2[data-pages] .headerlink { margin-left: 0; }
+.md-typeset h2[data-pages]::after {
+  content: attr(data-pages);
+  flex: none;
+  margin-left: auto;
+  color: var(--tl-text-mute);
+  font: 600 0.6rem/1 var(--locus-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.md-typeset .locus-gdesc {
+  margin: 0.6rem 0 0;
+  color: var(--tl-text-mute);
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+.md-typeset .locus-pcards > ul,
+.md-typeset .locus-feat > ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.7rem;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.md-typeset .locus-pcards > ul > li,
+.md-typeset .locus-feat > ul > li {
+  position: relative;
+  margin: 0;
+  padding: 0.9rem 1rem 0.95rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.7rem;
+  background: var(--tl-surface);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.md-typeset .locus-pcards li > p,
+.md-typeset .locus-feat li > p { margin: 0; }
+.md-typeset .locus-pcards li > p:first-child,
+.md-typeset .locus-feat li > p:first-child {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.005em;
+}
+.md-typeset .locus-pcards li > p:first-child::after,
+.md-typeset .locus-feat li > p:first-child::after {
+  content: "\2192";
+  flex: none;
+  color: var(--tl-accent);
+  font-weight: 500;
+  transition: transform 0.15s;
+}
+.md-typeset .locus-pcards li > p:first-child > a,
+.md-typeset .locus-feat li > p:first-child > a {
+  color: var(--locus-ink);
+  text-decoration: none;
+  transition: color 0.15s;
+}
+/* The whole card is the link. */
+.md-typeset .locus-pcards li > p:first-child > a::before,
+.md-typeset .locus-feat li > p:first-child > a::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.md-typeset .locus-pcards li > p + p,
+.md-typeset .locus-feat li > p + p {
+  margin-top: 0.3rem;
+  color: var(--tl-text-mute);
+  font-size: 0.7rem;
+  line-height: 1.55;
+}
+.md-typeset .locus-pcards > ul > li:hover,
+.md-typeset .locus-pcards > ul > li:focus-within,
+.md-typeset .locus-feat > ul > li:hover,
+.md-typeset .locus-feat > ul > li:focus-within {
+  border-color: var(--tl-red-deep);
+  box-shadow: var(--locus-shadow-card);
+}
+.md-typeset .locus-pcards li:hover > p:first-child > a,
+.md-typeset .locus-feat li:hover > p:first-child > a { color: var(--tl-red-deep); }
+.md-typeset .locus-pcards li:hover > p:first-child::after,
+.md-typeset .locus-feat li:hover > p:first-child::after { transform: translateX(2px); }
+/* A group that opens on a page of its own: one wide card, then its pages. */
+.md-typeset .locus-pcards--one > ul { grid-template-columns: minmax(0, 1fr); }
+.md-typeset .locus-plinks {
+  margin: 0.7rem 0 0;
+  color: var(--tl-text-mute);
+  font-size: 0.72rem;
+  line-height: 1.95;
+}
+/* `p.` so the line reads the same in a card and in the page's own text,
+   where links in running text are underlined. */
+.md-typeset p.locus-plinks a {
+  color: var(--tl-link);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.md-typeset p.locus-plinks a:hover,
+.md-typeset p.locus-plinks a:focus-visible {
+  color: var(--tl-red-deep);
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+  text-underline-offset: 3px;
+}
+/* A larger section: a card for each group, its pages as a line of links. */
+.md-typeset .locus-gcards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+  margin-top: 1.1rem;
+}
+.md-typeset .locus-gcard {
+  padding: 1.05rem 1.2rem 1.1rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.8rem;
+  background: var(--tl-surface);
+}
+/* An odd card out closes the grid across both columns. */
+.md-typeset .locus-gcard:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.md-typeset .locus-gcard > h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.9rem;
+  letter-spacing: -0.01em;
+}
+.md-typeset .locus-gcard > h3 .headerlink { margin-left: 0; }
+.md-typeset .locus-gcard > h3::after {
+  content: attr(data-pages);
+  flex: none;
+  margin-left: auto;
+  color: var(--tl-text-mute);
+  font: 600 0.55rem/1 var(--locus-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.md-typeset .locus-gcard > p { margin: 0.35rem 0 0; }
+.md-typeset .locus-gcard > p:not(.locus-plinks) {
+  color: var(--tl-text-mute);
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
+.md-typeset .locus-gcard > .locus-plinks {
+  margin-top: 0.7rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--tl-rule);
+}
+/* Where to start: three larger cards, numbered. */
+.md-typeset .locus-feat > ul { counter-reset: locus-feat; gap: 1rem; margin-top: 0.8rem; }
+.md-typeset .locus-feat > ul > li {
+  counter-increment: locus-feat;
+  padding: 1.1rem 1.2rem 1.2rem;
+  border-radius: 0.8rem;
+  box-shadow: var(--locus-shadow-card);
+}
+.md-typeset .locus-feat > ul > li::before {
+  content: "0" counter(locus-feat);
+  display: block;
+  margin-bottom: 0.55rem;
+  color: var(--tl-accent);
+  font: 600 0.6rem/1 var(--locus-mono);
+  letter-spacing: 0.1em;
+}
+.md-typeset .locus-feat li > p:first-child { font-size: 0.9rem; }
+.md-typeset .locus-feat li > p + p { font-size: 0.725rem; }
+/* Where to start, with a picture of the product on each card: a part of a
+   screenshot of a terminal, 80 columns wide, drawn at the width that gives
+   its type 14px, with its right side left out. A card wider than the picture
+   shows the terminal's own background beside it. The picture is written last in the
+   card, so that a card reads title, sentence, picture, and is drawn first.
+   --from is the share of the picture's height above the first row shown. */
+.md-typeset .locus-feat--shots > ul > li {
+  display: flex;
+  flex-direction: column;
+  padding: 0 0 1.1rem;
+  overflow: hidden;
+}
+.md-typeset .locus-feat--shots > ul > li::before { content: none; }
+.md-typeset .locus-feat--shots li > p { padding: 0 1.2rem; }
+.md-typeset .locus-feat--shots li > p:last-child {
+  position: relative;
+  order: -1;
+  height: 10.6rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  overflow: hidden;
+  border-bottom: 1px solid var(--tl-rule);
+  background: #111318;
+  container-type: inline-size;
+}
+.md-typeset .locus-feat--shots li > p:last-child > img {
+  --shot: 33.6rem;
+  display: block;
+  width: var(--shot);
+  max-width: none;
+  height: auto;
+  margin-top: calc(var(--from, 0) * -0.657 * var(--shot));
+}
+/* The row and the column the card cuts through fade out. */
+.md-typeset .locus-feat--shots li > p:last-child::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to bottom, rgba(17, 19, 24, 0) calc(100% - 1.9rem), #111318),
+    linear-gradient(to right, rgba(17, 19, 24, 0) calc(100% - 2.4rem), #111318);
+  pointer-events: none;
+}
+/* The way on, to the section beside this one. */
+.md-typeset .locus-onward {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem 1.4rem;
+  margin-top: 3.2rem;
+  padding: 1.1rem 1.3rem;
+  border: 1px solid var(--tl-rule);
+  border-radius: 0.8rem;
+  background: var(--tl-surface);
+}
+.md-typeset .locus-onward > p { margin: 0; }
+.md-typeset .locus-onward__ask { color: var(--locus-ink); font-size: 0.85rem; font-weight: 600; letter-spacing: -0.01em; }
+.md-typeset .locus-onward .md-button {
+  margin: 0;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--tl-rule-strong);
+  border-radius: 0.6rem;
+  background: var(--tl-bg);
+  color: var(--locus-ink);
+  font-size: 0.75rem;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.md-typeset .locus-onward .md-button:hover,
+.md-typeset .locus-onward .md-button:focus-visible {
+  border-color: var(--tl-red-deep);
+  background: var(--tl-bg);
+  color: var(--tl-red-deep);
+}
+@media screen and (max-width: 76.234375em) {
+  .md-typeset .locus-pcards > ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* The cards of where to start stay three in a row while there is no sidebar
+   beside them; in two columns a card left alone takes the whole row. */
+@media screen and (max-width: 59.984375em) {
+  .md-typeset .locus-gcards { grid-template-columns: minmax(0, 1fr); }
+  .md-typeset .locus-feat > ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .md-typeset .locus-feat > ul > li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media screen and (max-width: 44.984375em) {
+  .md-typeset .locus-pcards > ul,
+  .md-typeset .locus-feat > ul { grid-template-columns: minmax(0, 1fr); }
+  .md-typeset h2[data-pages] { margin-top: 2.2rem; }
+  .md-typeset .locus-onward { flex-direction: column; align-items: flex-start; }
+}
+
+/* ---- Footer --------------------------------------------------------------- */
+.md-footer { background-color: var(--tl-stage); }
+.md-footer-meta {
+  border-top: 1px solid var(--tl-stage-rule);
+  background-color: var(--tl-stage);
+}
+.md-footer-meta__inner {
+  align-items: center;
+  gap: 0.8rem 1.6rem;
+  padding: 1.4rem 1.2rem;
+}
+.md-footer-meta .md-copyright {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  font-size: 0.65rem;
+  letter-spacing: 0;
+  line-height: 1.6;
+  color: var(--tl-stage-mute);
+}
+.md-footer-meta .md-copyright__highlight { display: block; padding: 0; color: inherit; }
+.md-footer-meta .footer-copy { color: inherit; }
+html .md-footer-meta.md-typeset .footer-copy a { color: var(--tl-stage-text); text-decoration: none; }
+html .md-footer-meta.md-typeset .footer-copy a:hover { color: #FFFFFF; text-decoration: underline; text-underline-offset: 3px; }
+.locus-footer__oracle { display: block; flex: none; }
+.locus-footer__oracle img {
+  display: block;
+  width: auto;
+  height: 0.65rem;
+  filter: invert(1);
+  opacity: 0.85;
+}
+
+/* ---- Page bar (phones and tablets) ---------------------------------------- */
+.locus-pagebar { display: none; }
+@media screen and (max-width: 76.234375em) {
+  .locus-pagebar {
+    position: sticky;
+    top: calc(3.6rem + 1px);
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    height: 2.3rem;
+    padding: 0 0.8rem 0 0.7rem;
+    border-bottom: 1px solid var(--tl-rule);
+    background-color: color-mix(in srgb, var(--tl-bg) 92%, transparent);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    font: 600 0.7rem/1.2 var(--locus-sans);
+    color: var(--locus-ink);
+  }
+  .locus-pagebar__where {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    height: 100%;
+    cursor: pointer;
+  }
+  .locus-pagebar__where span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .locus-pagebar svg { flex: none; width: 0.8rem; height: 0.8rem; color: var(--tl-text-mute); }
+  .locus-pagebar__toc { position: relative; flex: none; }
+  .locus-pagebar__toc > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    height: 2.3rem;
+    list-style: none;
+    font-weight: 550;
+    color: var(--tl-text-mute);
+    cursor: pointer;
+  }
+  .locus-pagebar__toc > summary::-webkit-details-marker { display: none; }
+  .locus-pagebar__toc[open] > summary { color: var(--locus-ink); }
+  .locus-pagebar__toc[open] > summary svg { transform: rotate(180deg); }
+  .locus-pagebar__toc > ol {
+    position: absolute;
+    top: calc(100% + 0.1rem);
+    right: 0;
+    width: min(18rem, calc(100vw - 1.6rem));
+    max-height: min(70vh, 24rem);
+    margin: 0;
+    padding: 0.35rem;
+    overflow-y: auto;
+    list-style: none;
+    border: 1px solid var(--tl-rule);
+    border-radius: 0.7rem;
+    background: var(--tl-surface);
+    box-shadow: 0 18px 40px -18px rgba(17, 18, 22, 0.45);
+  }
+  .locus-pagebar__toc > ol a {
+    display: block;
+    padding: 0.5rem 0.65rem;
+    border-radius: 0.4rem;
+    font-weight: 500;
+    color: var(--locus-body);
+  }
+  .locus-pagebar__toc > ol a:hover,
+  .locus-pagebar__toc > ol a:focus-visible { background: var(--tl-bg-soft); color: var(--locus-ink); }
+  .md-typeset :target,
+  .md-header--lifted ~ .md-container .md-typeset :target { --md-scroll-margin: 6.6rem; }
+}
+@media screen and (max-width: 59.984375em) {
+  .locus-pagebar { top: calc(3rem + 1px); }
+  .md-typeset :target,
+  .md-header--lifted ~ .md-container .md-typeset :target { --md-scroll-margin: 6rem; }
+}
+
+/* ---- Search results -------------------------------------------------------- */
+.md-search-result__meta {
+  background-color: var(--tl-bg-soft);
+  color: var(--tl-text-mute);
+  font-size: 0.62rem;
+}
+.md-search-result .md-typeset { color: var(--tl-text-mute); }
+/* A teaser quotes the page: its code is a light note, not a stage. */
+.md-search-result .md-typeset .highlight,
+.md-search-result .md-typeset pre {
+  --md-code-bg-color: var(--tl-bg-soft);
+  --md-code-fg-color: var(--locus-ink);
+}
+.md-search-result .md-typeset div.highlight {
+  margin: 0.5rem 0;
+  border-color: var(--tl-rule);
+  border-radius: 0.4rem;
+  background: var(--tl-bg-soft);
+}
+.md-search-result .md-typeset pre > code {
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.4rem;
+  font-size: 0.6rem;
+  line-height: 1.5;
 }

@@ -11,6 +11,8 @@ import json
 import os
 import shutil
 import stat
+import subprocess
+import sys
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -21,7 +23,7 @@ import pytest
 
 from conftest import RecordingHost, say
 from locus_code import cli
-from locus_code.engine import connections, login, models
+from locus_code.engine import connections, login, models, winacl
 from locus_code.engine.connections import Connection
 from locus_code.engine.session import Session
 from locus_code.engine.settings import Settings
@@ -141,25 +143,46 @@ class Scripted:
 # ------------------------------------------------------------------ the store --
 
 
+def closed(file: Path) -> bool:
+    """Whether only its owner can open ``file``: by its mode, on Windows by its access list."""
+    if sys.platform == "win32":
+        return winacl.is_owner_only(file)
+    return stat.S_IMODE(file.stat().st_mode) == 0o600
+
+
+def open_to_others(file: Path) -> None:
+    """Let everybody on the machine read ``file``."""
+    if sys.platform == "win32":
+        # S-1-1-0 is everybody, in any language the system speaks.
+        subprocess.run(
+            ["icacls", str(file), "/grant", "*S-1-1-0:R"], check=True, capture_output=True
+        )
+    else:
+        os.chmod(file, 0o644)
+
+
 def test_a_connection_is_stored_in_a_file_only_its_owner_can_read(home: Path) -> None:
     connections.save(Connection("anthropic", "anthropic", api="anthropic", api_key=KEY))
 
     file = home / "credentials.json"
     assert connections.path() == file
-    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+    assert closed(file)
     loaded = connections.load()["anthropic"]
     assert loaded.api_key == KEY and loaded.added
     assert KEY not in repr(loaded), "a key is never part of what gets printed of a connection"
     assert not list(home.glob(".credentials-*")), "nothing is left beside the file"
 
 
+@pytest.mark.skipif(os.name != "posix", reason="a file has no mode to open or close on Windows")
 def test_a_store_others_could_read_is_closed_when_it_is_loaded(home: Path) -> None:
     connections.save(Connection("anthropic", "anthropic", api_key=KEY))
     file = home / "credentials.json"
-    os.chmod(file, 0o644)
+    open_to_others(file)
+    assert not closed(file)
 
     assert "anthropic" in connections.load()
-    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+    assert closed(file)
+    assert connections.problems() == []
 
 
 def test_a_damaged_store_signs_nobody_in_and_says_so(home: Path) -> None:
@@ -202,8 +225,9 @@ def test_a_name_that_cannot_be_a_model_prefix_is_refused(name: str) -> None:
 def test_the_providers_offered_start_with_the_usual_ones_and_know_the_usual_words() -> None:
     catalog = connections.providers()
 
-    assert [spec.id for spec in catalog[:5]] == [
+    assert [spec.id for spec in catalog[: connections.USUAL]] == [
         "oci",
+        "oci-dedicated",
         "anthropic",
         "openai",
         "openrouter",
@@ -212,7 +236,12 @@ def test_the_providers_offered_start_with_the_usual_ones_and_know_the_usual_word
     assert {"groq", "together", "ollama", "gemini"} <= {spec.id for spec in catalog}
     openrouter = connections.provider("OpenRouter")
     assert openrouter is not None and openrouter.base_url == "https://openrouter.ai/api/v1"
-    for word, meant in (("codex", "oci"), ("claude", "anthropic"), ("ANTHROPIC", "anthropic")):
+    for word, meant in (
+        ("codex", "oci"),
+        ("dedicated", "oci-dedicated"),
+        ("claude", "anthropic"),
+        ("ANTHROPIC", "anthropic"),
+    ):
         found = connections.provider(word)
         assert found is not None and found.id == meant
     assert connections.provider("nothing-like-this") is None
@@ -230,6 +259,27 @@ def test_a_key_in_the_environment_is_used_instead_of_the_stored_one(
     assert stored.kwargs() == {}, "the shell's key wins, as it was set for this shell"
     assert "ANTHROPIC_API_KEY" in connections.describe(stored)
     assert named.kwargs() == {"api_key": KEY, "base_url": "https://gw.example.com/v1"}
+
+
+def test_a_key_in_the_environment_that_was_refused_at_sign_in_is_not_used(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    refused = connections.fingerprint(OTHER_KEY)
+    stored = Connection("anthropic", "anthropic", api="anthropic", api_key=KEY, refused_key=refused)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", OTHER_KEY)
+
+    assert stored.kwargs() == {"api_key": KEY}, "the stored key, not the one that was refused"
+    assert connections.key_in_environment(stored) == ""
+    assert connections.refused_in_environment(stored) == "ANTHROPIC_API_KEY"
+    assert "ANTHROPIC_API_KEY in the environment was not accepted" in connections.describe(stored)
+    assert OTHER_KEY not in refused and KEY not in refused, "a mark, never a key"
+
+    connections.save(stored)
+    assert connections.load()["anthropic"].refused_key == refused, "kept with the sign-in"
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-a-third-key-0000000000")
+    assert stored.kwargs() == {}, "another key in the shell wins again"
+    assert connections.refused_in_environment(stored) == ""
 
 
 def test_a_key_is_taken_out_of_any_text_it_turns_up_in(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -316,6 +366,15 @@ def test_addresses_and_names() -> None:
     assert login.suggested_name("https://api.acme-models.example.com/v1") == "acme-models"
     assert login.suggested_name("http://localhost:11434/v1") == "local"
     assert login.suggested_name("https://10.0.0.5/v1") == "gateway"
+    # A provider's own word cannot name an endpoint, so it is not proposed as it is.
+    assert login.suggested_name("https://api.anthropic.com/v1") == "my-anthropic"
+    assert login.suggested_name("https://openrouter.ai/api/v1") == "my-openrouter"
+    assert connections.api_root("anthropic", "https://proxy.example.com/v1/") == (
+        "https://proxy.example.com"
+    )
+    assert connections.api_root("openai", "https://gw.example.com/v1") == (
+        "https://gw.example.com/v1"
+    )
     listed = ("text-embedding-9", "x-1", "gpt-9", "gpt-image-2", "x-2", "claude-9", "x-3", "x-4")
     assert login.offered_models(listed) == ["claude-9", "gpt-9", "x-1", "x-2"]
 
@@ -350,13 +409,62 @@ async def test_an_api_key_provider_is_connected_with_its_key(
     assert stored.api_key == KEY and stored.base_url == ""
     question, secret, _ = prompter.asked[1]
     assert secret is True and "console.anthropic.com" in question
-    assert prompter.asked[0][2][:5] == [
+    assert prompter.asked[0][2] == [
         "OCI Generative AI",
+        "OCI Dedicated AI Cluster",
         "Anthropic",
         "OpenAI",
         "OpenRouter",
         "Another endpoint",
     ]
+
+
+async def test_a_sign_in_beside_a_key_the_provider_refuses_uses_the_key_that_was_accepted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The shell holds a key that no longer works. The sign-in is accepted, and
+    # the first message after it must not go out with the shell's key.
+    tried = accepting(monkeypatch, KEY)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", OTHER_KEY)
+
+    outcome = await login.login(Scripted(KEY), provider="anthropic")
+
+    made = outcome.connection
+    assert made is not None and made.kwargs() == {"api_key": KEY}
+    assert [key for _, _, key in tried] == [KEY, OTHER_KEY], "the shell's key is tried once"
+    assert "which Anthropic did not accept: the stored key is used" in outcome.message
+    assert "is used instead of the stored key" not in outcome.message
+    assert connections.load()["anthropic"].kwargs() == {"api_key": KEY}, "and in a later session"
+
+
+async def test_a_sign_in_beside_a_key_the_provider_accepts_leaves_the_shells_key_in_use(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tried = accepting(monkeypatch, KEY, OTHER_KEY)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", OTHER_KEY)
+
+    outcome = await login.login(Scripted(KEY), provider="anthropic")
+
+    made = outcome.connection
+    assert made is not None and made.kwargs() == {} and made.refused_key == ""
+    assert [key for _, _, key in tried] == [KEY, OTHER_KEY]
+    assert "is used instead of the stored key until it is unset" in outcome.message
+
+
+async def test_the_shells_key_is_not_tried_when_it_is_the_one_pasted_or_nothing_is_tried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tried = accepting(monkeypatch, KEY)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
+
+    same = await login.login(Scripted(KEY), provider="anthropic")
+    assert same.connection is not None and [key for _, _, key in tried] == [KEY]
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", OTHER_KEY)
+    tried.clear()
+    unchecked = await login.login(Scripted(), provider="anthropic", key=KEY, verify=False)
+    assert unchecked.connection is not None and unchecked.connection.refused_key == ""
+    assert tried == [], "a sign-in that tries nothing tries nothing"
 
 
 async def test_a_rejected_key_is_asked_for_again_and_never_stored(
@@ -440,6 +548,39 @@ async def test_an_endpoint_without_a_key_and_one_that_speaks_the_anthropic_api(
     assert local.connection is not None and local.connection.api_key == ""
     assert claude.connection is not None and claude.connection.kind == "anthropic"
     assert claude.connection.kwargs() == {"base_url": "https://proxy.example.com", "api_key": KEY}
+
+
+async def test_an_anthropic_endpoint_written_with_v1_is_not_given_it_twice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The question's own example ends in /v1, and the Anthropic client adds that
+    # part itself: passed on as written, every request went to /v1/v1/messages.
+    tried = accepting(monkeypatch, KEY, models_=("m1",))
+
+    made = await login.login(
+        Scripted("Anthropic", KEY, "proxy", "m1"), url="https://proxy.example.com/v1"
+    )
+
+    assert made.connection is not None
+    assert made.connection.base_url == "https://proxy.example.com/v1", "kept as it was written"
+    assert made.connection.kwargs()["base_url"] == "https://proxy.example.com"
+    assert tried == [("anthropic", "https://proxy.example.com/v1", KEY)]
+    openai_like = Connection("gw", "custom", api_key=KEY, base_url="https://gw.example.com/v1")
+    assert openai_like.kwargs()["base_url"] == "https://gw.example.com/v1"
+
+
+async def test_the_name_proposed_for_an_endpoint_is_one_that_is_accepted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    accepting(monkeypatch, KEY, models_=("m1",))
+    asker = Scripted("Anthropic", KEY, "my-anthropic", "m1")
+
+    made = await login.login(asker, url="https://api.anthropic.com/v1")
+
+    proposed = next(options for question, _, options in asker.asked if "short name" in question)
+    assert proposed == ["my-anthropic"]
+    assert made.connection is not None and made.connection.name == "my-anthropic"
+    assert asker.said == [], "the proposed name was taken without a complaint"
 
 
 async def test_a_key_is_not_sent_unprotected_without_being_asked(
@@ -554,8 +695,23 @@ def test_signing_out_removes_the_stored_sign_in_and_says_what_still_works(
     said = login.logout("claude")
 
     assert "Signed out of Anthropic" in said and "ANTHROPIC_API_KEY is still set" in said
+    assert "sessions go on using it" in said
+    assert "works" not in said, "nothing tried the key, so nothing says that it works"
     assert connections.load() == {}
     assert "no stored sign-in called 'claude'" in login.logout("claude")
+
+
+def test_signing_out_beside_a_key_that_was_refused_says_that_it_was(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    refused = connections.fingerprint(OTHER_KEY)
+    connections.save(Connection("anthropic", "anthropic", api_key=KEY, refused_key=refused))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", OTHER_KEY)
+
+    said = login.logout("anthropic")
+
+    assert "Anthropic did not accept it at the last sign-in" in said
+    assert "sessions go on using it" not in said
 
 
 # ----------------------------------------------------------------- the models --
@@ -646,6 +802,48 @@ def test_an_oracle_cloud_configuration_file_alone_starts_no_session(
         models.choose_model(Settings())
 
 
+#: The chat models on the public list of OCI Generative AI's pretrained models.
+ON_THE_SERVICES_LIST = frozenset(
+    {
+        "cohere.command-a-03-2025",
+        "cohere.command-a-reasoning",
+        "cohere.command-a-vision",
+        "google.gemini-2.5-flash",
+        "google.gemini-2.5-flash-lite",
+        "google.gemini-2.5-pro",
+        "meta.llama-3.3-70b-instruct",
+        "meta.llama-4-maverick-17b-128e-instruct-fp8",
+        "meta.llama-4-scout-17b-16e-instruct",
+        "openai.gpt-oss-120b",
+        "openai.gpt-oss-20b",
+        "xai.grok-4.3",
+        "xai.grok-4.6",
+        "xai.grok-4.7",
+    }
+)
+
+
+def test_every_oracle_cloud_model_the_product_names_is_on_the_services_list() -> None:
+    from locus_code.engine import websearch
+    from locus_code.engine.autocheck.base import _SMALL
+    from locus_code.engine.login.base import OCI_MODELS
+
+    oci = connections.provider("oci")
+    assert oci is not None
+    named = {
+        *OCI_MODELS,
+        *(name.removeprefix("oci:") for name in models.SUGGESTED["oci"]),
+        models.PROVIDER_DEFAULTS["oci"].removeprefix("oci:"),
+        oci.default_model,
+        *(name for name, _ in _SMALL["oci"]),
+    }
+    assert named <= ON_THE_SERVICES_LIST, sorted(named - ON_THE_SERVICES_LIST)
+    # A session starts on the model the sign-in offers first.
+    assert models.PROVIDER_DEFAULTS["oci"] == f"oci:{OCI_MODELS[0]}" == f"oci:{oci.default_model}"
+    # No model is assumed to search the web there: the settings name one.
+    assert "oci" not in websearch.DEFAULT_MODELS
+
+
 def test_what_the_settings_or_the_environment_sign_in_to_starts_a_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -696,6 +894,26 @@ def test_a_rejected_sign_in_says_how_to_sign_in_again(monkeypatch: pytest.Monkey
     monkeypatch.setenv("ANTHROPIC_API_KEY", OTHER_KEY)
     hint = models.sign_in_hint("anthropic:claude-opus-5-5", error, Settings())
     assert "ANTHROPIC_API_KEY" in hint and OTHER_KEY not in hint
+    assert "/login anthropic" in hint, "a sign-in is enough: a session cannot unset a variable"
+    assert "unset" not in hint
+
+
+def test_a_refused_key_the_provider_repeats_is_not_shown_or_kept() -> None:
+    from locus_code.engine.session.common import _error_text
+
+    connections.save(Connection("openai", "openai", api_key=KEY))
+    masked = KEY[:8] + "*" * 20 + KEY[-4:]
+    refused = RuntimeError(
+        "Error code: 401 - {'error': {'message': 'Incorrect API key provided: "
+        f"{masked}. You can find your API key at https://platform.openai.com/account/api-keys.'"
+        f"}}}} (sent {KEY})"
+    )
+
+    said = _error_text(refused)
+
+    assert KEY not in said and masked not in said and KEY[-4:] not in said
+    assert "Incorrect API key provided." in said and connections.WITHHELD in said
+    assert "/login openai" in models.sign_in_hint("openai:gpt-4.1", said, Settings())
 
 
 # ----------------------------------------------------------- the agent's reach --
@@ -887,7 +1105,7 @@ def test_the_terminal_asks_with_numbers_and_hides_a_key(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     accepting(monkeypatch, KEY)
-    typed = iter(["9", "2"])
+    typed = iter(["9", "3"])
     hidden: list[str] = []
 
     def secret(prompt: str = "") -> str:
@@ -903,9 +1121,90 @@ def test_the_terminal_asks_with_numbers_and_hides_a_key(
     out = capsys.readouterr().out
 
     assert code == 0 and "Connected Anthropic." in out
-    assert "  2. Anthropic" in out and "Type a number from 1 to 5." in out
+    assert "  3. Anthropic" in out and "Type a number from 1 to 6." in out
     assert hidden == ["> "], "the key is read without being echoed"
     assert KEY not in out
+
+
+def at_a_terminal(
+    monkeypatch: pytest.MonkeyPatch, typed: list[str], hidden: list[Any], *, columns: int = 100
+) -> None:
+    """A person at a terminal ``columns`` wide: what they type, and what they type unseen."""
+    shown, unseen = iter(typed), iter(hidden)
+
+    def secret(prompt: str = "") -> str:
+        answer = next(unseen)
+        if isinstance(answer, BaseException):
+            raise answer
+        return str(answer)
+
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(shown))
+    monkeypatch.setattr("getpass.getpass", secret)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True, raising=False)
+    monkeypatch.setattr(
+        shutil, "get_terminal_size", lambda fallback=(80, 24): os.terminal_size((columns, 24))
+    )
+
+
+def test_the_terminal_folds_its_sentences_between_words(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    accepting(monkeypatch, KEY)
+    at_a_terminal(monkeypatch, ["3"], [KEY], columns=60)
+
+    assert cli.main(["login"]) == 0
+    out = capsys.readouterr().out
+
+    # A line runs past the edge only when it is one word: an address, or the store's path.
+    assert all(len(line) < 60 or " " not in line.strip() for line in out.splitlines())
+    assert "https://console.anthropic.com/settings/keys." in out, "an address is never cut"
+    assert "  Leave empty to cancel." in out, "a question without choices says how to leave it"
+    assert KEY not in out
+
+
+def test_the_store_is_named_from_the_home_folder() -> None:
+    from locus_code.cli.signin import _place
+
+    # With the slash of the system: ~/.locus/credentials.json, ~\.locus\credentials.json.
+    kept = Path(".locus") / "credentials.json"
+    assert _place(Path.home() / kept) == f"~{os.sep}{kept}"
+    elsewhere = Path("/somewhere/else/credentials.json")
+    assert _place(elsewhere) == str(elsewhere)
+
+
+def test_the_first_run_goes_back_to_the_providers_when_a_question_is_left_empty(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Anthropic is chosen, its key is left empty: the providers are offered
+    # again, and OpenAI is connected, without starting the program again.
+    accepting(monkeypatch, KEY)
+    at_a_terminal(monkeypatch, ["3", "4"], ["", KEY])
+
+    assert cli._first_run() == 0
+    out = capsys.readouterr().out
+
+    assert out.count("Which provider do you want to connect?") == 2
+    assert "Leave empty to go back." in out
+    assert "Choose another way to connect, or leave empty to stop." in out
+    assert "Connected OpenAI." in out and KEY not in out
+    assert set(connections.load()) == {"openai"}
+
+
+def test_the_first_run_ends_at_the_list_of_providers_or_on_ctrl_c(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    at_a_terminal(monkeypatch, [""], [])
+    assert cli._first_run() == 2
+    left = capsys.readouterr().out
+    assert left.count("Which provider do you want to connect?") == 1
+    assert "No model is connected." in left and "locus --model demo:coder" in left
+
+    # Ctrl+C at a later question ends it too: it does not go back to the list.
+    at_a_terminal(monkeypatch, ["3"], [KeyboardInterrupt()])
+    assert cli._first_run() == 2
+    assert capsys.readouterr().out.count("Which provider do you want to connect?") == 1
+    assert connections.load() == {}
 
 
 def test_status_logout_and_doctor_on_the_command_line(capsys: pytest.CaptureFixture[str]) -> None:
@@ -931,6 +1230,103 @@ def test_status_logout_and_doctor_on_the_command_line(capsys: pytest.CaptureFixt
     capsys.readouterr()
     assert cli.main(["logout", "--all"]) == 0
     assert connections.load() == {}
+
+
+def test_login_takes_the_provider_as_a_word(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tried = accepting(monkeypatch, KEY)
+    monkeypatch.setattr("sys.stdin", io.StringIO(KEY))
+
+    assert cli.main(["login", "claude", "--key-stdin"]) == 0, "a usual word for the provider"
+
+    said = capsys.readouterr()
+    assert "Connected Anthropic." in said.out and KEY not in said.out + said.err
+    assert [(api, key) for api, _, key in tried] == [("anthropic", KEY)]
+    assert list(connections.load()) == ["anthropic"]
+
+
+def test_login_is_told_which_api_an_endpoint_speaks(
+    endpoint: Endpoint, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO(KEY))
+
+    code = cli.main(
+        ["login", "--url", f"{endpoint.url}/v1", "--api", "anthropic", "--name", "proxy",
+         "--model", "claude-test", "--key-stdin"]
+    )  # fmt: skip
+    said = capsys.readouterr()
+
+    assert code == 0 and "Sessions start on proxy:claude-test" in said.out
+    made = connections.load()["proxy"]
+    assert (made.api, made.kind) == ("anthropic", "anthropic")
+    path, headers = endpoint.seen[-1]
+    sent = {name.lower(): value for name, value in headers.items()}
+    # Tried the way that API takes a key, not as a bearer token.
+    assert path == "/v1/models?limit=1000"
+    assert sent["x-api-key"] == KEY and "authorization" not in sent
+    assert KEY not in said.out + said.err
+
+
+def test_login_stores_a_key_untried_when_told_not_to_check(
+    endpoint: Endpoint, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wrong = "sk-wrong-key-000000000000"
+    arguments = ["login", "--url", f"{endpoint.url}/v1", "--name", "later", "--model", "m"]
+
+    monkeypatch.setattr("sys.stdin", io.StringIO(wrong))
+    checked = cli.main([*arguments, "--key-stdin"])
+    refused = capsys.readouterr()
+    assert checked == 1 and "did not accept the key" in refused.err
+    assert connections.load() == {} and len(endpoint.seen) == 1
+
+    monkeypatch.setattr("sys.stdin", io.StringIO(wrong))
+    unchecked = cli.main([*arguments, "--key-stdin", "--no-check"])
+    kept = capsys.readouterr()
+    assert unchecked == 0 and "Connected later. The key was stored without being tried." in kept.out
+    assert connections.load()["later"].api_key == wrong
+    assert len(endpoint.seen) == 1, "the endpoint was not asked a second time"
+
+
+def test_login_offers_every_provider_when_asked_for_all_of_them(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    accepting(monkeypatch, KEY)
+    catalog = connections.providers()
+    groq = next(spec for spec in catalog if spec.id == "groq")
+    number = catalog.index(groq) + 1
+    assert number > connections.USUAL, "not one of the usual ones"
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": KEY)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True, raising=False)
+
+    typed = iter([str(number), ""])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(typed))
+    assert cli.main(["login", "--model", "llama-test"]) == 1, "left at the menu"
+    usual = capsys.readouterr().out
+    assert "Type a number from 1 to 6." in usual and f"  {number}. " not in usual
+
+    typed = iter([str(number)])
+    assert cli.main(["login", "--all", "--model", "llama-test"]) == 0
+    every = capsys.readouterr().out
+    assert f"  {number}. {groq.label}" in every and f"  {len(catalog)}. " in every
+    assert f"Connected {groq.label}." in every
+    assert list(connections.load()) == ["groq"]
+
+
+def test_logout_removes_the_sign_in_that_is_named_and_no_other(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    connections.save(Connection("anthropic", "anthropic", api_key=KEY))
+    connections.save(Connection("gateway", "custom", base_url="https://g", default_model="m"))
+
+    assert cli.main(["logout", "gateway"]) == 0
+    assert "Signed out of gateway" in capsys.readouterr().out
+    assert list(connections.load()) == ["anthropic"]
+
+    assert cli.main(["logout", "gateway"]) == 1
+    assert "no stored sign-in called 'gateway'" in capsys.readouterr().out
+    assert list(connections.load()) == ["anthropic"]
 
 
 def test_a_first_run_with_nothing_connected_says_how_to_sign_in(

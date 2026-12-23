@@ -1,0 +1,115 @@
+# The Locus Code site: its own landing page, documentation and search, built
+# from docs/code/ with the SDK site's theme, styles and hooks (mkdocs.yml).
+#
+# The docs workflow builds it into the code/ folder of the SDK site, so it is
+# served at https://locusagents.ai/code/; code.locusagents.ai serves the same
+# files from its root.
+INHERIT: mkdocs.yml
+
+site_name: locus code
+site_description: 'Locus Code: the coding agent of the Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK, in your terminal. It reads a codebase, edits files, runs commands, asks first, and builds agents on the SDK.'
+site_url: https://locusagents.ai/code/
+edit_uri: edit/main/docs/code/
+
+docs_dir: docs/code
+
+# The shared folders are links to docs/: the build reads them, and publishes
+# the styles, the scripts and the pictures. Diagrams are drawn into the pages.
+exclude_docs: |
+  diagrams/
+
+hooks:
+- hooks/cache_bust.py
+- hooks/build_metadata.py
+- hooks/search_exclude.py
+# {{ locus_section }} on a section's landing page lists the section as the nav has it.
+- hooks/section_pages.py
+# A link to a page of the SDK's site, written as a path, becomes its address.
+- hooks/sister_site.py
+- hooks/seo.py
+# A pipe in the code of a table cell is shown without the backslash its row needs.
+- hooks/table_code_pipes.py
+- hooks/inline_code_breaks.py
+- hooks/llms_txt.py
+
+copyright: <span class="footer-copy">Copyright &copy; 2025–2026 Oracle and/or its affiliates &middot; <a href="https://locusagents.ai/legal/">Legal</a> &middot; <a href="https://github.com/oracle/locus/discussions">Discussions</a> &middot; <a href="https://locusagents.ai/">Locus SDK</a></span>
+
+extra:
+  homepage: https://locusagents.ai/code/
+  # This config builds the Locus Code site; extra.sites is in mkdocs.yml.
+  site: code
+  # The browser tab of the landing page (overrides/main.html).
+  home_title: Locus Code
+  home_headline: Describe the workflow. It builds the agents.
+
+nav:
+# The landing page (index.md) is reached via the header wordmark.
+- Get started:
+  - Overview: overview.md
+  - Quickstart: quickstart.md
+  - Install: install.md
+  - Connect a model: connect.md
+  - Signing in, models and cost: models.md
+  - Common tasks: workflows.md
+- Guides:
+  - guides/index.md
+  - Understand it:
+    - How Locus Code works: how-it-works.md
+    - Building agents on the SDK: building-agents.md
+    - Getting good results: best-practices.md
+  - Work with it:
+    - Working with the agent: working.md
+    - The interface: interface.md
+    - Sessions: sessions.md
+    - Worktrees: worktrees.md
+    - Long conversations: context.md
+    - Going back: rewind.md
+    - Instructions and memory: memory.md
+    - What the agent can reach: tools.md
+  - Longer work:
+    - Background work: background.md
+    - Goals: goals.md
+    - The check of an answer: answer-check.md
+    - Loops and schedules: schedules.md
+    - Teams and workflows: teams.md
+  - Extend it:
+    - Skills: skills.md
+    - Subagents: subagents.md
+    - Commands of your own: custom-commands.md
+    - Hooks: hooks.md
+    - MCP servers: mcp.md
+  - Stay in control:
+    - Permissions: permissions.md
+    - Permission modes: permission-modes.md
+    - Automatic mode: auto-mode.md
+    - Sandbox: sandbox.md
+    - Security: security.md
+    - What leaves the machine: privacy.md
+    - Audit log: audit.md
+    - For administrators: administrators.md
+    - Project files and settings: configuration.md
+  - Automate:
+    - Scripts and pipelines: automation.md
+    - Scoring on a set of tasks: eval.md
+    - In an editor: editors.md
+- Reference:
+  - reference/index.md
+  - Commands:
+    - CLI reference: cli.md
+    - Slash commands: commands.md
+    - Keyboard shortcuts: keys.md
+  - Configuration:
+    - Settings: settings.md
+    - Environment variables: env.md
+    - Permission rules: permission-rules.md
+    - Hooks reference: hooks-reference.md
+  - What it uses and writes:
+    - Tools reference: tools-reference.md
+    - Output formats: output.md
+    - Files and folders: files.md
+    - The protocol: protocol.md
+  - Help:
+    - Troubleshooting: troubleshooting.md
+    - Glossary: glossary.md
+    - Release notes: releases.md
+- Locus SDK: https://locusagents.ai/

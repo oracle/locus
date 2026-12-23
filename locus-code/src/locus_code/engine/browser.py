@@ -7,7 +7,9 @@
 ``web_fetch`` reads a public page. It cannot read a page behind a sign-in, an
 internal site, or a page a script draws. The browser tools can: they work a
 real browser through the SDK's browser session (:mod:`locus.tools.browser`),
-which needs Playwright (``pip install "locus-code[browser]"``).
+which needs Playwright in the Python the engine runs on. How it gets there
+differs by the way Locus Code was installed, so the message names that Python
+and the page that has the command for each way.
 
 Which browser is the ``browser`` setting's to say:
 
@@ -18,7 +20,8 @@ Which browser is the ``browser`` setting's to say:
   every mode, auto included, until the person allows them for the session or
   with a permission rule.
 - without ``connect`` the session starts a Chromium of its own, signed in to
-  nothing (``playwright install chromium`` puts it on the machine).
+  nothing (``python -m playwright install chromium``, run with the engine's
+  Python, puts it on the machine).
   ``{"headless": false}`` shows its window.
 
 ``{"allowedDomains": [...]}`` keeps the pages to those hosts, and ``false``
@@ -30,6 +33,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import importlib.util
+import sys
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
@@ -62,9 +66,11 @@ CONNECT_TRIES = 3
 CONNECT_PAUSE = 1.0
 #: How long a page is given to finish drawing itself after it has loaded.
 SETTLE_MS = 4_000
+#: Where the command that adds Playwright is given for each way of installing.
+BROWSER_DOCS = "https://locusagents.ai/code/tools/#browser"
 NEEDS_PLAYWRIGHT = (
-    'the browser tools need Playwright: pip install "locus-code[browser]", and for a '
-    "browser of their own also: playwright install chromium"
+    f"the browser tools need Playwright in the Python the engine runs on ({sys.executable}). "
+    f"The command for each way of installing Locus Code is on {BROWSER_DOCS}"
 )
 
 _LINKS_SCRIPT = """() => Array.from(document.querySelectorAll('a[href]')).map(a => [

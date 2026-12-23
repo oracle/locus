@@ -12,17 +12,21 @@ how often a line ran past the right edge: a correct client never wraps.
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import os
-import pty
 import re
 import select
 import signal
 import struct
 import subprocess
-import termios
 import time
 import unicodedata
+
+if os.name == "posix":
+    # The pseudo-terminal of the Terminal below. Windows has none: conpty.py
+    # drives a console there, and takes the Screen from this file.
+    import fcntl
+    import pty
+    import termios
 
 
 def char_width(ch: str) -> int:
@@ -361,6 +365,11 @@ class Terminal:
         for fd in (self.master, self.slave):
             with contextlib.suppress(OSError):
                 os.close(fd)
+
+
+#: A pause, under the name the Windows driver gives its own, which is not
+#: ``time.sleep``: see ``conpty.nap``.
+nap = time.sleep
 
 
 def alive(pid: int) -> bool:

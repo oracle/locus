@@ -3,7 +3,7 @@
 A coding agent in your terminal, built on the Locus SDK.
 
 ```bash
-npm install -g locus-code
+npm install -g https://github.com/oracle/locus/releases/download/locus-code-v1.0.0/locus-code-1.0.0.tgz
 cd your-project
 locus
 ```
@@ -13,12 +13,15 @@ The first `locus` sets up the engine: a Python environment of its own in
 otherwise. That is done once for each version and takes about a minute. Then
 it asks you to connect a model, and the interface starts.
 
+`locus upgrade` installs a newer release the same way, and Locus Code says
+when one is out. The documentation is at <https://locusagents.ai/code/>.
+
 ## What it needs
 
 - Node.js 22 or later
 - Python 3.11 or later, or [uv](https://docs.astral.sh/uv/), which brings a
   Python of its own
-- macOS or Linux
+- macOS, Linux or Windows
 
 ## Settings of the set-up
 
@@ -34,6 +37,9 @@ it asks you to connect a model, and the interface starts.
 npm uninstall -g locus-code
 rm -rf ~/.locus/engine
 ```
+
+In PowerShell on Windows the second line is
+`Remove-Item -Recurse -Force "$HOME\.locus\engine"`.
 
 `~/.locus` also holds your sessions, settings and sign-ins: remove the whole
 folder only when you want those gone too.

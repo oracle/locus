@@ -18,9 +18,9 @@ from locus_code.engine.effort import LEVELS as EFFORT_LEVELS
 from locus_code.engine.views import BYPASS, MODE_IDS
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, prog: str = "python -m locus_code.engine") -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m locus_code.engine",
+        prog=prog,
         description="The Locus Code engine, speaking the Agent Client Protocol on stdio.",
     )
     parser.add_argument("--model", help="the model new sessions start on (provider:model)")

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from locus_code.engine import (
     connections,
     models,
+    shells,
 )
 from locus_code.engine import login as login_mod
 from locus_code.engine import settings as settings_mod
@@ -166,7 +167,9 @@ async def _trust_turn(self: Session) -> TurnResult:
     # The commands the agent runs get the project's environment from now on.
     with contextlib.suppress(Exception):
         self.backend._stop()
-    self.backend = Workspace(self.cwd, env=self.settings.env)
+    self.backend = Workspace(
+        self.cwd, env=self.settings.env, shell=shells.choose(self.settings.shell)
+    )
     self._build()
     await self._connect()
     wanted_mode = self.settings.default_mode

@@ -70,7 +70,10 @@ def stop_turn(self: Session) -> None:
 def cancel(self: Session) -> None:
     """Stop the running turn now (the person pressed Esc)."""
     if self._turn is None:
-        if self._shells_running:
+        waiting = self._own_wait
+        if waiting is not None and not waiting.done():
+            waiting.cancel()  # a command of the session's own, waiting on the browser
+        elif self._shells_running:
             self.backend.interrupt()  # their own `!` command
         return
     self._stopped.set()
@@ -273,6 +276,8 @@ async def _own_command(self: Session, name: str, arguments: str, text: str) -> T
         return await self._memory_turn(arguments.partition(" ")[0])
     if name == "artifacts":
         return await self._artifacts_turn()
+    if name == "skills":
+        return await self._skills_turn()
     if name == "effort":
         return await self._effort_turn(arguments)
     if name == "sandbox":
@@ -289,6 +294,8 @@ async def _own_command(self: Session, name: str, arguments: str, text: str) -> T
         return await self._login_turn(arguments)
     if name == "logout":
         return await self._logout_turn(arguments)
+    if name == "mcp":
+        return await self._mcp_turn(arguments)
     return None
 
 
@@ -307,6 +314,9 @@ async def _command_prompt(self: Session, name: str, arguments: str) -> str | Tur
     if staged is not None:
         return staged
     elif command is None:
+        by_skill = self._skill_prompt(name, arguments)
+        if by_skill is not None:
+            return by_skill
         await self.host.notice(
             "warning",
             f"Unknown command /{name}",
@@ -402,9 +412,9 @@ async def _run_agent(self: Session, turn: _Turn, full: str, start: Awaitable[Non
     except Exception as exc:
         # The host is told through a notice and the turn's result; the
         # log keeps the traceback for whoever asks for it.
-        log.info("turn failed: %s", exc)
-        log.debug("turn failure", exc_info=True)
         turn.error = _error_text(exc)
+        log.info("turn failed: %s", turn.error)
+        log.debug("turn failure", exc_info=True)
         hint = (
             self._unsaved_hint(exc)
             or await self._effort_refused(turn.error)
@@ -484,6 +494,8 @@ async def _prompt(
         # Nothing was said, or nothing but pictures that could not be sent.
         return TurnResult(stop_reason="end_turn")
 
+    with contextlib.suppress(Exception):
+        await self._skills_again(now=True)  # a skill written by hand since the last turn
     invoked = commands_mod.split_command(text)
     sent = text
     if invoked is not None and woke is not None and invoked[0] in _PERSON_ONLY:

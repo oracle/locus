@@ -1,312 +1,307 @@
-# Locus Code
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/img/locus-code-logo-animated-dark.svg">
+    <img src="../docs/img/locus-code-logo-animated.svg" alt="Locus Code" width="460">
+  </picture>
+</h1>
 
-A coding agent for the terminal, built on the [Locus SDK](https://github.com/oracle/locus).
-It reads a codebase, edits files, runs commands and reports what it did, and it
-asks before it changes anything.
+<p align="center">
+  <strong>Describe the workflow. It builds the agents.</strong><br>
+  <em>Locus Code is the coding agent of the Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK, in your terminal.<br>
+  It reads a codebase, edits files, runs commands, and asks before it changes anything.</em>
+</p>
 
-Locus Code is two programs that ship as one:
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-Apple%20silicon%20%C2%B7%20Intel-blue.svg" alt="macOS: Apple silicon and Intel">
+  <img src="https://img.shields.io/badge/Linux-x64%20%C2%B7%20ARM-blue.svg" alt="Linux: x64 and ARM">
+  <img src="https://img.shields.io/badge/Windows-x64-blue.svg" alt="Windows: x64">
+  <img src="https://img.shields.io/badge/status-generally%20available-brightgreen.svg" alt="Status: generally available">
+  <img src="https://img.shields.io/badge/License-UPL--1.0-green.svg" alt="License: UPL-1.0">
+</p>
 
-- The **engine** is Python. It runs the agent loop of the Locus SDK, the tools,
-  the permission gate and the saved sessions.
-- The **client** is TypeScript. It is the interface in the terminal.
+<p align="center">
+  <a href="https://locusagents.ai/code/">Documentation</a> ·
+  <a href="https://locusagents.ai/code/quickstart/">Quickstart</a> ·
+  <a href="https://locusagents.ai/code/install/">Install</a> ·
+  <a href="https://locusagents.ai/code/connect/">Connect a model</a> ·
+  <a href="https://locusagents.ai/code/guides/">Guides</a> ·
+  <a href="https://locusagents.ai/code/reference/">Reference</a> ·
+  <a href="https://locusagents.ai/code/releases/">Release notes</a>
+</p>
 
-They talk over the [Agent Client Protocol](https://agentclientprotocol.com), so
-an editor that speaks the protocol can drive the same engine.
+<p align="center">
+  <picture>
+    <source type="image/avif" srcset="../docs/code/img/locus-code-animated.avif">
+    <img src="../docs/img/locus-code.gif" width="840" alt="A terminal session, shortened. Locus Code starts on oci:xai.grok-4.7 and is asked for an incident war room on the Locus SDK: three specialists read the logs, the metrics and the deploys in parallel, a commander names the root cause, and the rollback is held for a person. It reads the SDK guide, writes war_room.py, asks before each edit and each command, runs the program on the collected telemetry, and ends with the cause named and the rollback held.">
+  </picture>
+</p>
 
-Status: pre-release, version 0.1.0.
-
-## What it does
-
-- Works in the directory it is started in, with tools to read, search, edit and
-  write files, run shell commands, fetch a URL and keep a task list.
-- Asks before a file change or a command, shows the diff or the command line,
-  and remembers "don't ask again" answers for the session.
-- Runs on Oracle Cloud Infrastructure Generative AI and on any other provider
-  the Locus SDK supports.
-- Signs in to a provider with an Oracle Cloud profile, an API key, or the URL
-  and key of an endpoint of your own, and keeps several side by side.
-- Plans first when asked: plan mode changes nothing until the plan is approved.
-- Shows its reasoning where the model returns it, and titles each command in
-  plain words, with the command itself underneath.
-- Sets how hard the model thinks, from `low` to `max`, with `/effort`, on
-  Claude models and on OpenAI's reasoning models.
-- Shows what a command prints while it runs, and reads a message you send
-  while it works at its next step, without waiting for the turn to end.
-- Looks twice in automatic mode: a small model reads each command before it
-  runs, and a push, a deploy or a delete you did not ask for is put to you.
-- Follows the settings the administrator of a machine enforces: rules nobody
-  loosens, modes turned off, the models that may be used.
-- Runs the agent's shell commands in a sandbox when you turn it on: they
-  write only in the project, and reach only the network you open.
-- Delegates a sub-task to a subagent with its own context, and several at
-  once when the work splits. A subagent can run in the background while the
-  conversation goes on, take a message while it works, and be given a git
-  worktree of its own.
-- Writes a short program that calls its tools when a task is many small
-  steps. The program runs in a sandbox, and each call it makes is checked
-  and shown like any other.
-- Keeps a team of subagents and a workflow by name, so work that is the same
-  every time is done the same way: `/team` and `/workflow`.
-- Asks a question without stopping: the work that does not depend on the
-  answer goes on while you answer.
-- Works without being asked each time: `/loop` runs a prompt again and again,
-  the agent schedules a prompt for later, and it goes on by itself when
-  background work ends.
-- Works toward a goal: `/goal` names a condition, and the agent goes on until
-  a check of what it actually did says the condition holds.
-- Holds an answer to what its tools returned: when a turn ends on "the tests
-  pass" next to a run that failed, a notice under the answer says so.
-- Goes back: `/rewind` returns the conversation, and the files the agent
-  changed, to before a turn.
-- Asks the language servers on the machine where a name is defined, where it
-  is used, and what the type checker says.
-- Knows the Locus SDK it runs on: the SDK's guide, its source and the
-  documentation are at hand, matched to the installed version.
-- Searches the web where the model's provider offers it, and answers a
-  question about Locus from the Locus documentation.
-- Takes pictures: one pasted into the prompt, dragged in or mentioned as a
-  file goes to a model that can see.
-- Makes pictures, speech and video where a provider you are signed in to
-  offers it, and saves them in the project.
-- Drives a browser, its own or yours, for pages a plain fetch cannot read.
-- Keeps notes between sessions, so what it learned once is there next time,
-  and looks through a conversation for what is worth keeping.
-- Records what a session produced: files to take away, the findings of a
-  review, the sources of a piece of research.
-- Turns what it worked out into a skill with `/learn`, and works on a pull
-  request's failing checks and review comments with `/autofix-pr`.
-- Saves every session and resumes it later.
-- Gives a session a git worktree of its own, at the start or in the middle
-  of the work, so several can work on one repository without sharing a
-  checkout.
-- Records each permission decision in a hash-chained audit log.
-- Loads project instructions, custom commands, subagents, skills, hooks and
-  MCP servers from files a team can check in.
-- Runs without the interface for scripts and pipelines, with the answer as
-  JSON in a shape you name when a script reads it.
-- Scores itself on a set of tasks: `locus code eval` runs each task in a
-  folder of its own, checks what was built, and fails a pipeline when the
-  score drops.
-
-## Requirements
-
-- macOS or Linux, on Apple silicon, Intel or ARM. On a Linux built on musl
-  (Alpine), install the wheel.
-- Nothing else for the one-command install: it brings its own Python and
-  Node.js. The other routes need Python 3.11 or later, and Node.js 22 or
-  later for the interface.
-- Credentials for a model provider
+---
 
 ## Install
+
+macOS and Linux:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.sh | sh
 ```
 
-That one command installs the `locus` command on macOS and Linux. The machine
-needs no Python and no Node.js, and nothing needs an administrator:
+Windows, in PowerShell:
 
-- It fetches the release's download for the machine, about 90 MB, and checks
-  it against the release's checksums before anything from it runs.
-- It goes into `~/.local/share/locus-code`, about 350 MB, and the command into
-  `~/.local/bin/locus`.
-- Run it again to move to a newer release. `... | sh -s -- --uninstall`
-  removes it; your sessions, settings and sign-ins in `~/.locus` stay.
-- `... | sh -s -- --version <number>` installs a release by number, and
-  `--help` lists the rest.
+```powershell
+irm https://raw.githubusercontent.com/oracle/locus/main/locus-code/install.ps1 | iex
+```
 
-Then start it in a project:
+The machine needs no Python and no Node.js, and nothing needs an
+administrator: the download brings both and goes under your home folder. It
+is compared with the release's checksums before anything from it runs.
+
+When a newer release is out, Locus Code says so in one line as a session
+opens, and `locus upgrade` installs it.
+
+<details>
+<summary><strong>With npm or pipx, a release by number, uninstall</strong></summary>
+
+With npm, which needs Node.js 22 or later, and Python 3.11 or later or
+[uv](https://docs.astral.sh/uv/):
+
+```bash
+npm install -g https://github.com/oracle/locus/releases/download/locus-code-v1.0.0/locus-code-1.0.0.tgz
+```
+
+With pipx, which needs Python 3.11 or later:
+
+```bash
+pipx install https://github.com/oracle/locus/releases/download/locus-code-v1.0.0/locus_code-1.0.0-py3-none-any.whl
+```
+
+- **Update:** `locus upgrade`, the way Locus Code was installed: the install
+  line, npm or pipx. `locus upgrade --check` only says whether a newer
+  release is out. Running the install line again upgrades too.
+- **A release by number:** `... | sh -s -- --version <number>`. `--help`
+  lists the rest.
+- **Remove:** `... | sh -s -- --uninstall`.
+- **On Windows** the options are `-Version <number>`, `-Uninstall` and
+  `-Help`.
+- On macOS and Linux the program goes into `~/.local/share/locus-code` and
+  the command into `~/.local/bin/locus`. On Windows both go under
+  `%LOCALAPPDATA%\Programs\locus-code`, and its `bin` folder is put on your
+  `PATH`.
+- Removing it leaves your sessions, settings and sign-ins in `~/.locus`.
+- On Windows the options are given to the script run as a block:
+  [Install](https://locusagents.ai/code/install/#update-pin-uninstall) has
+  the line.
+- Every route installs two commands, `locus` and `locus-code`.
+
+[Install](https://locusagents.ai/code/install/) has each route step by step,
+and [other ways to install](#other-ways-to-install) lists the files of a
+release.
+
+</details>
+
+## Your first session
+
+**1. Start it in a project.**
 
 ```bash
 cd your-project
 locus
 ```
 
-### The files of a release
+<p align="center">
+  <picture>
+    <source type="image/avif" srcset="../docs/code/img/start-animated.avif">
+    <img src="../docs/code/img/start-poster.png" width="840" alt="A terminal. The install line downloads Locus Code and prints where it was installed. locus --version prints the version of Locus Code and of the Locus SDK. locus then opens a welcome screen and a menu named Sign in that asks which provider to connect, OCI Generative AI first.">
+  </picture>
+</p>
 
-Locus Code is one Python package that carries its terminal interface, a
-Node.js program. A release is files that hold that same package, and each
-gives you the `locus` command. The one command above installs the first:
+**2. Connect a model.** The first start shows the ways to connect one and
+walks you through the one you choose. With an Oracle Cloud profile, Locus
+Code reads no key and stores none: it keeps the profile's name, the region,
+the compartment and how the profile signs in.
 
-| File | Install it with | It needs |
-|---|---|---|
-| `locus-code-<version>-<platform>.tar.gz` | `sh install.sh`, after unpacking | nothing: it carries its own Python and Node.js |
-| `locus-code-<version>-installer.tar.gz` | `sh install.sh`, after unpacking | Python 3.11 or later, or [uv](https://docs.astral.sh/uv/) |
-| `locus-code-<version>.tgz` | `npm install -g` | Node.js 22 or later, and Python 3.11 or later or uv |
-| `locus_code-<version>-py3-none-any.whl` | `pipx install` | Python 3.11 or later |
+<p align="center">
+  <img src="../docs/code/img/oci-connected.png" width="840" alt="The end of the Oracle Cloud sign-in. The four answers, OCI profile, Models region, Compartment and Model, then: Connected OCI Generative AI. Stored in the credentials file, readable by you only. Sessions start on oci:openai.gpt-oss-120b. Other models: /model inside a session.">
+</p>
 
-On the last three routes the interface needs Node.js 22 or later on the
-machine. Without it, one prompt at a time still works: `locus -p "..."`.
+**3. Ask.** Type a request and press Enter. Reading never asks. A file change
+shows its diff, a command shows its line, and each waits for your answer.
 
-### The download with everything inside
-
-```bash
-tar -xzf locus-code-<version>-macos-arm64.tar.gz
-sh locus-code-<version>-macos-arm64/install.sh
+```text
+> what does this project do?
+> Add volume discounts: 5% from 50 units, 10% from 100, 15% from 500. Test the boundaries.
 ```
 
-This one needs neither Python nor Node.js on the machine: both are inside, for
-one kind of machine each (`macos-arm64`, `macos-x64`, `linux-x64`,
-`linux-arm64`). It is the largest of the downloads for that reason, and it is
-kept to what a session runs on: of the OCI SDK, for one, only the services
-Locus Code uses are inside.
+<p align="center">
+  <img src="../docs/code/img/first-change.png" width="840" alt="Locus Code shows the change to pricing.py as a diff in a dialog named Edit file: a constant NO_DISCOUNT and a typed table VOLUME_DISCOUNTS with the three tiers. Under it: Do you want to proceed? with three answers: Yes; Yes, and accept edits for the rest of this session; No, and tell the agent what to do instead.">
+</p>
 
-- It goes into `~/.local/share/locus-code/standalone`, and the command into
-  `~/.local/bin/locus`. Nothing needs an administrator.
-- `LOCUS_CODE_PREFIX`, `LOCUS_CODE_BIN`, `--force` and `--uninstall` work as
-  for the installer below.
-- `LOCUS_CODE_NODE` names another Node.js to run the interface with.
-- On macOS, a download made with a browser can be held back by the system the
-  first time it runs. One fetched with `curl` is not.
-
-### The installer
-
-```bash
-tar -xzf locus-code-<version>-installer.tar.gz
-sh locus-code-<version>/install.sh
-```
-
-The engine goes into `~/.local/share/locus-code` and the command into
-`~/.local/bin/locus`. Nothing needs an administrator.
-
-- `LOCUS_CODE_PREFIX` and `LOCUS_CODE_BIN` name other folders.
-- A `locus` that the installer did not write is left alone, unless you pass
-  `--force`.
-- `sh install.sh --uninstall` removes the engine and the command. Your
-  sessions, settings and sign-ins in `~/.locus` stay.
-
-### npm
-
-```bash
-npm install -g ./locus-code-<version>.tgz
-locus
-```
-
-The first run sets the Python engine up in `~/.locus/engine/<version>`, once,
-in about a minute. Later runs start at once, and a newer version replaces the
-engine of the older one.
-
-| Variable | Effect |
-|---|---|
-| `LOCUS_CODE_PYTHON` | the Python the engine's environment is made with |
-| `LOCUS_CODE_ENGINE` | a Python that already has `locus-code`: nothing is set up |
-
-### Python
-
-```bash
-pipx install ./locus_code-<version>-py3-none-any.whl
-```
-
-The package installs two commands, `locus` and `locus-code`. The Locus SDK,
-which it depends on, installs a `locus` of its own, and an installer keeps one
-of the two. Either one starts Locus Code: the SDK's command hands every line
-that is not one of its own subcommands to Locus Code.
-
-An SDK release from before that hand-over keeps such a line to itself. With
-one of those, `pipx` and `pip` keep Locus Code's `locus` and `uv` may keep
-either. The installer and the npm package above do not have this question, and
-`locus-code` starts Locus Code on every route.
-
-### From a source checkout
-
-```bash
-cd locus-code
-python -m venv .venv
-.venv/bin/pip install -e .
-
-cd client
-npm install
-npm run bundle:py        # builds the client into the Python package
-```
-
-Check the result:
-
-```bash
-locus doctor
-```
-
-`python scripts/release.py --check` builds the release files into `dist/`,
-installs each in a scratch folder and runs it. With `--standalone` it also
-builds the download with everything inside, for the machine it runs on, and
-tries it on a `PATH` that has no Python and no Node.js.
-
-## Start
-
-```bash
-cd your-project
-locus
-```
-
-The first time, no model is connected yet. Locus Code says so, shows the ways
-to connect one and walks you through the one you choose; a choice that does not
-work is asked again, and nothing is stored until one works. After that, `locus`
-opens the interface directly. [Sign in](docs/models.md#sign-in) has the details.
-
-Type a request and press Enter. To try the interface without a model, start
-with the built-in demo model, which reacts to keywords and calls the real
-tools:
+No account yet? The built-in demo model reacts to keywords and calls the real
+tools, so you can look around first:
 
 ```bash
 locus --model demo:coder
 ```
 
-| Option | Meaning |
+The [Quickstart](https://locusagents.ai/code/quickstart/) goes on from here:
+a first change, an agent on the SDK, Git, and the commands worth knowing.
+
+## Agents from one request
+
+Locus Code knows the SDK it runs on. The SDK's guide and source are at hand,
+matched to the version installed in the project, so it does not write Locus
+code from memory. Name the parts you want and it builds on them, then runs
+the result.
+
+This is one request, made in a project that holds an on-call runbook and what
+was collected during an incident:
+
+```text
+> Build an incident war room on Locus in war_room.py, on oci:openai.gpt-oss-120b:
+  three specialists read the logs, the metrics and the deploys in parallel,
+  a commander names the root cause, and the rollback is held for a person.
+  Then run it on telemetry/.
+```
+
+What it wrote, in one file:
+
+- three specialists that run side by side, each with one read-only tool;
+- a commander that names the root cause from their evidence;
+- a rollback behind the SDK's admission gate, which holds a production change
+  for a person and records the hold in an audit trail.
+
+Then it ran it. The last lines of the run:
+
+```text
+commander_stop interrupted
+rollback_held approval_id=appr-c79f2e2a1cfe2a87-1 action=rollback asset=checkout-api
+audit_chain_valid True
+```
+
+The rollback did not run: it waits for a person, with the commander's reason.
+[Building agents on the SDK](https://locusagents.ai/code/building-agents/)
+has the file as it was written and what to ask for.
+
+## What it does
+
+| | |
 |---|---|
-| `locus "fix the failing test"` | start with this prompt |
-| `-m`, `--model provider:model` | the model for this run |
-| `--mode default\|accept-edits\|plan\|auto` | the permission mode to start in |
-| `--effort low\|medium\|high\|xhigh\|max` | how hard the model thinks in this run; see [How hard the model thinks](docs/models.md#how-hard-the-model-thinks) |
-| `-c`, `--continue` | continue the most recent session of this directory |
-| `-r`, `--resume [id]` | resume a saved session, from a list or by id |
-| `-p`, `--print` | run one prompt and exit, without the interface |
-| `--json-schema SCHEMA` | with `-p`: the answer is JSON that matches this schema |
-| `--cwd DIR` | work in another directory |
-| `-w`, `--worktree [name]` | work in a git worktree of its own, on its own branch |
-| `--debug` | write the engine log and the wire traffic to the log directory |
+| **Codes with you** | Reads, searches, edits and writes files, runs shell commands, keeps a task list. Plans first when asked, and `/rewind` takes the conversation and the files back to before a turn. [Working with the agent](https://locusagents.ai/code/working/) · [Going back](https://locusagents.ai/code/rewind/) |
+| **Asks first** | Shows the diff or the command line before it acts. In automatic mode a small model reads each command first, and a push, a deploy or a delete you did not ask for is put to you. [Permissions](https://locusagents.ai/code/permissions/) · [Automatic mode](https://locusagents.ai/code/auto-mode/) |
+| **Keeps a record** | Runs the agent's commands in a sandbox when you turn it on, and writes each permission decision to a hash-chained audit log. [Sandbox](https://locusagents.ai/code/sandbox/) · [Audit log](https://locusagents.ai/code/audit/) |
+| **Builds on the SDK** | Asked for an agent, a pipeline or a gate, it writes it on the Locus SDK from the SDK's own guide and source, and runs it. [Building agents on the SDK](https://locusagents.ai/code/building-agents/) |
+| **Works like a team** | Delegates to subagents, several at once and in the background. `/team` and `/workflow` keep a team by name, `/loop` repeats a prompt, `/goal` works until a check says the condition holds. [Teams and workflows](https://locusagents.ai/code/teams/) · [Goals](https://locusagents.ai/code/goals/) |
+| **Checks its own answer** | An answer that says "the tests pass" next to a run that failed gets a notice under it. [The check of an answer](https://locusagents.ai/code/answer-check/) |
+| **Fits your project** | Loads project instructions, skills, commands of your own, hooks and MCP servers from files a team checks in. [Skills](https://locusagents.ai/code/skills/) · [Hooks](https://locusagents.ai/code/hooks/) · [MCP servers](https://locusagents.ai/code/mcp/) |
+| **Remembers** | Saves every session and resumes it, keeps notes between sessions, and works in a git worktree of its own when several sessions share a repository. [Sessions](https://locusagents.ai/code/sessions/) · [Instructions and memory](https://locusagents.ai/code/memory/) |
+| **Runs without you** | One prompt in a script or a pipeline, with the answer as JSON in a shape you name, and a score on a set of tasks that fails a pipeline when it drops. [Scripts and pipelines](https://locusagents.ai/code/automation/) · [Scoring on a set of tasks](https://locusagents.ai/code/eval/) |
+| **Follows your administrator** | Rules nobody loosens, modes turned off, the models that may be used. [For administrators](https://locusagents.ai/code/administrators/) |
 
-### One command, shared with the Locus SDK
+## Models
 
-`locus` is also the command of the Locus SDK, and the two share it:
+Locus Code runs on the models you connect, Oracle Cloud first. Several
+sign-ins live side by side, and `/model` moves a session between them.
 
-| You type | What runs |
+| You have | Connect it with |
 |---|---|
-| `locus`, `locus "a prompt"`, `locus -p ...`, any option | Locus Code |
-| `locus login`, `locus logout`, `locus doctor`, `locus sessions`, `locus worktree`, `locus acp` | Locus Code |
-| `locus run`, `locus serve`, `locus mcp` and the SDK's other commands | the Locus SDK |
-| `locus eval` | the Locus SDK's evaluation command |
-| `locus code eval` | Locus Code's own: [Scoring it on a set of tasks](docs/automation.md#scoring-it-on-a-set-of-tasks) |
+| An Oracle Cloud account with Generative AI | `locus login oci` |
+| A model of your own on a Dedicated AI Cluster | `locus login dedicated` |
+| An OpenAI API key | `locus login openai` |
+| An Anthropic API key | `locus login anthropic` |
+| A key for OpenRouter or another hosted provider | `locus login openrouter` |
+| Ollama, LM Studio, vLLM or llama.cpp on this machine | `locus login ollama` |
+| A gateway, a proxy or a server at an address of its own | `locus login --url <address> --name <name>` |
 
-`locus code ...` always means Locus Code, whatever follows. `locus --help`
-lists both sets.
+A session signed in to OCI Generative AI starts on `oci:openai.gpt-oss-120b`.
+The sign-in and the `/model` menu offer four models from Oracle's
+[list of pretrained models](https://docs.oracle.com/en-us/iaas/Content/generative-ai/pretrained-models.htm):
+
+- `oci:openai.gpt-oss-120b`
+- `oci:google.gemini-2.5-pro`
+- `oci:xai.grok-4.7`
+- `oci:meta.llama-4-maverick-17b-128e-instruct-fp8`
+
+Any other model id your account reaches can be typed. The models Oracle
+serves differ by region, and an account reaches the ones its policies allow.
+[Connect a model](https://locusagents.ai/code/connect/) has every way in step
+by step, with a picture of each dialog.
+
+## Run it
+
+```bash
+locus                                # the interface, in the folder you are in
+locus "fix the failing test"         # start with this prompt
+locus -c                             # continue the most recent session here
+locus -m oci:google.gemini-2.5-pro   # another model for this run
+locus --mode plan                    # change nothing until the plan is approved
+locus -p "summarize the last commit" # one prompt, no interface, for scripts
+locus upgrade                        # install the newest release
+```
+
+The [CLI reference](https://locusagents.ai/code/cli/) has every option, and
+[slash commands](https://locusagents.ai/code/commands/) has what you type
+inside a session.
+
+`locus` is also the command of the Locus SDK, and the two share it. A line
+that is not one of the SDK's subcommands starts Locus Code; `locus run`,
+`locus serve` and the SDK's other commands stay the SDK's. `locus-code`
+always starts Locus Code.
+[One command, shared with the SDK](https://locusagents.ai/code/install/#one-command-shared-with-the-sdk)
+has the table.
 
 ## Documentation
 
-| Page | What it covers |
+The documentation is on the site, under
+[Locus Code](https://locusagents.ai/code/), in three parts.
+
+### Get started
+
+[Overview](https://locusagents.ai/code/overview/) · [Quickstart](https://locusagents.ai/code/quickstart/) · [Install](https://locusagents.ai/code/install/) · [Connect a model](https://locusagents.ai/code/connect/) · [Signing in, models and cost](https://locusagents.ai/code/models/) · [Common tasks](https://locusagents.ai/code/workflows/)
+
+### Guides
+
+The [Guides](https://locusagents.ai/code/guides/) page opens this part.
+
+| Group | Pages |
 |---|---|
-| [Signing in, models and cost](docs/models.md) | Connecting a model provider, choosing a model and how hard it thinks, and what a session costs. |
-| [Working with the agent](docs/working.md) | Work that goes on in the background, programs and saved workflows, questions, loops, goals, the check of an answer and going back. |
-| [What the agent can reach](docs/tools.md) | Code intelligence, a second opinion, tools on demand, the web, a browser, memory and media. |
-| [Permissions](docs/permissions.md) | What runs without asking, what is asked first and what is refused: modes, the check on automatic mode, the sandbox, rules, trust, an administrator's settings and the audit log. |
-| [The interface and sessions](docs/interface.md) | The terminal interface, saved sessions and worktrees, and what a session produced. |
-| [Scripts, scoring and editors](docs/automation.md) | Running without the interface, scoring Locus Code on a set of tasks, and driving the engine from an editor. |
-| [Project files and settings](docs/configuration.md) | The files a project checks in, where Locus Code keeps its own, and the environment variables it reads. |
-| [The protocol](docs/protocol.md) | What the client and the engine say to each other, for an editor or another client. |
+| **Understand it** | [How Locus Code works](https://locusagents.ai/code/how-it-works/) · [Building agents on the SDK](https://locusagents.ai/code/building-agents/) · [Getting good results](https://locusagents.ai/code/best-practices/) |
+| **Work with it** | [Working with the agent](https://locusagents.ai/code/working/) · [The interface](https://locusagents.ai/code/interface/) · [Sessions](https://locusagents.ai/code/sessions/) · [Worktrees](https://locusagents.ai/code/worktrees/) · [Long conversations](https://locusagents.ai/code/context/) · [Going back](https://locusagents.ai/code/rewind/) · [Instructions and memory](https://locusagents.ai/code/memory/) · [What the agent can reach](https://locusagents.ai/code/tools/) |
+| **Longer work** | [Background work](https://locusagents.ai/code/background/) · [Goals](https://locusagents.ai/code/goals/) · [The check of an answer](https://locusagents.ai/code/answer-check/) · [Loops and schedules](https://locusagents.ai/code/schedules/) · [Teams and workflows](https://locusagents.ai/code/teams/) |
+| **Extend it** | [Skills](https://locusagents.ai/code/skills/) · [Subagents](https://locusagents.ai/code/subagents/) · [Commands of your own](https://locusagents.ai/code/custom-commands/) · [Hooks](https://locusagents.ai/code/hooks/) · [MCP servers](https://locusagents.ai/code/mcp/) |
+| **Stay in control** | [Permissions](https://locusagents.ai/code/permissions/) · [Permission modes](https://locusagents.ai/code/permission-modes/) · [Automatic mode](https://locusagents.ai/code/auto-mode/) · [Sandbox](https://locusagents.ai/code/sandbox/) · [Security](https://locusagents.ai/code/security/) · [What leaves the machine](https://locusagents.ai/code/privacy/) · [Audit log](https://locusagents.ai/code/audit/) · [For administrators](https://locusagents.ai/code/administrators/) · [Project files and settings](https://locusagents.ai/code/configuration/) |
+| **Automate** | [Scripts and pipelines](https://locusagents.ai/code/automation/) · [Scoring on a set of tasks](https://locusagents.ai/code/eval/) · [In an editor](https://locusagents.ai/code/editors/) |
+
+### Reference
+
+The [Reference](https://locusagents.ai/code/reference/) page opens this part.
+
+| Group | Pages |
+|---|---|
+| **Commands** | [CLI reference](https://locusagents.ai/code/cli/) · [Slash commands](https://locusagents.ai/code/commands/) · [Keyboard shortcuts](https://locusagents.ai/code/keys/) |
+| **Configuration** | [Settings](https://locusagents.ai/code/settings/) · [Environment variables](https://locusagents.ai/code/env/) · [Permission rules](https://locusagents.ai/code/permission-rules/) · [Hooks reference](https://locusagents.ai/code/hooks-reference/) |
+| **What it uses and writes** | [Tools reference](https://locusagents.ai/code/tools-reference/) · [Output formats](https://locusagents.ai/code/output/) · [Files and folders](https://locusagents.ai/code/files/) · [The protocol](https://locusagents.ai/code/protocol/) |
+| **Help** | [Troubleshooting](https://locusagents.ai/code/troubleshooting/) · [Glossary](https://locusagents.ai/code/glossary/) · [Release notes](https://locusagents.ai/code/releases/) |
+
+The pages are in this repository under [`docs/code/`](../docs/code/).
 
 ## How it is built
 
-```
-terminal ── client (TypeScript) ── ACP over stdio ── engine (Python) ── Locus SDK ── model
-                                                        │
-                                                        └── tools, permission gate, sessions
-```
+Locus Code is two programs that ship as one, built on the
+[Locus SDK](../README.md). They talk over the
+[Agent Client Protocol](https://agentclientprotocol.com), so an editor that
+speaks the protocol can drive the same engine.
 
-- Tools run in the engine. The client draws what the engine reports and
-  returns the person's decisions.
-- The engine uses the released `locus-sdk` package: its agent loop, coding
-  harness, permission rules, admission gate, hooks, skills and MCP client.
+| Part | Written in | What it does |
+|---|---|---|
+| The client, [`client/`](client/) | TypeScript | The interface in the terminal. It draws what the engine reports and returns the person's decisions. |
+| The engine, [`src/locus_code/engine/`](src/locus_code/engine/) | Python | The agent loop of the Locus SDK, the tools, the permission gate, the saved sessions. Tools run here. |
+| The Locus SDK | Python | The released `locus-sdk` package: its agent loop, coding harness, permission rules, admission gate, hooks, skills and MCP client. |
 
 ## Limits in this version
 
+- On Windows there is no sandbox for shell commands: the permission rules
+  and the questions are what a command passes. The download is built for
+  x64; Windows 11 on ARM runs it, Windows 10 on ARM does not.
 - A picture is sent as it is: one over 5 MB is refused, not made smaller.
 - "Don't ask again" answers last for the session; write a rule in the
   settings to keep one.
@@ -326,7 +321,52 @@ terminal ── client (TypeScript) ── ACP over stdio ── engine (Python)
 - A question asked without waiting is set aside when the turn is stopped
   with Esc.
 
-## Development
+## Other ways to install
+
+A release carries the same program in five kinds of file, and each gives you
+the `locus` command. The one command at the top installs the first on macOS
+and Linux, and the second on Windows.
+
+| File of a release | Install it with | It needs |
+|---|---|---|
+| `locus-code-<version>-<platform>.tar.gz` | `sh install.sh`, after unpacking | nothing: it carries its own Python and Node.js |
+| `locus-code-<version>-windows-x64.zip` | `install.cmd`, after unpacking | nothing: it carries its own Python and Node.js |
+| `locus-code-<version>-installer.tar.gz` | `sh install.sh`, after unpacking | Python 3.11 or later, or [uv](https://docs.astral.sh/uv/) |
+| `locus-code-<version>.tgz` | `npm install -g` | Node.js 22 or later, and Python 3.11 or later or uv |
+| `locus_code-<version>-py3-none-any.whl` | `pipx install` | Python 3.11 or later |
+
+- The download with everything inside exists for `macos-arm64`, `macos-x64`,
+  `linux-x64`, `linux-arm64` and `windows-x64`. On a Linux built on musl,
+  such as Alpine, install the wheel.
+- On the last three routes the interface needs Node.js 22 or later on the
+  machine: in a Windows console, 22.17 or later, or 24.2 or later. Without
+  it, one prompt at a time still works: `locus -p "..."`.
+- The Locus SDK installs a `locus` of its own, and in a project's Python
+  environment that one is found first. From `locus-sdk` 6.11.2 it hands
+  every line that is not one of its subcommands to Locus Code. An earlier
+  one keeps such a line to itself; `locus-code` starts Locus Code on every
+  route.
+- On Windows the agent's commands run in Git Bash where Git for Windows is
+  installed, and in PowerShell where it is not.
+
+## Contributing
+
+See [CONTRIBUTING.md](../CONTRIBUTING.md) for how to propose a change.
+Locus Code is built and checked from this folder.
+
+From a source checkout:
+
+```bash
+cd locus-code
+python -m venv .venv
+.venv/bin/pip install -e .
+
+cd client
+npm install
+npm run bundle:py        # builds the client into the Python package
+```
+
+Check the result with `locus doctor`. Then the checks a pull request runs:
 
 ```bash
 .venv/bin/python -m pytest tests            # engine
@@ -349,24 +389,49 @@ The engine keeps the same sizes. `tests/test_limits.py` fails when a file has
 more than 500 lines of code or a function more than 100, and ruff checks a
 complexity of 25 (`pyproject.toml`).
 
+On GitHub, Locus Code has a pipeline of its own, apart from the SDK's:
+
+| Workflow | Runs for | What it does |
+|---|---|---|
+| `Locus Code` (`locus-code.yml`) | a pull request or a push to `main` that changes this folder, its pages under `docs/code/`, or the SDK source the engine runs on | the client's checks and end-to-end run, the engine's lint, type check and tests, and for a pull request the download on five kinds of machine |
+| `Locus Code release` (`locus-code-release.yml`) | a published release tagged `locus-code-v<version>` | checks the tag against the version in the tree, runs the same checks on the tagged commit, builds the downloads and attaches them with their checksums |
+
+A pull request that changes only Locus Code does not run the SDK's unit
+matrix, integration tests, notebooks or image (`scripts/ci_changes.py`
+decides).
+
+`python scripts/release.py --check` builds the release files into `dist/`,
+installs each in a scratch folder and runs it. With `--standalone` it also
+builds the download with everything inside, for the machine it runs on, and
+tries it on a `PATH` that has no Python and no Node.js.
+
 ### Cutting a release
 
 A release of Locus Code is a GitHub release whose tag is
 `locus-code-v<version>`, cut from `main`:
 
 1. Set the version in `pyproject.toml`, `src/locus_code/__init__.py`, the two
-   `package.json` files and `install.sh`. `python scripts/release.py` stops
-   when they disagree.
+   `package.json` files, `install.sh` and `install.ps1`.
+   `python scripts/release.py` stops when they disagree. The npm and pipx
+   install lines of the pages name the release too;
+   `tests/docs/test_locus_code_install_lines.py` lists the ones left behind.
 2. Merge that, then publish the release:
    `gh release create locus-code-v<version> --target main --latest=false`.
    `--latest=false` keeps the repository's latest release the SDK's own.
 3. Publishing starts the `Locus Code release` workflow. It builds the
    download on each kind of machine, tries it there, and attaches the
    downloads, the wheel, the npm package and the installer with their
-   `SHA256SUMS`. The one-line installer fetches from that release.
+   `SHA256SUMS`. The one-line installers fetch from that release.
+4. Its last job runs the install line on each kind of machine against the
+   release it has just filled. A release whose install line fails ends red.
 
-`python scripts/release.py --standalone --check` builds and tries the same
-on the machine it runs on.
+## Security
+
+Please do not report a vulnerability in a public issue. The
+[security guide](../SECURITY.md) has the process for reporting one.
+[Security](https://locusagents.ai/code/security/) describes what Locus Code
+trusts, and [What leaves the machine](https://locusagents.ai/code/privacy/)
+what is sent where.
 
 ## License
 

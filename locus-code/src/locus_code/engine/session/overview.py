@@ -99,10 +99,12 @@ def command_infos(self: Session) -> list[CommandInfo]:
             commands_mod.FORK,
             commands_mod.LOGIN,
             commands_mod.LOGOUT,
+            commands_mod.MCP,
             commands_mod.MEMORY,
             commands_mod.RENAME,
             commands_mod.REWIND,
             commands_mod.SANDBOX,
+            commands_mod.SKILLS,
             commands_mod.TASKS,
             commands_mod.TEAM,
             commands_mod.WORKFLOW,
@@ -116,6 +118,8 @@ def command_infos(self: Session) -> list[CommandInfo]:
         infos.append(commands_mod.GOAL)
     if self.settings.withheld:
         infos.append(commands_mod.TRUST)
+    # A skill is run by its name where no command has it.
+    infos.extend(self.skill_infos())
     return sorted(infos, key=lambda c: c.name)
 
 

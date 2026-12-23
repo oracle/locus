@@ -21,6 +21,7 @@ from locus.evaluation import EvalCase, EvalGate, EvidenceLedger
 
 from locus_code import cli
 from locus_code.engine import evals
+from locus_code.engine.session import Session
 from locus_code.engine.store import sessions_root
 from locus_code.engine.views import ToolView
 
@@ -511,6 +512,7 @@ def test_the_command_runs_a_suite_and_its_exit_status_is_the_gate(
     assert "Suite shop: 2 cases on demo:coder, in auto mode" in said.err
     assert "  writes-a-file: running" in said.err
     assert "2 of 2 commands passed" in said.err and "0 of 1 commands passed" in said.err
+    assert " · 1 tool call · " in said.err and " · 0 tool calls · " in said.err
     assert "pass  writes-a-file  score 1.00" in said.out
     assert "FAIL  does-nothing  score 0.50" in said.out
     assert "      $ test -f made.txt\n        exit 1" in said.out
@@ -530,6 +532,84 @@ def test_the_command_runs_a_suite_and_its_exit_status_is_the_gate(
     assert "| writes-a-file | pass | 1.00 |" in page.read_text(encoding="utf-8")
 
     assert cli.main(["eval", str(shop), "-m", MODEL, "--min-pass-rate", "0.5"]) == 0
+    capsys.readouterr()
+
+
+def test_the_command_runs_each_case_again_side_by_side_and_keeps_the_folders(
+    shop: Path, work: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    one = ["eval", str(shop), "-m", MODEL, "--case", "writes-a-file"]
+
+    code = cli.main([*one, "--repeats", "2", "--jobs", "2", "--keep"])
+
+    said = capsys.readouterr()
+    lines = said.err.splitlines()
+    assert code == 0
+    assert lines[0] == "Suite shop: 1 case on demo:coder, in auto mode"
+    # Two runs of the one case, the second started before the first ended.
+    assert lines[1:3] == ["  writes-a-file: running"] * 2
+    assert sum("writes-a-file: ended" in line for line in lines) == 2
+    kept = [Path(line.removeprefix("    kept in ")) for line in lines if "kept in" in line]
+    assert len(kept) == 2 and sorted(kept) == sorted(work.resolve().iterdir())
+    for folder in kept:
+        assert (folder / "made.txt").read_text(encoding="utf-8") == "made by the session\n"
+    assert "1 of 1 passed" in said.out, "a case run twice is one case of the report"
+
+    # Without --keep nothing is left, and without --jobs one run ends before the next starts.
+    for folder in kept:
+        evals.discard(folder)
+    assert cli.main([*one, "--repeats", "2"]) == 0
+    lines = capsys.readouterr().err.splitlines()
+    assert [line.split(": ")[1].split(" ")[0] for line in lines[1:]] == [
+        "running",
+        "ended",
+        "running",
+        "ended",
+    ]
+    assert list(work.iterdir()) == []
+
+
+def test_the_command_takes_the_mode_and_the_effort_of_the_sessions(
+    shop: Path, work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    started: list[dict[str, Any]] = []
+    real = Session.create
+
+    async def create(**given: Any) -> Session:
+        started.append(given)
+        return await real(**given)
+
+    monkeypatch.setattr(Session, "create", create)
+    one = ["eval", str(shop), "-m", MODEL, "--case", "writes-a-file"]
+
+    assert cli.main([*one, "--effort", "high"]) == 0
+    assert "in auto mode" in capsys.readouterr().err
+    assert (started[-1]["mode"], started[-1]["effort"]) == ("auto", "high")
+
+    # A mode that asks, with nobody to ask: the session may not write, and the case fails.
+    assert cli.main([*one, "--mode", "default"]) == 1
+    said = capsys.readouterr()
+    assert "Suite shop: 1 case on demo:coder, in default mode" in said.err
+    assert "FAIL  writes-a-file" in said.out and "Not passed: pass rate 0.00" in said.out
+    assert (started[-1]["mode"], started[-1]["effort"]) == ("default", None)
+
+
+def test_the_command_fails_a_case_that_passed_in_the_baseline(
+    shop: Path, work: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = tmp_path / "before.json"
+    one = ["eval", str(shop), "--model", MODEL, "--case", "writes-a-file"]
+    assert cli.main([*one, "--report", str(before)]) == 0
+    worse = [*one, "--mode", "default", "--min-pass-rate", "0"]
+    capsys.readouterr()
+
+    assert cli.main(worse) == 0, "no share of the cases has to pass, and nothing to compare with"
+    capsys.readouterr()
+    assert cli.main([*worse, "--baseline", str(before)]) == 1
+    assert "Not passed: regressed against the baseline: writes-a-file" in capsys.readouterr().out
+
+    # The same result as the baseline is no regression.
+    assert cli.main([*one, "--baseline", str(before)]) == 0
     capsys.readouterr()
 
 

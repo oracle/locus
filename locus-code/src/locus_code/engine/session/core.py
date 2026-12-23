@@ -61,11 +61,13 @@ from locus_code.engine.session import (
     forking,
     lifecycle,
     loops,
+    mcpturn,
     media_made,
     overview,
     rewinding,
     sidedoors,
     signin,
+    skilluse,
     staged,
     switches,
     turns,
@@ -131,6 +133,10 @@ class _Attended:
 
 class Session:
     """One conversation. Build with :meth:`create` or :meth:`open`."""
+
+    #: What a command of the session's own waits on while a person is busy
+    #: elsewhere (a sign-in in the browser). Esc stops it.
+    _own_wait: asyncio.Future[Any] | None = None
 
     def __init__(
         self,
@@ -325,6 +331,11 @@ class Session:
         return self.store.dir / "schedules.json"
 
     # Making a session and ending it: ``lifecycle``
+    #: The loop the session runs on, noted when it starts. A hook's program
+    #: runs in a worker thread and reports from there: what it has to say to
+    #: the person goes to this loop.
+    _loop: asyncio.AbstractEventLoop | None = None
+
     create = classmethod(lifecycle.create)
     open = classmethod(lifecycle.open_)
     _remembers = lifecycle._remembers
@@ -401,6 +412,7 @@ class Session:
     answer_checked = answers.answer_checked
     _program_tool = staged._program_tool
     _workflows = staged._workflows
+    _note_held_workflows = staged._note_held_workflows
     _workflow_tool = staged._workflow_tool
     _team_prompt = staged._team_prompt
     _workflow_prompt = staged._workflow_prompt
@@ -434,6 +446,11 @@ class Session:
     _memory_turn = sidedoors._memory_turn
     _sandbox_turn = sidedoors._sandbox_turn
     _artifacts_turn = sidedoors._artifacts_turn
+
+    # Skills as a person meets them: ``skilluse``
+    _skills_turn = skilluse._skills_turn
+    _skill_prompt = skilluse._skill_prompt
+    skill_infos = skilluse.skill_infos
 
     # How hard the model thinks, for this session: ``effort_turns``
     effort_levels = effort_turns.effort_levels
@@ -494,3 +511,6 @@ class Session:
     _login_turn = signin._login_turn
     _logout_turn = signin._logout_turn
     _trust_turn = signin._trust_turn
+
+    # The MCP servers, listed, added, signed in to and removed: ``mcpturn``
+    _mcp_turn = mcpturn._mcp_turn

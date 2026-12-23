@@ -23,21 +23,27 @@ file tools are refused on the file, and a key that turns up in what a tool
 returns is taken out before the model or the transcript sees it.
 
 A key in the environment (``ANTHROPIC_API_KEY`` and the like) keeps working
-and, where both are present, is the one used: it was set for this shell.
+and, where both are present, is the one used: it was set for this shell. The
+one exception is a key in the environment that the provider refused when the
+sign-in was made: the stored key is used for as long as the environment holds
+that key.
 """
 
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
+import sys
 import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from locus_code.engine import winacl
 from locus_code.engine.settings import home
 
 if TYPE_CHECKING:
@@ -50,6 +56,7 @@ VERSION = 1
 HOW_KEY = "key"
 HOW_ENDPOINT = "endpoint"
 HOW_OCI = "oci"
+HOW_DEDICATED = "dedicated"
 
 #: The API an endpoint speaks.
 API_OPENAI = "openai"
@@ -93,15 +100,26 @@ CUSTOM = Provider(
     needs_key=False,
 )
 
+#: A model hosted on a Dedicated AI Cluster of OCI Generative AI. It is reached
+#: through an endpoint of the person's own, with the Oracle Cloud sign-in.
+DEDICATED = Provider(
+    id="oci-dedicated",
+    label="OCI Dedicated AI Cluster",
+    how=HOW_DEDICATED,
+    about="Your own endpoints, with the same sign-in",
+    api=API_OCI,
+)
+
 _LEADING = (
     Provider(
         id="oci",
         label="OCI Generative AI",
         how=HOW_OCI,
-        about="GPT, Codex, Gemini, Grok and Llama models with your Oracle Cloud sign-in",
+        about="Models with an Oracle session or API key",
         api=API_OCI,
-        default_model="openai.gpt-4.1",
+        default_model="openai.gpt-oss-120b",
     ),
+    DEDICATED,
     Provider(
         id="anthropic",
         label="Anthropic",
@@ -131,6 +149,9 @@ ALIASES = {
     "codex": "oci",
     "oracle": "oci",
     "genai": "oci",
+    "dedicated": "oci-dedicated",
+    "dac": "oci-dedicated",
+    "cluster": "oci-dedicated",
     "gpt": "openai",
     "chatgpt": "openai",
     "grok": "xai",
@@ -141,7 +162,9 @@ ALIASES = {
 }
 
 #: Shown first in a menu, in this order; the rest follow by name.
-_FIRST = ("oci", "anthropic", "openai", "openrouter", "custom")
+_FIRST = ("oci", "oci-dedicated", "anthropic", "openai", "openrouter", "custom")
+#: How many providers a menu shows before it is asked for all of them.
+USUAL = len(_FIRST)
 
 _catalog: list[Provider] | None = None
 
@@ -193,6 +216,18 @@ def provider(name: str) -> Provider | None:
 
 
 @dataclass(frozen=True)
+class Endpoint:
+    """An endpoint of a Dedicated AI Cluster, as a connection keeps it."""
+
+    #: Its OCID, which also says the region it is in.
+    id: str
+    #: The compartment it is in: requests to it name that compartment.
+    compartment: str = ""
+    #: The model it serves, as the service names it; empty when that could not be read.
+    model: str = ""
+
+
+@dataclass(frozen=True)
 class Connection:
     """One provider this machine is signed in to."""
 
@@ -210,13 +245,27 @@ class Connection:
     models: tuple[str, ...] = ()
     default_model: str = ""
     added: str = ""
+    #: The endpoints of a Dedicated AI Cluster, by the name each model is written with.
+    endpoints: dict[str, Endpoint] = field(default_factory=dict)
+    #: The mark of a key in the environment that the provider refused when this
+    #: sign-in was made: :func:`fingerprint`, never the key.
+    refused_key: str = ""
 
     @property
     def kind(self) -> str:
         """The SDK provider that builds this connection's models."""
+        if self.provider == DEDICATED.id:
+            return "oci"
         if self.provider != CUSTOM.id:
             return self.provider
         return "anthropic" if self.api == API_ANTHROPIC else "openai-compatible"
+
+    @property
+    def own(self) -> bool:
+        """Whether it reaches only what the person connected: an endpoint they described, or
+        the endpoints of a Dedicated AI Cluster. A provider's other models are not there.
+        """
+        return self.provider in (CUSTOM.id, DEDICATED.id)
 
     @property
     def label(self) -> str:
@@ -231,7 +280,7 @@ class Connection:
         spec = provider(self.provider)
         usual = spec.base_url if spec is not None else ""
         if self.base_url and self.base_url != usual:
-            found["base_url"] = self.base_url
+            found["base_url"] = api_root(self.api, self.base_url)
         if self.api_key and not key_in_environment(self):
             found["api_key"] = self.api_key
         return found
@@ -241,16 +290,55 @@ class Connection:
         return f"{self.name}:{self.default_model}" if self.default_model else ""
 
 
-def key_in_environment(connection: Connection) -> str:
-    """The environment variable that holds a key for ``connection`` now, or ``""``.
+def api_root(api: str, base_url: str) -> str:
+    """The address requests of ``api`` are built on, from the one a person gave.
+
+    An address is usually written with ``/v1`` at its end, and the Anthropic
+    API's client adds that part itself: given it twice, every request goes to
+    ``/v1/v1/messages`` and is refused.
+    """
+    url = base_url.rstrip("/")
+    if api == API_ANTHROPIC and url.endswith("/v1"):
+        return url[: -len("/v1")]
+    return url
+
+
+#: How much of a key's digest tells the same key again.
+_FINGERPRINT_CHARS = 16
+
+
+def fingerprint(key: str) -> str:
+    """A mark that tells the same key again. The key cannot be read back from it."""
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:_FINGERPRINT_CHARS]
+
+
+def _environment_key(connection: Connection) -> tuple[str, str]:
+    """The provider's variable and the key it holds now, for a connection that answers to it.
 
     Only a connection under its provider's own name answers to that variable:
     one the person named points somewhere of its own.
     """
     spec = provider(connection.provider)
     if spec is None or connection.name != spec.id or not spec.key_env:
-        return ""
-    return spec.key_env if os.environ.get(spec.key_env) else ""
+        return "", ""
+    return spec.key_env, os.environ.get(spec.key_env, "")
+
+
+def refused_in_environment(connection: Connection) -> str:
+    """The environment variable that holds the key the provider refused at sign-in, or ``""``."""
+    variable, key = _environment_key(connection)
+    refused = bool(key) and bool(connection.refused_key)
+    return variable if refused and fingerprint(key) == connection.refused_key else ""
+
+
+def key_in_environment(connection: Connection) -> str:
+    """The environment variable whose key ``connection`` is used with now, or ``""``.
+
+    A key the provider refused when the sign-in was made is not used: the
+    stored one is, until the variable holds another key or is unset.
+    """
+    variable, key = _environment_key(connection)
+    return variable if key and not refused_in_environment(connection) else ""
 
 
 def valid_name(name: str) -> str | None:
@@ -286,6 +374,17 @@ def _strings(value: Any) -> dict[str, str]:
     return {str(k): v for k, v in value.items() if isinstance(v, str) and v}
 
 
+def _endpoints(value: Any) -> dict[str, Endpoint]:
+    found: dict[str, Endpoint] = {}
+    for name, entry in value.items() if isinstance(value, dict) else ():
+        held = _strings(entry)
+        if held.get("id"):
+            found[str(name)] = Endpoint(
+                held["id"], held.get("compartment", ""), held.get("model", "")
+            )
+    return found
+
+
 def _parse(name: str, data: Any) -> Connection | None:
     if not isinstance(data, dict) or valid_name(name) is not None:
         return None
@@ -308,6 +407,8 @@ def _parse(name: str, data: Any) -> Connection | None:
         models=tuple(m for m in listed if isinstance(m, str)) if isinstance(listed, list) else (),
         default_model=text("defaultModel"),
         added=text("added"),
+        endpoints=_endpoints(data.get("endpoints")),
+        refused_key=text("refusedEnvironmentKey"),
     )
 
 
@@ -328,6 +429,12 @@ def _read() -> tuple[dict[str, Connection], list[str]]:
                 os.chmod(file, 0o600)
             except OSError:
                 problems.append(f"{file} can be read by other users: chmod 600 it")
+    elif sys.platform == "win32" and not winacl.owner_only(file):
+        # No mode there: the file is given an access list of its own.
+        problems.append(
+            f"{file} may be open to other users of this machine, and its permissions "
+            "could not be changed: remove their access under Properties, Security"
+        )
     try:
         data = json.loads(raw)
     except (ValueError, RecursionError):
@@ -385,6 +492,17 @@ def _write(entries: dict[str, Connection]) -> Path:
                 **({"options": c.options} if c.options else {}),
                 **({"models": list(c.models)} if c.models else {}),
                 **({"defaultModel": c.default_model} if c.default_model else {}),
+                **(
+                    {
+                        "endpoints": {
+                            name: {"id": e.id, "compartment": e.compartment, "model": e.model}
+                            for name, e in c.endpoints.items()
+                        }
+                    }
+                    if c.endpoints
+                    else {}
+                ),
+                **({"refusedEnvironmentKey": c.refused_key} if c.refused_key else {}),
                 "added": c.added,
             }
             for c in entries.values()
@@ -394,6 +512,9 @@ def _write(entries: dict[str, Connection]) -> Path:
     # there, and created closed: the key is not readable by others for a moment.
     handle, temporary = tempfile.mkstemp(prefix=".credentials-", dir=str(file.parent))
     try:
+        if sys.platform == "win32":
+            # Before a key is written into it: a new file there is as open as its folder.
+            winacl.owner_only(temporary)
         with os.fdopen(handle, "w", encoding="utf-8") as out:
             json.dump(body, out, indent=2)
             out.write("\n")
@@ -466,6 +587,9 @@ def describe(connection: Connection) -> str:
         parts.append(f"profile {connection.options['profile']}")
     if connection.options.get("region"):
         parts.append(connection.options["region"])
+    if connection.endpoints:
+        many = len(connection.endpoints)
+        parts.append(f"{many} endpoint{'' if many == 1 else 's'}")
     if connection.base_url:
         parts.append(connection.base_url)
     variable = key_in_environment(connection)
@@ -473,6 +597,8 @@ def describe(connection: Connection) -> str:
         parts.append(f"{variable} in the environment is used instead of the stored key")
     elif connection.api_key:
         parts.append(key_hint(connection.api_key))
+        if refused := refused_in_environment(connection):
+            parts.append(f"{refused} in the environment was not accepted and is not used")
     elif connection.api != API_OCI:
         parts.append("no key")
     return ", ".join(parts)

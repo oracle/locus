@@ -1,0 +1,39 @@
+{#-
+  The end of a page: the previous and the next page as two cards, then a
+  line with the links to edit the page and to report a problem with it.
+-#}
+{% if page and not page.is_homepage %}
+  {% set hide = page.meta.hide if page.meta and page.meta.hide else [] %}
+  {% if "footer" not in hide %}
+    <div class="locus-page-end">
+      {% if "navigation.footer" in features and (page.previous_page or page.next_page) %}
+        <nav class="locus-pn" aria-label="{{ lang.t('footer') }}">
+          {% if page.previous_page %}
+            <a class="locus-pn__link locus-pn__link--prev" href="{{ page.previous_page.url | url }}">
+              <small><span aria-hidden="true">&larr;</span> {{ lang.t("footer.previous") }}</small>
+              <b>{{ page.previous_page.title | striptags }}</b>
+            </a>
+          {% else %}
+            <span></span>
+          {% endif %}
+          {% if page.next_page %}
+            <a class="locus-pn__link locus-pn__link--next" href="{{ page.next_page.url | url }}">
+              <small>{{ lang.t("footer.next") }} <span aria-hidden="true">&rarr;</span></small>
+              <b>{{ page.next_page.title | striptags }}</b>
+            </a>
+          {% endif %}
+        </nav>
+      {% endif %}
+      <p class="locus-page-foot">
+        <span>
+          {% if page.edit_url %}
+            <a href="{{ page.edit_url }}">Edit this page</a>
+            <span aria-hidden="true">&middot;</span>
+            <a href="{{ config.repo_url }}/issues/new?title={{ ("Docs: " ~ (page.title | striptags)) | urlencode }}">Report a problem with it</a>
+          {% endif %}
+        </span>
+        <span>{{ "Locus Code documentation" if config.extra.site == "code" else "Locus SDK documentation" }}</span>
+      </p>
+    </div>
+  {% endif %}
+{% endif %}

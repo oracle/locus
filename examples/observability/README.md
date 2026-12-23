@@ -50,7 +50,7 @@ and SigNoz are on the
 
    tracer_provider, meter_provider = oci_apm().install(service_name="support-agent")
 
-   agent = Agent(model="oci:openai.gpt-4.1", name="support-desk", tools=[...], hooks=[TelemetryHook()])
+   agent = Agent(model="oci:openai.gpt-oss-120b", name="support-desk", tools=[...], hooks=[TelemetryHook()])
    result = agent.run_sync("Look up order CS-1042 and reply with its status.")
 
    tracer_provider.shutdown()   # flushes the last batch

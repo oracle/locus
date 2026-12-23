@@ -19,6 +19,9 @@ An optional front matter block sets the description::
 Commands that act on the session itself (``/model``, ``/clear``, ``/resume``)
 belong to the client and never reach the engine. ``/compact`` and ``/trust``
 are the ones the engine handles without the model's help.
+
+A skill is run the same way, ``/<skill name> [request]``, when no command has
+its name: the agent is told to load the skill and apply it to the request.
 """
 
 from __future__ import annotations
@@ -245,6 +248,15 @@ LOGOUT = CommandInfo(
     hint="[name]",
 )
 
+MCP = CommandInfo(
+    name="mcp",
+    description=(
+        "List the MCP servers and what each one stands at; /mcp add connects one: a program "
+        "on this machine or a server at an address, signed in to in the browser if it asks"
+    ),
+    hint="[add | login | logout | tools | reconnect | remove] [name]",
+)
+
 GOAL = CommandInfo(
     name="goal",
     description=(
@@ -331,11 +343,102 @@ ARTIFACTS = CommandInfo(
     ),
 )
 
+SKILLS = CommandInfo(
+    name="skills",
+    description=(
+        "Show the skills this session has and where each one comes from; "
+        "/<skill name> [request] runs one"
+    ),
+)
+
 #: Offered only while the folder's own settings are held back.
 TRUST = CommandInfo(
     name="trust",
     description="Trust this folder: put its own settings (allow rules, hooks, servers) in force",
 )
+
+#: The commands the engine answers itself, offered in this session or not.
+ENGINE_HANDLED = frozenset(
+    info.name
+    for info in (
+        ARTIFACTS,
+        COMPACT,
+        EFFORT,
+        EXPORT,
+        FORK,
+        GOAL,
+        LOGIN,
+        LOGOUT,
+        LOOP,
+        MCP,
+        MEMORY,
+        RENAME,
+        REWIND,
+        SANDBOX,
+        SKILLS,
+        TASKS,
+        TEAM,
+        TRUST,
+        WORKFLOW,
+        WORKTREE,
+    )
+)
+
+#: The commands the interface answers itself and never sends to the engine
+#: (``client/src/app/commands.ts``; ``tests/test_commands_covered.py`` keeps
+#: the two lists the same).
+INTERFACE = frozenset(
+    {
+        "audit",
+        "clear",
+        "compact",
+        "copy",
+        "cost",
+        "exit",
+        "help",
+        "mode",
+        "model",
+        "new",
+        "quit",
+        "resume",
+        "status",
+    }
+)
+
+#: Names a skill is never run by: typed after ``/`` they are a command's.
+RESERVED = ENGINE_HANDLED | INTERFACE
+
+#: What the agent is sent when a person runs a skill by its name.
+SKILL_RUN = (
+    "Use the {name} skill. Before anything else, load it: call the skills tool with "
+    'skill_name "{name}". Then follow what it says, and apply it to {subject}'
+)
+SKILL_RUN_REQUEST = "this request:\n\n{request}"
+SKILL_RUN_NO_REQUEST = "the task at hand."
+
+#: The hint of a skill in the command menu, and how long its description is there.
+SKILL_HINT = "[request]"
+SKILL_SENTENCE_CHARS = 100
+
+_SENTENCE_END = re.compile(r"[.!?](?=\s+[A-Z(\"']|$)")
+
+
+def first_sentence(text: str, most: int = SKILL_SENTENCE_CHARS) -> str:
+    """The first sentence of ``text`` on one line, cut at a word when it runs long."""
+    flat = " ".join(text.split())
+    end = _SENTENCE_END.search(flat)
+    sentence = flat[: end.end()] if end else flat
+    if len(sentence) <= most:
+        return sentence
+    return sentence[: most - 1].rsplit(" ", 1)[0].rstrip(" ,;:.") + "\u2026"
+
+
+def skill_prompt(name: str, request: str) -> str:
+    """The prompt that puts the skill ``name`` to work on ``request``."""
+    asked = request.strip()
+    subject = SKILL_RUN_REQUEST.format(request=asked) if asked else SKILL_RUN_NO_REQUEST
+    return SKILL_RUN.format(name=name, subject=subject)
+
 
 _FRONT_MATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")

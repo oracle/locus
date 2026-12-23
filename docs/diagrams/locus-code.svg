@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Locus Code, as the repository wires it (locus-code/):
+    you -> client           `locus` starts the terminal client (client/src, TypeScript). It draws what the
+                            engine reports and returns the person's answers.
+    client -> engine        the Agent Client Protocol, version 1: JSON-RPC over the engine's standard input
+                            and output (src/locus_code/engine/acp_agent.py, docs/code/protocol.md)
+    engine                  Python: the session, the tools, the permission gate, the saved sessions and the
+                            audit log all run here (src/locus_code/engine)
+    session -> Locus SDK    the engine depends on the released locus-sdk: its agent loop, coding harness,
+                            permission rules, admission gate, hooks, skills and MCP client
+    session -> tools        every tool call passes the permission gate before it runs
+    tools -> knowledge      the locus skill the installed SDK ships, the SDK's source, and the documentation
+                            index, read with the skills, skill_file and locus_docs tools
+                            (src/locus_code/engine/knowledge.py)
+    SDK -> model            a provider:model id; OCI Generative AI or any provider the SDK reaches
+    tools -> your project   file tools and the shell work in the folder the session was started in
+  Styled by the .tl-dia classes in docs/stylesheets/locus.css; see docs/diagrams/README.md.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 372" role="img" aria-labelledby="title desc">
+  <title id="title">How Locus Code is built</title>
+  <desc id="desc">You type in the terminal client, which is TypeScript. The client talks to the engine, which is Python, over the Agent Client Protocol on standard input and output. The engine runs the tools, the permission gate and the saved sessions, and works in your project's files and shell. The engine runs on the Locus SDK, whose agent loop calls the model on OCI Generative AI or another provider. The engine also reads its knowledge of Locus: the skill, the source and the documentation.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <g class="lane">
+    <rect x="16" y="16" width="196" height="340" rx="14"/>
+    <text class="lane-title" x="32" y="40">Your terminal</text>
+  </g>
+  <g class="lane">
+    <rect x="252" y="16" width="416" height="340" rx="14"/>
+    <text class="lane-title" x="268" y="40">Locus Code engine</text>
+  </g>
+  <g class="lane">
+    <rect x="708" y="16" width="196" height="340" rx="14"/>
+    <text class="lane-title" x="724" y="40">Models</text>
+  </g>
+
+  <!-- client <-> engine: ACP over stdio -->
+  <path class="edge" marker-end="url(#ah)" marker-start="url(#ah)" d="M196,106 H284"/>
+  <rect class="label-bg" x="214" y="116" width="52" height="20" rx="4"/>
+  <text class="label" x="240" y="126">ACP</text>
+
+  <!-- session -> the SDK's agent loop -->
+  <path class="edge" marker-end="url(#ah)" d="M436,106 H484"/>
+
+  <!-- SDK -> model -->
+  <path class="edge" marker-end="url(#ah)" d="M636,106 H724"/>
+
+  <!-- session -> tools, each call through the gate -->
+  <path class="edge" marker-end="url(#ah)" d="M360,134 V176"/>
+
+  <!-- tools -> your project -->
+  <path class="edge" marker-end="url(#ah)" d="M436,204 H484"/>
+
+  <!-- tools -> knowledge of Locus -->
+  <path class="edge dashed" marker-end="url(#ah)" d="M360,232 V274"/>
+  <rect class="label-bg on-lane" x="336" y="243" width="48" height="20" rx="4"/>
+  <text class="label" x="360" y="253">reads</text>
+
+  <g class="node">
+    <rect x="32" y="78" width="164" height="56" rx="12"/>
+    <text x="114" y="96">Client</text>
+    <text class="sub" x="114" y="117">TypeScript interface</text>
+  </g>
+  <g class="node optional">
+    <rect x="32" y="176" width="164" height="56" rx="12"/>
+    <text x="114" y="194">An editor</text>
+    <text class="sub" x="114" y="215">the same protocol</text>
+  </g>
+
+  <g class="node primary">
+    <rect x="284" y="78" width="152" height="56" rx="12"/>
+    <text x="360" y="96">Session</text>
+    <text class="sub" x="360" y="117">Python, saved</text>
+  </g>
+  <g class="node">
+    <rect x="484" y="78" width="152" height="56" rx="12"/>
+    <text x="560" y="96">Locus SDK</text>
+    <text class="sub" x="560" y="117">agent loop, harness</text>
+  </g>
+  <g class="node">
+    <rect x="284" y="176" width="152" height="56" rx="12"/>
+    <text x="360" y="194">Tools</text>
+    <text class="sub" x="360" y="215">behind the gate</text>
+  </g>
+  <g class="node">
+    <rect x="484" y="176" width="152" height="56" rx="12"/>
+    <text x="560" y="194">Your project</text>
+    <text class="sub" x="560" y="215">files, shell</text>
+  </g>
+  <g class="node">
+    <rect x="284" y="274" width="352" height="56" rx="12"/>
+    <text x="460" y="292">Knowledge of Locus</text>
+    <text class="sub" x="460" y="313">the skill, the SDK's source, the documentation</text>
+  </g>
+
+  <g class="node">
+    <rect x="724" y="78" width="164" height="56" rx="12"/>
+    <text x="806" y="96">OCI Generative AI</text>
+    <text class="sub" x="806" y="117">oci:</text>
+  </g>
+  <g class="node optional">
+    <rect x="724" y="176" width="164" height="56" rx="12"/>
+    <text x="806" y="194">Other providers</text>
+    <text class="sub" x="806" y="215">a key, or an endpoint</text>
+  </g>
+</svg>

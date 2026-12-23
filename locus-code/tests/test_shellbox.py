@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -257,6 +258,10 @@ async def test_the_persons_own_command_is_not_put_in_the_sandbox(
     await session.close()
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="there is no sandbox for commands on Windows, so no result is explained by one",
+)
 def test_a_key_that_could_not_be_read_is_named_in_the_result(tmp_path: Path) -> None:
     person = tmp_path / "person"
     (person / ".ssh").mkdir(parents=True)

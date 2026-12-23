@@ -16,6 +16,9 @@ starts on is the first of:
 The prefix of a model string is a provider of the SDK (``anthropic``,
 ``openrouter``, ``oci``) or the name of a connection the person made to an
 endpoint of their own (:mod:`locus_code.engine.connections`).
+
+A model hosted on a Dedicated AI Cluster is ``oci-dedicated:<endpoint>``: the
+name its endpoint was stored under at the sign-in, or the endpoint's OCID.
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ from locus.models.metadata import metadata_for
 from locus.models.profiles import profile_for
 from locus.models.registry import list_providers, register_provider
 
-from locus_code.engine import claude, connections, pictures
+from locus_code.engine import claude, connections, dedicated, pictures
 from locus_code.engine import effort as effort_mod
 from locus_code.engine.demo_model import demo_factory
 from locus_code.engine.settings import Settings
@@ -40,7 +43,7 @@ DEMO_MODEL = "demo:coder"
 
 #: What each provider starts on when nothing names a model.
 PROVIDER_DEFAULTS: dict[str, str] = {
-    "oci": "oci:openai.gpt-4.1",
+    "oci": "oci:openai.gpt-oss-120b",
     "openai": "openai:gpt-4.1",
     "anthropic": "anthropic:claude-opus-5-5",
 }
@@ -48,10 +51,10 @@ PROVIDER_DEFAULTS: dict[str, str] = {
 #: Offered in the picker next to the configured models, per provider in use.
 SUGGESTED: dict[str, tuple[str, ...]] = {
     "oci": (
-        "oci:openai.gpt-4.1",
-        "oci:openai.gpt-5.5",
+        "oci:openai.gpt-oss-120b",
         "oci:google.gemini-2.5-pro",
-        "oci:xai.grok-code-fast-1",
+        "oci:xai.grok-4.7",
+        "oci:meta.llama-4-maverick-17b-128e-instruct-fp8",
     ),
     "openai": ("openai:gpt-4.1", "openai:gpt-5.5"),
     "anthropic": (
@@ -158,9 +161,33 @@ def kind_of(model: str) -> str:
     return connection.kind if connection is not None else prefix
 
 
+def endpoint_of(model: str) -> connections.Endpoint | None:
+    """The Dedicated AI Cluster endpoint ``model`` is served on, or ``None``.
+
+    A model of the Dedicated AI Cluster sign-in, written with the name its
+    endpoint was stored under or with the endpoint's OCID; or an endpoint's
+    OCID written after ``oci:``.
+    """
+    prefix, _, name = model.strip().partition(":")
+    connection = connections.get(prefix) if prefix else None
+    if connection is not None and connection.provider == connections.DEDICATED.id:
+        held = connection.endpoints.get(name)
+        if held is None and dedicated.is_endpoint(name):
+            listed = [e for e in connection.endpoints.values() if e.id.lower() == name.lower()]
+            # One that was not there at the sign-in: in the compartment of the one that was.
+            near = connections.Endpoint(name, connection.options.get("compartment_id", ""))
+            held = listed[0] if listed else near
+        return held
+    kind = connection.kind if connection is not None else prefix
+    return connections.Endpoint(name) if kind == "oci" and dedicated.is_endpoint(name) else None
+
+
 def sdk_name(model: str) -> str:
     """``model`` as the SDK's registry knows it."""
     prefix, _, name = model.partition(":")
+    held = endpoint_of(model)
+    if held is not None:
+        return f"oci:{held.id}"
     kind = kind_of(model)
     return model if kind == prefix else f"{kind}:{name}"
 
@@ -190,7 +217,7 @@ def choose_model(settings: Settings, requested: str | None = None) -> str:
         raise ModelError(
             "No model is connected yet. Sign in to a provider with `locus login`, or name "
             "a model with --model, the LOCUS_CODE_MODEL environment variable, or "
-            '"model" in ~/.locus/settings.json: for example oci:openai.gpt-4.1. '
+            '"model" in ~/.locus/settings.json: for example oci:openai.gpt-oss-120b. '
             f"To try the interface without a model, use --model {DEMO_MODEL}."
         )
     name = validate(chosen)
@@ -215,7 +242,7 @@ def validate(model: str) -> str:
     if not provider or not name.split(":", 1)[1]:
         raise ModelError(
             f"{model!r} is not a model string. Write it as provider:model, "
-            "for example oci:openai.gpt-4.1."
+            "for example oci:openai.gpt-oss-120b."
         )
     known = sorted(list_providers())
     if provider not in known and connections.get(provider) is None:
@@ -230,7 +257,24 @@ def validate(model: str) -> str:
             f"Unknown model provider {provider!r}.{hint} Available: {', '.join(known)}.{yours} "
             "A connection to an endpoint of your own is made with `locus login`."
         )
+    signed = connections.get(provider)
+    if (
+        signed is not None
+        and signed.provider == connections.DEDICATED.id
+        and endpoint_of(name) is None
+    ):
+        held = ", ".join(signed.endpoints) or "none"
+        raise ModelError(
+            f"{name} is not an endpoint of the {signed.label} sign-in. Its endpoints: {held}. "
+            f"Another is written by its OCID, or added with `locus login {signed.provider}`."
+        )
     return name
+
+
+#: Open-weight models of a family that writes patches. They are not trained on the
+#: patch envelope: offered ``apply_patch``, they get its arguments or its prefixes
+#: wrong before they get them right. They edit with the replace tools.
+_NO_PATCH = re.compile(r"gpt-oss")
 
 
 def info(model: str) -> ModelInfo:
@@ -238,17 +282,23 @@ def info(model: str) -> ModelInfo:
     if provider_of(model) == "demo":
         return ModelInfo(model, "demo", 200_000, 8_192, "str_replace", False)
     kind = kind_of(model)
-    profile = _profile(sdk_name(model))
+    held = endpoint_of(model)
+    # An endpoint's id names no model: what is known is known of the model it serves.
+    profile = _profile(f"oci:{held.model}" if held is not None and held.model else sdk_name(model))
     window, output = profile.context_window, profile.max_output_tokens
     if kind == "anthropic" and _CLAUDE_5.match(model.partition(":")[2]):
         window, output = window or _CLAUDE_5_WINDOW, output or _CLAUDE_5_OUTPUT
+    edit_format = profile.edit_format or "str_replace"
+    if _NO_PATCH.search((held.model if held is not None and held.model else model).lower()):
+        edit_format = "str_replace"
     return ModelInfo(
         name=model,
         provider=kind,
         context_window=window,
         max_output_tokens=output,
-        edit_format=profile.edit_format or "str_replace",
-        vision=bool(profile.vision),
+        edit_format=edit_format,
+        # The transport that reaches an endpoint sends a message's text and nothing else.
+        vision=bool(profile.vision) and held is None,
     )
 
 
@@ -278,7 +328,8 @@ def prices(model: str, settings: Settings | None = None) -> Prices | None:
                 cache_read=price_in * _CACHE_READ_SHARE if read is None else read,
                 cache_write=price_in * _CACHE_WRITE_SHARE if written is None else written,
             )
-    if provider_of(model) == "demo":
+    if provider_of(model) == "demo" or endpoint_of(model) is not None:
+        # A cluster is paid for by the hour, whatever is sent to it.
         return None
     claude = kind_of(model) == "anthropic"
     listed = _LIST_PRICES.get(bare) if claude else None
@@ -384,11 +435,16 @@ def needs_responses(model: str) -> bool:
 
 def effort_levels(model: str) -> tuple[str, ...]:
     """The effort levels ``model`` (``provider:model``) takes; empty when it has no such setting."""
+    if endpoint_of(model) is not None:
+        # What an endpoint does with a level is not known, so none is sent.
+        return ()
     return effort_mod.levels(kind_of(model), model.partition(":")[2])
 
 
 def effort_held(model: str, wanted: Any, taken: tuple[str, ...] | None = None) -> str | None:
     """The effort level sent to ``model`` for what a person ``wanted``; ``None`` when none is."""
+    if endpoint_of(model) is not None:
+        return None
     return effort_mod.held(kind_of(model), model.partition(":")[2], wanted, taken)
 
 
@@ -408,7 +464,13 @@ def provider_kwargs(
     prefix = provider_of(model)
     connection = connections.get(prefix)
     kwargs: dict[str, Any] = connection.kwargs() if connection is not None else {}
+    served = endpoint_of(model)
+    if served is not None and served.compartment:
+        kwargs["compartment_id"] = served.compartment
     kwargs.update(settings.providers.get(prefix, {}))
+    if served is not None and dedicated.region_of(served.id):
+        # An endpoint is in the region its OCID names, and answers nowhere else.
+        kwargs["region"] = dedicated.region_of(served.id)
     # The settings file speaks in the words people know from the OCI CLI.
     for alias, name in (("compartment", "compartment_id"), ("authType", "auth_type")):
         if alias in kwargs and name not in kwargs:
@@ -472,17 +534,23 @@ def _send_effort(built: Any, level: str) -> None:
 _REJECTED = re.compile(r"\b401\b|NotAuthenticated|INVALID_AUTHENTICATION|invalid x-api-key", re.I)
 
 
+def sign_in_refused(error: str) -> bool:
+    """Whether ``error`` is a provider saying that it does not accept the sign-in."""
+    return bool(_REJECTED.search(error))
+
+
 def sign_in_hint(model: str, error: str, settings: Settings) -> str:
     """What to do when ``error`` is the provider rejecting the sign-in, else ``""``."""
-    if not _REJECTED.search(error):
+    if not sign_in_refused(error):
         return ""
     prefix = provider_of(model)
+    connection = connections.get(prefix)
     if kind_of(model) == "oci":
+        named = connection.provider if connection is not None else "oci"
         return (
             "OCI did not accept the sign-in: the session has expired, or the credentials are "
-            "wrong. Sign in again with /login oci, then send the message again."
+            f"wrong. Sign in again with /login {named}, then send the message again."
         )
-    connection = connections.get(prefix)
     variable = connections.key_in_environment(connection) if connection is not None else ""
     if connection is None:
         spec = connections.provider(prefix)
@@ -491,8 +559,9 @@ def sign_in_hint(model: str, error: str, settings: Settings) -> str:
         variable = spec.key_env if spec.key_env and os.environ.get(spec.key_env) else ""
     if variable:
         return (
-            f"The provider did not accept the API key in {variable}. Correct it, or unset it "
-            f"and sign in with /login {prefix}, then send the message again."
+            f"The provider did not accept the API key in {variable}. Sign in with /login "
+            f"{prefix}, and the key given there is used in its place, or correct the "
+            "variable and start again. Then send the message again."
         )
     return (
         f"The provider did not accept the API key. Sign in again with /login {prefix}, "
@@ -587,6 +656,12 @@ def build_model(
         )
     try:
         built = get_model(sdk_name(name), **kwargs)
+        served = endpoint_of(name)
+        if served is not None:
+            from locus_code.engine import endpoint_model
+
+            if isinstance(built, endpoint_model.OCIModel):
+                return endpoint_model.EndpointModel(built, served.model)
         if kind_of(name) in effort_mod.OPENAI_KINDS - {"oci"}:
             level = effort_held(name, _wanted(settings, effort), taken)
             if level is not None:
@@ -650,9 +725,12 @@ def describe(model: str) -> str:
         return "Offline demo: reacts to keywords, calls real tools, needs no credentials"
     try:
         details = info(model)
+        held = endpoint_of(model)
     except Exception:
         return ""
     parts = []
+    if held is not None:
+        parts.append(f"Dedicated AI Cluster, {held.model or 'model not read'}")
     if details.context_window:
         window = details.context_window
         parts.append(

@@ -9,7 +9,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from conftest import RecordingHost, git_init, say
+import pytest
+
+from conftest import RecordingHost, git_init, say, shown
 from locus_code.engine import memory as memory_mod
 from locus_code.engine.session import Session
 
@@ -100,7 +102,7 @@ async def test_a_session_starts_with_the_notes_it_has(project: Path, home: Path)
     severity, title, text = host.notices[-1]
     assert (severity, title) == ("info", "Memory: 2 notes")
     assert text.startswith("Build (project); Deploy (project). Kept in ")
-    assert str(home / "memory" / "user") in text
+    assert shown(home / "memory" / "user") in text
     await session.close()
 
     later = await Session.create(cwd=project, host=RecordingHost(), model="demo:coder")
@@ -115,6 +117,51 @@ async def test_a_session_with_no_notes_says_so_and_can_be_told_to_keep_one(
     assert "There are no notes yet." in session.system_prompt
     asked = session.commands["remember"].expand("we deploy on Fridays")
     assert "remember tool" in asked and asked.endswith("we deploy on Fridays")
+    await session.close()
+
+
+async def test_remember_has_the_agent_keep_the_note_it_was_given(
+    project: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from locus.testing import text, tool_call
+
+    from locus_code.engine.demo_model import DemoModel
+
+    sent: list[str] = []
+    steps = [
+        tool_call(
+            "remember",
+            call_id="m1",
+            arguments={
+                "title": "Deploy day",
+                "about": "When this team deploys",
+                "note": "We deploy on Fridays.",
+                "scope": "project",
+            },
+        ),
+        text("Saved the deploy day."),
+    ]
+
+    def script(
+        self: object, request: object, prompt: str, results: list[str], offered: set[str]
+    ) -> object:
+        sent.append(prompt)
+        return steps[min(len(results), 1)]
+
+    monkeypatch.setattr(DemoModel, "_script", script)
+    host = RecordingHost()
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+
+    await session.prompt(say("/remember we deploy on Fridays"))
+
+    assert sent[0].startswith("Keep what follows for later sessions, with the remember tool")
+    assert sent[0].endswith("we deploy on Fridays")
+    assert session.memory is not None
+    assert [(n.scope, n.title) for n in session.memory.notes()] == [("project", "Deploy day")]
+    assert host.text == "Saved the deploy day."
+    await session.prompt(say("/memory"))
+    assert host.notices[-1][1] == "Memory: 1 note"
+    assert host.notices[-1][2].startswith("Deploy day (project). Kept in ")
     await session.close()
 
 

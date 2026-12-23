@@ -9,7 +9,9 @@ The person picks a provider and connects it the way that provider works:
 - an API key (Anthropic, OpenAI, OpenRouter and the other hosted providers);
 - a URL and a key, for any endpoint that speaks the OpenAI or the Anthropic
   API: a gateway, a proxy, a local server;
-- the Oracle Cloud sign-in in the browser, for OCI Generative AI.
+- the Oracle Cloud sign-in in the browser, for OCI Generative AI;
+- the same Oracle Cloud sign-in and an endpoint, for a model hosted on a
+  Dedicated AI Cluster.
 
 The same steps run in a terminal and inside a session: this module asks its
 questions through a :class:`Prompter`, and each of the two has one. A key is

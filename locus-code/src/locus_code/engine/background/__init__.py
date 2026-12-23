@@ -28,6 +28,8 @@ continue afterwards by ``task_id``.
 """
 
 from locus_code.engine.background.base import (
+    FULL,
+    MAX_RUNNING,
     MESSAGE_CHARS,
     NAMES,
     NOT_FINISHED,
@@ -41,6 +43,8 @@ from locus_code.engine.background.toolset import make_tools, make_wait_shell
 from locus_code.engine.background.watch import ShellWatch
 
 __all__ = [
+    "FULL",
+    "MAX_RUNNING",
     "MESSAGE_CHARS",
     "NAMES",
     "NOT_FINISHED",

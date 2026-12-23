@@ -56,11 +56,18 @@ MAX_SOURCE = 200_000
 
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
+#: What the ``bash`` tool says in place of the output of a command that
+#: printed nothing. ``sh`` returns an empty text for it, so that a program can
+#: split or test what a command printed without knowing the phrase.
+NO_OUTPUT = "(no output)"
+
 #: In front of every workflow. Plain Python over ``tools.call``: nothing here
 #: can do what the program itself could not.
 PRELUDE = f'''\
 _STARTED = {background.STARTED_AS!r}
 _NOT_FINISHED = {background.NOT_FINISHED!r}
+_FULL = {background.FULL!r}
+_NO_OUTPUT = {NO_OUTPUT!r}
 
 
 def agent(prompt, kind="general", label="", isolation=""):
@@ -78,13 +85,23 @@ def parallel(*jobs):
     """Run several subagents at the same time and return their reports, in order.
 
     A job is a prompt, or a dict with ``prompt`` and optionally ``kind``,
-    ``label`` and ``isolation``.
+    ``label`` and ``isolation``. Only so many subagents work at once: a job
+    beyond that starts when one of the earlier ones has finished.
     """
-    started = []
-    for job in jobs:
+    reports = [None] * len(jobs)
+    working = []  # (place among the reports, task id), oldest first
+
+    def finish(place, task_id):
+        while True:
+            said = tools.call("task_output", task_id=task_id, wait_seconds=600)
+            if not said.rstrip().endswith(_NOT_FINISHED):
+                break
+        reports[place] = said
+
+    for place, job in enumerate(jobs):
         job = {{"prompt": job}} if isinstance(job, str) else dict(job)
-        started.append(
-            tools.call(
+        while True:
+            said = tools.call(
                 "task",
                 description=job.get("label") or job["prompt"][:40],
                 prompt=job["prompt"],
@@ -92,28 +109,28 @@ def parallel(*jobs):
                 isolation=job.get("isolation", ""),
                 background=True,
             )
-        )
-    reports = []
-    for said in started:
-        if not said.startswith(_STARTED):
-            reports.append(said)  # it was waited for: this is its report
-            continue
-        task_id = said[len(_STARTED):].split()[0]
-        while True:
-            said = tools.call("task_output", task_id=task_id, wait_seconds=600)
-            if not said.rstrip().endswith(_NOT_FINISHED):
+            if not (said.startswith(_FULL) and working):
                 break
-        reports.append(said)
+            finish(*working.pop(0))  # every place is taken: one of these ends first
+        if said.startswith(_STARTED):
+            working.append((place, said[len(_STARTED):].split()[0]))
+        else:
+            reports[place] = said  # it was waited for, or refused: this is its report
+    for place, task_id in working:
+        finish(place, task_id)
     return reports
 
 
 def sh(command, description=""):
-    """Run a command and return what it printed. Raises RuntimeError when it fails."""
+    """Run a command and return what it printed: an empty text when that is nothing.
+
+    Raises RuntimeError when the command fails.
+    """
     said = tools.call("bash", command=command, description=description)
     status, _, output = said.partition("\\n")
     if status.strip() != "exit 0":
         raise RuntimeError(said)
-    return output
+    return "" if output.strip() == _NO_OUTPUT else output
 
 
 '''
@@ -128,10 +145,11 @@ Arguments: what `args` means, when the workflow takes any.
 #   args                          the text given when it is run ("" when none)
 #   agent(prompt, kind="general", label="", isolation="")
 #                                 run one subagent and return its report
-#   parallel(job, job, ...)       run several at the same time; a job is a prompt, or
+#   parallel(job, job, ...)       run several at the same time, six at most at once; a
+#                                 job is a prompt, or
 #                                 dict(prompt=..., kind=..., label=..., isolation=...)
-#   sh(command, description="")   run a command and return what it printed; raises
-#                                 RuntimeError when the command fails
+#   sh(command, description="")   run a command and return what it printed, "" when it
+#                                 printed nothing; raises RuntimeError when it fails
 base = args.strip() or "main"
 paths = sh(f"git diff --name-only {base}", "List the changed files").split()
 reports = parallel(

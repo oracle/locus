@@ -12,6 +12,7 @@ gate that failed would fail the test, not the machine.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -175,6 +176,34 @@ async def test_an_allow_rule_runs_a_command_without_asking(project: Path) -> Non
     await session.close()
 
 
+async def test_the_wait_for_an_answer_is_not_part_of_how_long_a_command_took(
+    project: Path,
+) -> None:
+    class Slow(RecordingHost):
+        async def permission(self, request: Any) -> PermissionReply:
+            await asyncio.sleep(2.0)
+            return await super().permission(request)
+
+    settings(project, permissions={"allow": ["Bash(touch:*)"]})
+    unasked = RecordingHost()
+    session = await make(project, unasked)
+    await session.prompt(call("bash", command="touch unasked.txt"))
+    await session.close()
+
+    asked = Slow()
+    session = await make(project, asked)
+    await session.prompt(call("bash", command="mkdir asked"))
+    await session.close()
+
+    assert len(asked.requests) == 1 and (project / "asked").is_dir()
+    ((alone,), (waited_for,)) = (
+        [view.duration_ms for view in host.by_tool("bash")] for host in (unasked, asked)
+    )
+    assert alone is not None and waited_for is not None
+    # Two seconds went by before the answer came. They are the person's, not the command's.
+    assert waited_for < alone + 1000
+
+
 async def test_an_ask_rule_asks_even_in_auto_and_offers_no_shortcut(project: Path) -> None:
     settings(project, permissions={"ask": ["Bash(touch:*)"]})
     host = RecordingHost()
@@ -250,6 +279,47 @@ async def test_string_arguments_are_coerced_like_an_ungated_tool(project: Path) 
     await session.close()
 
 
+async def test_a_range_of_lines_asked_for_by_another_name_is_read(project: Path) -> None:
+    """A gpt-oss model asks ``read`` for ``line_start`` to ``line_end``, numbered from one."""
+    (project / "notes.txt").write_text("one\ntwo\nthree\nfour\n", encoding="utf-8", newline="\n")
+    host = RecordingHost()
+    session = await make(project, host)
+
+    await session.prompt(call("read", path="notes.txt", line_start=2, line_end=3))
+    await session.prompt(call("read", path="notes.txt", line_start="4", line_end="400"))
+    await session.prompt(call("read", path="notes.txt", line_end=1))
+
+    ranged, to_the_end, from_the_top = host.by_tool("read")
+    assert {view.status for view in (ranged, to_the_end, from_the_top)} == {"completed"}
+    assert "\ttwo" in ranged.text and "\tthree" in ranged.text
+    assert "\tone" not in ranged.text and "\tfour" not in ranged.text
+    assert "\tfour" in to_the_end.text and "\tthree" not in to_the_end.text
+    assert "\tone" in from_the_top.text and "\ttwo" not in from_the_top.text
+    await session.close()
+
+
+async def test_the_names_accepted_out_of_habit_are_not_offered_to_a_model(project: Path) -> None:
+    session = await make(project, RecordingHost())
+
+    (read,) = [tool for tool in session.harness.tools if tool.name == "read"]
+    assert set(read.parameters["properties"]) == {"path", "offset", "limit"}
+    await session.close()
+
+
+async def test_the_tools_own_arguments_win_over_a_habit(project: Path) -> None:
+    (project / "notes.txt").write_text("one\ntwo\nthree\nfour\n", encoding="utf-8", newline="\n")
+    host = RecordingHost()
+    session = await make(project, host)
+
+    await session.prompt(
+        call("read", path="notes.txt", offset=0, limit=1, line_start=3, line_end=4)
+    )
+
+    (view,) = host.by_tool("read")
+    assert "\tone" in view.text and "\ttwo" not in view.text and "\tthree" not in view.text
+    await session.close()
+
+
 async def test_every_decision_is_on_a_verifiable_audit_trail(
     project: Path, recorded_shell: list[str]
 ) -> None:
@@ -308,6 +378,31 @@ async def test_an_untrusted_folder_can_only_make_the_agent_more_careful(project:
     await session.prompt(call("read", path="src/calc.py"))
     assert [r.view.tool for r in host.requests] == ["bash", "read"], "and so is its ask rule"
     assert not (project / "hooked").exists()
+    await session.close()
+
+
+async def test_a_setting_that_turns_a_feature_off_is_named_and_released_by_trust(
+    project: Path,
+) -> None:
+    """``"memory": false`` is held back like any other value.
+
+    Left unnamed, nothing said so and /trust had nothing to release.
+    """
+    settings(project, trusted=False, memory=False, webSearch=False, hooks={}, env={})
+    host = RecordingHost()
+    session = await make_default(project, host)
+    await session.announce()
+
+    (notice,) = [n for n in host.notices if "held back" in n[1]]
+    assert "memory settings" in notice[2] and "web search settings" in notice[2]
+    # An empty value sets nothing, so it is not named.
+    assert "hooks" not in notice[2] and "environment" not in notice[2]
+    assert "trust" in host.command_names
+    assert session.settings.memory.get("enabled") is not False, "not in force before /trust"
+
+    await session.prompt(say("/trust"))
+    assert session.settings.trusted and session.settings.withheld == []
+    assert session.settings.memory.get("enabled") is False
     await session.close()
 
 
@@ -405,6 +500,58 @@ async def test_a_patch_model_is_offered_both_ways_of_editing(
     assert {"apply_patch", "edit", "multi_edit", "write"} <= set(patching)
     assert "apply_patch" not in replacing
     assert {"edit", "multi_edit", "write"} <= set(replacing)
+
+
+def test_an_open_weight_gpt_model_edits_with_the_replace_tools() -> None:
+    from locus_code.engine import models
+    from locus_code.engine.session import _edit_tools
+
+    # OpenAI's hosted models write patches. gpt-oss is of the same family by name and is
+    # served like any open-weight model: with the patch tool offered it fails calls first.
+    assert models.info("openai:gpt-4.1").edit_format == "apply_patch"
+    for name in (
+        "oci:openai.gpt-oss-120b",
+        "oci:openai.gpt-oss-20b",
+        "openrouter:openai/gpt-oss-120b",
+    ):
+        assert models.info(name).edit_format == "str_replace", name
+        assert "apply_patch" not in _edit_tools(models.info(name).edit_format)
+
+
+def test_the_prompt_names_the_patch_tool_only_where_it_is_offered() -> None:
+    from locus_code.engine import prompt
+
+    for said, _ in prompt.PATCH_WORDS:
+        assert prompt.CORE.count(said) == 1, (
+            f"the sentence that is swapped is in the prompt: {said}"
+        )
+    told = prompt.without_patch_tool(prompt.CORE)
+
+    # A gpt-oss model that reads the tool's name calls it, and the call fails.
+    assert "There is no apply_patch tool here: do not call it." in told
+    assert told.count("apply_patch") == 1, "named once, to say that it is not there"
+    assert "edit, multi_edit or write to change" in told
+    assert "use bash (`rm`, `git mv`)" in told
+
+
+async def test_a_session_is_told_of_the_patch_tool_only_when_its_model_is_offered_it(
+    project: Path, host: RecordingHost, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("LOCUS_CODE_EDIT_TOOLS", raising=False)
+    replacing = await Session.create(cwd=project, host=host, model="demo:coder")
+    try:
+        assert "There is no apply_patch tool here" in replacing.system_prompt
+        assert "apply_patch when it is offered" not in replacing.system_prompt
+    finally:
+        await replacing.close()
+
+    monkeypatch.setenv("LOCUS_CODE_EDIT_TOOLS", "both")
+    patching = await Session.create(cwd=project, host=host, model="demo:coder")
+    try:
+        assert "edit, write or apply_patch to change" in patching.system_prompt
+        assert "There is no apply_patch tool here" not in patching.system_prompt
+    finally:
+        await patching.close()
 
 
 def test_a_model_without_a_profile_gets_a_window_to_plan_with() -> None:
