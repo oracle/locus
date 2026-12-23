@@ -147,18 +147,22 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
 
     ```python title="pipeline.py"
     from locus.agent.composition import (
-        SequentialPipeline, ParallelPipeline, LoopAgent,
+        LoopAgent, ParallelPipeline, SequentialPipeline,
     )
 
-    # Sequential: research → draft → review → publish
-    pipeline = SequentialPipeline(agents=[
-        research,
-        draft,
-        review,
-        publish,
-    ])
+    MAX_DRAFTS = 3
 
-    result = await pipeline.run(
+    # In order: each agent reads the output of the one before.
+    report = SequentialPipeline(
+        agents=[research, draft, review, publish],
+    )
+    # At once, on one question: the answers are merged.
+    probes = ParallelPipeline(agents=[web, data, docs])
+    # Again, until the draft carries the approval.
+    revise = LoopAgent(agent=writer, max_loops=MAX_DRAFTS,
+                       condition=lambda text: "APPROVED" in text)
+
+    result = await report.run(
         "Why did checkout conversion drop last week?"
     )
     ```
@@ -220,7 +224,6 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
         agents=[scout, analyst, writer],
         model=model,
     )
-    swarm.max_iterations = 12
 
     result = await swarm.execute(
         initial_task="Research why checkout conversion dropped.",
@@ -267,21 +270,22 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
     [StateGraph](concepts/multi-agent/graph.md){ .lh-go }
 
     ```python title="graph.py"
-    from locus.multiagent import StateGraph, START, END
+    from locus.multiagent import END, START, StateGraph
+
+    CONFIDENT = 0.85
+
+    def after_review(state: dict) -> str:
+        sure = state.get("confidence", 0.0) >= CONFIDENT
+        return END if sure else "investigate"
 
     graph = StateGraph(state_schema=ResearchState)
     graph.add_node("plan", plan)
     graph.add_node("investigate", investigate)
     graph.add_node("review", review)
-
     graph.add_edge(START, "plan")
     graph.add_edge("plan", "investigate")
     graph.add_edge("investigate", "review")
-    graph.add_conditional_edges(
-        "review",
-        lambda state: END if state.get("confidence", 0.0) >= 0.85
-        else "investigate",
-    )
+    graph.add_conditional_edges("review", after_review)
 
     app = graph.compile()
     result = app.run_sync({"prompt": "Why did conversion drop?"})
@@ -310,12 +314,13 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
     con = Agent(model=model, system_prompt="Argue it is noise.")
     judge = Agent(model=model, output_schema=Verdict)
 
-    case = "p99 latency spike, with autoscaling churn"
-    for _ in range(3):
-        case += "\n" + (await pro.arun(case)).message
-        case += "\n" + (await con.arun(case)).message
+    ROUNDS = 3
+    debate = "p99 latency spike, with autoscaling churn"
+    for _ in range(ROUNDS):
+        debate += "\n" + (await pro.arun(debate)).message
+        debate += "\n" + (await con.arun(debate)).message
 
-    verdict = (await judge.arun(case)).parsed
+    verdict = (await judge.arun(debate)).parsed
     ```
 
 === "Cognitive router"
@@ -353,6 +358,8 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
     [A2A](concepts/multi-agent/a2a.md){ .lh-go }
 
     ```python title="a2a_server.py"
+    import os
+
     from locus.a2a import A2AServer
 
     server = A2AServer(
@@ -361,9 +368,9 @@ Every shape runs the same `Agent`, emits the same events, checkpoints to the sam
         url="https://research.example.com",
         transports=["JSONRPC", "HTTP+JSON", "GRPC"],
         grpc_port=7422,
-        api_key="rotate-this-secret",
+        api_key=os.environ["RESEARCH_A2A_KEY"],
     )
-    server.run(host="0.0.0.0", port=7421)
+    server.run(port=7421)
     ```
 
 === "DeepAgent and research"
@@ -501,13 +508,13 @@ Each tab shows one workload in a few lines and links to the notebook that runs t
         critical = state["severity"] == "critical"
         return "page_human" if critical else "auto_mitigate"
 
-    g = StateGraph(name="incident-runbook")  # earlier nodes: the notebook
-    g.add_node("page_human", page_human).add_node("auto_mitigate", mitigate)
-    g.add_edge("page_human", "auto_mitigate")
-    g.add_conditional_edges("synthesize", severity_gate)
-    run = await g.execute({"symptom": "checkout p99 latency 8x, 12% 503s"})
+    flow = StateGraph(name="incident-runbook")  # earlier nodes: the notebook
+    flow.add_node("page_human", page_human).add_node("auto_mitigate", mitigate)
+    flow.add_edge("page_human", "auto_mitigate")
+    flow.add_conditional_edges("synthesize", severity_gate)
+    run = await flow.execute({"symptom": "checkout p99 latency 8x, 12% 503s"})
     if run.interrupt:  # paused at page_human until a human answers
-        run = await g.execute(Command(resume="yes", update=run.final_state))
+        run = await flow.execute(Command(resume="yes", update=run.final_state))
     ```
 
 === "Contract review"
@@ -520,12 +527,14 @@ Each tab shows one workload in a few lines and links to the notebook that runs t
     [Notebook 79: Contract review](notebooks/notebook_79_contract_review.md){ .lh-go }
 
     ```python title="contract_review.py"
-    from pydantic import BaseModel, Field
+    from typing import Literal
+
+    from pydantic import BaseModel
     from locus.agent import Agent
 
     class ContractDecision(BaseModel):
         open_blockers: list[str]
-        decision: str = Field(description="signed | rejected | abandoned")
+        decision: Literal["signed", "rejected", "abandoned"]
 
     def negotiation_gate(state: dict) -> str:  # "negotiate" pauses for counsel
         return "negotiate" if state["open_blockers"] else "sign_off"
