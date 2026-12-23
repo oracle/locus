@@ -64,6 +64,10 @@ policy.
 - **A sign-in to an MCP server is replaced in what a tool returns**, where
   its exact text turns up, before the model or the transcript sees it, as a
   model provider key already was.
+- **`locus -p` prints what a command of Locus Code reports.**
+  `locus -p "/mcp list"`, `locus -p "/skills"` and the other commands that
+  only report printed nothing. Their answer is now printed, and the `result`
+  of `--output-format json` carries it.
 
 ## [6.11.2] - 2026-12-22
 
