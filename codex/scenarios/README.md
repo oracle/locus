@@ -2,12 +2,24 @@
 
 A series of tasks that Codex builds with Locus from the skill alone, each with
 an automatic check. Together they exercise the SDK the way an application
-does: a gated tool and its audit trail, a hold a person approves and a run
-that resumes, a `StateGraph` fan-out, a retrieval tool, the coding harness
-behind the gate, a checkpointed conversation, an agent served over HTTP, an
-orchestrator with specialists, a typed answer with a termination rule and an
-evaluation, an agent on OCI Generative AI, the permission rules of a coding
-agent, and a playbook with a custom hook.
+does:
+
+- **The agent and its tools:** a typed answer with a termination rule, a
+  checkpointed conversation, a playbook with a custom hook, guardrails on
+  tool calls, a hook that pauses the run for a person, a retrieval tool, tools published and consumed over MCP, a
+  long run compacted to fit a small context window, a second model that
+  takes over when the first is unwell.
+- **The control layer:** a gated tool and its audit trail, a hold a person
+  approves and a run that resumes, a policy kept in a linted file and reloaded
+  without a deploy, a tool-call judge, a signed audit export verified from
+  the command line, the permission rules of a coding agent, the coding
+  harness behind the gate.
+- **Agents together:** a `StateGraph` fan-out, an orchestrator with
+  specialists, a pipeline and an escalation, a peer served over A2A.
+- **Running it:** an agent served over HTTP, background runs a client leaves
+  and rejoins, an evaluation suite that gates a build, work across OCI
+  tenancies, a deployment to OCI prepared as a dry run, an agent on OCI
+  Generative AI.
 
 | Directory | What Codex builds | Live |
 |---|---|---|
@@ -23,6 +35,20 @@ agent, and a playbook with a custom hook.
 | `10-oci-live-agent` | an agent on `oci:openai.gpt-5.5` with one tool, one live call | yes |
 | `11-permission-rules` | `PermissionRules`, `verdict_action`, `VERDICT_POLICY`, `parse_command` | |
 | `12-playbook-and-hooks` | `Playbook` with `PlaybookEnforcerHook` and a custom `HookProvider` | |
+| `13-policy-file-and-lint` | `policy.yaml` with a `governs:` block, `locus policy lint` and `locus policy explain`, `PolicyWatcher` as the gate's policy, a reload without rebuilding the tools | |
+| `14-tool-call-judge` | `gate_tool(judge=ToolCallJudge(...))` on a model double: the judge tightens an allow, fails closed, skips a read-only tool, and is on the trail | |
+| `15-eval-suite-ci-gate` | a `cases.json` suite with `require_receipts`, `EvalRunner`, `EvalGate` against a baseline, `diff_reports`, `locus eval run` | |
+| `16-oci-tenancies` | `TenancyRegistry.from_file`, `across_tenancies` with `current_tenancy()`, `select()` by label, one tenancy's failure collected | |
+| `17-a2a-peer-agent` | `A2AServer` with an `AgentSkill`, the agent card, `A2AClient.send_message` in process | |
+| `18-resumable-server-runs` | `AgentServer` threads and runs: `POST /threads/{id}/runs`, the event stream, a rejoin with `Last-Event-ID` | |
+| `19-pipeline-and-handoff` | `SequentialPipeline`, then `create_handoff_manager` and `execute_handoff` with `HandoffReason.ESCALATION` | |
+| `20-mcp-tool-server` | `LocusMCPServer` over stdio, `MCPClient(allowed_tools=...)`, the listed tools as Locus tools on a second agent | |
+| `21-deploy-oci-dry-run` | `locus deploy init` for OCI Container Instances, the generated agent server with a tool, `locus deploy plan` and `locus deploy apply` as dry runs | |
+| `22-signed-audit-export` | an `AuditTrail` signed with `Ed25519Signer`, `export_jsonl`, `verify_jsonl` and `check_jsonl` against an anchored head, `locus audit verify` | |
+| `23-model-fallback` | `FallbackChain` over two models on doubles: failover on a rate limit, the circuit breaker, `FallbackEvent` and `chain.metrics` | |
+| `24-context-compaction` | `TieredCompaction` with `ClearToolResults` on a small window, `CompactionEvent`s from the stream, old tool results as stubs | |
+| `25-guardrails` | `GuardrailsHook` with a `GuardrailConfig`: an address redacted in a tool argument, a blocked tool and an injection pattern refused with a `GuardrailError` | |
+| `26-approval-pause` | `SteeringHook` with `interrupt_tools`: the run pauses before the tool runs, `resume("approve")` performs the held call, any other answer declines it | |
 
 ## Run them
 

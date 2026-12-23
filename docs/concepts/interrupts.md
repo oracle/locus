@@ -134,6 +134,67 @@ When the judge votes "no", the call is rejected and the agent
 re-plans. This is policy enforcement, not human review — but it's
 the same shape: a checkpoint between Think and Execute.
 
+The judge has a third answer, INTERRUPT, and `interrupt_tools={...}` forces
+it for named tools without asking the judge. That one *is* human review:
+the hook holds the call and the run pauses, as described next.
+
+## A hook that holds a call
+
+Any hook can hold a tool call for a person by setting `event.interrupt` in
+`on_before_tool_call`. The call does not run. The agent yields an
+`InterruptEvent` with the question and the options `approve` and `deny`,
+and the answer to `resume` decides what happens:
+
+```python
+from locus.core.events import InterruptEvent
+from locus.hooks.provider import HookPriority, HookProvider
+
+
+class ApproveRefunds(HookProvider):
+    name = "approve-refunds"
+    priority = HookPriority.SECURITY_DEFAULT
+
+    async def on_before_tool_call(self, event):
+        if event.tool_name == "issue_refund" and not event.approved:
+            event.interrupt = f"Refund {event.arguments['amount']} on {event.arguments['order_id']}?"
+
+
+agent = Agent(
+    model="{{ locus_example_model }}",
+    tools=[lookup_order, issue_refund],
+    hooks=[ApproveRefunds()],
+)
+
+async for event in agent.run("Refund order ord-4821."):
+    if isinstance(event, InterruptEvent):
+        answer = input(f"{event.question} {event.options} ")
+        async for resumed in agent.resume(answer):
+            print(resumed)
+```
+
+| The person answers | What happens |
+|---|---|
+| `approve` (or `approved`, `yes`, `y`, in any case) | The runtime performs the held call, with the hooks seeing `event.approved`, and the model reads its real result |
+| Anything else | The call is not performed; the model reads `NOT APPROVED: ...` followed by the response |
+
+Three rules keep the hold honest:
+
+- **The answer is the runtime's to read, not the model's.** An approval
+  runs the tool and a refusal never does, in this process or a later one
+  that resumes the thread from a checkpoint.
+- **The rest of the turn waits.** Calls the model made after the held one
+  do not start until it is answered, then run in order.
+- **A cancel outranks a hold.** If any hook sets `event.cancel`, the call
+  is refused and nobody is asked, including on a call a person approved.
+
+`event.interrupt` also takes `{"question": ..., "metadata": {...}}`; the
+metadata reaches `InterruptEvent.metadata` next to `held_by`, `tool` and
+`arguments`. From `run_sync`, a paused run returns with
+`stop_reason == "interrupted"` and the question as `result.message`.
+
+Code mode cannot pause a program part-way, so there a held call is refused:
+the program catches `ToolRefused` with `REQUIRES APPROVAL: <question>`.
+
 ## A hold that pauses the run
 
 `ask_user` pauses when the *model* asks. For a gated tool the runtime

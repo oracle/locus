@@ -335,7 +335,7 @@ class TelemetryHook(HookProvider):
             ValueError: An unknown ``semconv`` value
         """
         if not OTEL_AVAILABLE:
-            msg = "OpenTelemetry is not installed. Install with: pip install locus[telemetry]"
+            msg = "OpenTelemetry is not installed. Install with: pip install 'locus-sdk[telemetry]'"
             raise ImportError(msg)
 
         self._semconv = sc.resolve_semconv(semconv)

@@ -90,8 +90,10 @@ function again**. Defends against:
 
 - Models that re-emit the same call after seeing the result.
 - Network glitches where a call appears failed but actually succeeded.
-- Users re-prompting "do X" when X has already been done.
-- Replays after a checkpoint resume.
+
+The record covers one run. A new turn on a checkpointed thread starts with
+an empty record, and a run continued after a crash is covered by the
+[tool-effect ledger](idempotency.md#the-tool-effect-ledger) instead.
 
 Read the [idempotency concept page](idempotency.md) for the full
 picture and the matching notebook.
@@ -218,12 +220,13 @@ through `LocusMCPServer` — same `@tool`, no rewrite. See
 
 - [`@tool` decorator and `Tool` class](https://github.com/oracle/locus/blob/main/src/locus/tools/decorator.py)
 - [`ToolRegistry`](https://github.com/oracle/locus/blob/main/src/locus/tools/registry.py)
-- [Built-in tools](https://github.com/oracle/locus/blob/main/src/locus/tools/builtins.py) — `get_today_date`. The agent also auto-injects `task_complete` and `ask_user` in explicit-completion mode.
+- [Built-in tools](https://github.com/oracle/locus/blob/main/src/locus/tools/builtins.py) — `get_today_date`, and the [OCI tools](oci-tools.md) `describe_oci` and `use_oci`. The agent also auto-injects `task_complete` and `ask_user` in explicit-completion mode.
 
 ## See also
 
 - [Idempotency](idempotency.md) — the full story on `idempotent=True`.
 - [Hooks](hooks.md) — for cross-cutting concerns (logging, retry, guardrails).
 - [Executors](executors.md) — how concurrent vs sequential tool execution works.
+- [OCI tools](oci-tools.md) — `describe_oci` and `use_oci`: the OCI control plane, discovered from the SDK's own schema.
 - [MCP](mcp.md) — expose your tools to other agents over the Model Context Protocol.
 - [Errors](errors.md) — how tool failures surface in the event stream.

@@ -27,6 +27,7 @@ import asyncio
 import contextlib
 import contextvars
 import functools
+import json
 import logging
 import threading
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
@@ -489,6 +490,34 @@ def _durable(state: AgentState) -> AgentState:
 #: place in the turn and whatever it is called.
 PAUSED_CALL_KEY = "_locus_paused_call"
 
+#: State metadata naming the call a *hook* held for a person, by its tool-call
+#: id (``BeforeToolCallEvent.interrupt``). The call has not run. ``resume``
+#: performs it on an approval and declines it on anything else, so the answer
+#: decides whether the action happens, in this process or a later one.
+HOOK_HOLD_KEY = "_locus_hook_hold"
+
+#: The responses that approve a call a hook held. Anything else declines it.
+HOOK_HOLD_APPROVALS: frozenset[str] = frozenset({"approve", "approved", "yes", "y"})
+
+
+def _hook_hold(tool_call_id: str, name: str, event: Any) -> ToolResult | None:
+    """The interrupt marker for a call a before-hook held, as a tool result.
+
+    ``None`` when no hook held it. The marker is the one a tool that pauses
+    the turn returns, so the loop's pause path treats both alike.
+    """
+    payload_of = getattr(event, "hold_payload", None)
+    payload = payload_of() if callable(payload_of) else None
+    if payload is None:
+        return None
+    return ToolResult(
+        tool_call_id=tool_call_id,
+        name=name,
+        content=json.dumps(payload, default=str),
+        error=None,
+        duration_ms=0.0,
+    )
+
 
 def _with_pending_hold(
     state: AgentState, result: ToolResult, payload: dict[str, Any]
@@ -498,13 +527,18 @@ def _with_pending_hold(
     A gated tool's interrupt marker names its approval; ``ask_user``'s does not.
     The hold rides in the checkpoint, so the process that resumes the thread
     can find what it waits on (:mod:`locus.control.holds`); the paused call's
-    id rides there too, for every kind of pause.
+    id rides there too, for every kind of pause. A call a hook held is named
+    under :data:`HOOK_HOLD_KEY` as well.
     """
     from locus.control.holds import hold_from_interrupt, with_hold  # noqa: PLC0415
 
-    state = state.model_copy(
-        update={"metadata": {**state.metadata, PAUSED_CALL_KEY: result.tool_call_id}}
-    )
+    paused: dict[str, Any] = {**state.metadata, PAUSED_CALL_KEY: result.tool_call_id}
+    marker_metadata = payload.get("metadata")
+    if isinstance(marker_metadata, dict) and marker_metadata.get("held_by") == "hook":
+        paused[HOOK_HOLD_KEY] = result.tool_call_id
+    else:
+        paused.pop(HOOK_HOLD_KEY, None)
+    state = state.model_copy(update={"metadata": paused})
     hold = hold_from_interrupt(result.tool_call_id, result.name, payload)
     return with_hold(state, hold) if hold is not None else state
 
@@ -1569,6 +1603,26 @@ class AgentRuntimeMixin:
                     for custom in rc.drain():
                         yield custom
 
+                    # A hook held the call for a person
+                    # (``BeforeToolCallEvent.interrupt``). It has not run and
+                    # does not run here: the turn pauses on it, as it does on
+                    # a tool that returns the interrupt marker. The calls
+                    # after it in the turn are not started either; ``resume``
+                    # runs them once this one is answered, so an action the
+                    # model ordered after the held one never gets ahead of it.
+                    held = _hook_hold(tool_call.id, tool_call.name, tool_event)
+                    if held is not None:
+                        slots.append(
+                            {
+                                "tool_call": tool_call,
+                                "arguments": tool_event.arguments,
+                                "kind": "hold",
+                                "result": held,
+                                "execution": None,
+                            }
+                        )
+                        break
+
                     if tool_event.cancel:
                         cancel_msg = (
                             tool_event.cancel
@@ -2444,6 +2498,25 @@ class AgentRuntimeMixin:
                     )
                     for custom in rc.drain():
                         yield custom
+                    # A hook held the call for a person: pause on it, exactly
+                    # as the first-pass loop does. The calls before it in the
+                    # turn are already in ``state``; the ones after it wait
+                    # for the resume.
+                    held = _hook_hold(tc.id, tc.name, tool_event)
+                    if held is not None:
+                        held_payload = json.loads(held.content)
+                        state = _with_pending_hold(state, held, held_payload)
+                        self._park_interrupt(rc, state)
+                        if self.config.checkpointer and thread_id:
+                            await self._checkpoint_interrupt(rc, state, thread_id)
+                        yield InterruptEvent(
+                            question=held_payload.get("question", ""),
+                            options=held_payload.get("options"),
+                            fields=held_payload.get("fields"),
+                            interrupt_id=held.tool_call_id,
+                            metadata=held_payload.get("metadata") or {},
+                        )
+                        return
                     if tool_event.cancel:
                         cancel_msg = (
                             tool_event.cancel

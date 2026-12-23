@@ -210,8 +210,9 @@ has none, and wins when both are given.
 
 `Native` is a fifth tier for a model whose provider compacts threads
 itself (`compact_history`, which `OCIResponsesModel` with `store=False`
-offers): `TieredCompaction.default_tiers(native=True)` puts it before
-`Summarize`, which then runs only when the model has no endpoint.
+offers): `default_tiers(native=True)`, a function in `locus.memory.tiers`,
+puts it before `Summarize`, which then runs only when the model has no
+endpoint.
 
 ```python
 from locus.agent import Agent

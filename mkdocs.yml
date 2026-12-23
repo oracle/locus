@@ -9,6 +9,8 @@ docs_dir: docs
 strict: true
 
 exclude_docs: |
+  # The Locus Code site (mkdocs.code.yml) builds these.
+  code/
   internal/
   doc-gen/
   diagrams/README.md
@@ -26,30 +28,25 @@ theme:
     text: Inter
     code: JetBrains Mono
   palette:
-  # First visit follows the operating system (the first entry has no scheme,
-  # so Material resolves it from prefers-color-scheme); the toggle then cycles
-  # system → light → dark and the choice is remembered per browser.
-  - media: (prefers-color-scheme)
+  # A first visit opens in the dark scheme, whatever the operating system
+  # asks for: the first entry is the default, and no entry has a media query.
+  # The toggle switches to light and back, and the choice is remembered per
+  # browser.
+  - scheme: slate
+    primary: custom
+    accent: custom
     toggle:
-      icon: material/brightness-auto
+      icon: material/brightness-4
       name: Switch to light mode
-  - media: '(prefers-color-scheme: light)'
-    scheme: default
+  - scheme: default
     primary: custom
     accent: custom
     toggle:
       icon: material/brightness-7
       name: Switch to dark mode
-  - media: '(prefers-color-scheme: dark)'
-    scheme: slate
-    primary: custom
-    accent: custom
-    toggle:
-      icon: material/brightness-4
-      name: Switch to system preference
   features:
   - navigation.instant
-  - navigation.sections
+  - navigation.path
   - navigation.tabs
   - navigation.tabs.sticky
   - navigation.indexes
@@ -57,7 +54,6 @@ theme:
   - navigation.footer
   - toc.follow
   - content.action.edit
-  - content.action.view
   - content.code.copy
   - content.code.annotate
   - content.tabs.link
@@ -71,8 +67,16 @@ hooks:
 - hooks/release_notes.py
 - hooks/build_metadata.py
 - hooks/search_exclude.py
+# {{ locus_section }} on a section's landing page lists the section as the nav has it.
+- hooks/section_pages.py
+# A link to a page of the Locus Code site, written as a path, becomes its address.
+- hooks/sister_site.py
+# Tabs named in extra.hidden_tabs stay off the tab row; their pages are built.
+- hooks/hidden_tabs.py
 # Page descriptions, sitemap dates and JSON-LD; llms_txt reads the descriptions.
 - hooks/seo.py
+# A pipe in the code of a table cell is shown without the backslash its row needs.
+- hooks/table_code_pipes.py
 - hooks/inline_code_breaks.py
 # After build_metadata so the Markdown twins carry the expanded build facts.
 - hooks/llms_txt.py
@@ -81,9 +85,11 @@ hooks:
 
 extra_css:
 - stylesheets/locus.css
+- stylesheets/home.css
 
 extra_javascript:
-- javascripts/header-home.js
+- javascripts/search-key.js
+- javascripts/page-bar.js
 - javascripts/copy-page.js
 - javascripts/diagram-zoom.js
 - javascripts/mobile-tables.js
@@ -91,11 +97,26 @@ extra_javascript:
 - javascripts/table-filter.js
 - javascripts/notebook-filter.js
 - javascripts/sidebar-filter.js
+- javascripts/term-picture.js
+- javascripts/home.js
 
-copyright: <span class="footer-brand"><span class="footer-brand__o" aria-hidden="true"></span><span class="footer-brand__text">Oracle Generative AI</span></span><br><span class="footer-copy">Copyright &copy; 2025–2026 <span class="oracle-mark" role="img" aria-label="Oracle"></span> and/or its affiliates &middot; <a href="/legal/">Legal</a> &middot; <a href="https://github.com/oracle/locus/discussions">Discussions</a> &middot; <a href="/release-notes/">Release notes</a></span>
+copyright: <span class="footer-copy">Copyright &copy; 2025–2026 Oracle and/or its affiliates &middot; <a href="/legal/">Legal</a> &middot; <a href="https://github.com/oracle/locus/discussions">Discussions</a> &middot; <a href="/release-notes/">Release notes</a></span>
 
 extra:
   homepage: https://locusagents.ai/
+  # The product's full name, under the wordmark in the header
+  # (overrides/partials/header.html).
+  product_name: Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK
+  # The two sites built from this repository, and which one this config
+  # builds (hooks/sister_site.py). The Locus Code site is mkdocs.code.yml.
+  site: sdk
+  sites:
+    sdk: https://locusagents.ai/
+    code: https://locusagents.ai/code/
+  # Tabs that are built and reached by their address, but that the tab row and
+  # the drawer of the other pages do not show (hooks/hidden_tabs.py). A page
+  # of such a tab still shows it. Take a name off the list to show the tab.
+  hidden_tabs: []
   # The model every generic example uses; the build hook expands
   # {{ locus_example_model }} everywhere, so change it here, not on the pages.
   example_model: oci:openai.gpt-5.5
@@ -164,12 +185,15 @@ markdown_extensions:
 - tables
 - toc:
     permalink: true
+    title: On this page
 
 plugins:
 - search
 # The privacy plugin self-hosts every external asset. The header's version
 # pill is rendered by hooks/build_metadata.py from the SDK this build was made
-# with (config.extra.sdk_version), so nothing in the header is fetched live.
+# with (config.extra.sdk_version) and, on the Locus Code site, from the
+# version in locus-code/pyproject.toml (config.extra.code_version), so nothing
+# in the header is fetched live.
 - privacy
 - mkdocstrings:
     default_handler: python
@@ -211,7 +235,9 @@ nav:
     - A2A protocol: concepts/multi-agent/a2a.md
     - DeepAgent: concepts/deepagent.md
     - Production-readiness: concepts/multi-agent/production.md
-  - Oracle Database 26ai: concepts/oracle-26ai.md
+  - Oracle Cloud:
+    - Oracle Database 26ai: concepts/oracle-26ai.md
+    - Multi-tenancy on OCI: concepts/tenancy.md
   - Agents:
     - State: concepts/state.md
     - Prompts: concepts/prompts.md
@@ -226,6 +252,7 @@ nav:
     - Idempotency: concepts/idempotency.md
     - Executors: concepts/executors.md
     - MCP: concepts/mcp.md
+    - OCI tools: concepts/oci-tools.md
     - Multi-modal providers: concepts/multi-modal-providers.md
   - The coding harness:
     - Overview: harness.md
@@ -242,6 +269,9 @@ nav:
     - Reasoning patterns: concepts/reasoning.md
     - GSAR (typed grounding): concepts/gsar.md
     - Typed decisions: decision.md
+  - Skills and playbooks:
+    - Skills: concepts/skills.md
+    - Playbooks: concepts/playbooks.md
   - Observability and serving:
     - Observability: concepts/observability.md
     - Events: concepts/events.md
@@ -250,9 +280,6 @@ nav:
     - Agent server: concepts/server.md
     - Testing: concepts/testing.md
     - Evaluation: concepts/evaluation.md
-  - Skills and playbooks:
-    - Skills: concepts/skills.md
-    - Playbooks: concepts/playbooks.md
   - Control layer:
     - Control-layer architecture: concepts/control-layer.md
     - Writing a policy that holds: concepts/policy-authoring.md
@@ -275,10 +302,35 @@ nav:
     - About & maintainers: about.md
 - How-to:
   - how-to/index.md
-  - Quickstart: how-to/quickstart.md
-  - Coming from LangGraph: how-to/coming-from-langgraph.md
-  - Coming from the OpenAI Agents SDK: how-to/coming-from-openai-agents.md
-  - Coming from CrewAI: how-to/coming-from-crewai.md
+  # The groups, their names and their order are the ones the How-to landing
+  # page shows (docs/how-to/index.md); tests/docs/test_nav_organization.py
+  # keeps the two in step.
+  - Get started:
+    - Quickstart: how-to/quickstart.md
+    - First controlled action: how-to/first-controlled-action.md
+    - Install extras: how-to/install-extras.md
+    - The locus command: how-to/command-line.md
+    - Build it with Codex: how-to/codex.md
+  - Models and configuration:
+    - Configure a model provider: how-to/configure-providers.md
+    - Environment variables: how-to/environment-variables.md
+    - OCI Generative AI models: how-to/oci-models.md
+    - Dedicated AI Clusters: how-to/oci-dac.md
+    - LiteLLM gateway: how-to/litellm-gateway.md
+  - Build:
+    - Build a custom tool: how-to/custom-tools.md
+    - Persist conversations: how-to/persist-conversations.md
+    - Add a checkpointer backend: how-to/custom-checkpointer.md
+  - Test and ship:
+    - Evaluate an agent in CI: how-to/evaluate-in-ci.md
+    - Benchmark the router: how-to/router-benchmark.md
+    - Deploy: how-to/deploy.md
+    - Deploy to OCI: how-to/deploy-oci.md
+    - The box runner: runner.md
+  - Coming from another framework:
+    - Coming from LangGraph: how-to/coming-from-langgraph.md
+    - Coming from the OpenAI Agents SDK: how-to/coming-from-openai-agents.md
+    - Coming from CrewAI: how-to/coming-from-crewai.md
   - Use cases:
     - use-cases/index.md
     - Human-in-the-loop agents: use-cases/human-in-the-loop-agents.md
@@ -298,137 +350,132 @@ nav:
     - Testing AI agents: use-cases/testing-ai-agents.md
     - Agents in a web UI: use-cases/agent-web-ui.md
     - Deploy AI agents: use-cases/deploy-ai-agents.md
-  - Install extras: how-to/install-extras.md
-  - The locus command: how-to/command-line.md
-  - Build it with Codex: how-to/codex.md
-  - Configure a model provider: how-to/configure-providers.md
-  - Environment variables: how-to/environment-variables.md
-  - First controlled action: how-to/first-controlled-action.md
-  - Persist conversations: how-to/persist-conversations.md
-  - Build a custom tool: how-to/custom-tools.md
-  - Add a checkpointer backend: how-to/custom-checkpointer.md
-  - OCI Generative AI models: how-to/oci-models.md
-  - Dedicated AI Clusters: how-to/oci-dac.md
-  - LiteLLM gateway: how-to/litellm-gateway.md
-  - Evaluate an agent in CI: how-to/evaluate-in-ci.md
-  - Benchmark the router: how-to/router-benchmark.md
-  - Deploy: how-to/deploy.md
-  - Deploy to OCI: how-to/deploy-oci.md
-  - The box runner: runner.md
 - Notebooks:
   - Examples: notebooks/index.md
-  - By topic:
-    - Start here:
-      - 01 · OCI transports — start here: notebooks/notebook_01_oci_transports.md
-      - 02 · Basic agent: notebooks/notebook_02_basic_agent.md
-      - 03 · Agent with tools: notebooks/notebook_03_agent_with_tools.md
-      - 04 · A chat loop: notebooks/notebook_04_chat_loop.md
-      - 05 · Conversation memory: notebooks/notebook_05_agent_memory.md
-      - 06 · Streaming events: notebooks/notebook_06_agent_streaming.md
-      - 07 · Structured output: notebooks/notebook_07_structured_output.md
-      - 08 · Termination conditions: notebooks/notebook_08_termination.md
-      - 09 · Lifecycle hooks: notebooks/notebook_09_agent_hooks.md
-      - 10 · Advanced hooks and guardrails: notebooks/notebook_10_hooks_advanced.md
-      - 11 · Model providers: notebooks/notebook_11_model_providers.md
-    - Multi-agent shapes:
-      - 12 · Basic graph: notebooks/notebook_12_basic_graph.md
-      - 13 · Conditional routing: notebooks/notebook_13_conditional_routing.md
-      - 14 · State reducers: notebooks/notebook_14_state_reducers.md
-      - 15 · Human in the loop: notebooks/notebook_15_human_in_the_loop.md
-      - 16 · Advanced graph patterns: notebooks/notebook_16_advanced_patterns.md
-      - 17 · Resilient graphs: notebooks/notebook_17_graph_advanced.md
-      - 18 · Functional API: notebooks/notebook_18_functional_api.md
-      - 19 · Composition — pipelines: notebooks/notebook_19_composition.md
-      - 20 · Scatter-gather with Send: notebooks/notebook_20_map_reduce_support_triage.md
-      - 21 · Supervisor and critic loop: notebooks/notebook_21_supervisor_critic_loop.md
-      - 22 · Orchestrator: notebooks/notebook_22_orchestrator_pattern.md
-      - 23 · Specialist agents: notebooks/notebook_23_specialist_agents.md
-      - 24 · Swarm: notebooks/notebook_24_swarm_multiagent.md
-      - 25 · Handoff: notebooks/notebook_25_agent_handoff.md
-      - 26 · Debate with a judge: notebooks/notebook_26_debate_with_judge.md
-      - 27 · Multi-agent human in the loop: notebooks/notebook_27_multiagent_human_in_loop.md
-      - 28 · Emergent routing: notebooks/notebook_28_emergent_routing.md
-      - 29 · Cognitive router: notebooks/notebook_29_cognitive_router.md
-      - 30 · A2A protocol: notebooks/notebook_30_a2a_protocol.md
-      - 31 · DeepAgent: notebooks/notebook_31_deepagent.md
-      - 32 · Research workflow: notebooks/notebook_32_research_workflow.md
-    - Oracle Cloud and Database 26ai:
-      - 33 · OCI v1 chat: notebooks/notebook_33_oci_openai_chat.md
-      - 34 · OCI Responses: notebooks/notebook_34_oci_responses.md
-      - 35 · OCI Dedicated AI Cluster: notebooks/notebook_35_oci_dac.md
-      - 36 · OCI tools — drive the control plane: notebooks/notebook_36_oci_tools.md
-      - 37 · Oracle 26ai store: notebooks/notebook_37_oracle_store.md
-      - 38 · Oracle 26ai RAG: notebooks/notebook_38_oracle_26ai_rag.md
-      - 39 · Oracle ADB loader: notebooks/notebook_39_oracle_adb_loader.md
-      - 40 · Oracle in-DB chunker: notebooks/notebook_40_oracle_indb_chunker.md
-      - 41 · Oracle in-DB embeddings: notebooks/notebook_41_oracle_indb_embeddings.md
-      - 42 · Oracle 26ai checkpointer: notebooks/notebook_42_oracle_26ai_checkpointer.md
-      - 43 · Oracle versioned saver: notebooks/notebook_43_oracle_versioned_saver.md
-      - 44 · Oracle agent memory: notebooks/notebook_44_oracle_agent_memory.md
-      - 45 · Cohere reranker on Oracle 26ai: notebooks/notebook_45_cohere_reranker.md
-    - The harness — tools, skills, memory, RAG, reasoning:
-      - 46 · MCP integration: notebooks/notebook_46_mcp_integration.md
-      - 47 · Plugins: notebooks/notebook_47_plugins.md
-      - 48 · Skills: notebooks/notebook_48_skills.md
-      - 49 · Playbooks: notebooks/notebook_49_playbooks.md
-      - 50 · Checkpoint backends: notebooks/notebook_50_checkpoint_backends.md
-      - 51 · RAG basics: notebooks/notebook_51_rag_basics.md
-      - 52 · RAG providers: notebooks/notebook_52_rag_providers.md
-      - 53 · RAG agents: notebooks/notebook_53_rag_agents.md
-      - 54 · Reasoning patterns: notebooks/notebook_54_reasoning_patterns.md
-      - 55 · GSAR typed grounding: notebooks/notebook_55_gsar_typed_grounding.md
-      - 56 · Evaluation: notebooks/notebook_56_evaluation.md
-      - 57 · Multi-modal providers: notebooks/notebook_57_multimodal_providers.md
-      - 58 · Audio response: notebooks/notebook_58_audio_response.md
-      - 59 · Audio chat: notebooks/notebook_59_audio_chat.md
-    - Observability, streaming, serving:
-      - 60 · Observability basics: notebooks/notebook_60_observability_basics.md
-      - 61 · Agent yield bridge: notebooks/notebook_61_agent_yield_bridge.md
-      - 62 · EventBus subscribers: notebooks/notebook_62_eventbus_subscribers.md
-      - 63 · Event catalogue: notebooks/notebook_63_event_catalogue.md
-      - 64 · SSE streaming: notebooks/notebook_64_sse_streaming.md
-      - 65 · Agent server: notebooks/notebook_65_agent_server.md
-      - 66 · LiteLLM gateway: notebooks/notebook_66_litellm_gateway.md
-      - 67 · LiteLLM cost guardrails: notebooks/notebook_67_litellm_gateway_cost.md
-    - Control layer and security:
-      - 68 · Steering: notebooks/notebook_68_steering.md
-      - 69 · Guardrails — prompt injection: notebooks/notebook_69_guardrails_security.md
-      - 70 · Trace hygiene: notebooks/notebook_70_guardrails_advanced.md
-      - 71 · Payment refund gate: notebooks/notebook_71_payment_refund_gate.md
-      - 72 · Infra deploy gate: notebooks/notebook_72_infra_deploy_gate.md
-      - 73 · Support account gate: notebooks/notebook_73_support_account_gate.md
-      - 74 · Data deletion gate: notebooks/notebook_74_data_deletion_gate.md
-      - 75 · Cloud resource gate: notebooks/notebook_75_cloud_resource_gate.md
-      - 76 · Incident response with an audit chain: notebooks/notebook_76_ir_audit_trail.md
-    - Real-world workflows:
-      - 77 · Incident response runbook: notebooks/notebook_77_incident_response.md
-      - 78 · Concession approval: notebooks/notebook_78_concession_approval.md
-      - 79 · Contract review: notebooks/notebook_79_contract_review.md
-      - 80 · Vendor integrations: notebooks/notebook_80_vendor_integrations.md
-    - Benchmarks:
-      - 81 · Router benchmark: notebooks/notebook_81_router_benchmark.md
+  - Start here:
+    - 01 · OCI transports — start here: notebooks/notebook_01_oci_transports.md
+    - 02 · Basic agent: notebooks/notebook_02_basic_agent.md
+    - 03 · Agent with tools: notebooks/notebook_03_agent_with_tools.md
+    - 04 · A chat loop: notebooks/notebook_04_chat_loop.md
+    - 05 · Conversation memory: notebooks/notebook_05_agent_memory.md
+    - 06 · Streaming events: notebooks/notebook_06_agent_streaming.md
+    - 07 · Structured output: notebooks/notebook_07_structured_output.md
+    - 08 · Termination conditions: notebooks/notebook_08_termination.md
+    - 09 · Lifecycle hooks: notebooks/notebook_09_agent_hooks.md
+    - 10 · Advanced hooks and guardrails: notebooks/notebook_10_hooks_advanced.md
+    - 11 · Model providers: notebooks/notebook_11_model_providers.md
+  - Multi-agent shapes:
+    - 12 · Basic graph: notebooks/notebook_12_basic_graph.md
+    - 13 · Conditional routing: notebooks/notebook_13_conditional_routing.md
+    - 14 · State reducers: notebooks/notebook_14_state_reducers.md
+    - 15 · Human in the loop: notebooks/notebook_15_human_in_the_loop.md
+    - 16 · Advanced graph patterns: notebooks/notebook_16_advanced_patterns.md
+    - 17 · Resilient graphs: notebooks/notebook_17_graph_advanced.md
+    - 18 · Functional API: notebooks/notebook_18_functional_api.md
+    - 19 · Composition — pipelines: notebooks/notebook_19_composition.md
+    - 20 · Scatter-gather with Send: notebooks/notebook_20_map_reduce_support_triage.md
+    - 21 · Supervisor and critic loop: notebooks/notebook_21_supervisor_critic_loop.md
+    - 22 · Orchestrator: notebooks/notebook_22_orchestrator_pattern.md
+    - 23 · Specialist agents: notebooks/notebook_23_specialist_agents.md
+    - 24 · Swarm: notebooks/notebook_24_swarm_multiagent.md
+    - 25 · Handoff: notebooks/notebook_25_agent_handoff.md
+    - 26 · Debate with a judge: notebooks/notebook_26_debate_with_judge.md
+    - 27 · Multi-agent human in the loop: notebooks/notebook_27_multiagent_human_in_loop.md
+    - 28 · Emergent routing: notebooks/notebook_28_emergent_routing.md
+    - 29 · Cognitive router: notebooks/notebook_29_cognitive_router.md
+    - 30 · A2A protocol: notebooks/notebook_30_a2a_protocol.md
+    - 31 · DeepAgent: notebooks/notebook_31_deepagent.md
+    - 32 · Research workflow: notebooks/notebook_32_research_workflow.md
+  - Oracle Cloud and Database 26ai:
+    - 33 · OCI v1 chat: notebooks/notebook_33_oci_openai_chat.md
+    - 34 · OCI Responses: notebooks/notebook_34_oci_responses.md
+    - 35 · OCI Dedicated AI Cluster: notebooks/notebook_35_oci_dac.md
+    - 36 · OCI tools — drive the control plane: notebooks/notebook_36_oci_tools.md
+    - 37 · Oracle 26ai store: notebooks/notebook_37_oracle_store.md
+    - 38 · Oracle 26ai RAG: notebooks/notebook_38_oracle_26ai_rag.md
+    - 39 · Oracle ADB loader: notebooks/notebook_39_oracle_adb_loader.md
+    - 40 · Oracle in-DB chunker: notebooks/notebook_40_oracle_indb_chunker.md
+    - 41 · Oracle in-DB embeddings: notebooks/notebook_41_oracle_indb_embeddings.md
+    - 42 · Oracle 26ai checkpointer: notebooks/notebook_42_oracle_26ai_checkpointer.md
+    - 43 · Oracle versioned saver: notebooks/notebook_43_oracle_versioned_saver.md
+    - 44 · Oracle agent memory: notebooks/notebook_44_oracle_agent_memory.md
+    - 45 · Cohere reranker on Oracle 26ai: notebooks/notebook_45_cohere_reranker.md
+  - The harness:
+    - 46 · MCP integration: notebooks/notebook_46_mcp_integration.md
+    - 47 · Plugins: notebooks/notebook_47_plugins.md
+    - 48 · Skills: notebooks/notebook_48_skills.md
+    - 49 · Playbooks: notebooks/notebook_49_playbooks.md
+    - 50 · Checkpoint backends: notebooks/notebook_50_checkpoint_backends.md
+    - 51 · RAG basics: notebooks/notebook_51_rag_basics.md
+    - 52 · RAG providers: notebooks/notebook_52_rag_providers.md
+    - 53 · RAG agents: notebooks/notebook_53_rag_agents.md
+    - 54 · Reasoning patterns: notebooks/notebook_54_reasoning_patterns.md
+    - 55 · GSAR typed grounding: notebooks/notebook_55_gsar_typed_grounding.md
+    - 56 · Evaluation: notebooks/notebook_56_evaluation.md
+    - 57 · Multi-modal providers: notebooks/notebook_57_multimodal_providers.md
+    - 58 · Audio response: notebooks/notebook_58_audio_response.md
+    - 59 · Audio chat: notebooks/notebook_59_audio_chat.md
+  - Observability, streaming, serving:
+    - 60 · Observability basics: notebooks/notebook_60_observability_basics.md
+    - 61 · Agent yield bridge: notebooks/notebook_61_agent_yield_bridge.md
+    - 62 · EventBus subscribers: notebooks/notebook_62_eventbus_subscribers.md
+    - 63 · Event catalogue: notebooks/notebook_63_event_catalogue.md
+    - 64 · SSE streaming: notebooks/notebook_64_sse_streaming.md
+    - 65 · Agent server: notebooks/notebook_65_agent_server.md
+    - 66 · LiteLLM gateway: notebooks/notebook_66_litellm_gateway.md
+    - 67 · LiteLLM cost guardrails: notebooks/notebook_67_litellm_gateway_cost.md
+  - Control layer and security:
+    - 68 · Steering: notebooks/notebook_68_steering.md
+    - 69 · Guardrails — prompt injection: notebooks/notebook_69_guardrails_security.md
+    - 70 · Trace hygiene: notebooks/notebook_70_guardrails_advanced.md
+    - 71 · Payment refund gate: notebooks/notebook_71_payment_refund_gate.md
+    - 72 · Infra deploy gate: notebooks/notebook_72_infra_deploy_gate.md
+    - 73 · Support account gate: notebooks/notebook_73_support_account_gate.md
+    - 74 · Data deletion gate: notebooks/notebook_74_data_deletion_gate.md
+    - 75 · Cloud resource gate: notebooks/notebook_75_cloud_resource_gate.md
+    - 76 · Incident response with an audit chain: notebooks/notebook_76_ir_audit_trail.md
+  - Real-world workflows:
+    - 77 · Incident response runbook: notebooks/notebook_77_incident_response.md
+    - 78 · Concession approval: notebooks/notebook_78_concession_approval.md
+    - 79 · Contract review: notebooks/notebook_79_contract_review.md
+    - 80 · Vendor integrations: notebooks/notebook_80_vendor_integrations.md
+  - Benchmarks:
+    - 81 · Router benchmark: notebooks/notebook_81_router_benchmark.md
 - API reference:
   - Overview: api/index.md
-  - Agent: api/agent.md
-  - Multi-agent: api/multiagent.md
-  - DeepAgent: api/deepagent.md
-  - Control: api/control.md
-  - Tools: api/tools.md
-  - A2A: api/a2a.md
-  - Hooks: api/hooks.md
-  - Termination: api/termination.md
-  - Reasoning: api/reasoning.md
-  - RAG: api/rag.md
-  - Memory: api/memory.md
-  - Checkpointers: api/checkpointers.md
-  - Models: api/models.md
-  - Capability providers: api/providers.md
-  - Streaming: api/streaming.md
-  - Events: api/events.md
-  - Observability: api/observability.md
-  - Agent Server: api/server.md
-  - Evaluation: api/evaluation.md
-  - Playbooks: api/playbooks.md
-  - Skills: api/skills.md
-  - Integrations: api/integrations.md
-  - Core primitives: api/core.md
+  # The groups, their names and their order are the ones the API landing page
+  # shows (docs/api/index.md); tests/docs/test_nav_organization.py keeps the
+  # two in step.
+  - Agents and runs:
+    - Agent: api/agent.md
+    - Termination: api/termination.md
+    - Hooks: api/hooks.md
+    - Events: api/events.md
+    - Streaming: api/streaming.md
+    - Core primitives: api/core.md
+  - Tools and capabilities:
+    - Tools: api/tools.md
+    - Capability providers: api/providers.md
+    - Integrations: api/integrations.md
+    - Skills: api/skills.md
+    - Playbooks: api/playbooks.md
+  - Models and reasoning:
+    - Models: api/models.md
+    - Tenancy: api/tenancy.md
+    - Reasoning: api/reasoning.md
+  - Memory and retrieval:
+    - Memory: api/memory.md
+    - Checkpointers: api/checkpointers.md
+    - RAG: api/rag.md
+  - Multi-agent:
+    - Multi-agent: api/multiagent.md
+    - DeepAgent: api/deepagent.md
+    - A2A: api/a2a.md
+  - Serving, observing and testing:
+    - Agent Server: api/server.md
+    - Observability: api/observability.md
+    - Evaluation: api/evaluation.md
+  - Control:
+    - Control: api/control.md
+# Locus Code has a site of its own (mkdocs.code.yml, docs/code/).
+- Locus Code: https://locusagents.ai/code/

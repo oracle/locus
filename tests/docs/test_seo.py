@@ -148,6 +148,58 @@ def test_article_breadcrumbs_include_sections_with_their_own_page() -> None:
     assert graph[0]["@type"] == "TechArticle"
 
 
+@pytest.fixture
+def code_site(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The build is the Locus Code site (mkdocs.code.yml): every page is one of its pages."""
+    monkeypatch.setattr(seo, "_site", seo.CODE_SITE)
+
+
+@pytest.mark.usefixtures("code_site")
+def test_the_locus_code_landing_page_is_a_software_application() -> None:
+    page = _page("Locus Code", "", home=True)
+    page.meta = {"description": "A coding agent for the terminal."}
+    graph = seo.structured_data(page, CONFIG)["@graph"]
+    assert len(graph) == 1
+    app = graph[0]
+    assert app["@type"] == "SoftwareApplication"
+    assert app["name"] == "Locus Code"
+    assert app["description"] == "A coding agent for the terminal."
+    assert app["applicationCategory"] == "DeveloperApplication"
+    assert app["operatingSystem"] == "macOS, Linux"
+    assert app["offers"] == {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
+    assert app["sameAs"] == "https://github.com/oracle/locus/tree/main/locus-code"
+
+
+@pytest.mark.usefixtures("code_site")
+def test_a_locus_code_page_stays_an_article() -> None:
+    page = _page("Hooks", "hooks/")
+    page.file = SimpleNamespace(src_uri="hooks.md")
+    graph = seo.structured_data(page, CONFIG)["@graph"]
+    assert graph[0]["@type"] == "TechArticle"
+    assert graph[0]["headline"] == "Hooks · Locus Code"
+
+
+def test_the_home_page_of_the_sdk_site_is_not_the_application() -> None:
+    data = seo.structured_data(_page("Home", "", home=True), CONFIG)
+    assert data["@type"] == "SoftwareSourceCode"
+
+
+def test_the_build_says_which_site_it_is(tmp_path: Path) -> None:
+    config = {
+        "config_file_path": str(tmp_path / "mkdocs.yml"),
+        "docs_dir": str(tmp_path / "docs"),
+        "extra": {"site": "code"},
+    }
+    before = seo._site
+    try:
+        seo.on_config(config)
+        assert seo._site == seo.CODE_SITE
+        seo.on_config({**config, "extra": {}})
+        assert seo._site == "sdk"
+    finally:
+        seo._site = before
+
+
 @pytest.mark.parametrize("text", ["</script><script>alert(1)</script>", "a & b"])
 def test_json_ld_cannot_break_out_of_its_script_element(text: str) -> None:
     out = seo._json_ld({"headline": text})
@@ -191,9 +243,28 @@ def _titled(nav_title: str, src_uri: str, /, **meta: str) -> SimpleNamespace:
         ),
         (_titled("Hooks", "concepts/hooks.md", search_title="Agent hooks"), "Agent hooks"),
         (_titled("Hooks", "concepts/hooks.md"), "Hooks"),
+        # A title that names the product already is left as it is.
     ],
 )
 def test_page_search_title_prefers_what_a_search_result_needs(
+    page: SimpleNamespace, expected: str
+) -> None:
+    assert seo.page_search_title(page) == expected
+
+
+@pytest.mark.usefixtures("code_site")
+@pytest.mark.parametrize(
+    ("page", "expected"),
+    [
+        # A Locus Code page shares its label with a page about the SDK.
+        (_titled("Hooks", "hooks.md"), "Hooks · Locus Code"),
+        (_titled("Install", "install.md"), "Install · Locus Code"),
+        # A title that already names the product is left as it is.
+        (_titled("Locus Code", "index.md", title="Locus Code"), "Locus Code"),
+        (_titled("Install", "install.md", title="Install Locus Code"), "Install Locus Code"),
+    ],
+)
+def test_a_page_of_the_locus_code_site_names_the_product(
     page: SimpleNamespace, expected: str
 ) -> None:
     assert seo.page_search_title(page) == expected
@@ -220,11 +291,19 @@ def _nav_pages(node: object) -> list[str]:
     return []
 
 
-def _site_pages() -> list[str]:
-    text = (REPO / "mkdocs.yml").read_text(encoding="utf-8")
+def _nav_of(config: str) -> list[str]:
+    text = (REPO / config).read_text(encoding="utf-8")
     # The config carries !!python/name tags; the nav below them is plain YAML.
     nav = yaml.safe_load(text[text.index("\nnav:") :])["nav"]
-    pages = dict.fromkeys([_HOME, *_nav_pages(nav)])
+    # A tab can be the address of the other site: that is not a page of this one.
+    return [page for page in _nav_pages(nav) if page.endswith(".md")]
+
+
+def _site_pages() -> list[str]:
+    """The written pages of the two sites, as paths under ``docs/``."""
+    sdk = [_HOME, *_nav_of("mkdocs.yml")]
+    code = [f"code/{page}" for page in ("index.md", *_nav_of("mkdocs.code.yml"))]
+    pages = dict.fromkeys([*sdk, *code])
     return [page for page in pages if not page.startswith(_DERIVED_OK)]
 
 

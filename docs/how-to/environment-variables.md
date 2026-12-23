@@ -76,9 +76,10 @@ that choice — without an OCI profile it still gives the mock.
 
 ### OCI Generative AI
 
-Every `LOCUS_OCI_*` variable falls back to the plain `OCI_*` name, so a shell
-that already exports `OCI_PROFILE` works unchanged. See
-[OCI GenAI models](oci-models.md).
+In the notebook harness every `LOCUS_OCI_*` variable falls back to the plain
+`OCI_*` name, so a shell that already exports `OCI_PROFILE` works unchanged.
+See [OCI GenAI models](oci-models.md). The SDK reads a smaller set on its
+own, listed [below](#what-the-sdk-reads-without-the-harness).
 
 | Variable | Used by |
 |---|---|
@@ -92,6 +93,24 @@ that already exports `OCI_PROFILE` works unchanged. See
 | `OCI_SESSION_PROFILE` / `OCI_CLI_PROFILE` | `OracleAgentMemoryManager` signing an `oci/...` extraction model: the profile is `OCI_SESSION_PROFILE`, then `OCI_PROFILE`, then `OCI_CLI_PROFILE`, then `DEFAULT` |
 | `OCI_USER` / `OCI_KEY_FILE` / `OCI_KEY_CONTENT` / `OCI_FINGERPRINT` | When any is set, `OracleAgentMemoryManager` leaves the `oci/...` model's auth to those variables instead of building a signer from the profile |
 | `OCI_RESOURCE_PRINCIPAL_VERSION` | Set by the OCI runtime, not by you; the `locus deploy` entrypoint reads it to pick `resource_principal` over `instance_principal` when `LOCUS_OCI_AUTH_TYPE` is unset |
+
+### What the SDK reads without the harness
+
+An application that does not import `examples/config.py` gets these from the
+environment. Everything else in the table above is an argument there.
+
+| Variable | Read by |
+|---|---|
+| `LOCUS_OCI_PROFILE`, then `OCI_PROFILE` | The `oci:` model factory, for every transport |
+| `LOCUS_OCI_REGION`, then `OCI_REGION` | The `oci:` model factory, for every transport, and `OCIEmbeddings` |
+| `LOCUS_OCI_COMPARTMENT` | `OCIChatCompletionsModel` only; all three OCI model classes read `OCI_COMPARTMENT` and `OCI_COMPARTMENT_ID` |
+| `OCI_AUTH_TYPE` | `OCIModel`, `OCICohereReranker` and `OracleAgentMemoryManager` |
+| `LOCUS_OCI_AUTH_TYPE` | The `locus deploy` entrypoint and the server it scaffolds, and `DecisionsAPIDecider.on_oci()` |
+
+`LOCUS_OCI_ENDPOINT`, `LOCUS_OCI_TRANSPORT`, `LOCUS_MODEL_PROVIDER`,
+`LOCUS_MODEL_ID` and the `OCI_DAC_*` variables are read only by the harness.
+In an application pass `service_endpoint=`, `transport="responses"`, the
+endpoint OCID and the model string as arguments.
 
 ## Provider keys
 
@@ -161,7 +180,7 @@ over the environment.
 
 | Variable | Used by |
 |---|---|
-| `LOCUS_EVAL_STORE` | The report store `locus eval` and `report_store()` open when no spec is given — see [Evaluate in CI](evaluate-in-ci.md) |
+| `LOCUS_EVAL_STORE` | The report store `locus eval trend` and `report_store()` open when no spec is given; `locus eval run` stores only with `--store` — see [Evaluate in CI](evaluate-in-ci.md) |
 
 ## Serving
 
@@ -200,7 +219,7 @@ Notebooks 66 and 67. See [the gateway how-to](litellm-gateway.md).
 |---|---|
 | `LOCUS_SANDBOX` | Sandbox provider for `@tool(sandbox=True)` or a `SandboxSpec` that names none: `subprocess` (alias `local`) unless set; `docker`, or a name from the `locus.sandbox_providers` entry-point group |
 | `LOCUS_ALLOW_PRIVATE_URLS` | `is_safe_url()` / `validate_url()` in `locus.tools.url_safety` when called without `allow_private=`: `true` / `1` / `yes` admits private-network targets (cloud metadata endpoints stay blocked). The MCP client passes its own `allow_private_url` field, so it does not read this |
-| `LOCUS_MCP_SKIP_OSV` | `1` disables the OSV malware check run before an MCP server is spawned with `npx`, `uvx`, `pipx`, `bunx` or `pnpm dlx` — for hosts with no network egress |
+| `LOCUS_MCP_SKIP_OSV` | `1` disables the OSV malware check run before an MCP server is spawned with `npx`, `uvx`, `pipx`, `bunx` or `pnpx` — for hosts with no network egress |
 | `OSV_ENDPOINT` | The OSV query endpoint that check calls (default `https://api.osv.dev/v1/query`) |
 | `XDG_CONFIG_HOME` | Where `FileTokenStore` keeps MCP OAuth tokens when given no path: `$XDG_CONFIG_HOME/locus/mcp-tokens`, else `~/.config/locus/mcp-tokens` |
 
