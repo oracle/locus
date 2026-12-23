@@ -92,7 +92,10 @@ What to expect afterwards:
 - `/mcp logout <name>` forgets the sign-in.
 - The agent's file tools are refused on the stored sign-ins, and with
   [the sandbox](permissions.md#sandbox-for-shell-commands) on, its commands
-  cannot read them.
+  cannot read them. Without the sandbox, a command that names them is asked
+  for every time.
+- A sign-in that turns up in what a tool returns is replaced before the
+  model or the transcript sees it.
 
 A server that takes only clients registered with it beforehand cannot be
 signed in to this way, and Locus Code says so when it meets one. Give it a
@@ -110,7 +113,8 @@ of a variable a program needs.
 - The server's entry in the settings names what is kept, under `kept`, and
   holds no value.
 - The agent's file tools are refused there, and with the sandbox on, its
-  commands cannot read it. The agent can read a settings file.
+  commands cannot read it. Without the sandbox, a command that names the
+  folder is asked for every time. The agent can read a settings file.
 - What you typed belongs to the address or the command it was typed for. An
   entry of the same name that leads elsewhere is not given it.
 - `/mcp logout <name>` forgets a token, and `/mcp remove <name>` forgets

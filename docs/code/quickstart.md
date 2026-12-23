@@ -72,6 +72,16 @@ It prints the version of Locus Code and of the Locus SDK under it.
 [Install](install.md) has every route step by step, with updating, pinning
 and removing.
 
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>Install and first start</b></div>
+<picture>
+<source srcset="../img/start-poster.png" media="(prefers-reduced-motion: reduce)">
+<source srcset="../img/start-animated.avif" type="image/avif">
+<img class="locus-term__screen" src="../img/start-poster.png" width="978" height="694" loading="lazy" alt="A terminal. The install line downloads Locus Code 0.1.1 and prints where it was installed. locus --version prints the version of Locus Code and of the Locus SDK. locus then opens a welcome screen and a menu named Sign in that asks which provider to connect: OCI Generative AI, OCI Dedicated AI Cluster, Anthropic, OpenAI, OpenRouter, Another endpoint, Other.">
+</picture>
+<figcaption>The install line, the version and the first start, recorded.</figcaption>
+</figure>
+
 If the shell does not find `locus`, the folder the installer put it in is not
 on your `PATH`. Run the line the installer printed, then open a new terminal.
 [Troubleshooting](troubleshooting.md#starting) has the other cases.
@@ -89,6 +99,19 @@ The first time, no model is connected yet. Locus Code says so, shows the ways
 to connect one and walks you through the one you choose: the arrow keys
 move, Enter chooses, and Esc steps back to the ways to connect. Nothing is
 stored until a sign-in works.
+
+With an API key that is three steps: choose the provider, paste the key,
+press Enter.
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>Connect a model with an API key</b></div>
+<picture>
+<source srcset="../img/connect-key-poster.png" media="(prefers-reduced-motion: reduce)">
+<source srcset="../img/connect-key-animated.avif" type="image/avif">
+<img class="locus-term__screen" src="../img/connect-key-poster.png" width="978" height="694" loading="lazy" alt="A terminal. In the Sign in menu the third row, Anthropic, is chosen. A dialog named API key asks to paste the key, says it is not shown and is stored on this machine only, and shows dots as the key is pasted. Then: Connected Anthropic, stored in the credentials file, readable by you only. The interface opens with the model, the mode Ask before changes and the project folder.">
+</picture>
+<figcaption>A recorded sign-in. The key goes into a field that does not show it.</figcaption>
+</figure>
 
 | You have | Choose |
 |---|---|
@@ -115,6 +138,12 @@ Start with the project itself. Type a request and press Enter:
 ```text
 what does this project do?
 ```
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>A first question</b></div>
+<img class="locus-term__screen" src="../img/first-question.png" width="978" height="694" loading="lazy" alt="A Locus Code session. The agent read README.md and pricing.py, then answered: a small Python project that calculates the price of an order line, including 8% tax, with the function, the tax rate and how the tests are run.">
+<figcaption>The answer to a first question, in a small project that prices orders. The agent read the README and the source first.</figcaption>
+</figure>
 
 Then go a level down:
 
@@ -152,6 +181,24 @@ for your answer before the file changes:
   rest of the session.
 - **No, and tell the agent what to do instead** declines and takes a line of
   direction. Esc cancels the call.
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>A change waits for your answer</b></div>
+<img class="locus-term__screen" src="../img/first-change.png" width="978" height="694" loading="lazy" alt="A Locus Code session. A dialog named Edit file shows the change to pricing.py as a diff, two added lines in green, and asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead.">
+<figcaption>Asked for a discount on large orders, Locus Code shows the edit as a diff and waits.</figcaption>
+</figure>
+
+Steps 3 and 4 in one session, from the start screen to the tests passing:
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>A first session</b></div>
+<picture>
+<source srcset="../img/first-session-poster.png" media="(prefers-reduced-motion: reduce)">
+<source srcset="../img/first-session-animated.avif" type="image/avif">
+<img class="locus-term__screen" src="../img/first-session-poster.png" width="978" height="694" loading="lazy" alt="A Locus Code session from its start screen: a question about the project and its answer, then a request for a discount on large orders. The edits to pricing.py and to its test are shown as diffs and approved, the test suite runs and passes, and the agent sums up what it changed.">
+</picture>
+<figcaption>A recorded session on a real model. The waits on the model are cut.</figcaption>
+</figure>
 
 Shift+Tab moves between the permission modes:
 

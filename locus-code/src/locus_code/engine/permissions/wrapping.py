@@ -17,7 +17,7 @@ from locus.control import (
 from locus.harness import KIND_EXEC, classify_command
 from locus.tools.context import current_tool_context
 
-from locus_code.engine import connections, filelock, shellguard
+from locus_code.engine import connections, filelock, mcpfiles, shellguard
 from locus_code.engine.permissions.base import CURRENT_CALL, Pending
 from locus_code.engine.permissions.targets import _explained, _written
 
@@ -124,8 +124,8 @@ def _gated(self: PermissionGate, tool: Tool, describe: Callable[[dict[str, Any]]
 
         result = _explained(tool.name, await self._call(describe(arguments), call_id, perform))
         # A provider key is not for the model or the transcript, however
-        # it got into what a tool returned.
-        result = connections.scrub(result)
+        # it got into what a tool returned. Nor is a sign-in to an MCP server.
+        result = mcpfiles.scrub(connections.scrub(result))
         if isinstance(result, str):
             result += self._emptied_note(tool.name, call_id)
             if tool.name == "grep" and not self.record(call_id).refused:

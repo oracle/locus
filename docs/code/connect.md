@@ -38,6 +38,18 @@ locus login
 - **Inside a session** `/login` asks the same questions, then offers to move
   the session to the provider just connected.
 
+A sign-in with an API key, from the first start to the first session:
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>Connect a model with an API key</b></div>
+<picture>
+<source srcset="../img/connect-key-poster.png" media="(prefers-reduced-motion: reduce)">
+<source srcset="../img/connect-key-animated.avif" type="image/avif">
+<img class="locus-term__screen" src="../img/connect-key-poster.png" width="978" height="694" loading="lazy" alt="A terminal. In the Sign in menu the third row, Anthropic, is chosen. A dialog named API key asks to paste the key, says it is not shown and is stored on this machine only, and shows dots as the key is pasted. Then: Connected Anthropic, stored in the credentials file, readable by you only. The interface opens with the model, the mode Ask before changes and the project folder.">
+</picture>
+<figcaption>A recorded sign-in. The key goes into a field that does not show it.</figcaption>
+</figure>
+
 ## Oracle Cloud (OCI Generative AI)
 
 Locus Code uses a profile of your Oracle Cloud configuration. It reads no key
@@ -194,6 +206,12 @@ strings and what differs in a session on an endpoint.
 3. Locus Code tries the key with one request for Anthropic's model list. A
    key Anthropic rejects is asked for again, up to three times, and is never
    stored.
+
+<figure class="locus-term">
+<div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>The key dialog</b></div>
+<img class="locus-term__screen" src="../img/api-key.png" width="978" height="694" loading="lazy" alt="The Sign in dialog after Anthropic was chosen: Paste the API key for Anthropic. It is not shown and is stored on this machine only. Keys are made at console.anthropic.com/settings/keys.">
+<figcaption>The dialog names the page where keys are made. What you paste is not shown.</figcaption>
+</figure>
 
 ```text
 Connected Anthropic.

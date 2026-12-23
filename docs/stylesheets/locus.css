@@ -391,32 +391,34 @@ html {
   padding-top: 0.2rem;
   margin-top: 0;
 }
-/* locus-red soft glow behind the H1 — the warm spotlight */
+/* locus-red soft glow behind the H1 — the warm spotlight. Each glow is a
+   box inside the hero whose gradient ends at the box's nearest side, so it
+   has faded out before the hero's own box (overflow: hidden) could cut it. */
 .md-typeset .locus-hero::before {
   content: "";
   position: absolute;
-  top: -180px; left: -220px;
-  width: 760px; height: 760px;
-  background: radial-gradient(circle,
+  top: 0; left: 0;
+  width: 42rem; height: 30rem;
+  max-width: 100%;
+  background: radial-gradient(closest-side,
               rgba(237, 47, 126, 0.12) 0%,
-              rgba(247, 101, 30, 0.07) 35%,   /* sand */
-              transparent 70%);
+              rgba(247, 101, 30, 0.06) 50%,   /* sand */
+              transparent 100%);
   z-index: -1;
-  border-radius: 50%;
   pointer-events: none;
 }
 /* Sage glow on the right side — accent6, behind the code editor */
 .md-typeset .locus-hero::after {
   content: "";
   position: absolute;
-  top: 60px; right: -160px;
-  width: 560px; height: 560px;
-  background: radial-gradient(circle,
-              rgba(22, 163, 74, 0.10) 0%,    /* sage green */
-              rgba(244, 166, 194, 0.05) 40%,   /* sage teal */
-              transparent 70%);
+  top: 3rem; right: 0;
+  width: 30rem; height: 28rem;
+  max-width: 100%;
+  background: radial-gradient(closest-side,
+              rgba(22, 163, 74, 0.09) 0%,    /* sage green */
+              rgba(244, 166, 194, 0.04) 45%,   /* sage teal */
+              transparent 100%);
   z-index: -1;
-  border-radius: 50%;
   pointer-events: none;
 }
 .md-typeset .locus-hero h1:first-of-type {
@@ -451,40 +453,118 @@ html {
    2026-11-05: the full product name stands above the headline). Both are
    named with the hero so the hero's paragraph size does not apply to them. */
 .md-typeset .locus-hero p:has(> .locus-pill) {
-  margin: 0 0 1.1rem;
-  font-size: 0.7rem;
+  margin: 0 0 1.25rem;
+  font-size: 0.74rem;
   line-height: 1.4;
 }
+/* The whole line is one link. From the left: a terminal prompt on the dark
+   of a terminal, a label, what it leads to in a sentence, and the words of a
+   button. The button is the one filled shape, so the eye lands on it. */
 .md-typeset .locus-hero a.locus-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.55rem;
+  gap: 0.6rem;
   max-width: 100%;
-  padding: 0.22rem 0.85rem 0.22rem 0.26rem;
-  border: 1px solid var(--tl-rule);
+  padding: 0.28rem 0.3rem 0.28rem 0.3rem;
+  border: 1px solid var(--tl-rule-strong);
   border-radius: 999px;
   background: var(--locus-surface);
+  box-shadow: 0 1px 2px rgba(17, 19, 24, 0.05), 0 10px 24px -14px rgba(17, 19, 24, 0.28);
   color: var(--tl-text);
   font-weight: 500;
   text-decoration: none;
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.md-typeset .locus-hero a.locus-pill .locus-pill__mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.24rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid #2A2E39;
+  background: #111318;
+  color: #F4F4F5;
+  font-family: var(--locus-mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.md-typeset .locus-hero a.locus-pill .locus-pill__mark i {
+  margin-right: 0.35rem;
+  color: #E2715F;
+  font-style: normal;
+}
+/* The caret after the command blinks, as one waiting for input does. */
+.md-typeset .locus-hero a.locus-pill .locus-pill__mark::after {
+  content: "";
+  width: 0.36rem;
+  height: 0.82rem;
+  margin-left: 0.25rem;
+  background: #E2715F;
+  animation: locus-caret 1.1s steps(1, end) infinite;
+}
+@keyframes locus-caret {
+  50% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .md-typeset .locus-hero a.locus-pill .locus-pill__mark::after {
+    animation: none;
+  }
 }
 /* Named with the copy column as well: the hero enlarges the bold words of its
    first paragraph, and this label is not one of them. */
 .md-typeset .locus-hero .locus-hero__copy a.locus-pill strong {
   flex: none;
-  padding: 0.1rem 0.55rem;
+  color: var(--tl-red);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.md-typeset .locus-hero a.locus-pill .locus-pill__say {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md-typeset .locus-hero a.locus-pill .locus-pill__say b {
+  font-weight: 700;
+  color: var(--locus-ink);
+}
+.md-typeset .locus-hero a.locus-pill .locus-pill__go {
+  flex: none;
+  padding: 0.24rem 0.75rem;
   border-radius: 999px;
   background: var(--tl-red);
-  color: #FFFFFF;
-  font-size: 0.58rem;
+  color: var(--tl-on-accent);
+  font-size: 0.68rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  line-height: 1.4;
+  white-space: nowrap;
+  transition: background-color 0.15s ease;
+}
+.md-typeset .locus-hero a.locus-pill .locus-pill__go span {
+  display: inline-block;
+  transition: transform 0.15s ease;
 }
 .md-typeset .locus-hero a.locus-pill:hover,
 .md-typeset .locus-hero a.locus-pill:focus-visible {
-  border-color: var(--tl-red);
+  border-color: var(--tl-red-deep);
+  box-shadow: 0 1px 2px rgba(17, 19, 24, 0.06), 0 14px 28px -14px rgba(17, 19, 24, 0.36);
+}
+.md-typeset .locus-hero a.locus-pill:hover .locus-pill__go,
+.md-typeset .locus-hero a.locus-pill:focus-visible .locus-pill__go {
+  background: var(--tl-red-deep);
+}
+.md-typeset .locus-hero a.locus-pill:hover .locus-pill__go span,
+.md-typeset .locus-hero a.locus-pill:focus-visible .locus-pill__go span {
+  transform: translateX(3px);
+}
+/* On a phone the sentence goes: the mark, the label and the button stay. */
+@media (max-width: 30em) {
+  .md-typeset .locus-hero a.locus-pill .locus-pill__say span {
+    display: none;
+  }
 }
 .md-typeset .locus-hero .locus-hero__kicker {
   display: none;
@@ -596,6 +676,11 @@ html {
   background: #111318;
   box-shadow: 0 18px 50px -16px rgba(17, 19, 24, 0.45);
   text-align: left;
+}
+/* In the middle of a wide page, such as a landing page. */
+.md-typeset figure.locus-term.locus-term--center {
+  margin-left: auto;
+  margin-right: auto;
 }
 .md-typeset .locus-term__bar {
   display: flex;
@@ -1984,16 +2069,16 @@ form.md-header__option {
 /* The light-mode glow's orange stop turns brown on the dark canvas —
    keep the spotlight rose-on-rose in dark. */
 [data-md-color-scheme="slate"] .md-typeset .locus-hero::before {
-  background: radial-gradient(circle,
+  background: radial-gradient(closest-side,
               rgba(236, 90, 119, 0.15) 0%,
-              rgba(214, 51, 108, 0.07) 40%,
-              transparent 70%);
+              rgba(214, 51, 108, 0.07) 50%,
+              transparent 100%);
 }
 [data-md-color-scheme="slate"] .md-typeset .locus-hero::after {
-  background: radial-gradient(circle,
+  background: radial-gradient(closest-side,
               rgba(22, 163, 74, 0.06) 0%,
-              rgba(244, 166, 194, 0.04) 40%,
-              transparent 70%);
+              rgba(244, 166, 194, 0.04) 45%,
+              transparent 100%);
 }
 /* ===================================================================
    Mobile — CTA buttons stack full-width (no orphan third button on a
@@ -3882,16 +3967,45 @@ html.tl-dia-open body {
   font-size: 0.7rem;
   line-height: 1.6;
 }
+/* What is typed into a terminal is shown on the dark of one, in both schemes. */
+.md-typeset .locus-ways__way--term > .highlight pre {
+  border-left-color: #E2715F;
+  background: #111318;
+}
+.md-typeset .locus-ways__way--term > .highlight pre > code {
+  background: transparent;
+  color: #D9DCE3;
+}
+.md-typeset .locus-ways__way--term > .highlight .md-code__nav {
+  background: transparent;
+}
+.md-typeset .locus-ways__way--term > .highlight .md-code__button,
+.md-typeset .locus-ways__way--term > .highlight .md-clipboard {
+  color: #8B8F9A;
+}
+.md-typeset .locus-ways__way--term > .highlight .md-code__button:hover,
+.md-typeset .locus-ways__way--term > .highlight .md-code__button:focus,
+.md-typeset .locus-ways__way--term > .highlight .md-clipboard:hover,
+.md-typeset .locus-ways__way--term > .highlight .md-clipboard:focus {
+  color: #E2715F;
+}
 .md-typeset .locus-ways .locus-ways__go {
   margin: auto 0 0;
-  font-size: 0.8rem;
+  font-size: 0.76rem;
   font-weight: 600;
 }
 .md-typeset .locus-ways__go a {
-  color: var(--tl-link);
+  display: inline-block;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--tl-rule-strong);
+  border-radius: 6px;
+  color: var(--locus-ink);
   text-decoration: none;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
-.md-typeset .locus-ways__go a:hover {
+.md-typeset .locus-ways__go a:hover,
+.md-typeset .locus-ways__go a:focus-visible {
+  border-color: var(--tl-red-deep);
   color: var(--tl-red-deep);
 }
 .md-typeset .locus-ways__same {

@@ -24,7 +24,7 @@ from typing import Any
 
 from locus.harness import JobError
 
-from locus_code.engine import connections
+from locus_code.engine import connections, mcpfiles
 from locus_code.engine.views import ToolView
 
 #: How long between two looks at a running command. The first look comes one
@@ -122,7 +122,7 @@ class Following:
             seen = read.offset
             kept = (kept + decoder.decode(read.data))[-KEPT_CHARS:]
             # A key a command prints is shown to nobody, here as in its result.
-            shown = tail(str(connections.scrub(kept)))
+            shown = tail(str(mcpfiles.scrub(connections.scrub(kept))))
             if not shown or shown == view.text:
                 continue
             view.text = shown

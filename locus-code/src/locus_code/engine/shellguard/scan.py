@@ -73,6 +73,7 @@ class _Scan:
         self.commands: list[tuple[str, ...]] = []
         self.candidates: list[str] = []
         self.programs: list[tuple[str, tuple[str, ...]]] = []
+        self.inputs: list[str] = []
         #: The words of the command being read, and the word being read.
         self.words: list[_Word] = []
         self.word: _Word | None = None
@@ -145,6 +146,7 @@ class _Scan:
             commands=tuple(self.commands),
             candidates=tuple(dict.fromkeys(self.candidates)),
             programs=tuple(self.programs),
+            inputs=tuple(self.inputs),
         )
 
     # ------------------------------------------------------------ words --
@@ -477,6 +479,8 @@ class _Scan:
         text = target.text
         if op == "<" and text.startswith(("/dev/tcp/", "/dev/udp/")):
             self._bar("it opens a network connection through a redirection")
+        if op in ("<", "<>"):
+            self.inputs.append(text)
         if op in ("<", "<<<", "<&"):
             return
         if op == ">&" and target.bare and (text.isdigit() or text == "-"):

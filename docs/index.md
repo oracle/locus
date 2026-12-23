@@ -8,7 +8,7 @@ description: "Oracle's open-source Python SDK for multi-agent workflows: one Age
 <div class="locus-hero" markdown>
 <div class="locus-hero__copy" markdown>
 
-[**New** Locus Code builds Locus agents from your terminal →](code/index.md){ .locus-pill }
+[<span class="locus-pill__mark" aria-hidden="true"><i>$</i>locus</span> **New** <span class="locus-pill__say"><b>Locus Code</b><span> builds the agents you describe</span></span> <span class="locus-pill__go">Try it <span aria-hidden="true">→</span></span>](code/index.md){ .locus-pill }
 
 <p class="locus-hero__kicker">Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK</p>
 
@@ -91,7 +91,7 @@ print(agent.run_sync("Refund order 1042.").text)
 { .locus-ways__go }
 
 </div>
-<div class="locus-ways__way" markdown>
+<div class="locus-ways__way locus-ways__way--term" markdown>
 
 <p class="locus-ways__label">Describe it</p>
 <p class="locus-ways__title">Locus Code</p>

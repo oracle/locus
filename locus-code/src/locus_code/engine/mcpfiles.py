@@ -33,6 +33,7 @@ import secrets
 import stat
 import sys
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -297,3 +298,94 @@ def forget(name: str, spec: dict[str, Any]) -> bool:
     except (OSError, ValueError):
         return False
     return True
+
+
+# ------------------------------------------- what a tool's output may show --
+
+#: What stands in a tool's output where a sign-in to a server was.
+WITHHELD = "[withheld: a sign-in to an MCP server]"
+#: Shorter than this, a value is left in place: replacing it would mangle ordinary text.
+_SECRET_MIN = 12
+#: What a sign-in file holds that signs somebody in.
+_SIGNS_IN = frozenset(
+    {"access_token", "refresh_token", "id_token", "client_secret", "registration_access_token"}
+)
+_known: tuple[tuple[tuple[str, int, int], ...], list[str]] | None = None
+
+
+def _stamps() -> tuple[tuple[str, int, int], ...]:
+    """Each file of the folder with when it changed: what the list of secrets is good for."""
+    found = []
+    try:
+        with os.scandir(tokens_dir()) as entries:
+            for entry in entries:
+                if not entry.name.endswith(".json"):
+                    continue
+                with contextlib.suppress(OSError):
+                    seen = entry.stat()
+                    found.append((entry.name, seen.st_mtime_ns, seen.st_size))
+    except OSError:
+        return ()
+    return tuple(sorted(found))
+
+
+def _signing(value: Any, typed: bool) -> Iterator[str]:
+    """The strings of a file that sign somebody in. In a file of typed values, every one."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if isinstance(item, str):
+                if typed or key in _SIGNS_IN:
+                    yield item
+                    # ``Bearer abc``: the token is a secret without its scheme too.
+                    yield item.partition(" ")[2]
+            else:
+                yield from _signing(item, typed)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _signing(item, typed)
+
+
+def sign_ins() -> list[str]:
+    """Every sign-in to a server kept on this machine, longest first."""
+    global _known
+    stamps = _stamps()
+    if _known is not None and _known[0] == stamps:
+        return _known[1]
+    found: set[str] = set()
+    for name, _, _ in stamps:
+        try:
+            data = json.loads((tokens_dir() / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        typed = name.endswith(".kept.json")
+        found.update(text for text in _signing(data, typed) if len(text) >= _SECRET_MIN)
+    known = sorted(found, key=len, reverse=True)
+    _known = (stamps, known)
+    return known
+
+
+def scrub(value: Any) -> Any:
+    """``value`` with every sign-in to a server taken out of its text.
+
+    What a tool returns is read by the model and kept in the transcript. A
+    sign-in has no business in either, however it got into the output.
+    """
+    known = sign_ins()
+    if not known:
+        return value
+    return _scrubbed(value, known)
+
+
+def _scrubbed(value: Any, known: list[str]) -> Any:
+    if isinstance(value, str):
+        for secret in known:
+            if secret in value:
+                value = value.replace(secret, WITHHELD)
+        return value
+    if isinstance(value, dict):
+        return {key: _scrubbed(item, known) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_scrubbed(item, known) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_scrubbed(item, known) for item in value)
+    return value
