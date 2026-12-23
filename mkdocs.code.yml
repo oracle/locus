@@ -27,6 +27,8 @@ hooks:
 # A link to a page of the SDK's site, written as a path, becomes its address.
 - hooks/sister_site.py
 - hooks/seo.py
+# A pipe in the code of a table cell is shown without the backslash its row needs.
+- hooks/table_code_pipes.py
 - hooks/inline_code_breaks.py
 - hooks/llms_txt.py
 

@@ -114,6 +114,10 @@ policy.
 
 ### Fixed
 
+- **A pipe in a command shown in a table has no backslash in front of it.**
+  Pages of both sites, such as the CLI reference of Locus Code, showed
+  `git diff \| locus -p "review this diff"`, which fails when it is copied
+  into a shell. The pages show the pipe alone.
 - **The time beside a finished command in Locus Code is the time it ran.**
   A call that waited for your answer showed the wait as part of its time:
   a test run of a hundredth of a second read `exit 0 · 17.6s`. The wait for

@@ -80,6 +80,8 @@ hooks:
 - hooks/hidden_tabs.py
 # Page descriptions, sitemap dates and JSON-LD; llms_txt reads the descriptions.
 - hooks/seo.py
+# A pipe in the code of a table cell is shown without the backslash its row needs.
+- hooks/table_code_pipes.py
 - hooks/inline_code_breaks.py
 # After build_metadata so the Markdown twins carry the expanded build facts.
 - hooks/llms_txt.py
