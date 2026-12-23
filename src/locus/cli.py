@@ -302,6 +302,46 @@ def _cmd_policy(args: argparse.Namespace) -> int:
     return 0 if args.expect is None or explanation.decision.outcome == args.expect else 1
 
 
+def _cmd_upgrade(args: argparse.Namespace) -> int:
+    from locus import __version__, update  # noqa: PLC0415
+
+    target = args.to_version or update.latest_version(refresh=True)
+    if target is None:
+        print(
+            f"locus: could not find the latest release on {update.RELEASES_PAGE}",
+            file=sys.stderr,
+        )
+        return 1
+    if update.parse_version(target) is None:
+        raise CLIError(f"not a release number: {target}")
+    if not args.to_version and not update.is_newer(target, __version__):
+        print(f"locus-sdk {__version__} is the latest release.")
+        return 0
+    if args.check:
+        print(f"locus-sdk {target} is available (this is {__version__}). Run: locus upgrade")
+        return 0
+    command = update.upgrade_command(target)
+    print(f"Upgrading locus-sdk {__version__} -> {target}: {' '.join(command)}", flush=True)
+    code = update.run_upgrade(target)
+    if code == 0:
+        print(f"locus-sdk {target} is installed.")
+    return code
+
+
+def _update_notice(command: str | None) -> None:
+    """Tell the person on standard error when a newer SDK is out."""
+    if command == "upgrade":
+        return
+    try:
+        from locus import __version__, update  # noqa: PLC0415
+
+        line = update.notice(__version__)
+    except Exception:  # noqa: BLE001 - a notice never fails a command
+        return
+    if line:
+        print(line, file=sys.stderr)
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     from locus.server import AgentServer  # noqa: PLC0415
 
@@ -734,6 +774,15 @@ def _parser() -> tuple[argparse.ArgumentParser, frozenset[str]]:
     from locus.deploy.cli import add_deploy_command  # noqa: PLC0415
 
     add_deploy_command(commands)
+
+    upgrade = commands.add_parser(
+        "upgrade", help="upgrade locus-sdk in this environment to the latest release"
+    )
+    upgrade.add_argument(
+        "--check", action="store_true", help="only say whether a newer release is out"
+    )
+    upgrade.add_argument("--version", dest="to_version", help="install this version instead")
+    upgrade.set_defaults(handler=_cmd_upgrade)
     return parser, frozenset(commands.choices)
 
 
@@ -840,6 +889,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except CLIError as exc:
         print(f"locus: error: {exc}", file=sys.stderr)
         return 2
+    _update_notice(getattr(args, "command", None))
     return code
 
 
