@@ -26,7 +26,7 @@ import os
 from locus.agent import Agent
 from locus.server import AgentServer
 
-agent = Agent(model="oci:openai.gpt-5.5", system_prompt="You help customers with orders.")
+agent = Agent(model="oci:openai.gpt-oss-120b", system_prompt="You help customers with orders.")
 app = AgentServer(agent=agent, api_key=os.environ["LOCUS_SERVER_API_KEY"]).app
 # uvicorn server:app --port 8080
 ```

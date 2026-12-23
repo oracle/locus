@@ -235,7 +235,7 @@ Six rerankers ship:
 - `OCICohereReranker` — the same Cohere rerank models served by OCI
   Generative AI, authenticated with your OCI profile.
 - `LLMReranker` — any chat model Locus can address grades the candidates
-  (`"oci:openai.gpt-4.1"`, or a model object). No rerank endpoint needed;
+  (`"oci:openai.gpt-oss-120b"`, or a model object). No rerank endpoint needed;
   one completion per `batch_size` candidates.
 - `JinaReranker` — Jina AI's hosted rerank API (`JINA_API_KEY`).
 - `VoyageReranker` — Voyage AI's hosted rerank API (`VOYAGE_API_KEY`).
@@ -276,7 +276,7 @@ to the top:
 ```python
 from locus.rag import LLMReranker
 
-reranker = LLMReranker("oci:openai.gpt-4.1", top_n=5, batch_size=20)
+reranker = LLMReranker("oci:openai.gpt-oss-120b", top_n=5, batch_size=20)
 retriever = RAGRetriever(embedder=embedder, store=store, reranker=reranker)
 ```
 

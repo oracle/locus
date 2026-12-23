@@ -35,7 +35,7 @@ ti = MCPClient(server_command=["python", "-m", "ti_feed.mcp_server"])  # or base
 await ti.connect()
 
 agent = Agent(
-    model="oci:openai.gpt-5.5",
+    model="oci:openai.gpt-oss-120b",
     tools=ti.to_locus_tools(await ti.list_tools()),
     system_prompt="Triage the alert. Enrich every indicator before you act.",
 )

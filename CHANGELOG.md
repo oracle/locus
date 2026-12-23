@@ -8,8 +8,26 @@ policy.
 
 ## [Unreleased]
 
+### Added
+
+- **`TelemetryHook(record_messages=True)` records the run's prompt and final
+  answer** on the `invoke_agent` span, as the GenAI conventions'
+  `gen_ai.input.messages` and `gen_ai.output.messages`, each cut to 4,000
+  characters. Backends that read them, MLflow among them, show the trace's
+  input and output instead of empty columns. Off by default, like
+  `record_arguments` and `record_results`: prompts and answers can carry
+  personal data. A failed run records no answer, and the legacy conventions
+  ignore the option.
+
 ### Changed
 
+- **The Oracle Cloud examples of the SDK pages name models on Oracle's
+  public list.** The example model of the guides, concept pages and use
+  cases is `oci:openai.gpt-oss-120b`, and the Cohere example is
+  `cohere.command-a-03-2025`. The pages name the families OCI Generative
+  AI serves as Oracle lists them: OpenAI, Meta Llama, Google Gemini, xAI
+  Grok and Cohere. OpenAI's own names, such as `openai:gpt-5.5`, are as
+  they were.
 - **The README is organized the way the documentation site is.** It opens
   on installing the SDK and a first agent with a tool. Then come what the
   SDK does, the multi-agent shapes, Locus Code, the guides by task, Oracle
@@ -82,6 +100,11 @@ policy.
 
 ### Fixed
 
+- **`ls` names the directories it does not open.** At the depth asked for, a
+  directory was left out of the listing instead of being named, so `ls` with
+  `depth=1` over a workspace holding only directories answered `(empty)`, and
+  `depth=2` hid every directory two levels down. A directory at the limit is
+  now listed by name, unopened.
 - **An approved call is performed when its id was used earlier in the
   thread.** `resume` counted a call as answered when any tool result in the
   thread carried its id. The OCI Cohere adapter, the OCI Generic adapter
@@ -91,6 +114,12 @@ policy.
   `approved` and its hold still in the checkpoint. In a separate case,
   an `ask_user` answer was folded as a system note. Only results after
   the latest group of tool calls now answer those calls (#714).
+- **Tool arguments that are one runaway number are malformed arguments, not a
+  crash.** A number longer than Python converts (4300 digits by default) makes
+  `json.loads` raise a plain `ValueError`, which the OpenAI-compatible model
+  did not catch: the run ended with "Exceeds the limit (4300 digits) for
+  integer string conversion". It is now handled like any arguments that are
+  not JSON.
 - **A pipe in a command shown in a table has no backslash in front of it.**
   Pages of both sites, such as the CLI reference of Locus Code, showed
   `git diff \| locus -p "review this diff"`, which fails when it is copied

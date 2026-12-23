@@ -73,7 +73,7 @@ cp = oracle_checkpointer(
     wallet_password=os.environ.get("ORACLE_WALLET_PASSWORD", ""),
     table_name="support_threads",
 )
-agent = Agent(model="oci:openai.gpt-5.5", checkpointer=cp)
+agent = Agent(model="oci:openai.gpt-oss-120b", checkpointer=cp)
 agent.run_sync("My name is Alice.", thread_id="case-100")
 # another process, same thread
 agent.run_sync("What is my name?", thread_id="case-100")
@@ -118,7 +118,7 @@ store = OracleStore(
     wallet_password=os.environ.get("ORACLE_WALLET_PASSWORD", ""),
 )
 agent = Agent(
-    model="oci:openai.gpt-5.5",
+    model="oci:openai.gpt-oss-120b",
     memory_manager=LLMMemoryManager(store=store),
 )
 

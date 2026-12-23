@@ -22,12 +22,11 @@ Responses transport is opt-in.
 
 | Model family | Transport | Class | Endpoint |
 |---|---|---|---|
-| OpenAI (`openai.gpt-*`, `openai.o*`) | V1 | `OCIChatCompletionsModel` | `/openai/v1/chat/completions` |
+| OpenAI (`openai.gpt-oss-*`) | V1 | `OCIChatCompletionsModel` | `/openai/v1/chat/completions` |
 | Meta Llama (`meta.llama-*`) | V1 | `OCIChatCompletionsModel` | `/openai/v1/chat/completions` |
 | xAI Grok (`xai.grok-*`) | V1 | `OCIChatCompletionsModel` | `/openai/v1/chat/completions` |
-| Mistral (`mistral.*`) | V1 | `OCIChatCompletionsModel` | `/openai/v1/chat/completions` |
 | Google Gemini (`google.gemini-*`) | V1 | `OCIChatCompletionsModel` | `/openai/v1/chat/completions` |
-| **Cohere** (`cohere.command-r*`, `cohere.command-a*`) | SDK | `OCIModel` | `/20231130/actions/chat` |
+| **Cohere** (`cohere.command-a*`) | SDK | `OCIModel` | `/20231130/actions/chat` |
 | **Responses (opt-in)** — gpt-5.5-pro et al. | Responses | `OCIResponsesModel` | `/openai/v1/responses` |
 
 V1 is the default. It uses the standard `openai` SDK against OCI's OpenAI-compatible endpoint and:
@@ -36,7 +35,7 @@ V1 is the default. It uses the standard `openai` SDK against OCI's OpenAI-compat
 - picks up new OCI models on day-0 with no SDK update
 - uses the same OpenAI request shape for tool calls and system prompts
 
-The OCI SDK transport remains the only option for Cohere models (Command R and Command A), which OCI does not expose on `/openai/v1` (it returns `400 Unsupported OpenAI operation`).
+The OCI SDK transport remains the only option for Cohere models, which OCI does not expose on `/openai/v1` (it returns `400 Unsupported OpenAI operation`).
 
 The Responses transport is the only path that reaches Responses-only OCI models (`openai.gpt-5.5-pro` today) and the only one that lets OCI hold conversation state between turns via `previous_response_id` — both modes covered below.
 
@@ -60,7 +59,7 @@ from locus.agent import Agent
 from locus.models import OCIChatCompletionsModel
 
 model = OCIChatCompletionsModel(
-    model="openai.gpt-5.5",
+    model="openai.gpt-oss-120b",
     profile="DEFAULT",        # any [profile] in ~/.oci/config
 )
 
@@ -85,7 +84,7 @@ import os
 from locus.models import OCIChatCompletionsModel
 
 model = OCIChatCompletionsModel(
-    model="openai.gpt-5.5",
+    model="openai.gpt-oss-120b",
     auth_type="instance_principal",     # or "resource_principal"
     compartment_id=os.environ["OCI_COMPARTMENT_ID"],
 )
@@ -101,9 +100,8 @@ identity.
 
 - **Real SSE streaming** — `agent.run(...)` yields events as the model
   produces tokens, not after the full response arrives.
-- **Day-0 model coverage** — when OCI publishes a new model id (e.g.
-  `openai.gpt-5.5` on launch day), it works immediately. No `oci`
-  package release needed.
+- **Day-0 model coverage** — when OCI publishes a new model id, it
+  works immediately. No `oci` package release needed.
 - **Standard OpenAI request shape** — tool calls, system messages,
   multimodal content, and seed/penalty/top_p knobs work the same way as
   with native OpenAI.
@@ -163,7 +161,7 @@ streaming, and termination conditions all work identically. See the
 from locus.models import OCIModel
 
 model = OCIModel(
-    model_id="cohere.command-r-plus-08-2024",
+    model_id="cohere.command-a-03-2025",
     profile_name="DEFAULT",
     auth_type="api_key",
 )
@@ -181,10 +179,10 @@ It supports the same five auth modes (`api_key`, `security_token`, `session_toke
 from locus.models import get_model
 
 # Uses OCIChatCompletionsModel
-m1 = get_model("oci:openai.gpt-5.5", profile="DEFAULT")
+m1 = get_model("oci:openai.gpt-oss-120b", profile="DEFAULT")
 
 # Uses OCIModel (Cohere)
-m2 = get_model("oci:cohere.command-r-plus", profile_name="DEFAULT", auth_type="api_key")
+m2 = get_model("oci:cohere.command-a-03-2025", profile_name="DEFAULT", auth_type="api_key")
 ```
 
 The string-form factory in `locus.models.registry` picks `OCIModel` for
@@ -292,7 +290,7 @@ retired. `cohere.rerank-v4.0-fast` passes; `rerank-v3.5` and
 # V1 path (any non-Cohere model)
 OCI_PROFILE=DEFAULT \
 OCI_REGION=us-chicago-1 \
-OCI_MODEL_ID=openai.gpt-5.5 \
+OCI_MODEL_ID=openai.gpt-oss-120b \
 pytest tests/integration/test_oci_openai_compat_integration.py
 
 # SDK path (Cohere)

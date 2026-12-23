@@ -89,6 +89,9 @@ GEN_AI_TOOL_TYPE = "gen_ai.tool.type"
 GEN_AI_TOOL_DESCRIPTION = "gen_ai.tool.description"
 GEN_AI_TOOL_CALL_ARGUMENTS = "gen_ai.tool.call.arguments"
 GEN_AI_TOOL_CALL_RESULT = "gen_ai.tool.call.result"
+#: Opt-in message content, JSON arrays of ``{"role", "parts"}`` messages.
+GEN_AI_INPUT_MESSAGES = "gen_ai.input.messages"
+GEN_AI_OUTPUT_MESSAGES = "gen_ai.output.messages"
 GEN_AI_TOKEN_MODALITY = "gen_ai.token.modality"  # noqa: S105 — attribute name, not a secret
 ERROR_TYPE = "error.type"
 SERVER_ADDRESS = "server.address"
@@ -121,6 +124,8 @@ GEN_AI_ATTRIBUTES: frozenset[str] = frozenset(
         GEN_AI_TOOL_DESCRIPTION,
         GEN_AI_TOOL_CALL_ARGUMENTS,
         GEN_AI_TOOL_CALL_RESULT,
+        GEN_AI_INPUT_MESSAGES,
+        GEN_AI_OUTPUT_MESSAGES,
         GEN_AI_TOKEN_MODALITY,
     }
 )
@@ -573,7 +578,9 @@ __all__ = [
     "GEN_AI_AGENT_NAME",
     "GEN_AI_ATTRIBUTES",
     "GEN_AI_CONVERSATION_ID",
+    "GEN_AI_INPUT_MESSAGES",
     "GEN_AI_OPERATION_NAME",
+    "GEN_AI_OUTPUT_MESSAGES",
     "GEN_AI_PROVIDER_NAME",
     "GEN_AI_REQUEST_MAX_TOKENS",
     "GEN_AI_REQUEST_MODEL",

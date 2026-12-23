@@ -14,7 +14,7 @@ OpenAI-compatible prefixes such as `ollama:`, `vllm:`, `groq:` or
 # tools, system_prompt, and other kwargs are the same across providers
 
 # OCI Generative AI
-Agent(model="oci:openai.gpt-5.5", tools=[lookup_order, issue_refund])
+Agent(model="oci:openai.gpt-oss-120b", tools=[lookup_order, issue_refund])
 # OpenAI direct
 Agent(model="openai:gpt-4o", tools=[lookup_order, issue_refund])
 # Anthropic direct

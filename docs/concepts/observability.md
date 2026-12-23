@@ -166,6 +166,7 @@ agent = Agent(
         TelemetryHook(
             record_arguments=False,    # set True to attach tool args to spans
             record_results=False,      # set True for results (watch PII)
+            record_messages=False,     # set True for the run's prompt and answer (watch PII)
         ),
     ],
 )
@@ -179,7 +180,7 @@ without a mapping layer:
 
 | Span | Kind | One per | Attributes |
 |---|---|---|---|
-| `invoke_agent <name>` (`invoke_agent` when the agent has no name) | INTERNAL | `agent.run(...)`, `arun`, `run_sync` | `gen_ai.operation.name=invoke_agent`, `gen_ai.agent.name`, `gen_ai.agent.id`, `gen_ai.request.model`, `gen_ai.conversation.id` (the `thread_id`), `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens` (run totals), `error.type` when the run failed; `locus.run_id`, `locus.iterations`, `locus.inference_calls`, `locus.tool_calls`, `locus.confidence` |
+| `invoke_agent <name>` (`invoke_agent` when the agent has no name) | INTERNAL | `agent.run(...)`, `arun`, `run_sync` | `gen_ai.operation.name=invoke_agent`, `gen_ai.agent.name`, `gen_ai.agent.id`, `gen_ai.request.model`, `gen_ai.conversation.id` (the `thread_id`), `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens` (run totals), `error.type` when the run failed; `locus.run_id`, `locus.iterations`, `locus.inference_calls`, `locus.tool_calls`, `locus.confidence`; `gen_ai.input.messages` / `gen_ai.output.messages` (the prompt and the final answer) only with `record_messages` |
 | `locus.iteration` | INTERNAL | ReAct iteration (the SDK's own span; the conventions have no iteration) | `locus.iteration` (the index), `locus.confidence`, `locus.messages` |
 | `chat <model>` | CLIENT | model call | `gen_ai.operation.name=chat`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.conversation.id`, `gen_ai.usage.input_tokens` / `output_tokens` (and `gen_ai.usage.cache_read.input_tokens` / `cache_write.input_tokens` when the provider reports them), `gen_ai.response.finish_reasons`, `gen_ai.response.id` (server-stateful transports), `server.address` / `server.port` (the endpoint host), `error.type` when the call never returned |
 | `execute_tool <tool>` | INTERNAL | tool call | `gen_ai.operation.name=execute_tool`, `gen_ai.tool.name`, `gen_ai.tool.call.id`, `gen_ai.tool.type=function`, `gen_ai.tool.description`, `gen_ai.agent.name`, `gen_ai.conversation.id`, `error.type` on failure; `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result` only with `record_arguments` / `record_results` |
@@ -200,7 +201,7 @@ Retries and failures keep to one span per attempt:
 
 The `Agent` lends the hook its model and tools when it is constructed, so the identifying attributes need no configuration:
 
-- `gen_ai.request.model` is the model id: `openai.gpt-4.1` for `oci:openai.gpt-4.1`.
+- `gen_ai.request.model` is the model id: `openai.gpt-oss-120b` for `oci:openai.gpt-oss-120b`.
 - `gen_ai.provider.name` is the provider: `oci.generative_ai`, `openai` or `anthropic`. For an OpenAI-compatible endpoint the SDK's provider table knows by host and port (Groq, DeepSeek, Mistral, xAI, Perplexity, or a local vLLM, Ollama or LM Studio on its default port) it is that provider's value; for any other it is `openai`, with `server.address` naming the host.
 - `gen_ai.tool.description` is each tool's docstring, and `gen_ai.agent.name` is the agent's `name` (or `agent_id`).
 
@@ -308,13 +309,13 @@ The built-in table prices only some models, and lookup works like this:
 
 - Lookup strips the SDK's own provider prefixes (`openai:`, `anthropic:` and the OpenAI-compatible routing prefixes such as `vllm:` or `openrouter:`) and then needs an entry for the slug that remains.
 - A dated snapshot or `-latest` suffix resolves to its base slug, but a longer id never inherits a shorter entry's price.
-- An OCI id resolves the entry of the model it serves for its window and output cap only: `oci:openai.gpt-5.5` is `gpt-5.5` for token counting, but **its price is not OpenAI's list price**. OCI bills at its own rates, which the table does not carry, so `cost_usd` is `None` on every OCI id until you register the rate you are billed.
+- An OCI id resolves the entry of the model it serves for its window and output cap only: `oci:openai.gpt-oss-120b` is `gpt-oss-120b` for token counting. **No price carries over**: OCI bills at its own rates, which the table does not carry, so `cost_usd` is `None` on every OCI id until you register the rate you are billed.
 - The Cohere, Meta, Google and xAI entries carry windows but no prices, so `cost_usd` is `None` on them through any spelling.
 
 To price a route at the rate it is actually billed, register that rate yourself:
 
 - Call `register_metadata(ModelMetadata(model_id="{{ locus_example_model }}", ..., input_price_per_mtok=..., output_price_per_mtok=...))` from `locus.models.metadata` with the model's full id before you construct the agent.
-- The entry is stored under the id with its provider prefix stripped, so it is found under `{{ locus_example_model }}` and `openai.gpt-5.5` alike and wins over the built-in record.
+- The entry is stored under the id with its provider prefix stripped, so it is found under `{{ locus_example_model }}` and `openai.gpt-oss-120b` alike and wins over the built-in record.
 - Prices are read once, when the `Agent` is built.
 
 The same prices drive `max_cost_usd`: set a budget on an unpriced model and the `Agent` constructor raises `ValueError` rather than run a budget that could never stop anything. An `oci:` agent with a cost budget therefore needs a registered rate first. For dashboards, key on `agent_id` plus the same metrics the `TelemetryHook` already emits — no glue code needed.
@@ -526,11 +527,14 @@ Any other OTLP backend — Honeycomb, Grafana Cloud, an OpenTelemetry
 Collector in front of anything — is the same two variables, plus
 `OTEL_EXPORTER_OTLP_HEADERS` for its credentials.
 
-## PII and tool arguments
+## PII, tool arguments and messages
 
-`record_arguments=True` and `record_results=True` are off by default
-because tool args and results often contain sensitive input — order
-records, account identifiers, untrusted user input. Turn them on
+`record_arguments=True`, `record_results=True` and `record_messages=True`
+are off by default because tool args, results, prompts and answers often
+contain sensitive input — order records, account identifiers, untrusted
+user input. `record_messages` puts the run's prompt and final answer on the
+`invoke_agent` span; MLflow and Opik then show them as the
+trace's input and output. Each payload is cut to 4,000 characters. Turn them on
 selectively, and only after you've verified your tracing backend has
 appropriate retention and access controls. For PII redaction *inside*
 the agent before anything leaves, see [Safety](safety.md).
@@ -545,7 +549,7 @@ the agent before anything leaves, see [Safety](safety.md).
 | Token totals are zero | The provider isn't returning usage in the response (some self-hosted endpoints). The SDK's loop can't make up the numbers. |
 | Tool args land in your logs unintentionally | Either `record_arguments=True` or your structured logger is dumping the full event dict. Configure either explicitly. |
 | A dashboard expects `agent.invocation` / `tool.<name>` spans or `locus.*` metrics | The hook now emits the GenAI semantic conventions. `TelemetryHook(semconv="locus-legacy")` restores the previous names. |
-| `chat` spans have no `gen_ai.provider.name` or `gen_ai.request.model` | The model class is one the SDK cannot place (a `FallbackChain`, a custom model). Pass `TelemetryHook(model="oci:openai.gpt-4.1")` or `provider_name=...`. |
+| `chat` spans have no `gen_ai.provider.name` or `gen_ai.request.model` | The model class is one the SDK cannot place (a `FallbackChain`, a custom model). Pass `TelemetryHook(model="oci:openai.gpt-oss-120b")` or `provider_name=...`. |
 | A run served over A2A or MCP is its own trace, not part of the caller's | The caller sent no `traceparent`. `A2AClient` and `MCPClient` send it; another client must add it to the request headers or MCP `_meta`. |
 | The `invoke_agent` span sits under a `fastapi.endpoint` span | FastAPI emits its own spans when OpenTelemetry is installed; the run files under the request's span, which carries the caller's trace. Nothing to fix. |
 

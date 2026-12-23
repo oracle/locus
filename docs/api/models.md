@@ -56,10 +56,10 @@ id) and Dedicated AI Cluster endpoints.
 ::: locus.models.providers.oci.openai_compat.OCIChatCompletionsModel
 ::: locus.models.providers.oci.OCIChatCompletionsConfig
 
-### Cohere R-series and Dedicated AI Cluster transport (SDK)
+### Cohere and Dedicated AI Cluster transport (SDK)
 
 `OCIModel` targets the OCI SDK's `/20231130/actions/v1` endpoint —
-required for `cohere.command-r-*` (Cohere's Chat API shape isn't served
+required for `cohere.*` ids (Cohere's Chat API shape isn't served
 on the `/openai/v1` transport) and for `ocid1.generativeaiendpoint.…`
 Dedicated AI Cluster endpoints.
 

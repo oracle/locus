@@ -111,7 +111,7 @@ retriever = RAGRetriever(
     embedder=OCIEmbeddings(model_id="cohere.embed-v4.0"),
     store=OracleVectorStore(table_name="runbooks", dimension=1536, **db),
 )
-agent = Agent(model="oci:openai.gpt-5.5", tools=[retriever.as_tool()])
+agent = Agent(model="oci:openai.gpt-oss-120b", tools=[retriever.as_tool()])
 ```
 
 The store creates the table and an `HNSW` vector index on first use. That
