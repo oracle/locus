@@ -71,6 +71,7 @@ in one table.
     [Idempotency](idempotency.md) ·
     [Executors](executors.md) ·
     [MCP](mcp.md) ·
+    [OCI tools](oci-tools.md) ·
     [Multi-modal providers](multi-modal-providers.md) ·
     [The coding harness](../harness.md) ·
     [Sandbox backends](../harness/backends.md) ·
