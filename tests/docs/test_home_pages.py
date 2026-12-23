@@ -232,6 +232,40 @@ def test_the_moving_strip_stands_still_where_reduced_motion_is_asked_for() -> No
     assert "prefers-reduced-motion: reduce" in _text(HOME_JS)
 
 
+def _specificity(selector: str) -> tuple[int, int, int]:
+    """The weight of a selector: ids, then classes, attributes and pseudo-classes, then elements."""
+    selector = re.sub(r"::[\w-]+", " pseudo-element", selector)
+    ids = len(re.findall(r"#[\w-]+", selector))
+    classes = len(re.findall(r"\.[\w-]+|\[[^\]]+\]|:[\w-]+(?:\([^)]*\))?", selector))
+    elements = len(re.findall(r"(?:^|[\s>+~])[a-zA-Z][\w-]*", selector))
+    return ids, classes, elements
+
+
+def test_the_pause_rule_outweighs_the_rules_that_start_the_movement() -> None:
+    """``animation`` is a shorthand that sets the play state to running.
+
+    A pause rule that weighs less than the rule that starts a movement changes
+    nothing, and the Pause button then only changes its own label.
+    """
+    css = _COMMENT.sub("", _text(HOME_CSS))
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+    starts = [
+        one.strip()
+        for selectors, body in rules
+        if re.search(r"(?<![\w-])animation:", body)
+        for one in selectors.split(",")
+    ]
+    pauses = [
+        one.strip()
+        for selectors, body in rules
+        if "animation-play-state: paused" in body
+        for one in selectors.split(",")
+    ]
+    assert starts
+    assert pauses
+    assert min(map(_specificity, pauses)) > max(map(_specificity, starts))
+
+
 @HOMES
 def test_every_recording_of_a_home_page_has_a_still_for_reduced_motion(home: Path) -> None:
     for picture in re.findall(r"<picture>.*?</picture>", _text(home), re.DOTALL):

@@ -512,8 +512,10 @@ html .md-content__inner:has(> .lh)::before { display: none; }
   }
   .lh-pipe .lh-wire:nth-child(2)::before { animation: lh-run-wire-1 7s infinite; }
   .lh-pipe .lh-wire:nth-child(4)::before { animation: lh-run-wire-2 7s infinite; }
-  .lh-pipe[data-paused] * ,
-  .lh-pipe[data-paused] *::before { animation-play-state: paused; }
+  /* :nth-child(n) matches every child: it is there to outweigh the rules
+     above, whose `animation` shorthand sets the play state back to running. */
+  .lh-pipe[data-paused] .lh-node:nth-child(n) i,
+  .lh-pipe[data-paused] .lh-wire:nth-child(n)::before { animation-play-state: paused; }
 }
 @keyframes lh-run-1 {
   0%, 3% { background: #6C717C; box-shadow: none; }

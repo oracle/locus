@@ -1,8 +1,8 @@
 // The home pages (stylesheets/home.css).
 //
 // The strip under the hero's code moves: the run passes from one agent to the
-// next and waits at the gate. The movement is CSS, and it stands still where
-// the system asks for reduced motion. This script adds one thing: a Pause
+// next. The movement is CSS, and it stands still where the system asks for
+// reduced motion. This script adds one thing: a Pause
 // button beside the strip's label, for a person who wants it to stand still.
 // Re-runs on Material's instant-navigation page changes.
 
