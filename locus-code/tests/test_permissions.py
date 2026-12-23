@@ -461,6 +461,22 @@ async def test_a_patch_model_is_offered_both_ways_of_editing(
     assert {"edit", "multi_edit", "write"} <= set(replacing)
 
 
+def test_an_open_weight_gpt_model_edits_with_the_replace_tools() -> None:
+    from locus_code.engine import models
+    from locus_code.engine.session import _edit_tools
+
+    # OpenAI's hosted models write patches. gpt-oss is of the same family by name and is
+    # served like any open-weight model: with the patch tool offered it fails calls first.
+    assert models.info("openai:gpt-4.1").edit_format == "apply_patch"
+    for name in (
+        "oci:openai.gpt-oss-120b",
+        "oci:openai.gpt-oss-20b",
+        "openrouter:openai/gpt-oss-120b",
+    ):
+        assert models.info(name).edit_format == "str_replace", name
+        assert "apply_patch" not in _edit_tools(models.info(name).edit_format)
+
+
 def test_a_model_without_a_profile_gets_a_window_to_plan_with() -> None:
     from locus_code.engine import models
 

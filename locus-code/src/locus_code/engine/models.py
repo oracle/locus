@@ -271,6 +271,12 @@ def validate(model: str) -> str:
     return name
 
 
+#: Open-weight models of a family that writes patches. They are not trained on the
+#: patch envelope: offered ``apply_patch``, they get its arguments or its prefixes
+#: wrong before they get them right. They edit with the replace tools.
+_NO_PATCH = re.compile(r"gpt-oss")
+
+
 def info(model: str) -> ModelInfo:
     """Capabilities of ``model`` as the SDK's profiles describe them."""
     if provider_of(model) == "demo":
@@ -282,12 +288,15 @@ def info(model: str) -> ModelInfo:
     window, output = profile.context_window, profile.max_output_tokens
     if kind == "anthropic" and _CLAUDE_5.match(model.partition(":")[2]):
         window, output = window or _CLAUDE_5_WINDOW, output or _CLAUDE_5_OUTPUT
+    edit_format = profile.edit_format or "str_replace"
+    if _NO_PATCH.search((held.model if held is not None and held.model else model).lower()):
+        edit_format = "str_replace"
     return ModelInfo(
         name=model,
         provider=kind,
         context_window=window,
         max_output_tokens=output,
-        edit_format=profile.edit_format or "str_replace",
+        edit_format=edit_format,
         # The transport that reaches an endpoint sends a message's text and nothing else.
         vision=bool(profile.vision) and held is None,
     )

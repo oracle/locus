@@ -61,6 +61,10 @@ policy.
   [list of pretrained models](https://docs.oracle.com/en-us/iaas/Content/generative-ai/pretrained-models.htm).
   Any other model id the account reaches can still be typed, and a model
   named in the settings is kept.
+- **The gpt-oss models edit with the replace tools in Locus Code.** Offered
+  the patch tool as well, `openai.gpt-oss-120b` got its first edit calls
+  wrong in every run tried. A gpt-oss model is now given `edit`,
+  `multi_edit` and `write`, as other open-weight models are.
 - **The checks of a Locus Code session on OCI Generative AI are read by
   Llama models.** The second look in automatic mode asks
   `meta.llama-3.3-70b-instruct`, then
