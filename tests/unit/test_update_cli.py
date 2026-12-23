@@ -128,3 +128,85 @@ def test_upgrade_when_already_latest_or_offline(monkeypatch, capsys) -> None:
     assert "is the latest release" in capsys.readouterr().out
     monkeypatch.setattr(update, "latest_version", lambda **_: None)
     assert cli.main(["upgrade"]) == 1
+
+
+def test_fetch_releases_reads_the_github_list(monkeypatch) -> None:
+    import io
+
+    seen = []
+
+    class Reply(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def urlopen(request, timeout):
+        seen.append((request.full_url, request.get_header("User-agent"), timeout))
+        return Reply(json.dumps([*RELEASES, "not a release"]).encode())
+
+    monkeypatch.setattr(update.urllib.request, "urlopen", urlopen)
+    assert update.fetch_releases() == RELEASES
+    assert seen == [(update.RELEASES_API, "locus-sdk-update-check", update.TIMEOUT_SECONDS)]
+
+    monkeypatch.setattr(update.urllib.request, "urlopen", lambda r, timeout: Reply(b"{}"))
+    assert update.fetch_releases() == []
+
+
+def test_a_lower_release_after_a_higher_one_is_ignored() -> None:
+    ordered = [{"tag_name": "v7.0.0"}, {"tag_name": "v6.0.0"}, {"tag_name": "vbeta"}]
+    assert update.latest_from(ordered) == "7.0.0"
+
+
+def test_background_lookup_is_detached_and_survives_a_failed_start(monkeypatch) -> None:
+    started = []
+    monkeypatch.setattr(update.subprocess, "Popen", lambda argv, **kw: started.append(kw))
+    update.refresh_in_background()
+    assert started[0].get("start_new_session") is True or "creationflags" in started[0]
+
+    def cannot_start(argv, **kw):
+        raise OSError("no fork")
+
+    monkeypatch.setattr(update.subprocess, "Popen", cannot_start)
+    update.refresh_in_background()  # does not raise
+
+
+def test_background_lookup_on_windows_uses_creation_flags(monkeypatch) -> None:
+    started = []
+    monkeypatch.setattr(update.os, "name", "nt")
+    monkeypatch.setattr(update.subprocess, "Popen", lambda argv, **kw: started.append(kw))
+    update.refresh_in_background()
+    assert "creationflags" in started[0]
+    assert "start_new_session" not in started[0]
+
+
+def test_an_unwritable_cache_still_answers(monkeypatch, tmp_path) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(blocker))
+    monkeypatch.setattr(update, "fetch_releases", lambda: RELEASES)
+    assert update.latest_version(refresh=True) == "50.1.10"
+
+
+def test_upgrade_uses_uv_where_there_is_no_pip(monkeypatch) -> None:
+    import importlib.util
+
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
+    monkeypatch.setattr(update.shutil, "which", lambda name: "/bin/uv" if name == "uv" else None)
+    assert update.upgrade_command("7.0.0") == [
+        "/bin/uv",
+        "pip",
+        "install",
+        "--python",
+        sys.executable,
+        "--upgrade",
+        "locus-sdk==7.0.0",
+    ]
+
+
+def test_run_upgrade_returns_the_installer_exit_code(monkeypatch) -> None:
+    ran = []
+    monkeypatch.setattr(update.subprocess, "call", lambda argv: ran.append(argv) or 3)
+    assert update.run_upgrade("7.0.0") == 3
+    assert "locus-sdk==7.0.0" in ran[0]
