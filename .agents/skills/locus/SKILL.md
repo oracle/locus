@@ -389,6 +389,7 @@ The rest of the command line, each with `--help`:
 | Command | Does |
 |---|---|
 | `locus resume`, `locus approvals` | continue a paused thread; list and decide held calls |
+| `locus upgrade` | install the latest `locus-sdk` release into this environment (`--check` only reports) |
 | `locus policy lint`, `locus policy explain` | find rules that cannot fire; show the decision path for one action |
 | `locus eval run`, `locus eval diff`, `locus eval gate`, `locus eval summary`, `locus eval trend` | run a suite, compare two reports, gate a build, read a report, follow a suite over time |
 | `locus a2a card` | write an A2A agent card from an agent |
