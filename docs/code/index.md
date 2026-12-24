@@ -31,7 +31,7 @@ A coding agent in your terminal that asks before it changes anything. Sign in wi
 </div>
 <div class="lh-col" markdown>
 
-<figure class="locus-term" data-seconds="45.2" data-end="img/locus-code-end.avif">
+<figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus</b></div>
 <picture>
 <source srcset="img/locus-code-poster.png" media="(prefers-reduced-motion: reduce)">
@@ -133,7 +133,7 @@ The first `locus` asks which model to use. Choose your Oracle Cloud profile, a r
 </div>
 <div class="lh-step__show" markdown>
 
-<figure class="locus-term" data-seconds="18.6" data-end="img/oci-signin-end.avif">
+<figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>Sign in with Oracle Cloud</b></div>
 <picture>
 <source srcset="img/oci-signin-poster.png" media="(prefers-reduced-motion: reduce)">
@@ -161,7 +161,7 @@ The last line names the model that sessions start on.
 </div>
 <div class="lh-step__show" markdown>
 
-<figure class="locus-term" data-seconds="151.8" data-end="img/first-session-end.avif">
+<figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus</b></div>
 <picture>
 <source srcset="img/first-session-poster.png" media="(prefers-reduced-motion: reduce)">

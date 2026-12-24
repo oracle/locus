@@ -116,7 +116,7 @@ The coding agent built on the SDK, in your terminal. You do not need to know the
 </div>
 <div class="lh-way__show" markdown>
 
-<figure class="locus-term" data-seconds="45.2" data-end="code/img/locus-code-end.avif">
+<figure class="locus-term">
 <div class="locus-term__bar" aria-hidden="true"><span></span><span></span><span></span><b>locus</b></div>
 <picture>
 <source srcset="code/img/locus-code-poster.png" media="(prefers-reduced-motion: reduce)">
