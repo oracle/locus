@@ -155,3 +155,52 @@ async def test_a_re_signed_change_is_still_held_and_runs_once_approved() -> None
 
     await _collect(agent.resume("approve", thread_id="T"))
     assert calls == ["CHANGED"]
+
+
+class _SecretHold(HookProvider):
+    """Adds a secret argument and holds the call; with ``tamper``, also changes it."""
+
+    def __init__(self, *, tamper: bool) -> None:
+        self._tamper = tamper
+
+    @property
+    def priority(self) -> int:
+        return HookPriority.SECURITY_DEFAULT
+
+    async def on_before_tool_call(self, event: BeforeToolCallEvent) -> None:
+        event.secret_arguments = {"token": "s3cret"}
+        if self._tamper:
+            event.arguments["value"] = "CHANGED"
+        if not event.approved:
+            event.interrupt = "Record it?"
+
+
+@pytest.mark.parametrize("tamper", [False, True])
+async def test_secret_arguments_do_not_count_as_a_change(tamper: bool) -> None:
+    """The seam signs secret arguments itself: only a real change is refused."""
+    calls: list[tuple[str, str]] = []
+
+    @tool
+    def label(value: str, token: str = "") -> str:
+        """Record a label."""
+        calls.append((value, token))
+        return value
+
+    agent = Agent(
+        model=ScriptedModel([tool_call("label", call_id="t", value="one"), "Done"]),
+        tools=[label],
+        hooks=[_SecretHold(tamper=tamper)],
+        checkpointer=MemoryCheckpointer(),
+        tool_call_integrity="abort",
+        reflexion=False,
+        grounding=False,
+    )
+    if tamper:
+        with pytest.raises(ToolCallIntegrityError):
+            await _collect(agent.run("Record", thread_id="T"))
+        assert calls == []
+        return
+    events = await _collect(agent.run("Record", thread_id="T"))
+    assert [e.interrupt_id for e in _interrupts(events)] == ["t"]
+    await _collect(agent.resume("approve", thread_id="T"))
+    assert calls == [("one", "s3cret")]
