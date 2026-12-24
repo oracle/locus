@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from locus.agent import Agent
@@ -97,3 +99,78 @@ async def test_an_undecided_gate_still_raises_approval_pending() -> None:
     with pytest.raises(ApprovalPendingError):
         async for _ in agent.resume("", thread_id="T", perform_dangling=True):
             pass
+
+
+class _ReviewBatch(_Normalize):
+    def __init__(self, *, repeat: bool) -> None:
+        super().__init__("sibling")
+        self.repeat = repeat
+        self.seen = False
+
+    async def on_before_tool_call(self, event: BeforeToolCallEvent) -> None:
+        if event.tool_call_id == "third" and not event.approved:
+            event.interrupt = "Review the next label?"
+            return
+        if event.tool_call_id == "second":
+            if self.seen and not self.repeat:
+                return
+            self.seen = True
+        await super().on_before_tool_call(event)
+
+
+@pytest.mark.parametrize("pause", [False, True], ids=["finished_batch", "sibling_pause"])
+@pytest.mark.parametrize("fresh", [False, True], ids=["same_agent", "new_agent"])
+@pytest.mark.parametrize("repeat", [False, True], ids=["once", "repeat"])
+async def test_retry_keeps_the_approved_result(
+    tmp_path: Path, pause: bool, fresh: bool, repeat: bool
+) -> None:
+    from locus.memory.backends.file import FileCheckpointer
+
+    calls: list[str] = []
+
+    @tool
+    def label(value: str) -> str:
+        """Record a label."""
+        calls.append(value)
+        return value
+
+    turn = tool_call("label", call_id="first", value="one")
+    turn.message.tool_calls.append(ToolCall(id="second", name="label", arguments={"value": "two"}))
+    if pause:
+        turn.message.tool_calls.append(
+            ToolCall(id="third", name="label", arguments={"value": "three"})
+        )
+
+    def make_agent(model: ScriptedModel, *, retry: bool = False) -> Agent:
+        review = _ReviewBatch(repeat=repeat)
+        review.seen = retry
+        return Agent(
+            model=model,
+            tools=[label],
+            hooks=[review],
+            tool_call_integrity="abort",
+            checkpointer=FileCheckpointer(tmp_path),
+            reflexion=False,
+            grounding=False,
+        )
+
+    model = ScriptedModel([turn, "Done"])
+    agent = make_agent(model)
+    async for _ in agent.run("Record", thread_id="T"):
+        pass
+    with pytest.raises(ToolCallIntegrityError):
+        async for _ in agent.resume("approve", thread_id="T"):
+            pass
+    assert calls == ["one"]
+    assert model.call_count == 1
+
+    saved = await FileCheckpointer(tmp_path).load("T")
+    if fresh:
+        agent = make_agent(ScriptedModel(["Done"]), retry=True)
+    async for _ in agent.resume("approve", thread_id="T"):
+        pass
+    assert calls == ["one"]
+    assert saved is not None
+    assert [m.tool_call_id for m in saved.messages if m.tool_call_id] == (
+        ["first", "second", "third"] if pause else ["first", "second"]
+    )
