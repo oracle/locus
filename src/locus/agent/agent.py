@@ -1542,6 +1542,16 @@ class Agent(AgentRuntimeMixin, BaseModel):
                 break
         if dangling is not None:
             folded: ToolResult | None = None
+            # A gate decision never approves a hook. Carry only the hook
+            # decision recorded for this very request. That person approved
+            # the call through the hook, which performs it with or without
+            # ``perform_dangling``; the gate behind it is the same approval
+            # finishing, so it is performed alike, never folded as text.
+            approved_for = state.metadata.get(_HOOK_APPROVED_FOR)
+            hook_approved = approved_for is not None and any(
+                h.tool_call_id == dangling.id and h.approval_id == approved_for
+                for h in holds_of(state)
+            )
             if hook_held_id is not None and dangling.id == hook_held_id:
                 # A hook held this call for a person and it has not run. The
                 # response decides, here and not in the model's reading of it:
@@ -1604,7 +1614,7 @@ class Agent(AgentRuntimeMixin, BaseModel):
                             question=str(still_held.get("question", "")),
                             metadata=still_held.get("metadata") or {},
                         )
-            elif perform_dangling and dangling.name != "ask_user":
+            elif (perform_dangling or hook_approved) and dangling.name != "ask_user":
                 # Re-invoke the held call itself — same tool, same arguments,
                 # through the normal executor so error handling and result
                 # stringification are exactly the loop's. A gated wrapper
@@ -1615,13 +1625,6 @@ class Agent(AgentRuntimeMixin, BaseModel):
                 # fold rather than inventing a result.
                 self._initialize()
                 if self._tool_registry.get(dangling.name) is not None:
-                    # A gate decision never approves a hook. Carry only the
-                    # hook decision recorded for this very request.
-                    approved_for = state.metadata.get(_HOOK_APPROVED_FOR)
-                    hook_approved = approved_for is not None and any(
-                        h.tool_call_id == dangling.id and h.approval_id == approved_for
-                        for h in holds_of(state)
-                    )
                     folded, still_held = await self._perform_paused_call(
                         state, rc, dangling, out_events, approved=hook_approved
                     )

@@ -134,3 +134,23 @@ async def test_each_call_needs_its_own_reviews(pair: bool) -> None:
         store.decide(store.pending()[0].approval_id, "approved", by="reviewer")
         await _drain(agent.resume("", thread_id="T", perform_dangling=True))
     assert calls == ["one", "two"]
+
+
+@pytest.mark.parametrize("reload", [False, True])
+@pytest.mark.parametrize("decision", ["approved", "denied"])
+async def test_the_gate_settles_the_call_without_perform_dangling(
+    decision: str, reload: bool
+) -> None:
+    # The hook's own resume performs on "approve" without perform_dangling;
+    # the gate behind it must not turn that answer into the call's result.
+    agent, store, _, calls = _setup()
+    await _drain(agent.run("Record", thread_id="T"))
+    with pytest.raises(ApprovalPendingError):
+        await _drain(agent.resume("approve", thread_id="T"))
+    [request] = store.pending()
+    store.decide(request.approval_id, decision, by="reviewer")
+    if reload:
+        agent = Agent(config=agent.config)
+    await _drain(agent.resume("approve", thread_id="T"))
+    assert calls == (["one"] if decision == "approved" else [])
+    assert store.state(request.approval_id) == "consumed"
