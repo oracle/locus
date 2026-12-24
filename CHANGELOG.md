@@ -124,7 +124,7 @@ policy.
   reviewer approved the hook, the checkpoint still asked for that decision
   when the gate had taken over. Resuming with an empty response now uses
   the gate's decision without declining the hook a second time, with or
-  without `perform_dangling`.
+  without `perform_dangling`. The interrupts guide shows the sequence.
 - **A pipe in a command shown in a table has no backslash in front of it.**
   Pages of both sites, such as the CLI reference of Locus Code, showed
   `git diff \| locus -p "review this diff"`, which fails when it is copied

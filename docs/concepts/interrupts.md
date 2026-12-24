@@ -270,6 +270,30 @@ This is the pausing alternative to the
 [bridge-polling hold](../api/control.md#holding-an-action-for-a-human), where
 the held call returns an `approval_id` the agent polls and the run carries on.
 
+### A hook and a gate on the same call
+
+A call can be held twice: first by a hook, then by its gate. Each asks its
+own question, and each answer is given once.
+
+1. The run pauses on the hook (`InterruptEvent.metadata["held_by"] == "hook"`).
+2. `resume("approve", thread_id=...)` approves the hook and invokes the call,
+   which stops at its gate: `resume` raises `ApprovalPendingError`. The
+   checkpoint now names the gate's request (`pending_holds(checkpointer,
+   thread_id)`), and the hook's approval is kept for that request alone.
+3. Someone decides the request in the store. The next `resume` on the thread
+   settles the call by that decision, with or without `perform_dangling`.
+
+```python
+store.decide(approval_id, "approved", by="alice@example.com")
+async for event in agent.resume("", thread_id="t1"):
+    print(event)
+```
+
+The reply to that last `resume` plays no part, since the hook was already
+answered. An approved request runs the call once; a denied one leaves the
+tool idle and the model reads the gate's refusal. Either way the request is
+consumed.
+
 ## Cancelling a run mid-flight
 
 Three ways to stop a running agent without waiting for the
