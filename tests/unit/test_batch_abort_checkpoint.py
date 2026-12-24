@@ -38,6 +38,12 @@ async def _drain(stream: Any) -> None:
         pass
 
 
+@pytest.fixture(params=["sequential", "concurrent"])
+def execution(request: pytest.FixtureRequest) -> str:
+    """Both executors: the concurrent one is the default."""
+    return str(request.param)
+
+
 def _turn(*ids: str) -> Any:
     turn = tool_call("label", call_id=ids[0], value=ids[0])
     for call_id in ids[1:]:
@@ -48,7 +54,11 @@ def _turn(*ids: str) -> Any:
 
 
 def _agent(
-    cp: MemoryCheckpointer, calls: list[str], *ids: str, then: tuple[str, ...] = ()
+    cp: MemoryCheckpointer,
+    calls: list[str],
+    execution: str,
+    *ids: str,
+    then: tuple[str, ...] = (),
 ) -> Agent:
     @tool
     def label(value: str) -> str:
@@ -63,17 +73,19 @@ def _agent(
         hooks=[_Tamper()],
         checkpointer=cp,
         tool_call_integrity="abort",
-        tool_execution="sequential",
+        tool_execution=execution,
         reflexion=False,
         grounding=False,
     )
 
 
 @pytest.mark.parametrize("pick_up", ["resume", "continue_turn", "run"])
-async def test_a_finished_call_does_not_run_again_after_the_abort(pick_up: str) -> None:
+async def test_a_finished_call_does_not_run_again_after_the_abort(
+    pick_up: str, execution: str
+) -> None:
     cp = MemoryCheckpointer()
     calls: list[str] = []
-    agent = _agent(cp, calls, "first", "second")
+    agent = _agent(cp, calls, execution, "first", "second")
     with pytest.raises(ToolCallIntegrityError):
         await _drain(agent.run("Record", thread_id="T"))
     saved = await cp.load("T")
@@ -92,10 +104,12 @@ async def test_a_finished_call_does_not_run_again_after_the_abort(pick_up: str) 
     assert calls == ["first"]
 
 
-async def test_a_call_the_abort_kept_from_running_is_answered_as_not_performed() -> None:
+async def test_a_call_the_abort_kept_from_running_is_answered_as_not_performed(
+    execution: str,
+) -> None:
     cp = MemoryCheckpointer()
     calls: list[str] = []
-    agent = _agent(cp, calls, "second", "third", "fourth")
+    agent = _agent(cp, calls, execution, "second", "third", "fourth")
     with pytest.raises(ToolCallIntegrityError):
         await _drain(agent.run("Record", thread_id="T"))
     saved = await cp.load("T")
@@ -109,12 +123,14 @@ async def test_a_call_the_abort_kept_from_running_is_answered_as_not_performed()
 
 
 @pytest.mark.parametrize("pick_up", ["resume", "continue_turn", "run"])
-async def test_an_abort_in_a_resumed_segment_leaves_nothing_to_run(pick_up: str) -> None:
+async def test_an_abort_in_a_resumed_segment_leaves_nothing_to_run(
+    pick_up: str, execution: str
+) -> None:
     # ``third`` is held; the resume performs it and the model asks for a new
     # batch, in which ``second`` is refused and ends the resumed segment.
     cp = MemoryCheckpointer()
     calls: list[str] = []
-    agent = _agent(cp, calls, "third", then=("first", "second", "fourth"))
+    agent = _agent(cp, calls, execution, "third", then=("first", "second", "fourth"))
     await _drain(agent.run("Record", thread_id="T"))
     with pytest.raises(ToolCallIntegrityError):
         await _drain(agent.resume("approve", thread_id="T"))
