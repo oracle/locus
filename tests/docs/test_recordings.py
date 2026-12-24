@@ -1,26 +1,19 @@
 # Copyright (c) 2025, 2026 Oracle and/or its affiliates.
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
-"""A terminal recording plays once, and its page says how long it runs.
+"""A terminal recording loops, as a GIF does, with nothing to press.
 
 A recording is an animated AVIF inside ``<figure class="locus-term">``. It
-plays once and stands still on its last frame, and ``term-picture.js`` then
-offers to play it again. A browser does not say when an animated image has
-ended, so the figure states the length in ``data-seconds`` and the script
-counts it down.
-
-Both facts are read from the file here. The edit list of the recording's
-track says whether it repeats, and the movie header says how long it runs. A
-recording taken again with another length, or encoded to repeat, fails.
+starts by itself and starts again at its end. The edit list of the
+recording's track says whether it repeats; a recording encoded to play once
+(``ffmpeg -loop 1``) fails.
 """
 
 from __future__ import annotations
 
-import re
 import struct
 from collections.abc import Iterator
 from pathlib import Path
-from typing import NamedTuple
 
 import pytest
 
@@ -38,22 +31,6 @@ BOX_HEADER = 8
 WIDE_BOX_HEADER = 16
 #: The first bit of an edit list's flags: the edit repeats.
 REPEATS = 1
-#: A page states the length to a tenth of a second.
-ROUNDING = 0.05
-
-FIGURE = re.compile(
-    r'<figure class="locus-term"(?P<attributes>[^>]*)>(?P<body>.*?)</figure>', re.DOTALL
-)
-ANIMATED = re.compile(r'srcset="[^"]*?(?P<name>[\w-]+-animated\.avif)"')
-SECONDS = re.compile(r'data-seconds="(?P<seconds>[\d.]+)"')
-
-
-class Stated(NamedTuple):
-    """A figure that states how long its recording runs."""
-
-    page: str
-    recording: str
-    seconds: float
 
 
 def _boxes(data: bytes, start: int = 0, end: int | None = None) -> Iterator[tuple[str, bytes]]:
@@ -83,68 +60,25 @@ def _box(recording: Path, kind: str) -> bytes:
     raise AssertionError(f"{recording.name} has no {kind} box")
 
 
-def _seconds(recording: Path) -> float:
-    """How long the recording runs, from its movie header."""
-    header = _box(recording, "mvhd")
-    wide_times = header[0] == 1
-    timescale, duration = struct.unpack_from(
-        ">IQ" if wide_times else ">II", header, 20 if wide_times else 12
-    )
-    return duration / timescale
-
-
 def _repeats(recording: Path) -> bool:
     """Whether the recording starts again when it has ended, from its edit list."""
     flags = int.from_bytes(_box(recording, "elst")[1:4], "big")
     return bool(flags & REPEATS)
 
 
-def _stated() -> list[Stated]:
-    found = []
-    for page in sorted(DOCS.rglob("*.md")):
-        for figure in FIGURE.finditer(page.read_text(encoding="utf-8")):
-            animated = ANIMATED.search(figure["body"])
-            seconds = SECONDS.search(figure["attributes"])
-            if animated and seconds:
-                found.append(
-                    Stated(
-                        page.relative_to(DOCS).as_posix(),
-                        animated["name"],
-                        float(seconds["seconds"]),
-                    )
-                )
-    return found
-
-
-STATED = _stated()
-
-
-def test_there_are_recordings_and_pages_that_state_their_length() -> None:
+def test_there_are_recordings() -> None:
     assert RECORDINGS, "no recording under docs/code/img"
-    assert STATED, "no figure states data-seconds"
 
 
 @pytest.mark.parametrize("recording", RECORDINGS, ids=lambda path: path.name)
-def test_a_recording_plays_once(recording: Path) -> None:
-    assert not _repeats(recording), (
-        f"{recording.name} starts again by itself: encode it to play once (ffmpeg -loop 1)"
-    )
+def test_a_recording_loops(recording: Path) -> None:
+    assert _repeats(recording), f"{recording.name} plays once: encode it to loop (ffmpeg -loop 0)"
 
 
-@pytest.mark.parametrize("stated", STATED, ids=lambda s: f"{s.page}:{s.recording}")
-def test_the_seconds_on_a_page_are_the_length_of_its_recording(stated: Stated) -> None:
-    length = _seconds(IMAGES / stated.recording)
-    assert abs(stated.seconds - length) <= ROUNDING, (
-        f'{stated.page} states data-seconds="{stated.seconds}" for {stated.recording}, '
-        f"which runs {length:.1f} s"
-    )
+def test_a_recording_that_plays_once_is_told_from_one_that_loops(tmp_path: Path) -> None:
+    looping = RECORDINGS[0].read_bytes()
+    flags = looping.index(b"elst") + 4 + 3  # the last of the three flag bytes after the version
+    once = tmp_path / "once.avif"
+    once.write_bytes(looping[:flags] + bytes([looping[flags] & ~REPEATS]) + looping[flags + 1 :])
 
-
-def test_a_recording_that_repeats_is_told_from_one_that_plays_once(tmp_path: Path) -> None:
-    once = RECORDINGS[0].read_bytes()
-    flags = once.index(b"elst") + 4 + 3  # the last of the three flag bytes after the version
-    repeating = tmp_path / "repeating.avif"
-    repeating.write_bytes(once[:flags] + bytes([once[flags] | REPEATS]) + once[flags + 1 :])
-
-    assert _repeats(repeating)
-    assert _seconds(repeating) == _seconds(RECORDINGS[0])
+    assert not _repeats(once)

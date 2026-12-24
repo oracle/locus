@@ -402,12 +402,8 @@ html {
 /* A terminal recording: a window frame around an animated picture
    (figure.locus-term > picture). Dark in both schemes, as the terminal it
    shows is; the colours are the recording's own, so the frame and the
-   picture meet without a seam. The picture starts by itself and plays once;
-   where the system asks for reduced motion it is a still.
-   docs/javascripts/term-picture.js adds the controls and says where the
-   recording is (data-state on the figure): playing, paused on its first
-   screen, or ended on its last frame. A still takes the picture's place
-   while the recording does not move. */
+   picture meet without a seam. The picture starts by itself and loops, as a
+   GIF does; where the system asks for reduced motion it is a still. */
 .md-typeset figure.locus-term {
   display: block;
   width: 100%;
@@ -442,50 +438,6 @@ html {
   font-weight: 500;
   color: #B4B4BC;
 }
-/* The controls are the red of the site's first button: the thing to press. */
-.md-typeset .locus-term__toggle,
-.md-typeset .locus-term__play {
-  border: 1px solid #A03828;
-  border-radius: 999px;
-  background: #C74634;
-  color: #FFFFFF;
-  font-family: var(--locus-sans);
-  font-weight: 600;
-  cursor: pointer;
-}
-.md-typeset .locus-term__toggle:hover,
-.md-typeset .locus-term__toggle:focus-visible,
-.md-typeset .locus-term__play:hover,
-.md-typeset .locus-term__play:focus-visible {
-  background: #A03828;
-}
-.md-typeset .locus-term__toggle:focus-visible,
-.md-typeset .locus-term__play:focus-visible {
-  outline: 2px solid #E2715F;
-  outline-offset: 2px;
-}
-.md-typeset .locus-term__toggle {
-  margin-left: auto;
-  padding: 0.05rem 0.6rem;
-  font-size: 0.6rem;
-  line-height: 1.5;
-}
-/* The picture and the stills that can take its place stand in one cell, so
-   the frame keeps its size whichever of them is shown. One that is not shown
-   is unseen and stays laid out: a browser starts an animated image again
-   only while it is. */
-.md-typeset .locus-term__stage {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-.md-typeset .locus-term__stage > picture,
-.md-typeset .locus-term__stage > .locus-term__still {
-  grid-area: 1 / 1;
-}
-.md-typeset .locus-term__off {
-  visibility: hidden;
-}
 .md-typeset figure.locus-term picture {
   display: block;
 }
@@ -494,41 +446,6 @@ html {
   width: 100%;
   height: auto;
   background: #111318;
-}
-/* Paused: the first screen stands where the picture was. Ended: its last
-   frame does. Either way the frame is dimmed and a button over it starts the
-   recording, so that one that does not move can be started. */
-.md-typeset .locus-term__play {
-  display: none;
-}
-.md-typeset figure.locus-term:is([data-state="paused"], [data-state="ended"]) .locus-term__stage::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: rgba(17, 19, 24, 0.45);
-  pointer-events: none;
-}
-.md-typeset figure.locus-term:is([data-state="paused"], [data-state="ended"]) .locus-term__play {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  height: 2.4rem;
-  padding: 0 1.1rem 0 0.95rem;
-  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.7);
-  font-size: 0.75rem;
-  line-height: 1;
-  white-space: nowrap;
-  transform: translate(-50%, -50%);
-}
-.md-typeset .locus-term__play::before {
-  content: "";
-  border-top: 0.34rem solid transparent;
-  border-bottom: 0.34rem solid transparent;
-  border-left: 0.56rem solid currentColor;
 }
 .md-typeset figure.locus-term figcaption {
   max-width: none;
