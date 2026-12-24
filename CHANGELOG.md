@@ -151,8 +151,10 @@ policy.
   checkpoint held the calls without results. `continue_turn` answered a
   call that had finished as having an unknown outcome, and
   `resume(perform_dangling=True)` ran it again. The checkpoint now holds
-  every result of the batch, and a call
-  the abort kept from running is answered as not performed.
+  every result of the batch, and a call the abort kept from running is
+  answered as not performed. The same holds when the abort ends a resumed
+  run: the refused call and every call after it are answered in the
+  checkpoint.
 - **`MemoryCheckpointer` returns the latest save when two saves share a
   timestamp.** `load` returned the earlier checkpoint, `list_checkpoints`
   and `list` put it first, and `max_checkpoints_per_thread=1` deleted the

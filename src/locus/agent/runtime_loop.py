@@ -2634,8 +2634,17 @@ class AgentRuntimeMixin:
                             duration_ms=(sources.monotonic() - start_time) * 1000,
                         )
 
+                    # Same rule as the run loop's abort: the refused call's
+                    # result goes into the state before the run ends, and the
+                    # calls after it are answered as not performed, so the
+                    # final checkpoint leaves nothing for a resume to run.
                     if rc.integrity is not None:
-                        rc.integrity.raise_pending_abort()
+                        try:
+                            rc.integrity.raise_pending_abort()
+                        except ToolCallIntegrityError:
+                            state = state.with_message(Message.tool(result))
+                            state = close_unfinished_calls(state, error=ABORTED_CALL_ERROR)
+                            raise
 
                     # Interrupt marker from a marker-returning tool (``ask_user``)
                     # on the RESUME path. The first-pass loop catches this at the
