@@ -150,7 +150,9 @@ policy.
   after sibling calls and before another model reply. A text reply could
   end the run without raising the error. A call of that batch the abort
   kept from running, such as one held for review, is answered as not
-  performed rather than as having an unknown outcome.
+  performed rather than as having an unknown outcome. The start and
+  complete events of the calls the batch did perform reach the caller
+  before the error.
 - **`MemoryCheckpointer` returns the latest save when two saves share a
   timestamp.** `load` returned the earlier checkpoint, `list_checkpoints`
   and `list` put it first, and `max_checkpoints_per_thread=1` deleted the

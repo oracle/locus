@@ -220,3 +220,45 @@ async def test_a_sibling_held_for_review_is_closed_as_not_performed(
         for call_id in ("third", "fourth"):
             assert UNFINISHED_CALL_ERROR not in (errors[call_id] or "")
             assert "This call was not performed" in (errors[call_id] or "")
+
+
+async def test_the_caller_sees_the_calls_an_aborted_resume_performed() -> None:
+    """The approved call ran and was saved: its events precede the error."""
+    from locus.core.events import ToolCompleteEvent, ToolStartEvent
+
+    calls: list[str] = []
+
+    @tool
+    def label(value: str) -> str:
+        """Record a label."""
+        calls.append(value)
+        return value
+
+    first = tool_call("label", call_id="first", value="one")
+    first.message.tool_calls.append(ToolCall(id="second", name="label", arguments={"value": "two"}))
+    agent = Agent(
+        model=ScriptedModel([first, "Done"]),
+        tools=[label],
+        hooks=[_Normalize("sibling")],
+        tool_call_integrity="abort",
+        reflexion=False,
+        grounding=False,
+    )
+    async for _ in agent.run("Record", thread_id="T"):
+        pass
+    seen: list[tuple[str, str]] = []
+
+    async def collect() -> None:
+        async for event in agent.resume("approve", thread_id="T"):
+            if isinstance(event, ToolStartEvent | ToolCompleteEvent):
+                seen.append((type(event).__name__, event.tool_call_id))
+
+    with pytest.raises(ToolCallIntegrityError):
+        await collect()
+    assert calls == ["one"]
+    assert seen == [
+        ("ToolStartEvent", "first"),
+        ("ToolCompleteEvent", "first"),
+        ("ToolStartEvent", "second"),
+        ("ToolCompleteEvent", "second"),
+    ]

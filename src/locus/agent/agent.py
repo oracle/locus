@@ -1150,6 +1150,12 @@ class Agent(AgentRuntimeMixin, BaseModel):
                     state = close_unfinished_calls(state, error=ABORTED_CALL_ERROR)
                     superseded, state = _take_iteration_checkpoints(state)
                     await self._checkpoint_final(state, thread_id, superseded, rc)
+                    # The calls this segment performed (and the refusal) are
+                    # saved; the caller sees them before the error, as it
+                    # sees them before a new pause, so a UI or an audit
+                    # stream does not miss an action that took effect.
+                    for folded_event in folded_events:
+                        yield folded_event
                     raise
         except BaseException:
             self._end_run(rc, state)
