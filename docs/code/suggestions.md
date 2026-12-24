@@ -1,5 +1,5 @@
 ---
-description: "Suggested next message in Locus Code: examples from the project's git before the first message, and a guess at your next message after each turn, by a model you choose, at a cost you are told."
+description: "Locus Code suggests your next message: examples from git before the first, then a guess after each turn by a model you choose, at a stated cost."
 ---
 
 # Suggested next message

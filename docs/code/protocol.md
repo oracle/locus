@@ -408,14 +408,16 @@ against and `@` completion reads. An `available_commands_update` follows
 when the commands of the new folder differ, and the status object carries
 the new `cwd`, `branch` and `worktree`.
 
-`_locus/suggestion` is a guess at the person's next message, sent after a
-turn they typed has ended on the agent's answer, only once the person has
-chosen the model that guesses (the `suggestions` option), and only by an
-engine attached to an interactive client. It comes after the `session/prompt`
-response. The client shows it in the empty prompt in place of an example, puts
+`_locus/suggestion` is a guess at the person's next message. It comes after
+the `session/prompt` response of a turn the person typed that ended on the
+agent's answer. Only an engine attached to an interactive client sends it,
+and only once the person has chosen the model that guesses (the
+`suggestions` option). None is sent in plan mode, or after a turn that
+failed, was stopped, or was started by a wake.
+
+The client shows the guess in the empty prompt in place of an example, puts
 it into the prompt on Tab or the right arrow, never sends it by itself, and
-drops it when the next turn starts. No suggestion is sent in plan mode, or
-after a turn that failed, was stopped, or was started by a wake.
+drops it when the next turn starts.
 
 ### Messages sent while a turn runs
 

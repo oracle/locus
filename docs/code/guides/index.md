@@ -25,6 +25,7 @@ section_cards:
   background.md: "Subagents and commands that run while the session goes on. List them, message them, stop them."
   goals.md: "Name a condition once. The agent goes on until a check says the condition holds."
   answer-check.md: "The answer is put next to what the tools returned, and a notice says where the two do not agree."
+  suggestions.md: "Examples from git before the first message, then a guess at your next one by a model you choose."
   schedules.md: "A prompt on an interval or by a cron expression, and how to turn it off."
   teams.md: "A team made up for one goal, and teams and workflows saved by name to use again."
   skills.md: "A folder with a SKILL.md that the agent loads when a task matches."
