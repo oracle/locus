@@ -145,6 +145,10 @@ policy.
   call, before it used `edit`. A model that is not offered `apply_patch` is
   now told that the tool is not there. In three sessions with the new
   wording, none called it.
+- **An integrity abort on resume ends the current batch.** With
+  `tool_call_integrity="abort"`, the caller now gets `ToolCallIntegrityError`
+  after sibling calls and before another model reply. A text reply could
+  end the run without raising the error.
 - **`MemoryCheckpointer` returns the latest save when two saves share a
   timestamp.** `load` returned the earlier checkpoint, `list_checkpoints`
   and `list` put it first, and `max_checkpoints_per_thread=1` deleted the

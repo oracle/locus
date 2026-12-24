@@ -1119,9 +1119,19 @@ class Agent(AgentRuntimeMixin, BaseModel):
             rc.checkpoints.parent_checkpoint_id = from_checkpoint
         folded_events: list[LocusEvent] = []
         try:
-            state = await self._fold_resume_response(
-                state, response, rc, perform_dangling, pending, folded_events
-            )
+            try:
+                state = await self._fold_resume_response(
+                    state, response, rc, perform_dangling, pending, folded_events
+                )
+            except (_PausedAgain, ApprovalPendingError):
+                # A pause ends this batch too. A new run would lose its abort.
+                if rc.integrity is not None:
+                    rc.integrity.raise_pending_abort()
+                raise
+            # Finish the siblings of a refused call before ending the run,
+            # but never ask the model for a new turn after an abort.
+            if rc.integrity is not None:
+                rc.integrity.raise_pending_abort()
         except _PausedAgain as paused:
             # Another call of the paused turn interrupted while the turn was
             # being finished: the thread is paused on that one now, with the
