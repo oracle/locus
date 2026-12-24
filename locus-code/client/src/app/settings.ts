@@ -51,6 +51,23 @@ export class Settings {
     }
   }
 
+  /** Chooses the model that guesses the next message, or "off". The engine says what holds. */
+  async setSuggestions(value: string): Promise<void> {
+    if (!this.ctx.sessionId) return;
+    try {
+      const configOptions = await this.ctx
+        .require()
+        .setConfigOption(this.ctx.sessionId, "suggestions", value);
+      this.ctx.dispatch({ type: "config_options", configOptions });
+      await this.ctx.refreshStatus();
+    } catch (error) {
+      this.ctx.dispatch({
+        type: "add_error",
+        message: `Could not change the suggestions: ${messageOf(error)}`,
+      });
+    }
+  }
+
   async setModel(value: string): Promise<void> {
     if (!this.ctx.sessionId) return;
     const option = this.ctx.state.session.configOptions.find((o) => o.id === "model");

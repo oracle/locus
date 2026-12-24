@@ -25,7 +25,7 @@ import { ComposerMenu } from "./composerMenu";
 import { applyEditKey } from "./editKeys";
 import { PictureInput } from "./pictureInput";
 import { PromptHistory } from "./promptHistory";
-import { type MenuState, PLACEHOLDERS, exampleShown, type UiState } from "./state";
+import { type MenuState, promptOffer, type UiState } from "./state";
 import type { UiContext } from "./uiContext";
 
 export class Composer {
@@ -128,12 +128,15 @@ export class Composer {
     return false;
   }
 
-  /** Tab on an empty prompt: the example it shows becomes the message, to send or to change. */
+  /**
+   * Tab or → on an empty prompt: the guess or the example it shows becomes the
+   * message, to send or to change. Nothing is sent by itself.
+   */
   private exampleKey(ev: KeyEvent, app: AppState): boolean {
-    if (ev.name !== "tab" || ev.shift || ev.ctrl || ev.alt) return false;
+    if ((ev.name !== "tab" && ev.name !== "right") || ev.shift || ev.ctrl || ev.alt) return false;
     const { editor, shellMode } = this.ui.state;
     if (!isEmpty(editor) || shellMode || app.phase === "crashed") return false;
-    this.setEditor(editorFromText(exampleShown(this.ui.state), editor));
+    this.setEditor(editorFromText(promptOffer(app, this.ui.state).text, editor));
     return true;
   }
 
@@ -301,7 +304,8 @@ export class Composer {
       shellMode: false,
       history: NO_HISTORY,
       menu: null,
-      placeholder: (this.ui.state.placeholder + 1) % PLACEHOLDERS.length,
+      // The next example after each message; read modulo the list shown.
+      placeholder: this.ui.state.placeholder + 1,
     });
     this.ui.controller.submit(text, { shell, images });
   }

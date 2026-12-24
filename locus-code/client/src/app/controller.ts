@@ -112,6 +112,10 @@ export class Controller {
     onMoved: (params) => {
       this.moved(params);
     },
+    onSuggestion: (params) => {
+      if (str(params["sessionId"]) !== this.ctx.sessionId) return;
+      this.ctx.dispatch({ type: "suggestion", text: str(params["text"]) ?? "" });
+    },
   };
 
   /** The session works in another folder now: a worktree, or back from one. */

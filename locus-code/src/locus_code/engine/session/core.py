@@ -32,6 +32,7 @@ from locus_code.engine import (
     knowledge,
     live,
     models,
+    suggest,
     typed,
 )
 from locus_code.engine import browser as browser_mod
@@ -69,6 +70,7 @@ from locus_code.engine.session import (
     signin,
     skilluse,
     staged,
+    suggestions,
     switches,
     turns,
     watching,
@@ -410,6 +412,25 @@ class Session:
     _check_later = answers._check_later
     _check_now = answers._check_now
     answer_checked = answers.answer_checked
+
+    # The guess at the next message, and the examples before the first: ``suggestions``
+    # What a session starts with: no guess, none at work, no examples read yet.
+    # Each is set on the session itself once it is something.
+    suggester: suggest.Suggester | None = None
+    _suggesting: asyncio.Task[None] | None = None
+    _guess_after: bool = False
+    _examples: tuple[Path, list[str]] | None = None
+    _remembered = suggestions._remembered
+    _suggest_later = suggestions._suggest_later
+    _suggest_now = suggestions._suggest_now
+    _unsuggest = suggestions._unsuggest
+    _take_message = suggestions._take_message
+    suggestion = suggestions.suggestion
+    suggestion_choices = suggestions.suggestion_choices
+    suggestion_model = suggestions.suggestion_model
+    examples = suggestions.examples
+    choose_suggestions = suggestions.choose_suggestions
+    _suggest_turn = suggestions._suggest_turn
     _program_tool = staged._program_tool
     _workflows = staged._workflows
     _note_held_workflows = staged._note_held_workflows

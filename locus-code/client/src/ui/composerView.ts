@@ -11,7 +11,7 @@ import { type Line, type Segment, textWidth, truncate, truncateLine } from "../r
 import { S, type Style, colors, glyphs } from "../render/theme";
 import type { AppState } from "../state/types";
 import { boxLines } from "./itemParts";
-import { type MenuState, exampleShown, type UiState } from "./state";
+import { type MenuState, promptOffer, type UiState } from "./state";
 import type { Cursor, FrameContext, Widget } from "./widgets";
 
 export const MENU_ROWS = 8;
@@ -74,13 +74,16 @@ export function composerView(
   const marker: Segment = shell
     ? { text: `${glyphs.shellPrompt} `, style: { fg: colors.shell, bold: true } }
     : { text: `${glyphs.prompt} `, style: S.accentBold };
+  const offer = promptOffer(app, ui);
   const placeholder =
     app.phase === "crashed"
       ? "The engine has stopped: /exit to quit"
       : shell
         ? "Run a command in the workspace"
-        : `Try "${exampleShown(ui)}"`;
-  // Said only where Tab does it: an example, in a prompt that takes messages.
+        : offer.guessed
+          ? offer.text
+          : `Try "${offer.text}"`;
+  // Said only where Tab does it: a guess or an example, in a prompt that takes messages.
   const hint = app.phase === "crashed" || shell ? "" : "  tab to use it";
   const fits = textWidth(placeholder) + textWidth(hint) <= textRoom;
   const empty: Line = [

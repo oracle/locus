@@ -145,6 +145,8 @@ export interface ConfigChoice {
 export interface ConfigOption {
   id: string;
   name: string;
+  /** What the option is, or what choosing it means; "" when the engine says nothing. */
+  description: string;
   category: string;
   currentValue: string;
   choices: ConfigChoice[];
@@ -252,6 +254,11 @@ export interface AppState {
   detail: boolean;
   detailHintShown: boolean;
   replaying: boolean;
+  /**
+   * The engine's guess at the next message, sent after a turn (`_locus/suggestion`):
+   * the empty prompt shows it until the next turn starts.
+   */
+  suggestion: string | null;
   /** Bumped when the transcript restarts, so the screen is cleared and reprinted. */
   epoch: number;
 }

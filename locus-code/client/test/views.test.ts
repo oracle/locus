@@ -1473,6 +1473,16 @@ describe("the status report", () => {
     }
   });
 
+  it("says who guesses the next message", () => {
+    const line = "on, small-model · 3 guessed, 2 shown · 5,319 of 100,000 tokens";
+    const rows = statusRows(
+      run(baseState(), { type: "status", status: { promptSuggestions: line } }),
+      null,
+    ).map((row) => [...row]);
+    expect(rows).toContainEqual(["Suggestions", line]);
+    expect(checked("default").map((row) => row[0])).not.toContain("Suggestions");
+  });
+
   it("has no line for the answer check from an engine that does not report one", () => {
     expect(checked("auto").map((row) => row[0])).not.toContain("Answer check");
   });

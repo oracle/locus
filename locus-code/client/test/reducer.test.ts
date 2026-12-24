@@ -1043,3 +1043,59 @@ describe("engine exit", () => {
     expect((last(killed) as { message: string }).message).toContain("signal SIGKILL");
   });
 });
+
+describe("the guess at the next message", () => {
+  const guessed = (state: AppState, text = "run the tests"): AppState =>
+    run(state, { type: "suggestion", text });
+
+  it("is kept until the next turn starts, whenever it comes", () => {
+    const idle = guessed(opened(), "  run   the\ntests ");
+    expect(idle.suggestion).toBe("run the tests");
+    // One that comes before the end of its turn is kept for the empty prompt too.
+    expect(guessed(running()).suggestion).toBe("run the tests");
+
+    const next = run(idle, { type: "prompt_started", text: "run the tests", now: 1 });
+    expect(next.suggestion).toBeNull();
+  });
+
+  it("is dropped with the session, and not taken when empty or after a crash", () => {
+    expect(run(guessed(opened()), { type: "session_reset" }).suggestion).toBeNull();
+    expect(guessed(opened(), "   ").suggestion).toBeNull();
+    const crashed = run(opened(), {
+      type: "engine_exited",
+      code: 1,
+      signal: null,
+      stderr: "",
+      now: 1,
+    });
+    expect(guessed(crashed).suggestion).toBeNull();
+  });
+});
+
+describe("the examples in the empty prompt", () => {
+  it("are the engine's from the project's git, and the client's own without them", async () => {
+    const { exampleShown, PLACEHOLDERS, promptOffer } = await import("../src/ui/state");
+    const own = run(opened(), {
+      type: "status",
+      status: { examples: ["review my changes to src/a.py", "explain how src/b.py works"] },
+    });
+    expect(exampleShown({ placeholder: 0 }, own)).toBe("review my changes to src/a.py");
+    expect(exampleShown({ placeholder: 3 }, own)).toBe("explain how src/b.py works");
+    expect(exampleShown({ placeholder: 2 }, opened())).toBe(PLACEHOLDERS[2]);
+    // The client's own start where the seed says; the engine's always at the first.
+    expect(exampleShown({ placeholder: 0, exampleSeed: 1 }, opened())).toBe(PLACEHOLDERS[1]);
+    expect(exampleShown({ placeholder: 0, exampleSeed: 3 }, own)).toBe(
+      "review my changes to src/a.py",
+    );
+    // A guess after a turn comes before any example.
+    const guessed = run(own, { type: "suggestion", text: "run the tests" });
+    expect(promptOffer(guessed, { placeholder: 0 })).toEqual({
+      text: "run the tests",
+      guessed: true,
+    });
+    expect(promptOffer(own, { placeholder: 1 })).toEqual({
+      text: "explain how src/b.py works",
+      guessed: false,
+    });
+  });
+});

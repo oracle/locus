@@ -82,12 +82,13 @@ For a model the engine cannot use, the message says what is missing.
 
 ### Choices
 
-`configOptions` holds up to two choices, each a select:
+`configOptions` holds up to three choices, each a select:
 
 | `id` | `category` | Values |
 |---|---|---|
 | `model` | `model` | the models the machine can use |
 | `effort` | `thought_level` | the levels the current model takes, and `default` |
+| `suggestions` | `_suggestions` | `off`, the models `model` offers, then the small models of the session's provider |
 
 Each entry of `options` is `{value, name, description}`. For `model`, `value`
 is a model string such as `oci:openai.gpt-oss-120b`.
@@ -98,6 +99,12 @@ where no level is sent. Setting it to `default` forgets the choice. After a
 change the engine says what now holds in a `notice`. A value that is not a
 level, and a change where the administrator set the level, are answered with
 `-32602`.
+
+`suggestions` is the model that guesses the person's next message
+(`_locus/suggestion`), or `off`, the value until the person chooses one. The
+choice is kept for later sessions. Its `description` says what choosing a
+model costs; a client shows it with the list. A model that cannot be used, and a change
+where a settings file sets `promptSuggestions`, are answered with `-32602`.
 
 Around the response to `session/new`, `session/load` or `session/resume` the
 engine sends `available_commands_update` and one notice for each settings
@@ -297,6 +304,8 @@ The status object:
  "administrator": null, "effort": "medium",
  "autoCheck": "on, oci:meta.llama-3.3-70b-instruct · 12 looked at, 1 held, 0.14 s each",
  "answerCheck": "on, oci:meta.llama-3.3-70b-instruct · 9 checked, 1 flagged, 1.4 s each · says so under the answer",
+ "promptSuggestions": "on, oci:openai.gpt-4.1-mini · 7 guessed, 6 shown, 3 used · 11,240 of 100,000 tokens",
+ "examples": ["review my changes to src/auth/login.py", "explain how src/session.py works"],
  "signedIn": [{"name": "openai", "label": "OpenAI", "source": "stored",
                "detail": "key ending 1a2b"}]}
 ```
@@ -328,6 +337,18 @@ at. A client shows it while the mode is `auto`.
 what the tools returned. It reads off and why, resting, or on. When on, it
 names the model that checks, how many answers it has checked and flagged,
 and what a finding leads to. A client shows it in every mode.
+
+`promptSuggestions` is a line for a person about the guess at their next
+message (`_locus/suggestion`): off and why, resting, or on with the model
+that guesses, how many guesses it made, showed and the person used, whether
+fewer are made because they went unused, and the tokens the session has
+spent on guesses of the most it may.
+
+`examples` are messages for the empty prompt before the first turn, read from
+the project's git when the session opens or moves: uncommitted changes, the
+branch, the files changed most often lately. No model is asked. A client
+shows them in place of its own examples; the list is empty outside a git
+repository.
 
 `signedIn` lists the model providers the machine can reach. `source` says
 how: `stored` (a sign-in made with `/login`), `environment` (a key in the
@@ -379,12 +400,24 @@ Notifications the **engine** sends:
 |---|---|
 | `_locus/wake` | `sessionId`, `wakeId`, `title`, `withdrawn?` |
 | `_locus/moved` | `sessionId`, `cwd` |
+| `_locus/suggestion` | `sessionId`, `text` |
 
 `_locus/moved` says the session now works in another folder: it moved into
 a git worktree, or back. From then on `cwd` is the folder paths are shown
 against and `@` completion reads. An `available_commands_update` follows
 when the commands of the new folder differ, and the status object carries
 the new `cwd`, `branch` and `worktree`.
+
+`_locus/suggestion` is a guess at the person's next message. It comes after
+the `session/prompt` response of a turn the person typed that ended on the
+agent's answer. Only an engine attached to an interactive client sends it,
+and only once the person has chosen the model that guesses (the
+`suggestions` option). None is sent in plan mode, or after a turn that
+failed, was stopped, or was started by a wake.
+
+The client shows the guess in the empty prompt in place of an example, puts
+it into the prompt on Tab or the right arrow, never sends it by itself, and
+drops it when the next turn starts.
 
 ### Messages sent while a turn runs
 

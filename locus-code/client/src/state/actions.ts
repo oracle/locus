@@ -43,6 +43,7 @@ export type Action =
   | { type: "prompt_finished"; stopReason: string; error: string | null; now: number }
   | { type: "prompt_failed"; message: string; now: number }
   | { type: "cancel_requested" }
+  | { type: "suggestion"; text: string }
   | { type: "permission_requested"; request: PermissionRequest }
   | { type: "permission_resolved"; id: string; feedback?: string | undefined; now?: number }
   | { type: "question_requested"; request: QuestionRequest }

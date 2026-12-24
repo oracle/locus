@@ -50,9 +50,11 @@ async def test_new_session_describes_modes_model_and_status(wire: Wire, project:
         "plan",
         "auto",
     ]
-    (option,) = result["configOptions"]
+    option, suggestions = result["configOptions"]
     assert (option["id"], option["category"], option["type"]) == ("model", "model", "select")
     assert option["currentValue"] == "demo:coder"
+    # Off until the person chooses the model that guesses the next message.
+    assert (suggestions["id"], suggestions["currentValue"]) == ("suggestions", "off")
     status = result["_meta"]["locus"]
     assert status["model"] == "demo:coder" and status["mode"] == "default"
     assert status["cwd"] == str(project.resolve())
@@ -81,6 +83,7 @@ async def test_new_session_describes_modes_model_and_status(wire: Wire, project:
         "rewind",
         "sandbox",
         "skills",
+        "suggest",
         "swarm",
         "tasks",
         "team",

@@ -7,7 +7,12 @@
  * a prompt.
  */
 import { formatTokens, modelShortName } from "../render/format";
-import { currentModel, effortOption, lastAssistantText } from "../state/selectors";
+import {
+  currentModel,
+  effortOption,
+  lastAssistantText,
+  suggestionsOption,
+} from "../state/selectors";
 import type { Context } from "./context";
 import { auditRows, costRows, helpRows, statusRows } from "./report";
 import type { Sessions } from "./sessions";
@@ -80,6 +85,11 @@ export class ClientCommands {
         if (args || effortOption(this.ctx.state) === undefined) return false;
         this.pickEffort();
         return true;
+      case "suggest":
+        // With a model or "off", or from an engine without the option, the engine answers.
+        if (args || suggestionsOption(this.ctx.state) === undefined) return false;
+        this.pickSuggestions();
+        return true;
       case "status":
         void this.showStatus();
         return true;
@@ -125,6 +135,23 @@ export class ClientCommands {
         detail: choice.description,
       })),
       onSelect: (id) => void this.settings.setEffort(id),
+    });
+  }
+
+  private pickSuggestions(): void {
+    const option = suggestionsOption(this.ctx.state);
+    this.ctx.ui.openPicker({
+      title: "Model that suggests your next message",
+      empty: "This engine offers no suggestions",
+      current: option?.currentValue ?? null,
+      // The engine says what suggestions cost, in the option's description.
+      ...(option?.description ? { note: option.description } : {}),
+      items: (option?.choices ?? []).map((choice) => ({
+        id: choice.value,
+        label: choice.name,
+        detail: choice.description,
+      })),
+      onSelect: (id) => void this.settings.setSuggestions(id),
     });
   }
 

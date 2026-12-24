@@ -11,7 +11,7 @@ from typing import Any
 from acp import schema as s
 
 from locus_code.engine import effort as effort_mod
-from locus_code.engine import models
+from locus_code.engine import models, suggest
 from locus_code.engine.session import Session
 from locus_code.engine.views import (
     BYPASS_MODE,
@@ -68,4 +68,18 @@ def config_options(session: Session) -> list[Any]:
                 ],
             )
         )
+    options.append(
+        s.SessionConfigOptionSelect(
+            type="select",
+            id="suggestions",
+            name="Suggestions",
+            description=suggest.disclaimer(session.settings),
+            category="_suggestions",
+            current_value=session.suggestion_model(),
+            options=[
+                s.SessionConfigSelectOption(value=name, name=name, description=about or None)
+                for name, about in session.suggestion_choices()
+            ],
+        )
+    )
     return options

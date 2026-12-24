@@ -22,6 +22,7 @@ from locus_code.engine import (
     extras,
     mcpres,
     models,
+    suggest,
 )
 from locus_code.engine import effort as effort_mod
 from locus_code.engine import sandbox as sandbox_mod
@@ -315,6 +316,10 @@ def _review(self: Session) -> None:
         self.checker = answercheck.Checker(self.settings, self.meta.model, spent=self.count_usage)
     else:
         self.checker.configure(self.settings, self.meta.model)
+    if self.suggester is None:
+        self.suggester = suggest.Suggester(self.settings, self.meta.model, spent=self.count_usage)
+    else:
+        self.suggester.configure(self.settings, self.meta.model)
 
 
 async def close(self: Session) -> list[str]:
@@ -330,6 +335,7 @@ async def close(self: Session) -> list[str]:
         asking.cancel()
     for checking in list(self._checks):
         checking.cancel()
+    self._unsuggest()
     await self.waker.close()
     await self.jobs.close()
     if self.servers is not None:

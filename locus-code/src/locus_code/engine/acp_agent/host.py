@@ -267,6 +267,14 @@ class AcpHost:
         except Exception:
             log.debug("move not delivered", exc_info=True)
 
+    async def suggest(self, text: str) -> None:
+        try:
+            await self._conn.ext_notification(
+                "locus/suggestion", {"sessionId": self._id, "text": text}
+            )
+        except Exception:
+            log.debug("suggestion not delivered", exc_info=True)
+
     async def typed(self) -> list[str]:
         try:
             # The agent waits for this at the end of a tool call: a client that

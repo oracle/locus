@@ -308,6 +308,15 @@ EFFORT = CommandInfo(
     hint="[low | medium | high | xhigh | max | default]",
 )
 
+SUGGEST = CommandInfo(
+    name="suggest",
+    description=(
+        "Choose the model that suggests your next message in the empty prompt, or turn "
+        "the suggestions off. The choice is kept for later sessions"
+    ),
+    hint="[provider:model | off]",
+)
+
 TEAM = CommandInfo(
     name="team",
     description=(
@@ -376,6 +385,7 @@ ENGINE_HANDLED = frozenset(
         REWIND,
         SANDBOX,
         SKILLS,
+        SUGGEST,
         TASKS,
         TEAM,
         TRUST,

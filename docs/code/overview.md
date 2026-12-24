@@ -199,6 +199,12 @@ Work that outlasts one question: in the background, toward a goal, on a schedule
     The answer is put next to what the tools returned, and a notice says
     where the two do not agree.
 
+- {{ locus_glyph structured }} **[Suggested next message](suggestions.md)**
+
+    ---
+    Examples from git before the first message, then a guess at your next
+    one after each turn, by a model you choose, at a cost you are told.
+
 - {{ locus_glyph observability }} **[Loops and schedules](schedules.md)**
 
     ---

@@ -15,7 +15,7 @@ a dialog. `/help` in a session lists the main ones.
 | Shift+Enter | new line, for a multi-line message; also Alt+Enter, Ctrl+J, or a backslash followed by Enter. A Windows console hands Shift+Enter over as Enter: use one of the others |
 | Esc | interrupt the running turn, or close a menu |
 | Shift+Tab | cycle the permission modes |
-| Tab, on an empty prompt | put the example shown in grey into the prompt, to edit or send |
+| Tab or →, on an empty prompt | put the [suggestion or the example](suggestions.md) shown in grey into the prompt, to edit or send |
 | Up, Down | move within a message of several lines, then walk the [prompt history](interface.md#prompt-history-and-pastes) |
 | Up, on an empty prompt | take the last waiting message back, when one waits |
 | Ctrl+O | show tool output, diffs and thinking in full |

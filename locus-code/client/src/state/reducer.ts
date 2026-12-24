@@ -39,6 +39,7 @@ export function initialState(init: { cwd: string; clientVersion: string }): AppS
     detail: false,
     detailHintShown: false,
     replaying: false,
+    suggestion: null,
     epoch: 0,
   };
 }
@@ -83,6 +84,7 @@ function openSession(
     },
     usage: usageFromStatus(state.usage, status),
     replaying: false,
+    suggestion: null,
   };
   const banner: Item = { type: "banner", id: `banner${next.epoch}`, settled: true };
   if (action.resumed) {
@@ -128,6 +130,7 @@ function engineExited(
     ...withError,
     phase: "crashed",
     replaying: false,
+    suggestion: null,
     permissions: [],
     questions: [],
     queue: [],
@@ -185,6 +188,7 @@ function reduceSession(state: AppState, action: SessionAction): AppState {
         // What was queued was meant for the session that is gone.
         queue: [],
         replaying: false,
+        suggestion: null,
         epoch: state.epoch + 1,
       };
     case "client_closing":
@@ -224,15 +228,20 @@ function reduceSession(state: AppState, action: SessionAction): AppState {
 
 type TurnAction = Extract<
   Action,
-  { type: "prompt_started" | "prompt_finished" | "prompt_failed" | "cancel_requested" }
+  {
+    type:
+      "prompt_started" | "prompt_finished" | "prompt_failed" | "cancel_requested" | "suggestion";
+  }
 >;
 
-/** A turn: its start, its end, and the request to stop it. */
+/** A turn: its start, its end, the request to stop it, and the guess at the next message. */
 function reduceTurn(state: AppState, action: TurnAction): AppState {
   switch (action.type) {
     case "prompt_started": {
       const started: AppState = {
         ...state,
+        // The guess was at this message, or at one that was not sent.
+        suggestion: null,
         turn: {
           running: true,
           startedAt: action.now,
@@ -288,6 +297,10 @@ function reduceTurn(state: AppState, action: TurnAction): AppState {
       }));
     case "cancel_requested":
       return state.turn.running ? { ...state, turn: { ...state.turn, cancelling: true } } : state;
+    case "suggestion": {
+      const text = action.text.replace(/\s+/g, " ").trim();
+      return state.phase === "crashed" || !text ? state : { ...state, suggestion: text };
+    }
   }
 }
 
@@ -486,6 +499,7 @@ export function reduce(state: AppState, action: Action): AppState {
     case "prompt_finished":
     case "prompt_failed":
     case "cancel_requested":
+    case "suggestion":
       return reduceTurn(state, action);
     case "permission_requested":
     case "permission_resolved":

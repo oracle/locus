@@ -113,7 +113,8 @@ const questions: QuestionRequest = {
 describe("the example in an empty prompt", () => {
   it("is put into the prompt by tab, to send or to change", () => {
     const r = rig();
-    const shown = exampleShown(r.interaction.getState());
+    const shown = exampleShown(r.interaction.getState(), r.controller.getState());
+    // No engine has said anything: the client's own examples.
     expect(PLACEHOLDERS).toContain(shown);
 
     r.press(key("tab"));

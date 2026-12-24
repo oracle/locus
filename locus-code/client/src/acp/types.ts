@@ -39,6 +39,8 @@ export interface StatusObject {
   autoCheck?: string;
   /** The check of an answer against what the tools returned: who checks, and how often. */
   answerCheck?: string;
+  /** The guess at the next message: who guesses, and how often one was shown. */
+  promptSuggestions?: string;
   contextUsed?: number;
   contextSize?: number;
   costUsd?: number;
@@ -46,6 +48,8 @@ export interface StatusObject {
   tools?: string[];
   instructions?: string[];
   skills?: string[];
+  /** Messages for the empty prompt before the first turn, from the project's git. */
+  examples?: string[];
   title?: string;
   sessionId?: string;
   engine?: string;
@@ -180,6 +184,7 @@ export function parseStatus(value: unknown): StatusObject {
   text("effort");
   text("autoCheck");
   text("answerCheck");
+  text("promptSuggestions");
   text("title");
   text("sessionId");
   text("engine");
@@ -188,6 +193,10 @@ export function parseStatus(value: unknown): StatusObject {
     status.problems = value["problems"].filter((t): t is string => typeof t === "string");
   if (Array.isArray(value["skills"]))
     status.skills = value["skills"].filter((t): t is string => typeof t === "string");
+  if (Array.isArray(value["examples"]))
+    status.examples = value["examples"].filter(
+      (t): t is string => typeof t === "string" && t.trim() !== "",
+    );
   if (Array.isArray(value["signedIn"])) {
     status.signedIn = value["signedIn"].flatMap((row): SignedIn[] => {
       if (!isRecord(row)) return [];

@@ -269,6 +269,10 @@ class Host(Protocol):
         """The session works in another folder from now on (a worktree, or back)."""
         ...
 
+    async def suggest(self, text: str) -> None:
+        """A guess at the person's next message, for the empty prompt until the next turn."""
+        ...
+
     async def typed(self) -> list[str]:
         """What the person typed while the agent worked, oldest first.
 
@@ -329,6 +333,9 @@ class NullHost:
         return None
 
     async def moved(self, cwd: str) -> None:
+        return None
+
+    async def suggest(self, text: str) -> None:
         return None
 
     async def typed(self) -> list[str]:
