@@ -342,6 +342,20 @@ def _bash_allow(self: PermissionGate, views: _Views, reading: _Reading) -> Any:
     return first
 
 
+#: What a line may hold that its scan reads through: the programs inside are
+#: found and the rules weighed against them. A program named by an expansion,
+#: ``eval`` and text the scan could not parse are not on it.
+_SEEN_THROUGH = frozenset(
+    {
+        "a here-document",
+        "a command substitution",
+        "a process substitution",
+        "a subshell or command group",
+        "an arithmetic expansion",
+    }
+)
+
+
 def _bash_rest(self: PermissionGate, call: Pending, reading: _Reading) -> Decision:
     """A command line no deny rule, ask rule, plan mode or hook has settled."""
     line = reading.line
@@ -361,6 +375,17 @@ def _bash_rest(self: PermissionGate, call: Pending, reading: _Reading) -> Decisi
         if rule is not None:
             return Decision("allow", reason, str(rule), by=by)
     if not line.accountable and self._views.limits_bash:
+        if (
+            self.mode == "auto"
+            and self.reviewer is not None
+            and not line.too_long
+            and set(line.opaque) <= _SEEN_THROUGH
+        ):
+            # Every program on the line was found, inside the substitutions
+            # and groups too, and no deny or ask rule named one of them
+            # (``_bash_limit``). What is left unread is text the programs
+            # are fed, which automatic mode's second look reads whole.
+            return self._mode_default(call)
         return Decision(
             "ask",
             f"the command has {line.why}, so the permission rules cannot be checked "

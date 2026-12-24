@@ -29,6 +29,7 @@ from locus_code.engine.permissions import (
     always_rule_for_command,
     rules_from_settings,
 )
+from locus_code.engine.permissions.base import AUTO_MODE
 from locus_code.engine.session import Session
 from locus_code.engine.settings import trust
 from locus_code.engine.workspace import Workspace
@@ -715,7 +716,7 @@ async def test_an_ask_rule_finds_its_program_wherever_it_is_on_the_line(
 
 @pytest.mark.parametrize(
     "command",
-    ["t=touch; $t t20", "p=printf; $p x > k19", "echo $(date)", "cat <<EOF\nhello\nEOF"],
+    ["t=touch; $t t20", "p=printf; $p x > k19"],
 )
 async def test_auto_mode_asks_when_rules_exist_and_the_line_cannot_be_read_through(
     strict_auto: Session, command: str
@@ -723,6 +724,30 @@ async def test_auto_mode_asks_when_rules_exist_and_the_line_cannot_be_read_throu
     decision = strict_auto.gate.decide(pending(strict_auto, "bash", command=command))
     assert (decision.outcome, decision.by) == ("ask", "guard")
     assert "cannot be checked" in decision.reason
+
+
+@pytest.mark.parametrize(
+    "command", ["echo $(date)", "cat <<EOF\nhello\nEOF", "python3 - <<E\nprint(1)\nE", "(cd x; ls)"]
+)
+async def test_auto_mode_hands_a_line_it_reads_through_to_its_second_look(
+    strict_auto: Session, command: str
+) -> None:
+    assert strict_auto.gate.reviewer is not None
+    decision = strict_auto.gate.decide(pending(strict_auto, "bash", command=command))
+    assert (decision.outcome, decision.reason) == ("allow", AUTO_MODE)
+
+
+@pytest.mark.parametrize("command", ["echo $(touch t22)", "(printf x; ls)"])
+async def test_rules_still_find_programs_inside_what_auto_mode_reads_through(
+    strict_auto: Session, command: str
+) -> None:
+    assert bash(strict_auto, command)[0] in ("deny", "ask")
+
+
+async def test_without_a_second_look_auto_mode_still_asks(strict_auto: Session) -> None:
+    strict_auto.gate.reviewer = None
+    decision = strict_auto.gate.decide(pending(strict_auto, "bash", command="echo $(date)"))
+    assert (decision.outcome, decision.by) == ("ask", "guard")
 
 
 async def test_auto_mode_is_unchanged_for_lines_that_can_be_read_through(
