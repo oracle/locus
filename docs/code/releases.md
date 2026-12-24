@@ -13,6 +13,26 @@ line again.
 [Update, pin, uninstall](install.md#update-pin-uninstall) says how to stay on
 one version.
 
+## 1.1.0
+
+Released 23 December 2026.
+
+**New: a suggestion of your next message.** After a turn you typed, a
+model you choose guesses the message you will type next and shows it in
+grey in the empty prompt; Tab or the right arrow puts it in the prompt, and
+nothing is sent by itself. It is off until you choose the model with
+`/suggest`, which also says what it costs.
+
+**Fixed: auto mode asking about here-documents and `$(...)`.** With any
+`Bash(...)` ask or deny rule in the settings, auto mode asked you about
+every command with a here-document, a command substitution or a subshell,
+and its own check never saw it. When every program on such a line is found,
+the rules are weighed against each of them and the line then goes to auto
+mode's check, which reads it whole. A program named by a variable, `eval`,
+or text that cannot be read still asks you.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v1.1.0)
+
 ## 1.0.0
 
 Released 23 December 2026. The first general-availability release.
