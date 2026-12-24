@@ -565,13 +565,22 @@ UNFINISHED_CALL_ERROR = (
 )
 
 
-def close_unfinished_calls(state: AgentState) -> AgentState:
+#: The answer to a call of a resumed batch that an integrity abort ended
+#: before it ran: a sibling held for review, or one after it.
+ABORTED_CALL_ERROR = (
+    "This call was not performed: the run ended with a ToolCallIntegrityError "
+    "before it ran, and nobody was asked to review it."
+)
+
+
+def close_unfinished_calls(state: AgentState, error: str = UNFINISHED_CALL_ERROR) -> AgentState:
     """Answer the last assistant message's calls that have no result yet.
 
     A provider rejects an assistant tool call with no result after it, and
     re-running the call could repeat a side effect the stopped attempt
     already performed. The error result keeps the conversation valid and
-    tells the model what is known: nothing about the outcome.
+    tells the model what is known: nothing about the outcome, unless the
+    caller knows more and passes it as ``error``.
     """
     answered = {m.tool_call_id for m in state.messages if m.role == Role.TOOL and m.tool_call_id}
     for msg in reversed(state.messages):
@@ -584,7 +593,7 @@ def close_unfinished_calls(state: AgentState) -> AgentState:
                                 tool_call_id=tc.id,
                                 name=tc.name,
                                 content="",
-                                error=UNFINISHED_CALL_ERROR,
+                                error=error,
                             )
                         )
                     )

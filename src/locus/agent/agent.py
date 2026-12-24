@@ -31,6 +31,7 @@ from locus.agent.run_context import (
     RunContext,
 )
 from locus.agent.runtime_loop import (
+    ABORTED_CALL_ERROR,
     UNFINISHED_CALL_ERROR,
     AgentRuntimeMixin,
     _invocation_arguments,
@@ -1142,8 +1143,11 @@ class Agent(AgentRuntimeMixin, BaseModel):
                 except ToolCallIntegrityError:
                     # This segment ends before the loop's final checkpoint.
                     # Save the answers now so a retry cannot repeat a completed
-                    # call. Close unanswered siblings as continue_turn does.
-                    state = close_unfinished_calls(state)
+                    # call. A sibling still unanswered here never ran (one held
+                    # for review, or one after it), so it is closed as not
+                    # performed: "outcome unknown" would tell the model it may
+                    # have taken effect.
+                    state = close_unfinished_calls(state, error=ABORTED_CALL_ERROR)
                     superseded, state = _take_iteration_checkpoints(state)
                     await self._checkpoint_final(state, thread_id, superseded, rc)
                     raise

@@ -174,3 +174,49 @@ async def test_retry_keeps_the_approved_result(
     assert [m.tool_call_id for m in saved.messages if m.tool_call_id] == (
         ["first", "second", "third"] if pause else ["first", "second"]
     )
+
+
+@pytest.mark.parametrize("checkpointed", [False, True], ids=["memory", "checkpointer"])
+async def test_a_sibling_held_for_review_is_closed_as_not_performed(
+    tmp_path: Path, checkpointed: bool
+) -> None:
+    from locus.agent.runtime_loop import UNFINISHED_CALL_ERROR
+    from locus.memory.backends.file import FileCheckpointer
+
+    calls: list[str] = []
+
+    @tool
+    def label(value: str) -> str:
+        """Record a label."""
+        calls.append(value)
+        return value
+
+    turn = tool_call("label", call_id="first", value="one")
+    for call_id, value in (("second", "two"), ("third", "three"), ("fourth", "four")):
+        turn.message.tool_calls.append(
+            ToolCall(id=call_id, name="label", arguments={"value": value})
+        )
+    model = ScriptedModel([turn, "Done"])
+    agent = Agent(
+        model=model,
+        tools=[label],
+        hooks=[_ReviewBatch(repeat=False)],
+        tool_call_integrity="abort",
+        checkpointer=FileCheckpointer(tmp_path) if checkpointed else None,
+        reflexion=False,
+        grounding=False,
+    )
+    async for _ in agent.run("Record", thread_id="T"):
+        pass
+    with pytest.raises(ToolCallIntegrityError):
+        async for _ in agent.resume("approve", thread_id="T"):
+            pass
+    assert calls == ["one"]
+    if checkpointed:
+        saved = await FileCheckpointer(tmp_path).load("T")
+        assert saved is not None
+        errors = {m.tool_call_id: m.content for m in saved.messages if m.tool_call_id}
+        # "third" was held for review and "fourth" waited behind it: neither ran.
+        for call_id in ("third", "fourth"):
+            assert UNFINISHED_CALL_ERROR not in (errors[call_id] or "")
+            assert "This call was not performed" in (errors[call_id] or "")

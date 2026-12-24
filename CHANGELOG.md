@@ -148,7 +148,9 @@ policy.
 - **An integrity abort on resume ends the current batch.** With
   `tool_call_integrity="abort"`, the caller now gets `ToolCallIntegrityError`
   after sibling calls and before another model reply. A text reply could
-  end the run without raising the error.
+  end the run without raising the error. A call of that batch the abort
+  kept from running, such as one held for review, is answered as not
+  performed rather than as having an unknown outcome.
 - **`MemoryCheckpointer` returns the latest save when two saves share a
   timestamp.** `load` returned the earlier checkpoint, `list_checkpoints`
   and `list` put it first, and `max_checkpoints_per_thread=1` deleted the
