@@ -81,7 +81,7 @@ from locus.models.base import ModelResponse
 from locus.observability.mechanisms import LEAKED_TOOL_CALLS, record_mechanism
 from locus.tools.context import _progress_sink
 from locus.tools.executor import ConcurrentExecutor, ToolContextFactory, ToolExecutor
-from locus.tools.integrity import signer_for
+from locus.tools.integrity import ToolCallIntegrityError, signer_for
 from locus.tools.registry import ToolRegistry
 
 
@@ -500,16 +500,37 @@ HOOK_HOLD_KEY = "_locus_hook_hold"
 HOOK_HOLD_APPROVALS: frozenset[str] = frozenset({"approve", "approved", "yes", "y"})
 
 
-def _hook_hold(tool_call_id: str, name: str, event: Any) -> ToolResult | None:
+def _hook_hold(
+    tool_call_id: str, name: str, event: Any, *, integrity: Any = None
+) -> ToolResult | None:
     """The interrupt marker for a call a before-hook held, as a tool result.
 
     ``None`` when no hook held it. The marker is the one a tool that pauses
     the turn returns, so the loop's pause path treats both alike.
+
+    ``None`` as well when ``integrity`` would refuse the call: a hook changed
+    its arguments without re-signing. The hold, and the refusal it stands for
+    (``event.cancel``), are dropped so the call goes on to the executor, which
+    refuses it as it refuses a live call. Holding it instead would put the
+    changed arguments in the checkpoint, where a resume signs them afresh and
+    the change runs unrefused once someone approves.
     """
     payload_of = getattr(event, "hold_payload", None)
     payload = payload_of() if callable(payload_of) else None
     if payload is None:
         return None
+    if integrity is not None:
+        try:
+            integrity.verify(
+                ToolCall(id=tool_call_id, name=name, arguments=_invocation_arguments(event))
+            )
+        except ToolCallIntegrityError:
+            # ``hold_payload`` is not None, so ``cancel`` is the hold's own
+            # refusal, not a hook's cancel (that one outranks the hold).
+            object.__setattr__(event, "interrupt", None)
+            object.__setattr__(event, "cancel", False)
+            object.__setattr__(event, "_hold_cancel", None)
+            return None
     return ToolResult(
         tool_call_id=tool_call_id,
         name=name,
@@ -1610,7 +1631,9 @@ class AgentRuntimeMixin:
                     # after it in the turn are not started either; ``resume``
                     # runs them once this one is answered, so an action the
                     # model ordered after the held one never gets ahead of it.
-                    held = _hook_hold(tool_call.id, tool_call.name, tool_event)
+                    held = _hook_hold(
+                        tool_call.id, tool_call.name, tool_event, integrity=rc.integrity
+                    )
                     if held is not None:
                         slots.append(
                             {
@@ -2502,7 +2525,7 @@ class AgentRuntimeMixin:
                     # as the first-pass loop does. The calls before it in the
                     # turn are already in ``state``; the ones after it wait
                     # for the resume.
-                    held = _hook_hold(tc.id, tc.name, tool_event)
+                    held = _hook_hold(tc.id, tc.name, tool_event, integrity=rc.integrity)
                     if held is not None:
                         held_payload = json.loads(held.content)
                         state = _with_pending_hold(state, held, held_payload)

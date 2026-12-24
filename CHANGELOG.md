@@ -100,6 +100,15 @@ policy.
 
 ### Fixed
 
+- **A hook cannot hold a call it changed without re-signing.** A
+  before-hook that changed a call's arguments in place without `resign()`
+  and held it for a person put the changed arguments in the checkpoint;
+  `resume` signs a paused call afresh, so after an approval the change ran
+  unrefused, under `tool_call_integrity="abort"` as well. Such a call is now
+  refused as a live call is: the model reads the integrity refusal, the
+  audit trail records it, and in `"abort"` mode the run ends with
+  `ToolCallIntegrityError`. Nobody is asked to approve it. A change the hook
+  re-signs is held as before.
 - **`ls` names the directories it does not open.** At the depth asked for, a
   directory was left out of the listing instead of being named, so `ls` with
   `depth=1` over a workspace holding only directories answered `(empty)`, and
