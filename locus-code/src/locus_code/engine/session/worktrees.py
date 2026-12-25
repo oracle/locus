@@ -27,7 +27,7 @@ from locus_code.engine.instructions import git_root
 from locus_code.engine.permissions import (
     rules_from_settings,
 )
-from locus_code.engine.session.common import _harness_wrap, _many
+from locus_code.engine.session.common import _harness_wrap, _many, _wait_shell
 from locus_code.engine.settings import load_settings
 from locus_code.engine.views import (
     TurnResult,
@@ -141,7 +141,7 @@ def _isolated_make(self: Session) -> background.Isolated:
         ),
     )
     gate.harness = harness
-    tools = [*harness.tools, background.make_wait_shell(backend)]
+    tools = [*harness.tools, _wait_shell(gate, backend)]
     tools_mod.make_portable(tools)
     own = {tool.name for tool in tools}
     tools.extend(

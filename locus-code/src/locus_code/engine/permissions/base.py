@@ -54,7 +54,9 @@ LINE_TOOLS: Mapping[str, str] = {"bash": "command", "write_stdin": "text"}
 
 #: Tools that act only on what the agent itself keeps or started: its task
 #: list, the output of its own commands, stopping one of them. They never ask.
-OWN_TOOLS = frozenset({"todo_write", "todo_read", "bash_output", "kill_shell", "fetch_tool_result"})
+OWN_TOOLS = frozenset(
+    {"todo_write", "todo_read", "bash_output", "wait_shell", "kill_shell", "fetch_tool_result"}
+)
 
 
 #: Commands with subcommands: "don't ask again" covers the subcommand

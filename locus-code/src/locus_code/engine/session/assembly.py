@@ -56,7 +56,7 @@ from locus_code.engine.permissions import (
     PermissionGate,
     rules_from_settings,
 )
-from locus_code.engine.session.common import _as_arguments, _harness_wrap
+from locus_code.engine.session.common import _as_arguments, _harness_wrap, _wait_shell
 from locus_code.engine.workspace import (
     Workspace,
     command_environment,
@@ -273,7 +273,7 @@ def _add_waiting(self: Session, toolset: list[Tool], stays: bool) -> None:
         toolset.extend(background.make_tools(self.jobs))
     if self.can_wake:
         toolset.extend(wake_mod.make_tools(self.waker, self._tell))
-    toolset.append(background.make_wait_shell(self.backend))
+    toolset.append(_wait_shell(self.gate, self.backend))
     if self._shell_watch is None or self._shell_watch.backend is not self.backend:
         self._shell_watch = background.ShellWatch(self.backend)
 
@@ -316,7 +316,17 @@ def _add_knowledge(self: Session, toolset: list[Tool]) -> list[str]:
     if any(getattr(skill, "path", None) is not None for skill in self.skills):
         source = knowledge.source_root()
         mounts = {"locus": {"source": source}} if guide is not None and source else {}
-        toolset.append(tools_mod.make_skill_file(self.skills, mounts))
+        # A skill's files are read like any other: decided by the gate, with
+        # a stored key taken out of what comes back.
+        toolset.append(
+            self.gate.guard(
+                tools_mod.make_skill_file(self.skills, mounts),
+                kind=KIND_READ,
+                asset=lambda arguments: (
+                    f"{arguments.get('skill_name', '')}/{arguments.get('path') or ''}"
+                ),
+            )
+        )
     self.docs = knowledge.LocusDocs(
         base_url=str(settings.docs.get("url") or knowledge.DOCS_URL),
         online=settings.docs.get("online") is not False and not knowledge.offline(),

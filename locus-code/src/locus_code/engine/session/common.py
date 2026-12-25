@@ -14,8 +14,10 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from locus.harness import KIND_READ
+
+from locus_code.engine import background, connections
 from locus_code.engine import commands as commands_mod
-from locus_code.engine import connections
 from locus_code.engine import goal as goal_mod
 from locus_code.engine import login as login_mod
 from locus_code.engine import sandbox as sandbox_mod
@@ -85,6 +87,20 @@ def _harness_wrap(
         return gate.wrap(tool, spec)
 
     return wrap
+
+
+def _wait_shell(gate: PermissionGate, backend: Any) -> Any:
+    """The ``wait_shell`` tool for ``backend``, behind ``gate`` like every tool that reads.
+
+    It returns what a background command printed. Through the gate a stored
+    key is taken out of that, a deny rule refuses the call, and the call is
+    on the record. A wait is the agent's own bookkeeping and never asks.
+    """
+    return gate.guard(
+        background.make_wait_shell(backend),
+        kind=KIND_READ,
+        asset=lambda arguments: str(arguments.get("handle") or ""),
+    )
 
 
 def _shell_call(
