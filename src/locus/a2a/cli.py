@@ -14,6 +14,10 @@
 The card is built by :func:`locus.a2a.card.card_from_agent` from the agent's
 tools, skills, streaming capability and the transports named. ``--serve``
 starts an :class:`~locus.a2a.A2AServer` that publishes that card.
+
+The served agent's bearer key comes from ``LOCUS_A2A_API_KEY`` or from a file
+(``--api-key-file``). ``--api-key`` still takes it as an argument, where other
+users of the machine can read it from the process list.
 """
 
 from __future__ import annotations
@@ -63,13 +67,42 @@ def register_a2a_commands(commands: Any, load_agent: Any) -> None:
     card.add_argument("--serve", action="store_true", help="run the A2A server with this card")
     card.add_argument("--host", default="127.0.0.1", help="with --serve: bind address")
     card.add_argument("--port", type=int, default=7421, help="with --serve: HTTP port")
-    card.add_argument("--api-key", help="with --serve: bearer key; or set LOCUS_A2A_API_KEY")
+    key = card.add_mutually_exclusive_group()
+    key.add_argument(
+        "--api-key-file",
+        help="with --serve: read the bearer key from this file; or set LOCUS_A2A_API_KEY",
+    )
+    key.add_argument(
+        "--api-key",
+        help=(
+            "with --serve: the bearer key as an argument, which other users of this "
+            "machine can see; prefer LOCUS_A2A_API_KEY or --api-key-file"
+        ),
+    )
     card.add_argument(
         "--allow-private-push",
         action="store_true",
         help="with --serve --push: deliver to loopback and private addresses",
     )
     card.set_defaults(handler=lambda args: _cmd_a2a_card(args, load_agent))
+
+
+def _api_key(args: argparse.Namespace) -> str | None:
+    """The bearer key named on the command line: from the key file, or the argument.
+
+    Raises:
+        ValueError: ``--api-key-file`` names a file that cannot be read or is empty.
+    """
+    if not args.api_key_file:
+        return args.api_key or None
+    try:
+        with open(args.api_key_file, encoding="utf-8") as handle:
+            key = handle.read().strip()
+    except OSError as exc:
+        raise ValueError(f"--api-key-file: cannot read {args.api_key_file}: {exc}") from exc
+    if not key:
+        raise ValueError(f"--api-key-file: {args.api_key_file} is empty")
+    return key
 
 
 def _cmd_a2a_card(args: argparse.Namespace, load_agent: Any) -> int:
@@ -82,7 +115,11 @@ def _cmd_a2a_card(args: argparse.Namespace, load_agent: Any) -> int:
 
     agent = load_agent(args.agent)
     transports = [normalise_binding(t) for t in (args.transports or DEFAULT_TRANSPORTS)]
-    api_key = args.api_key or os.environ.get("LOCUS_A2A_API_KEY") or None
+    try:
+        api_key = _api_key(args) or os.environ.get("LOCUS_A2A_API_KEY") or None
+    except ValueError as exc:
+        print(f"locus: error: {exc}", file=sys.stderr)
+        return 2
     if BINDING_GRPC in transports and args.grpc_port is None and not args.grpc_url:
         print("locus: error: --transport grpc needs --grpc-port or --grpc-url", file=sys.stderr)
         return 2
