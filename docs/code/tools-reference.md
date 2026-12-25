@@ -110,7 +110,7 @@ See [What a session produced](sessions.md#what-a-session-produced).
 
 | Tool | What it does | Counts as |
 |---|---|---|
-| `lsp` | asks a language server for a definition, references, symbols or diagnostics | a read; starting a server asks first, except in the `auto` and bypass modes. It reads only files inside the project, never where the sign-ins are stored |
+| `lsp` | asks a language server for a definition, references, symbols or diagnostics | a read; starting a server asks first, except in the `auto` and bypass modes. Your `Read` rules hold for the file it is pointed at. It reads only files inside the project, never where the sign-ins are stored |
 | `advisor` | puts a question to a second model | a read |
 
 See [Code intelligence](tools.md#code-intelligence) and
@@ -165,7 +165,7 @@ Most tools are in every session. These depend on where the session runs:
 - In a [permission rule](permission-rules.md), file and shell tools are
   written with their rule names: `Bash(npm test)` for `bash` and for the
   text `write_stdin` types, `Read(.env)` for `read`, `ls`, `glob`, `grep`
-  and the picture `zoom_image` is pointed at, `Edit(infra/**)` for every
+  and the file `zoom_image` or `lsp` is pointed at, `Edit(infra/**)` for every
   tool that changes a file, `Write(docs/**)` for `write` alone, `WebFetch`
   and `WebSearch`. Any other tool is named as on this page, and an MCP tool
   in full: `mcp__notes__shout`.

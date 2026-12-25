@@ -36,7 +36,7 @@ read without regard to case.
 | `Bash(npm test)` | exactly that command line |
 | `Bash(git diff:*)` | `git diff`, alone or followed by anything |
 | `Bash(npm run *)` | command lines that match, with `*` for any text |
-| `Read(.env)` | the `read`, `ls`, `glob` and `grep` tools, and `zoom_image`, on a file of that name, in any folder |
+| `Read(.env)` | the `read`, `ls`, `glob` and `grep` tools, and `zoom_image` and `lsp`, on a file of that name, in any folder |
 | `Edit(infra/**)` | every tool that changes a file, on paths that match |
 | `Write(docs/**)` | the `write` tool alone |
 | `WebFetch(domain:example.com)` | fetching from that host and its subdomains |

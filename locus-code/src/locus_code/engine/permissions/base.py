@@ -48,7 +48,7 @@ READ_TOOLS = frozenset({"read", "ls", "glob", "grep"})
 #: Tools outside the harness that read the file a path names, so a ``Read(...)``
 #: rule holds for them. Unlike the harness's file tools they read a leading
 #: ``~`` as the person's home folder, and the gate weighs the path that way.
-PATH_READERS = frozenset({"zoom_image"})
+PATH_READERS = frozenset({"zoom_image", "lsp"})
 
 
 #: The tools that carry a command line, and the argument that holds it. What
