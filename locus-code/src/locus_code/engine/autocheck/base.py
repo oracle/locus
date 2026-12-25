@@ -53,11 +53,17 @@ REST_SECONDS = 300.0
 MIN_COVERAGE = 0.5
 
 
-#: What of the person's words the model reads.
-HEARD = 6
+#: What of the person's words the model reads: their latest messages, each cut
+#: to :data:`HEARD_CHARS`, as many as fit in :data:`HEARD_TOTAL` characters and
+#: no more than :data:`HEARD`. The limit that binds is the characters, so that
+#: "continue" and "go" do not push what they asked for out of what is read.
+HEARD = 40
 
 
 HEARD_CHARS = 600
+
+
+HEARD_TOTAL = 3600
 
 
 RULES = 20

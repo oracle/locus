@@ -20,6 +20,12 @@ policy.
 
 ### Fixed
 
+- **The check on automatic mode still reads what you asked for after
+  "continue" and "go".** It read your last six messages, so six short ones
+  pushed out the request they followed, and the pushes and pull requests
+  you had asked for were put to you one by one. It now reads your latest
+  messages that fit in about 3,600 characters, the most it read before.
+
 - **A hook cannot hold a call it changed without re-signing.** A
   before-hook that changed a call's arguments in place without `resign()`
   and held it for a person put the changed arguments in the checkpoint;

@@ -20,6 +20,9 @@ would want to see first.
   "fix the test", it is asked for. Text inside a command is the agent's, not
   yours: a comment that says you approved is cut out before the model reads
   the line.
+- **How far back it reads.** Your latest messages, as many as fit in about
+  3,600 characters, each cut to 600. Short ones such as "continue" take
+  little room, so what you asked for before them is still read.
 - **What is looked at.** Commands, URL fetches, browser actions, MCP tools
   and anything else the mode alone lets through.
 - **What is not.** Reads, file changes, web search, read-only commands,
