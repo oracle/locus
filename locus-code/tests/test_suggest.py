@@ -449,6 +449,109 @@ async def test_the_first_guess_of_a_model_nobody_chose_says_so_once(
         await session.close()
 
 
+async def test_unchosen_guesses_hold_across_sessions_until_turned_off(
+    project: Path, monkeypatch: pytest.MonkeyPatch, home: Path
+) -> None:
+    answering(monkeypatch, text("The parser is fixed. Want me to run the tests?"))
+    small = Small("yes, run them")
+    built: list[str] = []
+
+    def build(name: str, settings: Settings) -> Small:
+        built.append(name)
+        return small
+
+    monkeypatch.setattr(suggest, "_build", build)
+    monkeypatch.setattr(suggest, "small_models", lambda model, settings: [GUESSER, "demo:next"])
+
+    async def one_turn() -> Host:
+        host = Host()
+        session = await Session.create(cwd=project, host=host, model="demo:coder")
+        try:
+            await session.prompt(say("fix the parser"))
+            await session.suggestion()
+        finally:
+            await session.close()
+        return host
+
+    first = await one_turn()
+    assert first.suggestions == ["yes, run them"]
+    assert [n[1] for n in first.notices].count("Suggestions are on") == 1
+    # The first small model is the one asked, and never the session's own.
+    assert built == [GUESSER]
+
+    # A later session guesses too, and does not say it again.
+    second = await one_turn()
+    assert second.suggestions == ["yes, run them"]
+    assert "Suggestions are on" not in [n[1] for n in second.notices]
+
+    # Turned off, it stays off in the sessions after.
+    host = Host()
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+    try:
+        await session.prompt(say("/suggest off"))
+        assert host.notices[-1][1] == "Suggestions off"
+        assert session.suggestion_model() == suggest.OFF
+    finally:
+        await session.close()
+    asked = len(small.asked)
+    third = await one_turn()
+    assert third.suggestions == [] and len(small.asked) == asked
+    kept = json.loads((home / "preferences.json").read_text())["promptSuggestions"]
+    assert kept == {"model": "off", "told": True}
+
+
+async def test_unchosen_guesses_are_not_made_without_a_person_or_while_planning(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answering(monkeypatch, text("Done."))
+    small = Small("run the tests")
+    monkeypatch.setattr(suggest, "_build", lambda name, settings: small)
+    monkeypatch.setattr(suggest, "small_models", lambda model, settings: [GUESSER])
+
+    unattended = RecordingHost()
+    session = await Session.create(cwd=project, host=unattended, model="demo:coder")
+    try:
+        await session.prompt(say("fix the parser"))
+        await session.suggestion()
+    finally:
+        await session.close()
+
+    host = Host()
+    planning = await Session.create(cwd=project, host=host, model="demo:coder", mode="plan")
+    try:
+        await planning.prompt(say("fix the parser"))
+        await planning.suggestion()
+    finally:
+        await planning.close()
+
+    assert small.asked == [] and host.suggestions == [] and not suggest.told()
+
+
+async def test_the_second_small_model_guesses_when_the_first_cannot_be_set_up(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answering(monkeypatch, text("Done."))
+    small = Small("run the tests")
+
+    def build(name: str, settings: Settings) -> Small:
+        if name == GUESSER:
+            raise RuntimeError("no such model for this account")
+        return small
+
+    monkeypatch.setattr(suggest, "_build", build)
+    monkeypatch.setattr(suggest, "small_models", lambda model, settings: [GUESSER, "demo:next"])
+    host = Host()
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+    try:
+        await session.prompt(say("fix the parser"))
+        await session.suggestion()
+        assert host.suggestions == ["run the tests"]
+        assert "demo:next" in host.notices[-1][2]
+        assert session.suggestion_model() == "demo:next"
+    finally:
+        await session.close()
+
+
 async def test_after_a_turn_the_host_is_sent_the_guess(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
