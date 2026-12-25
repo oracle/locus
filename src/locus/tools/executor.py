@@ -291,6 +291,17 @@ async def _integrity_refusal(
     return await signer.enforce(tool_call)
 
 
+def _ledger_call(tool_call: ToolCall, ctx_factory: ToolContextFactory | None) -> ToolCall:
+    """``tool_call`` as the tool-effect ledger files it: with the arguments the run records.
+
+    A hook's ``secret_arguments`` reach the tool on the invocation and are
+    kept nowhere. The ledger is storage, so it files the call without them,
+    and a replay whose hook mints a new secret still finds the record.
+    """
+    recorded = ctx_factory.recorded_arguments.get(tool_call.id) if ctx_factory is not None else None
+    return tool_call if recorded is None else tool_call.model_copy(update={"arguments": recorded})
+
+
 async def _ledger_replay(
     tool_call: ToolCall, ctx_factory: ToolContextFactory | None, registry: ToolRegistry
 ) -> ToolResult | None:
@@ -307,7 +318,7 @@ async def _ledger_replay(
         return None
     tool = registry.get(tool_call.name)
     return await ledger.replay(
-        tool_call,
+        _ledger_call(tool_call, ctx_factory),
         step=ctx_factory.iteration if ctx_factory is not None else 0,
         idempotent=bool(getattr(tool, "idempotent", False)),
     )
@@ -324,7 +335,11 @@ async def _ledger_record(
     """
     ledger = ctx_factory.ledger if ctx_factory is not None else None
     if ledger is not None:
-        await ledger.record(tool_call, result, step=ctx_factory.iteration if ctx_factory else 0)
+        await ledger.record(
+            _ledger_call(tool_call, ctx_factory),
+            result,
+            step=ctx_factory.iteration if ctx_factory else 0,
+        )
     return result
 
 
@@ -366,6 +381,12 @@ class ToolContextFactory(BaseModel):
     #: every executed call is recorded as it returns, and a replaying run is
     #: served the record instead of running the call again.
     ledger: RunLedger | None = Field(default=None, exclude=True, repr=False)
+    #: By call id, the arguments the run records for a call that is invoked
+    #: with more: a hook's ``secret_arguments``. The ledger files the call
+    #: under these, so what must not be kept is not written to it.
+    recorded_arguments: dict[str, dict[str, Any]] = Field(
+        default_factory=dict, exclude=True, repr=False
+    )
     #: Results of calls that had finished when the consumer stopped reading
     #: the batch (an interrupt) and so were never yielded, as
     #: ``(input_index, result)``. A concurrent executor leaves them here

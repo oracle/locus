@@ -290,6 +290,11 @@ What it does, and where it stops:
   again instead of riding an old yes. A call the person denies returns a
   refusal the model reads. A policy deny is refused on the spot — no one
   approves past it.
+- **A crash after the call ran does not run it again.** With the
+  [tool-effect ledger](idempotency.md#a-held-call-that-was-already-performed)
+  on, a call a `resume` performed is on record the moment it returns. When
+  the process dies before the next save, the next `resume` or
+  `continue_turn` on the thread answers the call from that record.
 - **An approval names one call.** Its id is derived from the principal, the
   tool and the arguments, plus `ControlPolicy(version=...)` and
   `gate_tool(approval_context=...)` when set, so a call with different
