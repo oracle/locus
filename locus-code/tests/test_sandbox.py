@@ -505,7 +505,7 @@ def test_the_bubblewrap_command_line(place: Place, monkeypatch: pytest.MonkeyPat
     shut = [arguments[at + 1] for at, word in enumerate(arguments) if word == "--remount-ro"]
     assert shut == [str(deep / ".git" / "info"), str(deep / ".locus")]
     held = arguments.index(str(deep / ".git" / "config.worktree"))
-    assert arguments[held - 2 : held] == ["--ro-bind", "/dev/null"]
+    assert arguments[held - 2 : held] == ["--ro-bind", str(place.locus / "sandbox" / "empty")]
 
     opened = place.policy({"enabled": True, "network": True})
     assert "--unshare-net" not in sandbox.linux_arguments(
@@ -542,12 +542,14 @@ def test_what_linux_holds_in_place_for_a_project(place: Place) -> None:
     bare.mkdir()
     policy = place.policy()
     assert sandbox.absent(policy.layout(bare)) == [(bare / ".git", True), (bare / ".locus", True)]
-    # With the settings folder there, the two files in it.
+    # With the settings folder there, the two files in it, and the folder
+    # the engine makes worktrees in.
     (bare / ".locus").mkdir()
     assert sandbox.absent(policy.layout(bare)) == [
         (bare / ".git", True),
         (bare / ".locus" / "settings.json", False),
         (bare / ".locus" / "settings.local.json", False),
+        (bare / ".locus" / "worktrees", True),
     ]
     # What is there is a mount of its own, and nothing is put in its place.
     (bare / ".locus" / "settings.json").write_text("{}\n", encoding="utf-8")
@@ -556,6 +558,7 @@ def test_what_linux_holds_in_place_for_a_project(place: Place) -> None:
         (bare / ".git" / "config.worktree", False),
         (bare / ".git" / "info", True),
         (bare / ".locus" / "settings.local.json", False),
+        (bare / ".locus" / "worktrees", True),
     ]
 
 
@@ -598,14 +601,24 @@ def test_a_linux_line_takes_away_what_it_put_in_place(
     # What was put in place is written down, for a command that is stopped before it tidies.
     noted = json.loads((place.locus / "sandbox" / "put-in-place.json").read_text())
     info = place.project / ".git" / "info"
-    assert f"'{system}/rmdir' '{info}' 2>/dev/null" in line
+    worktrees = place.project / ".locus" / "worktrees"
+    for folder in (info, worktrees):
+        assert f"'{system}/rmdir' '{folder}' 2>/dev/null" in line
     # And a file that names another git folder, which nothing can hold in
     # place, is taken away if it appeared.
     shared = place.project / ".git" / "commondir"
+    belongs = place.project / ".git" / "gitdir"
     # So is the file of mounts, which was read when the command started.
-    taken = f"{gone} '{shared}' 2>/dev/null; {gone} '{handed}' 2>/dev/null; "
+    taken = "".join(f"{gone} '{path}' 2>/dev/null; " for path in (shared, belongs, handed))
     assert f's=$?; {taken}{gone} "$m/$$"; ' in line
-    assert noted == {str(worktree): False, str(info): True, str(local): False, str(shared): "taken"}
+    assert noted == {
+        str(worktree): False,
+        str(info): True,
+        str(local): False,
+        str(worktrees): True,
+        str(shared): "taken",
+        str(belongs): "taken",
+    }
 
 
 def test_what_a_stopped_command_left_in_place_is_swept(place: Place) -> None:

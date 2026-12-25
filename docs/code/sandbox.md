@@ -99,7 +99,8 @@ looks for them. A sandboxed command writes there only what git itself keeps.
 - A worktree added in a temp folder is made inside. Removing one runs
   outside.
 - `.locus/settings.json` and `.locus/settings.local.json` are closed in the
-  project and in each of its worktrees under `.locus/worktrees`.
+  project and in each of its worktrees under `.locus/worktrees`. No folder
+  is made, moved or removed directly under `.locus/worktrees`.
 - A `.git` file that names a folder elsewhere opens that folder only when
   the folder names this checkout back, as the folders git makes for a
   worktree and a submodule do.
@@ -155,16 +156,16 @@ command starts, so some things differ:
 
 - A protected file or folder that does not exist yet is held by an empty one
   in its place while a command runs, and taken away afterwards. An empty
-  `.locus`, `.git`, `.git/config.worktree` or `.git/info/attributes` can
-  therefore appear in the project for that time.
+  `.locus`, `.locus/worktrees`, `.git`, `.git/config.worktree` or
+  `.git/info/attributes` can therefore appear in the project for that time.
 - A git folder stays open apart from the closed names in the table above:
   git makes its lock files next to them, which a closed folder would refuse.
-- `commondir` cannot be held by an empty file, because git stops on one. A
-  `commondir` that appears in a git folder while a command runs is taken
-  away when the command ends.
+- `commondir` and `gitdir` cannot be held by an empty file, because git
+  stops on one. One that appears in a git folder while a command runs is
+  taken away when the command ends.
 - A `.git` that a command makes itself further down in the project is not
-  stopped. Its hooks run only if git is later used in that folder outside
-  the sandbox.
+  stopped, and neither is a folder it makes under `.git/modules`. Its hooks
+  run only if git is later used in that folder outside the sandbox.
 - A protected name that is a link closes the folder the link is in.
 - `bwrap` is started by its full path, from a folder of your `PATH` that a
   sandboxed command cannot write. A `bwrap` found only in the project or in

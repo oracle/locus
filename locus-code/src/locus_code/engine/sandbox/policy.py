@@ -32,6 +32,7 @@ from locus_code.engine.sandbox.base import (
     WORKTREES,
 )
 from locus_code.engine.sandbox.paths import (
+    _folder,
     _git_folders,
     _git_held,
     _git_once,
@@ -432,11 +433,11 @@ class Policy:
             lines.append(
                 "On Linux the sandbox is made of mounts, which hold what is there when a "
                 "command starts. A git folder stays open apart from the files named above, "
-                "a commondir file that appears in one is taken away when the command ends, "
-                "and a command can still make a .git of its own further down in the "
-                "project. Its hooks run only if git is used in that folder outside the "
-                "sandbox. A temp folder that holds more than is searched for sockets and "
-                "hidden one by one is given to a command empty."
+                "a commondir or gitdir file that appears in one is taken away when the "
+                "command ends, and a command can still make a .git of its own further "
+                "down in the project. Its hooks run only if git is used in that folder "
+                "outside the sandbox. A temp folder that holds more than is searched for "
+                "sockets and hidden one by one is given to a command empty."
             )
             if self.network.mode == "all":
                 lines.append("On Linux an open network includes the services of this machine.")
@@ -585,6 +586,7 @@ def _held_in(root: Path, git: Sequence[Path]) -> tuple[list[Path], list[Path], l
         pinned += [worktree / ".locus", worktree]
         if _is_file(worktree / ".git"):
             protected.append(worktree / ".git")
-    if there:
+    if _folder(held):
+        # Also with no worktree in it yet: Linux closes it to a new one.
         pinned.append(held)
     return protected, pinned, known

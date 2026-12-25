@@ -15,6 +15,7 @@ import dataclasses
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -72,6 +73,47 @@ def make_place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Place:
     # rest of ``base`` is outside.
     monkeypatch.setattr(sandbox.policy, "_temp_folders", lambda: [scratch])
     return Place(base=base, person=person, locus=locus, project=project, scratch=scratch)
+
+
+def stand_in_services(place: Place, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A folder standing in for /run, with a resolver file /etc/resolv.conf leads to."""
+    run = place.base / "run"
+    (run / "systemd" / "resolve").mkdir(parents=True)
+    (run / "systemd" / "resolve" / "stub-resolv.conf").write_text("nameserver 127.0.0.53\n")
+    (run / "user" / "1000").mkdir(parents=True)
+    etc = place.base / "etc"
+    etc.mkdir()
+    (etc / "resolv.conf").symlink_to(run / "systemd" / "resolve" / "stub-resolv.conf")
+    monkeypatch.setattr(sandbox.linux, "LINUX_RUNTIME", (str(run),))
+    monkeypatch.setattr(sandbox.linux, "LINUX_RESOLVER", str(etc / "resolv.conf"))
+    monkeypatch.setattr(sandbox.linux, "LINUX_SOCKETS", ())
+    return run
+
+
+def listening(path: Path) -> socket.socket:
+    """A Unix socket at ``path`` that answers. The caller closes it.
+
+    Bound by a short name: a path has a length it cannot pass.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    made = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    before = os.getcwd()
+    os.chdir(path.parent)
+    try:
+        made.bind(path.name)
+    finally:
+        os.chdir(before)
+    made.listen(4)
+    return made
+
+
+def reach(path: Path) -> str:
+    """A command that prints ``reached`` when the socket at ``path`` answers it."""
+    connect = "import socket; s = socket.socket(socket.AF_UNIX); s.connect(%r); print('reached')"
+    return (
+        f'cd {path.parent} 2>/dev/null && {sys.executable} -c "{connect % path.name}" 2>&1; '
+        "echo tried"
+    )
 
 
 def profile(place: Place, raw: object = True, root: Path | None = None) -> str:

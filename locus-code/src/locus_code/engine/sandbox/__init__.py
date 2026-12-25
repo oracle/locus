@@ -48,9 +48,10 @@ sandbox, would use them. With the network open, a service of this machine is
 still reached through the machine's address on its network. On Linux the
 sandbox is mounts, which cover what exists when a command starts: a git
 folder stays open apart from the protected names that are there or can be
-held by an empty file, a ``commondir`` that appears is taken away when the
-command ends rather than refused, and a ``.git`` made further down is not
-stopped. Sockets in the temp folders are hidden as they are found when a
+held by an empty file, a ``commondir`` or ``gitdir`` that appears is taken
+away when the command ends rather than refused, and a ``.git`` made further
+down, or a folder made under ``modules`` in a git folder, is not stopped.
+Sockets in the temp folders are hidden as they are found when a
 command starts, so one that a program outside makes there later is reached.
 A temp folder with more to hide than is hidden one by one is given to the
 command empty, and the mounts reach ``bwrap`` in a file, so the line that

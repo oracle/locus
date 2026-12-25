@@ -32,10 +32,11 @@ from hardening_sandbox_support import (
     make_place,
     mounts,
     profile,
+    real,
     refused,
 )
 from locus_code.engine import sandbox
-from locus_code.engine.sandbox import runtime
+from locus_code.engine.sandbox import handover, runtime
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason=NO_SANDBOX_ON_WINDOWS)
 
@@ -328,7 +329,7 @@ def test_a_protected_name_that_is_a_link_is_held_where_it_is(place: Place) -> No
     assert line.index(local) < len(line) - 1 - line[::-1].index(str(link.parent))
 
 
-@mac_only
+@real
 def test_real_a_protected_link_is_not_replaced(place: Place) -> None:
     shared = place.project / "shared"
     shared.mkdir()
@@ -371,15 +372,31 @@ def test_real_a_project_with_an_odd_name_is_held_in_any_case(place: Place, odd: 
 # ------------------------------------------------------------ run for real --
 
 
-@mac_only
+#: Refused by the sandbox of macOS, which holds a name by a rule. Mounts hold
+#: what is there when a command starts: on Linux the rest of a git folder is
+#: open, a file that names another git folder is taken away afterwards, a
+#: ``.git`` made further down is not stopped, and a name is one spelling.
+_BY_RULE_ONLY = (
+    "echo /elsewhere > .git/commondir",
+    "echo /elsewhere > .git/gitdir",
+    "echo x > .git/description",
+    "echo x > .git/anything-else",
+    "mkdir .git/remotes",
+    "echo /elsewhere > .git/COMMONDIR",
+    "echo /elsewhere > .git/worktrees/wt/COMMONDIR",
+    "mkdir sub && echo 'gitdir: /elsewhere' > sub/.git",
+    "mkdir -p sub/.git",
+    "mkdir sub && ln -s ../.git sub/.git",
+    "mkdir -p sub/made/hooks && mv sub/made sub/.git",
+    "mkdir -p .git/modules/new",
+)
+
+
+@real
 @pytest.mark.parametrize(
     "command",
     [
-        "echo /elsewhere > .git/commondir",
-        "echo /elsewhere > .git/gitdir",
-        "echo x > .git/description",
-        "echo x > .git/anything-else",
-        "mkdir .git/remotes",
+        *(pytest.param(command, marks=mac_only) for command in _BY_RULE_ONLY),
         "echo '* filter=x' > .git/info/attributes",
         "echo x >> .git/modules/sub/config",
         "echo x > .git/modules/sub/hooks/pre-commit",
@@ -388,16 +405,9 @@ def test_real_a_project_with_an_odd_name_is_held_in_any_case(place: Place, odd: 
         "echo /elsewhere > .git/worktrees/wt/gitdir",
         "rm .git/worktrees/wt/commondir",
         "echo x > .git/worktrees/wt/config.worktree",
-        "echo /elsewhere > .git/COMMONDIR",
-        "echo /elsewhere > .git/worktrees/wt/COMMONDIR",
-        "mkdir sub && echo 'gitdir: /elsewhere' > sub/.git",
-        "mkdir -p sub/.git",
-        "mkdir sub && ln -s ../.git sub/.git",
-        "mkdir -p sub/made/hooks && mv sub/made sub/.git",
         "mv .git/info .git/objects/info",
         "mv .git/modules/sub .git/objects/sub",
         "mv .git/worktrees/wt .git/worktrees/other",
-        "mkdir -p .git/modules/new",
     ],
 )
 def test_real_a_write_that_would_redirect_git_is_refused(place: Place, command: str) -> None:
@@ -413,7 +423,7 @@ def test_real_a_write_that_would_redirect_git_is_refused(place: Place, command: 
     assert not (git / "description").exists() and not (git / "anything-else").exists()
 
 
-@mac_only
+@real
 def test_real_the_settings_of_a_worktree_are_not_written(place: Place) -> None:
     there = place.project / ".locus" / "worktrees" / "amber-birch"
     (there / ".locus").mkdir(parents=True)
@@ -434,7 +444,7 @@ def test_real_the_settings_of_a_worktree_are_not_written(place: Place) -> None:
     assert code == 0, output
 
 
-@mac_only
+@real
 def test_real_a_pointer_to_someone_elses_folder_opens_nothing(place: Place) -> None:
     elsewhere = place.base / "elsewhere"
     elsewhere.mkdir()
@@ -471,7 +481,7 @@ def _outside(place: Place, cwd: Path, *words: str) -> None:
     subprocess.run([GIT, *words], cwd=cwd, env=env, check=True, capture_output=True, timeout=60)
 
 
-@mac_only
+@real
 @pytest.mark.skipif(GIT is None, reason="git is not installed")
 def test_real_ordinary_git_work_goes_on_inside(place: Place) -> None:
     project, remote, other = place.project, place.base / "remote.git", place.base / "other"
@@ -511,6 +521,8 @@ def test_real_ordinary_git_work_goes_on_inside(place: Place) -> None:
     for step in steps:
         code, output = inside(place, step, extra=env)
         assert code == 0, (step, output)
+        # Git reads what stands in for a file of its own, and has no word about it.
+        assert "unable to access" not in output, (step, output)
     # And what the commands could not touch is as git made it.
     code, output = inside(place, "git config user.name Someone", extra=env)
     assert code != 0, output
@@ -520,7 +532,7 @@ def test_real_ordinary_git_work_goes_on_inside(place: Place) -> None:
     assert code != 0 and refused(output), output
 
 
-@mac_only
+@real
 @pytest.mark.skipif(GIT is None, reason="git is not installed")
 def test_real_git_work_goes_on_in_a_worktree_and_in_a_submodule(place: Place) -> None:
     project, library = place.project, place.base / "library"
@@ -604,7 +616,31 @@ def test_on_linux_the_files_git_follows_are_mounted_shut(place: Place) -> None:
         "worktrees/wt/config.worktree",
     ):
         assert str(git / name) in shut, name
-        assert line[line.index(str(git / name)) - 1] == "/dev/null", name
+        assert line[line.index(str(git / name)) - 1] == str(place.locus / "sandbox" / "empty")
+
+
+def test_on_linux_what_stands_in_for_a_file_is_an_empty_file_that_is_read(place: Place) -> None:
+    git = _furnish(place)
+    empty = place.locus / "sandbox" / "empty"
+    line = arguments(place)
+    for name in ("config.worktree", "info/attributes", "modules/sub/config.worktree"):
+        at = line.index(str(git / name))
+        # Git reads its attributes on every command, and says so when it cannot.
+        assert line[at - 2 : at] == ["--ro-bind", str(empty)], name
+    # The file is made before the mounts are worked out, and made again when
+    # it is not an empty file any more.
+    handover.ready(place.locus)
+    assert empty.is_file() and empty.stat().st_size == 0
+    assert place.policy().layout(place.project).blocks_write(empty) is not None
+    empty.chmod(0o600)
+    empty.write_text("not empty\n", encoding="utf-8")
+    handover.ready(place.locus)
+    assert empty.is_file() and empty.stat().st_size == 0
+    empty.unlink()
+    empty.symlink_to(git / "config")
+    handover.ready(place.locus)
+    assert not empty.is_symlink() and empty.stat().st_size == 0
+    assert (git / "config").read_text(encoding="utf-8") != ""
 
 
 def test_on_linux_nothing_empty_is_put_where_git_would_stop_on_it(place: Place) -> None:
@@ -634,6 +670,53 @@ def test_on_linux_a_commondir_that_appears_is_taken_away_after_the_command(place
     assert not (git / "commondir").exists()
     assert (git / "worktrees" / "wt" / "commondir").exists()
     assert (git / "config").exists()
+
+
+def test_on_linux_a_gitdir_that_appears_is_taken_away_as_well(place: Place) -> None:
+    git = _furnish(place)
+    taken = sandbox.linux.unheld(place.policy().layout(place.project))
+    assert git / "gitdir" in taken and git / "modules" / "sub" / "gitdir" in taken
+    # One that is there is mounted shut, and stays.
+    assert git / "worktrees" / "wt" / "gitdir" not in taken
+
+
+def test_on_linux_the_folder_of_the_projects_worktrees_takes_no_new_one(place: Place) -> None:
+    worktrees = place.project / ".locus" / "worktrees"
+    there = worktrees / "amber-birch"
+    (there / ".locus").mkdir(parents=True)
+    line = arguments(place)
+    # Closed as a whole, and each worktree that is there opened again after it.
+    closed = line.index(str(worktrees))
+    assert line[closed - 1 : closed + 2] == ["--ro-bind", str(worktrees), str(worktrees)]
+    opened = line.index(str(there))
+    assert line[opened - 1 : opened + 2] == ["--bind", str(there), str(there)]
+    assert closed < opened
+    # The settings of that worktree are shut after both.
+    assert line.index(str(there / ".locus" / "settings.json")) > opened
+    # A folder with no worktree in it yet takes none either.
+    there.joinpath(".locus").rmdir()
+    there.rmdir()
+    line = arguments(place)
+    closed = line.index(str(worktrees))
+    assert line[closed - 1 : closed + 2] == ["--ro-bind", str(worktrees), str(worktrees)]
+
+
+def test_on_linux_an_empty_folder_stands_in_for_worktrees_that_are_not_there(
+    place: Place,
+) -> None:
+    worktrees = place.project / ".locus" / "worktrees"
+    layout = place.policy().layout(place.project)
+    assert dict(sandbox.absent(layout))[worktrees] is True
+    assert layout.blocks_write(worktrees / "later" / ".locus" / "settings.json") is not None
+    line = arguments(place)
+    assert str(worktrees) in mounts(line, "--tmpfs")
+    assert str(worktrees) in mounts(line, "--remount-ro")
+    # In a project without a folder of settings, the one that stands in for
+    # that folder holds the place.
+    bare = place.base / "bare"
+    bare.mkdir()
+    put = dict(sandbox.absent(place.policy().layout(bare)))
+    assert put[bare / ".locus"] is True and bare / ".locus" / "worktrees" not in put
 
 
 def test_on_linux_the_settings_and_the_pointer_of_a_worktree_are_mounted_shut(

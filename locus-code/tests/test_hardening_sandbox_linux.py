@@ -29,13 +29,16 @@ from hardening_sandbox_support import (
     Place,
     inside,
     linux_only,
+    listening,
     make_place,
     profile,
+    reach,
     real,
     refused,
+    stand_in_services,
 )
 from locus_code.engine import confine, sandbox
-from locus_code.engine.sandbox import SandboxError, runtime
+from locus_code.engine.sandbox import SandboxError, handover, runtime
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason=NO_SANDBOX_ON_WINDOWS)
 
@@ -215,17 +218,7 @@ def _after(line: list[str], option: str) -> list[str]:
 @pytest.fixture
 def services(place: Place, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A folder standing in for /run, with a resolver file /etc/resolv.conf leads to."""
-    run = place.base / "run"
-    (run / "systemd" / "resolve").mkdir(parents=True)
-    (run / "systemd" / "resolve" / "stub-resolv.conf").write_text("nameserver 127.0.0.53\n")
-    (run / "user" / "1000").mkdir(parents=True)
-    etc = place.base / "etc"
-    etc.mkdir()
-    (etc / "resolv.conf").symlink_to(run / "systemd" / "resolve" / "stub-resolv.conf")
-    monkeypatch.setattr(sandbox.linux, "LINUX_RUNTIME", (str(run),))
-    monkeypatch.setattr(sandbox.linux, "LINUX_RESOLVER", str(etc / "resolv.conf"))
-    monkeypatch.setattr(sandbox.linux, "LINUX_SOCKETS", ())
-    return run
+    return stand_in_services(place, monkeypatch)
 
 
 def test_the_folder_of_system_services_is_hidden_as_a_whole(place: Place, services: Path) -> None:
@@ -416,7 +409,8 @@ def test_what_a_shell_runs_by_itself_is_held_while_it_is_not_there(
     # Nothing of another system is made in this home folder.
     assert not [path for path in put if "Library" in path.parts]
     line = _arguments(at_home)
-    assert (os.devnull, str(at_home.person / ".zshenv")) in _pairs(line, "--ro-bind")
+    empty = str(at_home.locus / "sandbox" / "empty")
+    assert (empty, str(at_home.person / ".zshenv")) in _pairs(line, "--ro-bind")
     assert str(at_home.person / ".config" / "systemd") in _after(line, "--tmpfs")
 
 
@@ -427,6 +421,8 @@ def test_nothing_is_put_in_place_inside_a_folder_that_is_closed_as_a_whole(
     # nothing in such a folder can be made by a command either.
     (at_home.person / ".config" / "git").mkdir(parents=True)
     (at_home.locus / "settings.json").write_text("{}\n", encoding="utf-8")
+    # The sandbox's own notes, as they are when a command is about to start.
+    handover.ready(at_home.locus)
     policy = at_home.policy()
     layout = policy.layout(at_home.project)
     put = dict(sandbox.absent(layout))
@@ -740,29 +736,6 @@ def test_real_the_sandboxs_own_notes_are_not_written_from_inside(place: Place) -
 # ------------------------------------------------- the same, in bubblewrap --
 
 
-def _listening(path: Path) -> socket.socket:
-    """A Unix socket at ``path`` that answers. The caller closes it."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    made = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    before = os.getcwd()
-    os.chdir(path.parent)
-    try:
-        made.bind(path.name)
-    finally:
-        os.chdir(before)
-    made.listen(4)
-    return made
-
-
-def _reach(path: Path) -> str:
-    """A command that prints ``reached`` when the socket at ``path`` answers it."""
-    connect = "import socket; s = socket.socket(socket.AF_UNIX); s.connect(%r); print('reached')"
-    return (
-        f'cd {path.parent} 2>/dev/null && {sys.executable} -c "{connect % path.name}" 2>&1; '
-        "echo tried"
-    )
-
-
 @linux_only
 def test_real_a_command_starts_beside_thousands_of_entries_in_the_temp_folder(
     place: Place, monkeypatch: pytest.MonkeyPatch
@@ -770,11 +743,11 @@ def test_real_a_command_starts_beside_thousands_of_entries_in_the_temp_folder(
     _crowd(place.scratch, 3000)
     (place.scratch / "note").write_text("of another program\n", encoding="utf-8")
     monkeypatch.setattr(sandbox.linux, "MAX_SCANNED", 500)
-    answering = _listening(place.scratch / "crowd-7" / "inner" / "s.sock")
+    answering = listening(place.scratch / "crowd-7" / "inner" / "s.sock")
     try:
         # Outside the sandbox the socket answers.
         outside = subprocess.run(
-            _reach(place.scratch / "crowd-7" / "inner" / "s.sock"),
+            reach(place.scratch / "crowd-7" / "inner" / "s.sock"),
             shell=True,
             capture_output=True,
             text=True,
@@ -785,7 +758,7 @@ def test_real_a_command_starts_beside_thousands_of_entries_in_the_temp_folder(
         code, output = inside(place, "echo ran > made.txt && echo started")
         assert code == 0 and "started" in output, output
         assert (place.project / "made.txt").read_text(encoding="utf-8") == "ran\n"
-        code, output = inside(place, _reach(place.scratch / "crowd-7" / "inner" / "s.sock"))
+        code, output = inside(place, reach(place.scratch / "crowd-7" / "inner" / "s.sock"))
         assert "tried" in output and "reached" not in output, output
         # The temp folder is the command's own: empty, written, and gone afterwards.
         code, output = inside(
@@ -804,9 +777,9 @@ def test_real_what_a_search_did_not_reach_is_empty_and_closed(
     _crowd(place.scratch, 40)
     (place.scratch / "note").write_text("of another program\n", encoding="utf-8")
     monkeypatch.setattr(sandbox.linux, "MAX_SCANNED", 12)
-    answering = _listening(place.scratch / "crowd-7" / "inner" / "s.sock")
+    answering = listening(place.scratch / "crowd-7" / "inner" / "s.sock")
     try:
-        code, output = inside(place, _reach(place.scratch / "crowd-7" / "inner" / "s.sock"))
+        code, output = inside(place, reach(place.scratch / "crowd-7" / "inner" / "s.sock"))
         assert "tried" in output and "reached" not in output, output
         # Few enough to name: the temp folder itself is the machine's.
         code, output = inside(place, f"cat {place.scratch}/note")
@@ -822,9 +795,9 @@ def test_real_what_a_search_did_not_reach_is_empty_and_closed(
 @linux_only
 def test_real_a_socket_deep_in_the_temp_folder_does_not_answer(place: Place) -> None:
     deep = place.scratch / "a" / "b" / "c" / "d" / "e" / "s.sock"
-    answering = _listening(deep)
+    answering = listening(deep)
     try:
-        _, output = inside(place, _reach(deep))
+        _, output = inside(place, reach(deep))
         assert "tried" in output and "reached" not in output, output
     finally:
         answering.close()

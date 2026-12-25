@@ -27,9 +27,10 @@ from locus_code.engine.sandbox.base import (
     MAX_HIDDEN,
     MAX_SCANNED,
     PROTECTED_FILES,
+    WORKTREES,
     SandboxError,
 )
-from locus_code.engine.sandbox.handover import forget
+from locus_code.engine.sandbox.handover import forget, nothing
 from locus_code.engine.sandbox.paths import _folder, _program, _real, _shell, _there, _within
 from locus_code.engine.sandbox.policy import Layout, Policy
 
@@ -213,7 +214,10 @@ def absent(layout: Layout) -> list[tuple[Path, bool]]:
     Not every name can be held this way: see :func:`unheld`.
     """
     found: dict[Path, bool] = {}
-    for path in layout.protected:
+    # With them, the folder the engine makes the project's worktrees in: an
+    # empty one in its place takes no worktree from a command, which would
+    # be one with settings of the command's own.
+    for path in (*layout.protected, layout.root / WORKTREES):
         if os.path.lexists(path):
             continue
         first = path
@@ -272,15 +276,16 @@ def unheld(layout: Layout) -> list[Path]:
     """The files that a mount cannot hold while they do not exist.
 
     ``commondir`` names the folder git takes its hooks and its settings
-    from. An empty file in its place would stop git, in the sandbox and
-    outside it, for as long as a command runs. So nothing is put there: one
-    that appears while a command runs is taken away when the command ends
+    from, and ``gitdir`` the checkout a git folder belongs to. An empty file
+    in the place of either would stop git, in the sandbox and outside it,
+    for as long as a command runs. So nothing is put there: one that appears
+    while a command runs is taken away when the command ends
     (:func:`_linux_line`), or later (:func:`sweep`).
 
     The same goes for the files of :data:`READ_FIRST` when the home folder
     is one a command writes.
     """
-    shared = [path for path in layout.protected if path.name == "commondir"]
+    shared = [path for path in layout.protected if path.name in GIT_NEVER_EMPTY]
     # A file a login reads in place of another: an empty one would hide the
     # person's own, so it is treated the same way.
     first = [path for path, kind in layout.named if kind == "first" and not _kept(path, layout)]
@@ -485,7 +490,7 @@ def _written(layout: Layout, private: Sequence[Path] = ()) -> list[str]:
         elif folder in layout.writable or not _emptied(folder, layout, private):
             # Not a folder between such a temp folder and the project: it
             # would bring along what is beside the project.
-            arguments += ["--bind", str(folder), str(folder)]
+            arguments += _held_open(folder, layout)
     # A mount cannot be renamed or removed, which holds a folder in place.
     # These come before what is never written, so that a folder which is
     # both held and never written ends up closed, and from the outside in,
@@ -496,7 +501,7 @@ def _written(layout: Layout, private: Sequence[Path] = ()) -> list[str]:
     )
     held = [pin for pin in held if not _emptied(pin, layout, private)]
     for pin in held:
-        arguments += ["--bind", str(pin), str(pin)]
+        arguments += _held_open(pin, layout)
     for shut in layout.never:
         # A name that is a link is not mounted: a mount covers what the link
         # leads to, and that is among these by its own name.
@@ -511,12 +516,28 @@ def _written(layout: Layout, private: Sequence[Path] = ()) -> list[str]:
     # the folders held in place inside it: those are held again.
     for pin in held:
         if any(pin != folder and _within(pin, folder) for folder in layout.kept):
-            arguments += ["--bind", str(pin), str(pin)]
+            arguments += _held_open(pin, layout)
     return arguments
 
 
-def _in_place(layout: Layout) -> list[str]:
-    """The mounts for the protected files, and for what stands in for one that is not there."""
+def _held_open(folder: Path, layout: Layout) -> list[str]:
+    """The mount that holds ``folder`` in place, with what a command writes in it.
+
+    The folder the engine makes the project's worktrees in takes no new one
+    from a command: it is closed as a whole, and each worktree that is there
+    is opened again by its own mount, which comes after.
+    """
+    how = "--ro-bind" if folder == layout.root / WORKTREES else "--bind"
+    return [how, str(folder), str(folder)]
+
+
+def _in_place(layout: Layout, empty: Path) -> list[str]:
+    """The mounts for the protected files, and for what stands in for one that is not there.
+
+    ``empty`` is the file that stands in for a file: empty, read and not
+    written. Git reads its attributes on every command, and says so when it
+    cannot.
+    """
     arguments: list[str] = []
     for shut in layout.protected:
         if _there(shut) and not os.path.islink(shut):
@@ -526,7 +547,7 @@ def _in_place(layout: Layout) -> list[str]:
         if as_folder:
             arguments += ["--tmpfs", str(missing), "--remount-ro", str(missing)]
         else:
-            arguments += ["--ro-bind", "/dev/null", str(missing)]
+            arguments += ["--ro-bind", str(empty), str(missing)]
     # A protected name that is a link: a mount covers what the link leads
     # to, and the link itself is a name in its folder. That folder is closed
     # as a whole, after everything that is put in place inside it.
@@ -663,7 +684,7 @@ def _mounts(
         arguments += ["--tmpfs", str(_real(runtime))]
     hides, private = _unreached(policy, layout, cwd=cwd, proxy_socket=proxy_socket, hidden=hidden)
     arguments += _written(layout, private)
-    arguments += _in_place(layout)
+    arguments += _in_place(layout, nothing(policy.home))
     for shut in layout.unreadable:
         if _folder(shut):
             arguments += ["--tmpfs", str(shut)]

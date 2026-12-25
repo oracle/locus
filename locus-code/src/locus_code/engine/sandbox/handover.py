@@ -2,7 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""Linux: the mounts handed to ``bwrap`` in a file.
+"""Linux: the mounts handed to ``bwrap`` in a file, and the empty file some of them use.
 
 A line is one argument to the shell that runs it, and Linux takes no single
 argument over 128 KiB. The mounts are as many as a project has folders to
@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import os
 import secrets
+import stat
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -28,17 +29,34 @@ def _files(home: Path) -> Path:
     return home / "sandbox" / "args"
 
 
+def nothing(home: Path) -> Path:
+    """The empty file that stands in for a protected file that is not there yet.
+
+    It is mounted read-only in that file's place: a program reads nothing
+    there, and writes nothing. It is in the folder of the sandbox's notes,
+    which no sandboxed command writes.
+    """
+    return home / "sandbox" / "empty"
+
+
 def ready(home: Path) -> None:
-    """Make the folder the sandbox keeps its notes in, before the mounts are worked out.
+    """Make what the sandbox keeps in its notes, before the mounts are worked out.
 
     The folder is among what is mounted shut, and a mount holds only what
-    is there.
+    is there. The empty file is made again when it is anything else.
 
     Raises:
         SandboxError: It could not be made.
     """
+    empty = nothing(home)
     try:
         _files(home).mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(FileNotFoundError):
+            found = os.lstat(empty)
+            if stat.S_ISREG(found.st_mode) and found.st_size == 0:
+                return
+            os.unlink(empty)
+        os.close(os.open(empty, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444))
     except OSError as exc:
         raise SandboxError(f"the sandbox could not write in {home / 'sandbox'}: {exc}") from exc
 
