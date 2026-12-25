@@ -136,6 +136,8 @@ class PermissionGate:
     _file_match = targets._file_match
     _match = targets._match
     _unsafe_target = targets._unsafe_target
+    _runs_later = targets._runs_later
+    _weighed_change = targets._weighed_change
 
     # What the gate remembers: ``records``
     record = records.record

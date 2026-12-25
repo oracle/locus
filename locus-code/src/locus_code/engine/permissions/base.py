@@ -129,8 +129,15 @@ NAMES_SIGN_INS = "names-sign-ins"
 HIDES_TEXT = "hides-text"
 
 
+#: A file tool's change to a file that decides what is run later: a git hook
+#: or git's configuration, a project's settings. It takes effect when nobody is
+#: looking, so no mode answers for the person: they are asked, unless a rule
+#: of theirs already answers.
+RUNS_LATER = "decides-what-runs"
+
+
 _EVERY_TIME = frozenset(
-    {DISCARDS_WORK, UNCONFINED_PROGRAM, RUNS_OUTSIDE, NAMES_SIGN_INS, HIDES_TEXT}
+    {DISCARDS_WORK, UNCONFINED_PROGRAM, RUNS_OUTSIDE, NAMES_SIGN_INS, HIDES_TEXT, RUNS_LATER}
 )
 
 

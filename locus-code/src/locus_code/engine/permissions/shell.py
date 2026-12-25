@@ -26,6 +26,7 @@ from locus_code.engine import render, sandbox, shellguard, shells
 from locus_code.engine.permissions import signins
 from locus_code.engine.permissions.base import (
     _SUBCOMMAND_PROGRAMS,
+    FILE_TOOLS,
     HIDES_TEXT,
     LINE_TOOLS,
     NAMES_SIGN_INS,
@@ -253,6 +254,8 @@ def _weighed(self: PermissionGate, call: Pending) -> Pending:
     """
     if call.tool == "write_stdin":
         return self._weighed_input(call)
+    if call.tool in FILE_TOOLS:
+        return self._weighed_change(call)
     if call.tool != "bash":
         return call
     reading = _read(str(call.arguments.get("command", "")), self.language)

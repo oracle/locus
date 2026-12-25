@@ -21,6 +21,7 @@ from locus_code.engine.permissions.base import (
     KIND_SERVER,
     NAMES_SIGN_INS,
     OWN_TOOLS,
+    RUNS_LATER,
     RUNS_OUTSIDE,
     UNCONFINED_PROGRAM,
     Decision,
@@ -140,6 +141,12 @@ def decide(self: PermissionGate, call: Pending) -> Decision:
         return self._mode_default(call)
     if DISCARDS_WORK in call.tags:
         return Decision("ask", "it throws away work that is kept nowhere else", by="guard")
+    if RUNS_LATER in call.tags:
+        what = self._runs_later(call)
+        named = f" ({what})" if what else ""
+        return Decision(
+            "ask", f"it changes a file that decides what is run later{named}", by="guard"
+        )
     if UNCONFINED_PROGRAM in call.tags:
         return Decision(
             "ask", "it is a program that runs outside a sandbox, like a command", by="guard"

@@ -21,6 +21,7 @@ from locus_code.engine import (
     zoom,
 )
 from locus_code.engine import prompt as prompt_mod
+from locus_code.engine import settings as settings_mod
 from locus_code.engine import tools as tools_mod
 from locus_code.engine import worktree as worktree_mod
 from locus_code.engine.instructions import git_root
@@ -28,7 +29,6 @@ from locus_code.engine.permissions import (
     rules_from_settings,
 )
 from locus_code.engine.session.common import _harness_wrap, _many, _wait_shell
-from locus_code.engine.settings import load_settings
 from locus_code.engine.views import (
     TurnResult,
 )
@@ -197,9 +197,16 @@ async def _relocate(self: Session, target: Path) -> None:
 
 
 async def _resettle(self: Session) -> None:
-    """The session moved: read the new folder's settings and build the agent for it."""
+    """The session moved: build the agent for the new folder.
+
+    The session keeps the settings it had before it moved. The settings
+    files of the new folder add what restricts, their deny and ask rules,
+    and nothing else: the agent may have written them itself.
+    """
     self._moved = False
-    self.settings = load_settings(self.cwd)
+    if self._settings_before_moves is None:
+        self._settings_before_moves = self.settings
+    self.settings = settings_mod.after_move(self._settings_before_moves, self.cwd)
     self.problems = list(self.settings.problems)
     if self.servers is not None:
         # A language server answers for the folder it was started in.

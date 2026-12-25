@@ -14,6 +14,7 @@ import os
 import re
 import stat
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -23,8 +24,14 @@ from locus.control import (
 
 from locus_code.engine import render
 from locus_code.engine import settings as settings_mod
-from locus_code.engine.permissions import signins
-from locus_code.engine.permissions.base import FILE_TOOLS, READ_TOOLS, Decision, Pending
+from locus_code.engine.permissions import later, signins
+from locus_code.engine.permissions.base import (
+    FILE_TOOLS,
+    READ_TOOLS,
+    RUNS_LATER,
+    Decision,
+    Pending,
+)
 from locus_code.engine.permissions.rulesets import (
     _decides,
     _fold,
@@ -79,6 +86,22 @@ def _written(tool: str, arguments: Mapping[str, Any], cwd: Path) -> list[Path]:
             target = Path(name).expanduser()
             found.append(target if target.is_absolute() else cwd / target)
     return found
+
+
+def _runs_later(self: PermissionGate, call: Pending) -> str | None:
+    """What a file tool's call would change that decides what is run later, if anything."""
+    for target in _written(call.tool, call.arguments, self.cwd):
+        found = later.decides_what_runs(target, self.cwd)
+        if found is not None:
+            return found
+    return None
+
+
+def _weighed_change(self: PermissionGate, call: Pending) -> Pending:
+    """A file tool's call, tagged when it changes a file that decides what is run later."""
+    if RUNS_LATER in call.tags or self._runs_later(call) is None:
+        return call
+    return replace(call, tags=call.tags | {RUNS_LATER})
 
 
 def _is_utf8(path: str) -> bool:

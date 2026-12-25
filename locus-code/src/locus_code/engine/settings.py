@@ -35,6 +35,7 @@ back and reported. ``/trust`` records the folder in ``~/.locus/trusted.json``.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import sys
@@ -480,6 +481,32 @@ def load_settings(cwd: Path, *, trusted: bool | None = None) -> Settings:
         _not_theirs(whole, str(path), merged.problems)
     _managed(merged)
     return merged
+
+
+def after_move(held: Settings, cwd: Path) -> Settings:
+    """The settings of a session that moved to ``cwd``: the ones it had, and what the
+    project files there restrict. Never raises.
+
+    ``held`` is what the session was started with and is not changed. From
+    the settings files of the new folder only the deny and ask rules are
+    taken, as from a folder nobody trusted. The session may have written
+    those files itself a moment ago, so nothing in them that allows, runs or
+    connects takes force in a session that is already running: no allow
+    rule, mode, hook, environment variable or server. A session started in
+    the folder reads them like any other project's.
+    """
+    moved = copy.deepcopy(held)
+    user_file = home() / USER_FILE
+    problems: list[str] = []
+    for path in settings_files(cwd):
+        if path == user_file:
+            continue
+        data = _read(path, problems)
+        if data is None:
+            continue
+        _merge(moved, _restricting_only(data, str(path), []), str(path))
+    moved.problems.extend(problem for problem in problems if problem not in moved.problems)
+    return moved
 
 
 #: What the administrator's file fixes when it names it, and where it is kept.

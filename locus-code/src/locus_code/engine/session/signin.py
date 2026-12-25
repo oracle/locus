@@ -163,6 +163,8 @@ async def _trust_turn(self: Session) -> TurnResult:
     withheld = list(self.settings.withheld)
     settings_mod.trust(folder)
     self.settings = load_settings(self.cwd)
+    # The person trusted the folder the session is in: these are its settings now.
+    self._settings_before_moves = None
     self.problems = list(self.settings.problems)
     # The commands the agent runs get the project's environment from now on.
     with contextlib.suppress(Exception):
