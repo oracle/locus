@@ -27,27 +27,97 @@ VERSION = 2
 
 #: Where credentials are kept, under the person's home folder. Not readable
 #: (and not writable) by a sandboxed command.
+#:
+#: Each entry is a place a tool keeps a sign-in and nothing else of its own.
+#: A file that also holds the tool's ordinary settings (``.npmrc``,
+#: ``.m2/settings.xml``) is not here: the tool stops when it cannot read it.
+#: The settings close such a file with ``denyRead``.
 DENY_READ = (
+    # Keys, and the stores that hold other sign-ins.
     ".ssh",
+    ".gnupg",
+    "Library/Keychains",
+    ".local/share/keyrings",
+    ".local/share/kwalletd",
+    ".password-store",
+    ".config/op",
+    ".1password",
+    ".config/sops",
+    "Library/Application Support/sops",
+    ".vault-token",
+    ".netrc",
+    # Clouds and clusters.
     ".aws",
     ".oci",
-    ".claude",
-    ".codex",
-    ".config/gcloud",
-    ".netrc",
-    ".gnupg",
     ".azure",
+    ".config/gcloud",
     ".kube",
-    ".config/gh",
-    ".config/anthropic",
-    ".git-credentials",
-    ".docker/config.json",
-    ".pypirc",
-    ".cargo/credentials.toml",
-    ".gem/credentials",
     ".terraform.d",
-    "Library/Keychains",
+    ".pulumi/credentials.json",
+    ".boto",
+    ".s3cfg",
+    ".config/rclone",
+    ".config/doctl",
+    ".databrickscfg",
+    # Source hosts.
+    ".git-credentials",
+    ".config/git/credentials",
+    ".git-credential-cache",
+    ".cache/git/credential",
+    ".config/gh",
+    ".config/glab-cli",
+    ".config/hub",
+    ".subversion/auth",
+    # Package and image registries.
+    ".pypirc",
+    ".config/pypoetry/auth.toml",
+    "Library/Application Support/pypoetry/auth.toml",
+    ".local/share/uv/credentials",
+    ".cargo/credentials.toml",
+    ".cargo/credentials",
+    ".gem/credentials",
+    ".composer/auth.json",
+    ".config/composer/auth.json",
+    ".m2/settings-security.xml",
+    ".sbt/.credentials",
+    ".ivy2/.credentials",
+    ".docker/config.json",
+    ".config/containers/auth.json",
+    ".config/helm/registry/config.json",
+    # Databases.
+    ".pgpass",
+    ".mylogin.cnf",
+    # Model providers and other assistants.
+    ".config/anthropic",
+    ".claude",
+    ".claude.json",
+    ".codex",
+    ".gemini",
+    ".qwen",
+    ".config/github-copilot",
+    ".local/share/opencode",
+    ".huggingface",
+    ".cache/huggingface/token",
+    ".cache/huggingface/stored_tokens",
+    ".kaggle",
+    # Browsers: the sessions a person is signed in with, and saved passwords.
+    ".mozilla",
+    ".config/google-chrome",
+    ".config/chromium",
+    ".config/microsoft-edge",
+    ".config/BraveSoftware",
+    "Library/Cookies",
+    "Library/Safari",
+    "Library/Application Support/Firefox",
+    "Library/Application Support/Google/Chrome",
+    "Library/Application Support/Chromium",
+    "Library/Application Support/Microsoft Edge",
+    "Library/Application Support/BraveSoftware",
 )
+
+
+#: The ones a description names, for all of them.
+DENY_READ_NAMED = (".ssh", ".aws", ".oci", ".claude")
 
 
 #: Files under the home folder that something runs by itself: a shell at

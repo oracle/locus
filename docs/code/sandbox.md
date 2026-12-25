@@ -39,15 +39,24 @@ machine.
 | write in the project folder and the temp folders | write anywhere else, or change `.locus/settings.json`, `.git/hooks` and `.git/config` |
 | reach the hosts you list | reach any other host, or a service on this machine |
 
-Closed for reading, under your home folder: `.ssh`, `.aws`, `.oci`, `.azure`,
-`.kube`, `.gnupg`, `.netrc`, `.git-credentials`, `.pypirc`,
-`.docker/config.json`, `.config/gcloud`, `.config/gh`, `.config/anthropic`,
-`.claude`, `.codex`, `.cargo/credentials.toml`, `.gem/credentials`,
-`.terraform.d`, `Library/Keychains`, and the stored sign-ins of Locus Code.
+Closed for reading are the stored sign-ins of Locus Code and, under your
+home folder, the places a tool keeps a sign-in:
+
+| Kind | Closed |
+|---|---|
+| Keys and secret stores | `.ssh`, `.gnupg`, `.netrc`, `.vault-token`, `.password-store`, `.config/op`, `.1password`, `.config/sops`, `.local/share/keyrings`, `.local/share/kwalletd`, `Library/Keychains`, `Library/Application Support/sops` |
+| Clouds and clusters | `.aws`, `.oci`, `.azure`, `.config/gcloud`, `.kube`, `.terraform.d`, `.pulumi/credentials.json`, `.boto`, `.s3cfg`, `.config/rclone`, `.config/doctl`, `.databrickscfg` |
+| Source hosts | `.git-credentials`, `.config/git/credentials`, `.git-credential-cache`, `.cache/git/credential`, `.config/gh`, `.config/glab-cli`, `.config/hub`, `.subversion/auth` |
+| Package and image registries | `.pypirc`, `.config/pypoetry/auth.toml`, `Library/Application Support/pypoetry/auth.toml`, `.local/share/uv/credentials`, `.cargo/credentials.toml`, `.cargo/credentials`, `.gem/credentials`, `.composer/auth.json`, `.config/composer/auth.json`, `.m2/settings-security.xml`, `.sbt/.credentials`, `.ivy2/.credentials`, `.docker/config.json`, `.config/containers/auth.json`, `.config/helm/registry/config.json` |
+| Databases | `.pgpass`, `.mylogin.cnf` |
+| Model providers and other assistants | `.config/anthropic`, `.claude`, `.claude.json`, `.codex`, `.gemini`, `.qwen`, `.config/github-copilot`, `.local/share/opencode`, `.huggingface`, `.cache/huggingface/token`, `.cache/huggingface/stored_tokens`, `.kaggle` |
+| Browsers | `.mozilla`, `.config/google-chrome`, `.config/chromium`, `.config/microsoft-edge`, `.config/BraveSoftware`, `Library/Cookies`, `Library/Safari`, and under `Library/Application Support`: `Firefox`, `Google/Chrome`, `Chromium`, `Microsoft Edge`, `BraveSoftware` |
 
 - Anything else is open until you name it in `denyRead`: a `.env` file in
-  the project, `~/.npmrc`. A path without `~/` or a leading `/` is taken from
-  the project folder.
+  the project, your shell history, or a tool's settings file that holds a
+  token next to its settings, such as `~/.npmrc`, `~/.m2/settings.xml` or
+  `~/.gradle/gradle.properties`. A path without `~/` or a leading `/` is
+  taken from the project folder.
 - A command gets the environment `locus` was started in, inside the sandbox
   as outside it, without the key variable of any provider that can be
   connected: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`

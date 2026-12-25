@@ -18,6 +18,7 @@ from pathlib import Path
 from locus_code.engine import mcpservers, netproxy, shellguard
 from locus_code.engine.sandbox.base import (
     DENY_READ,
+    DENY_READ_NAMED,
     GIT_PROTECTED,
     LINUX,
     PROJECT_PROTECTED,
@@ -336,7 +337,7 @@ class Policy:
         lines.append(
             "They cannot change .locus/settings.json, .git/hooks or .git/config, and cannot "
             "read where credentials are kept ("
-            + _listed(f"~/{name}" for name in DENY_READ[:4])
+            + _listed(f"~/{name}" for name in DENY_READ_NAMED)
             + " and the like)."
         )
         lines.append(_sentence(self.network.describe()) + " " + self._local_words())
