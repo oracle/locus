@@ -66,13 +66,13 @@ With npm, which needs Node.js 22 or later, and Python 3.11 or later or
 [uv](https://docs.astral.sh/uv/):
 
 ```bash
-npm install -g https://github.com/oracle/locus/releases/download/locus-code-v1.2.0/locus-code-1.2.0.tgz
+npm install -g https://github.com/oracle/locus/releases/download/locus-code-v1.3.0/locus-code-1.3.0.tgz
 ```
 
 With pipx, which needs Python 3.11 or later:
 
 ```bash
-pipx install https://github.com/oracle/locus/releases/download/locus-code-v1.2.0/locus_code-1.2.0-py3-none-any.whl
+pipx install https://github.com/oracle/locus/releases/download/locus-code-v1.3.0/locus_code-1.3.0-py3-none-any.whl
 ```
 
 - **Update:** `locus upgrade`, the way Locus Code was installed: the install
