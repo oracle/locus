@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from locus.deepagent.backends.protocol import BackendError
 from locus.harness import KIND_READ, KIND_WRITE
 
 from conftest import RecordingHost
@@ -48,15 +49,19 @@ def patch(*lines: str) -> str:
     return "\n".join(("*** Begin Patch", *lines, "*** End Patch"))
 
 
-#: A path a file tool resolves to ``kept/notes.txt`` in the project: ``~`` is a
-#: folder name to it, and the step after it leads back out of that folder.
+#: A path that names ``kept/notes.txt`` in the project when ``~`` is read as a
+#: folder name, as the file tools read it: the step after it leads back out of
+#: that folder.
 SPELLED = "~/../kept/notes.txt"
 
 
 async def test_a_rule_holds_for_a_path_that_starts_with_a_tilde(project: Path, home: Path) -> None:
     user_settings(home, permissions={"deny": ["Edit(kept/**)", "Read(kept/**)"]})
     session = await make(project)
-    assert session.backend.resolve(SPELLED) == str(project.resolve() / "kept" / "notes.txt")
+    # The file tools refuse a path that starts with a tilde. The gate weighs it
+    # as the folder name it would be to them, so no answer rests on that refusal.
+    with pytest.raises(BackendError):
+        session.backend.resolve(SPELLED)
 
     assert decide(session, "write", KIND_WRITE, path="kept/notes.txt", content="x") == (
         "deny",
