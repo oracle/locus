@@ -154,8 +154,9 @@ policy.
 - **Locus Code's command sandbox closes more places, so some commands now run
   outside it.** `git init`, `git clone`, `git submodule add` and adding or
   removing a worktree inside the project ask to run outside the sandbox on
-  macOS. A tool that needs a sign-in file inside the sandbox is excluded from
-  it or given `allowRead`.
+  macOS. On Linux adding a worktree under `.locus/worktrees` does too. A tool
+  that needs a sign-in file inside the sandbox is excluded from it or given
+  `allowRead`.
 - **Locus Code finds its helper programs outside the project.** A language
   server, ripgrep or OCI CLI installed only inside the project, such as in a
   virtual environment or `node_modules`, is reported and not started. The
@@ -320,8 +321,10 @@ side.
   that a command cannot write, and hides the folder of system services as a
   whole. A temp folder there with more than a few hundred places to hide is
   given to the command empty, with the project and the `allowWrite` folders
-  in it. The sandbox's proxy writes the `Host` header from the address it
-  checked.
+  in it. No folder is made or removed under `.locus/worktrees` from inside,
+  and a `gitdir` file that appears in a git folder during a command is
+  removed when it ends. The sandbox's proxy writes the `Host` header from
+  the address it checked.
 - **The release workflow publishes only from a release or a version tag,**
   after the import check. CI unpacks its secret scanner against a checksum,
   pins the scanner and the build backend to one version, names service images
