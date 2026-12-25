@@ -1687,7 +1687,10 @@ class Agent(AgentRuntimeMixin, BaseModel):
                     )
                 state = state.with_message(Message.tool(result))
         else:
-            state = state.with_message(Message.system(f"[User Response] {response}"))
+            # No call is waiting for this reply, so it joins the conversation
+            # on its own, as what it is: text from the person. The system
+            # role is the operator's and is never given to a caller's text.
+            state = state.with_message(Message.user(f"[User Response] {response}"))
 
         return state
 
