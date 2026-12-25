@@ -104,9 +104,10 @@ from elsewhere, is declared with `@allow_pause` above `@tool` instead. Both
 names come from `locus.control.holds`.
 
 Only these tools pause a run: one that returns `pause_request(...)`, one
-declared with `allow_pause`, `ask_user`, and a gated tool holding a call. The
-marker in any other tool's result is plain text the model reads, so text a
-tool fetched from a file, a web page or another service cannot pause a run.
+declared with `allow_pause`, `ask_user`, and the SDK's own holding tools,
+such as a gated tool holding a call. The marker in any other tool's result is
+plain text the model reads, so text a tool fetched from a file, a web page or
+another service cannot pause a run.
 
 A tool imported from an MCP server pauses for one thing only: a question its
 server asks, as [elicitation](mcp.md#when-the-server-asks-a-question-elicitation).
