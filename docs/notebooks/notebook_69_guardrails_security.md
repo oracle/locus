@@ -56,9 +56,9 @@ Part 10 gathers the rules the earlier parts exercise one at a time into a
 production preset: nine blocked tools, tighter prompt and tool-result caps,
 `BLOCK` as the default action, and overrides keyed by the rule name a violation
 carries (`pii_email`, not `email`; `GuardrailConfig` rejects a name no
-violation can carry). `REDACT` rewrites the PII in a tool's string arguments
-before the tool runs; on the prompt it admits the text and records the
-violation:
+violation can carry). `REDACT` rewrites the PII in a tool's arguments before
+the tool runs and in its result before the model reads it; on the prompt it
+admits the text and records the violation:
 
 {{ locus_source examples/notebook_69_guardrails_security.py::main.production_config }}
 

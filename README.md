@@ -225,7 +225,7 @@ opt-in through `OCIResponsesModel`.
 | **Oracle Database 26ai, for state** | `oracle_checkpointer` for durable threads, `OracleCheckpointSaver` for versioned history and time travel, `OracleStore` and Oracle agent memory for memory across threads |
 | **OCI GenAI Sandboxes** | `OCISandboxBackend` runs the coding harness in an isolated, expiring Linux workspace: an agent's commands and file edits never touch the host |
 | **OCI Object Storage** | `OCIBucketBackend` keeps checkpoints in a bucket |
-| **OCI tools** | `use_oci()` and `describe_oci()` put the OCI control plane behind tools, so an agent can list, inspect and act on your tenancy |
+| **OCI tools** | `use_oci()` and `describe_oci()` put the OCI control plane behind tools, so an agent can list and inspect your tenancy; `create_use_oci_tool()` names the operations it may also run |
 
 An agent that answers from your own documents, on Oracle Database 26ai vector search:
 
