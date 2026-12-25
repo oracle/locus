@@ -190,7 +190,17 @@ class RouteError(Exception):
         return {"detail": self.detail, "code": self.code, **self.extra}
 
 
+#: Registry refusals that mean "the server is full", not "that id is taken".
+_FULL_CODES = frozenset({"too_many_runs", "too_many_threads"})
+
+
 def _registry_error(exc: RegistryError) -> RouteError:
+    if exc.code in _FULL_CODES:
+        detail = {
+            "too_many_runs": "Too many runs are still going on this server; try again later",
+            "too_many_threads": "This server keeps no more threads; delete one or try later",
+        }[exc.code]
+        return RouteError(429, exc.code, detail, {"limit": str(exc)})
     status = 409
     detail = {
         "thread_exists": "Thread already exists",
@@ -641,6 +651,9 @@ def mount_run_routes(app: FastAPI, ctx: RouteContext) -> None:  # noqa: C901, PL
                     await handle(message)
                 except RouteError as exc:
                     await send({**exc.body(), "type": "error", "ref": None})
+                except RegistryError as exc:
+                    # A full registry refuses the message; the socket stays open.
+                    await send({**_registry_error(exc).body(), "type": "error", "ref": None})
                 except ValidationError as exc:
                     await send(
                         {

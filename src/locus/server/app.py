@@ -359,9 +359,16 @@ class AgentServer:
 
         Prevents one authenticated client from resuming another client's
         conversation by guessing / observing a thread id (CWE-639).
+
+        The principal ends at the first ``:``. A principal is ``anon`` or a
+        hex digest and holds no ``:`` itself, so two different pairs never
+        give the same key; one that did hold a ``:`` is refused here rather
+        than stored under a key another pair could also produce.
         """
         if thread_id is None:
             return None
+        if ":" in principal:
+            raise ValueError("a principal must not contain ':'")
         return f"{principal}:{thread_id}"
 
     def _create_app(self) -> Any:
