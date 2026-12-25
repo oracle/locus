@@ -17,7 +17,6 @@ Concretely the agent emits a structured tool call of the form::
         client="IdentityClient",
         operation="list_compartments",
         parameters={"compartment_id": "ocid1.tenancy.oc1..xxx"},
-        profile="DEFAULT",
         region="us-ashburn-1",
         label="Find every compartment in the tenancy",
     )
@@ -28,12 +27,35 @@ returns it as JSON. The OCI SDK has ~190 services, so a single
 ``use_oci`` covers essentially the whole control plane without any
 per-service plumbing.
 
-Safety: read-only by default. Mutating operations (``create_*``,
-``update_*``, ``delete_*``, ``change_*``, ``terminate_*``, …) are
-refused unless the caller opts in via either the ``allow_mutations``
-parameter or the ``LOCUS_USE_OCI_ALLOW_MUTATIONS=1`` env var.
-Enforced in code rather than via an interactive prompt — locus tools
-must be non-interactive.
+Safety: read-only, and the model cannot change that
+---------------------------------------------------
+
+The model chooses the service, the client, the operation, its parameters
+and the region. It does not choose what signs the call or whether the tool
+may write: those are bound by the developer when the tool is built
+(:func:`create_use_oci_tool`), and are not in the schema the model sees.
+
+What counts as a read is decided by the HTTP verb the SDK declares for the
+operation, not by how its name starts:
+
+- ``GET`` and ``HEAD`` operations are reads, except the ones that can
+  return secret material (a secret's content, an initial password, a
+  Terraform state) and the few that change state when read;
+- a short explicit list of queries the services take as ``POST``
+  (``search_resources``, ``summarize_metrics_data``, …) are reads;
+- everything else is refused, and so is an operation whose verb cannot be
+  established. The refusal happens before credentials are loaded.
+
+A developer who needs more has three switches, none of them reachable from
+a tool call: ``create_use_oci_tool(allow_operations=[...])`` admits the
+operations it names and nothing else; ``allow_mutations=True`` admits every
+operation; and the operator can set ``LOCUS_USE_OCI_ALLOW_MUTATIONS=1`` in
+the process environment for the same effect. Enforced in code rather than
+via an interactive prompt — locus tools must be non-interactive.
+
+The in-process guard is one layer. Pair it with an IAM policy that grants
+only ``inspect`` and ``read``, so the service refuses a write whatever
+reaches it.
 """
 
 from __future__ import annotations
@@ -44,34 +66,76 @@ import inspect
 import json
 import os
 import re
+from collections.abc import Iterable
+from dataclasses import dataclass
 from decimal import Decimal
 from enum import Enum
 from pathlib import Path
 from typing import Any, cast
 
-from locus.tools.decorator import tool
+from locus.tools.decorator import Tool, tool
 
 
-# OCI SDK methods follow strict naming. Anything *not* on this prefix
-# allowlist is treated as potentially side-effecting and gated behind
-# the mutation opt-in. Keep this list conservative — it's far better
-# to over-block and force an explicit allow_mutations=True than to
-# silently let the model run a delete.
-_READ_ONLY_PREFIXES: tuple[str, ...] = (
-    "list_",
-    "get_",
-    "head_",
-    "summarize_",
-    "preview_",
-    "validate_",
-    "test_",
-    "search_",
-    "describe_",
-    "fetch_",
-    "compute_",
+# The HTTP verbs an SDK operation can declare. Every generated operation
+# holds exactly one of them as a constant (``method = "GET"``).
+_HTTP_VERBS: frozenset[str] = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"})
+
+# Verbs that only read.
+_READ_VERBS: frozenset[str] = frozenset({"GET", "HEAD"})
+
+# Queries the services take as POST because the question is in the body.
+# ``service.operation``; each was checked to change nothing. The list is
+# explicit on purpose: a name that sounds like a read is not evidence.
+_POST_READ_OPERATIONS: frozenset[str] = frozenset(
+    {
+        "resource_search.search_resources",
+        "loggingsearch.search_logs",
+        "monitoring.summarize_metrics_data",
+        "monitoring.list_metrics",
+        "usage_api.request_summarized_usages",
+        "core.get_public_ip_by_ip_address",
+        "core.get_public_ip_by_private_ip_id",
+        "core.get_all_drg_attachments",
+        "core.get_vcn_overlap",
+        "core.list_ip_inventory",
+    }
+)
+
+# GET operations that are not plain reads: reading changes what the next
+# reader sees. ``service.operation``.
+_STATEFUL_GET_OPERATIONS: frozenset[str] = frozenset({"queue.get_messages"})
+
+# A GET whose name carries one of these can return secret material (or the
+# metadata of credentials), so it is not in the read-only set. This screen
+# only ever removes operations from the set; a developer admits one by name
+# with ``allow_operations``.
+_SECRET_WORDS: tuple[str, ...] = (
+    "secret",
+    "credential",
+    "password",
+    "token",
+    "private_key",
+    "tsig_key",
+    "encryption_key",
+    "install_key",
+    "wallet",
+    "kubeconfig",
+    "tf_state",
+    "certificate_bundle",
+    "device_config",
 )
 
 _MUTATION_OPT_IN_ENV = "LOCUS_USE_OCI_ALLOW_MUTATIONS"
+
+# Where the default tool takes its credentials from when the developer bound
+# none: the variables every other OCI switch in the SDK reads.
+_PROFILE_ENV = ("LOCUS_OCI_PROFILE", "OCI_PROFILE")
+_AUTH_TYPE_ENV = "LOCUS_OCI_AUTH_TYPE"
+
+# A service is one module directly under ``oci``.
+_SERVICE_RE = re.compile(r"[a-z][a-z0-9_]*")
+
+_OPERATION_KEY_RE = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")
 
 
 class _UseOCIError(RuntimeError):
@@ -82,14 +146,91 @@ class _UseOCIError(RuntimeError):
     """
 
 
-def _is_read_only(operation: str) -> bool:
-    return any(operation.startswith(p) for p in _READ_ONLY_PREFIXES)
+def _http_verb(operation_fn: Any) -> str | None:
+    """The HTTP verb an SDK operation declares, or ``None`` when it declares none.
+
+    Read from the function's constants, so nothing is called and no source
+    file is needed. More than one verb is as good as none: the operation is
+    then not known to be a read.
+    """
+    code = getattr(operation_fn, "__code__", None)
+    if code is None:
+        return None
+    verbs = {const for const in code.co_consts if isinstance(const, str)} & _HTTP_VERBS
+    return next(iter(verbs)) if len(verbs) == 1 else None
+
+
+def _can_return_secrets(operation: str) -> bool:
+    return any(word in operation for word in _SECRET_WORDS)
+
+
+def _read_refusal(service: str, operation: str, verb: str | None) -> str | None:
+    """Why ``operation`` is not a read, in words for the model; ``None`` when it is one.
+
+    The words say what the tool does. They do not say how a developer
+    changes it: that is not the model's to ask for.
+    """
+    key = f"{service}.{operation}"
+    if key in _POST_READ_OPERATIONS:
+        return None
+    if verb is None:
+        return (
+            f"Operation '{operation}' is refused: it cannot be established as a read, "
+            "and this tool runs read operations only."
+        )
+    if verb not in _READ_VERBS or key in _STATEFUL_GET_OPERATIONS:
+        return (
+            f"Operation '{operation}' is refused: it is a mutating operation "
+            f"(HTTP {verb}), and this tool runs read operations only."
+        )
+    if _can_return_secrets(operation):
+        return (
+            f"Operation '{operation}' is refused: it can return secret material, "
+            "which this tool does not read."
+        )
+    return None
+
+
+def _is_read_only(service: str, operation: str, operation_fn: Any) -> bool:
+    """Whether the default, read-only tool runs this operation."""
+    return _read_refusal(service, operation, _http_verb(operation_fn)) is None
 
 
 def _mutations_enabled(explicit: bool) -> bool:
     if explicit:
         return True
     return os.environ.get(_MUTATION_OPT_IN_ENV, "").strip().lower() in {"1", "true", "yes"}
+
+
+@dataclass(frozen=True)
+class _Binding:
+    """What the developer fixed when the tool was built. None of it is the model's."""
+
+    profile: str | None = None
+    auth_type: str | None = None
+    allow_mutations: bool = False
+    allow_operations: frozenset[str] = frozenset()
+
+    def resolved_profile(self) -> str:
+        """The bound profile, else the environment's, else ``DEFAULT``."""
+        if self.profile:
+            return self.profile
+        for name in _PROFILE_ENV:
+            if os.environ.get(name):
+                return os.environ[name]
+        return "DEFAULT"
+
+    def resolved_auth_type(self) -> str:
+        """The bound auth type, else the environment's, else ``api_key``."""
+        return self.auth_type or os.environ.get(_AUTH_TYPE_ENV) or "api_key"
+
+    def refusal(self, service: str, operation: str, operation_fn: Any) -> str | None:
+        """Why this tool does not run ``operation``; ``None`` when it does."""
+        if _mutations_enabled(self.allow_mutations):
+            return None
+        if f"{service}.{operation}" in self.allow_operations:
+            return None
+        return _read_refusal(service, operation, _http_verb(operation_fn))
 
 
 def _load_oci() -> Any:
@@ -103,7 +244,15 @@ def _load_oci() -> Any:
 
 
 def _resolve_client_class(oci_mod: Any, service: str, client: str) -> type:
+    """The client class ``oci.<service>.<client>``.
+
+    ``service`` is one module directly under ``oci`` and ``client`` one of its
+    ``*Client`` classes: the tool reaches service clients, not whatever else
+    the package can import.
+    """
     try:
+        if not _SERVICE_RE.fullmatch(service or ""):
+            raise ImportError(f"not a service module name: {service!r}")
         service_mod = importlib.import_module(f"oci.{service}")
     except ImportError as exc:
         # Help the model self-correct: list a few service names so it
@@ -121,7 +270,7 @@ def _resolve_client_class(oci_mod: Any, service: str, client: str) -> type:
             f"'database', 'object_storage')."
         ) from exc
 
-    client_cls = getattr(service_mod, client, None)
+    client_cls = getattr(service_mod, client, None) if client.endswith("Client") else None
     if client_cls is None or not isinstance(client_cls, type):
         # List candidate clients in this service to nudge the model.
         candidates = sorted(
@@ -137,6 +286,21 @@ def _resolve_client_class(oci_mod: Any, service: str, client: str) -> type:
     # mypy 3.14 sees the cast as redundant after the isinstance check.
     # Suppressing both codes keeps both versions green.
     return cast("type", client_cls)  # type: ignore[unused-ignore, redundant-cast]
+
+
+def _resolve_operation(client_cls: type, client: str, operation: str) -> Any:
+    """The function behind ``client.operation``: a public method the class defines."""
+    found = (
+        None if operation.startswith("_") else inspect.getattr_static(client_cls, operation, None)
+    )
+    if not inspect.isfunction(found):
+        available = _list_operations_on_client(client_cls)
+        close = [a for a in available if operation.split("_", 1)[0] in a][:15]
+        raise _UseOCIError(
+            f"Client '{client}' has no operation '{operation}'. "
+            f"Did you mean one of: {', '.join(close) or available[:15]}?"
+        )
+    return found
 
 
 def _build_config_and_signer(
@@ -229,161 +393,50 @@ def _serialize(value: Any) -> Any:
     return str(value)
 
 
-@tool(idempotent=True)
-def use_oci(
+def _call_oci(
+    binding: _Binding,
     service: str,
     client: str,
     operation: str,
-    parameters: dict[str, Any] | None = None,
-    compartment_id: str | None = None,
-    region: str | None = None,
-    profile: str = "DEFAULT",
-    auth_type: str = "api_key",
-    label: str = "",
-    allow_mutations: bool = False,
+    parameters: dict[str, Any] | None,
+    compartment_id: str | None,
+    region: str | None,
+    label: str,
 ) -> dict[str, Any]:
-    """Call any operation on any OCI service via the OCI Python SDK.
+    """Run one ``use_oci`` call under a developer's binding.
 
-    This is a single open-specification tool that dispatches to the
-    full OCI control plane. Pick the service module, the client class
-    inside it, the operation (SDK method name), and the parameters —
-    the tool builds the right client with auth, invokes the method,
-    and returns the serialized response.
-
-    Read-only by default. Mutating operations (anything that isn't a
-    list/get/head/summarize/preview/validate/test/search/describe/fetch/
-    compute_) are refused unless ``allow_mutations=True`` is passed
-    explicitly, or the ``LOCUS_USE_OCI_ALLOW_MUTATIONS=1`` env var
-    is set. This is intentional — the model will sometimes pick a
-    mutating verb when a read would do.
-
-    Args:
-        service: OCI service module under ``oci.*`` in snake_case.
-            Examples: ``"identity"``, ``"core"``, ``"database"``,
-            ``"object_storage"``, ``"vault"``, ``"bastion"``,
-            ``"generative_ai"``, ``"functions"``, ``"resource_search"``.
-            The OCI Python SDK has ~190 such modules.
-        client: Client class inside that module (CamelCase, ends in
-            ``Client``). Most services have one — e.g.
-            ``"IdentityClient"``, ``"DatabaseClient"``,
-            ``"ObjectStorageClient"``. ``core`` has three:
-            ``ComputeClient``, ``BlockstorageClient``,
-            ``VirtualNetworkClient``.
-        operation: SDK method name in snake_case — mirrors the REST
-            operation id. Examples: ``"list_compartments"``,
-            ``"get_autonomous_database"``, ``"list_buckets"``,
-            ``"list_instances"``.
-        parameters: Keyword arguments to pass to the operation. For
-            list/get calls this is typically ``{"compartment_id": "..."}``
-            plus optional filters like ``{"lifecycle_state": "AVAILABLE"}``.
-            For most ``get_*`` calls it's the resource OCID, e.g.
-            ``{"autonomous_database_id": "ocid1.autonomousdatabase..."}``.
-        compartment_id: Convenience — if the operation accepts
-            ``compartment_id`` and you didn't put it in ``parameters``,
-            it's merged in automatically. Pass the tenancy OCID for
-            tenancy-scoped listings, or a specific compartment OCID.
-        region: OCI region (e.g. ``"us-ashburn-1"``, ``"us-chicago-1"``,
-            ``"ca-toronto-1"``). Falls back to the profile's home region.
-        profile: ``~/.oci/config`` profile name. Defaults to ``DEFAULT``.
-        auth_type: One of ``api_key`` (default, permanent key),
-            ``security_token`` (session token from
-            ``oci session authenticate``), ``instance_principal``
-            (running on an OCI compute instance with a dynamic group),
-            ``resource_principal`` (running as an OCI Function, a
-            Container Instance or an OKE workload-identity pod) or
-            ``oke_workload_identity`` (the OKE pod signer, named outright).
-        label: Free-text hint describing the user-facing intent of the
-            call. Surfaces in logs and traces — not sent to OCI.
-        allow_mutations: Explicit opt-in to run a write operation
-            (anything that isn't ``list_/get_/head_/summarize_/...``).
-            Without this AND without the env var, write operations
-            return an error instead of executing.
-
-    Returns:
-        A dict with ``status`` (``"ok"`` or ``"error"``), ``operation``,
-        ``service``, ``client``, ``region``, and either ``data`` (the
-        serialized response) or ``error`` (a human-readable message).
-
-    Examples:
-        List every compartment in a tenancy::
-
-            use_oci(
-                service="identity",
-                client="IdentityClient",
-                operation="list_compartments",
-                parameters={
-                    "compartment_id": "ocid1.tenancy.oc1..xxx",
-                    "compartment_id_in_subtree": True,
-                },
-                profile="DEFAULT",
-            )
-
-        Get one Autonomous Database::
-
-            use_oci(
-                service="database",
-                client="DatabaseClient",
-                operation="get_autonomous_database",
-                parameters={"autonomous_database_id": "ocid1.autonomousdatabase..."},
-                region="ca-toronto-1",
-            )
-
-        Free-form search across all resources in a compartment::
-
-            use_oci(
-                service="resource_search",
-                client="ResourceSearchClient",
-                operation="search_resources",
-                parameters={
-                    "search_details": {
-                        "type": "Structured",
-                        "query": "query all resources where compartmentId = '...'",
-                    }
-                },
-            )
+    The order is the guard: the operation is resolved and weighed first, and
+    credentials are loaded only for a call the binding admits.
     """
     parameters = dict(parameters or {})
     if compartment_id and "compartment_id" not in parameters:
         parameters["compartment_id"] = compartment_id
 
-    if not _is_read_only(operation) and not _mutations_enabled(allow_mutations):
-        return {
-            "status": "error",
-            "service": service,
-            "client": client,
-            "operation": operation,
-            "error": (
-                f"Operation '{operation}' looks mutating (it doesn't start "
-                f"with a read-only prefix like list_/get_/head_/summarize_/"
-                f"describe_). Refusing by default. Pass allow_mutations=True "
-                f"or set {_MUTATION_OPT_IN_ENV}=1 to override."
-            ),
-        }
-
     try:
         oci_mod = _load_oci()
         client_cls = _resolve_client_class(oci_mod, service, client)
-        config, signer = _build_config_and_signer(oci_mod, profile, auth_type, region)
+        operation_fn = _resolve_operation(client_cls, client, operation)
+
+        refusal = binding.refusal(service, operation, operation_fn)
+        if refusal is not None:
+            return {
+                "status": "error",
+                "service": service,
+                "client": client,
+                "operation": operation,
+                "error": refusal,
+            }
+
+        config, signer = _build_config_and_signer(
+            oci_mod, binding.resolved_profile(), binding.resolved_auth_type(), region
+        )
 
         client_kwargs: dict[str, Any] = {"config": config}
         if signer is not None:
             client_kwargs["signer"] = signer
         instance = client_cls(**client_kwargs)
 
-        method = getattr(instance, operation, None)
-        if method is None or not callable(method):
-            available = sorted(
-                name
-                for name in dir(instance)
-                if not name.startswith("_") and callable(getattr(instance, name, None))
-            )
-            close = [a for a in available if operation.split("_", 1)[0] in a][:15]
-            raise _UseOCIError(
-                f"Client '{client}' has no operation '{operation}'. "
-                f"Did you mean one of: {', '.join(close) or available[:15]}?"
-            )
-
-        response = method(**parameters)
+        response = getattr(instance, operation)(**parameters)
         data = _serialize(getattr(response, "data", response))
         status_code = getattr(response, "status", None)
         request_id = (
@@ -428,6 +481,178 @@ def use_oci(
             "error": f"{type(exc).__name__}: {exc}",
             "parameters_sent": _serialize(parameters),
         }
+
+
+# The default tool: read-only, signed with the profile and auth type the
+# process environment names (else ``DEFAULT`` and ``api_key``).
+_DEFAULT_BINDING = _Binding()
+
+
+@tool(idempotent=True)
+def use_oci(
+    service: str,
+    client: str,
+    operation: str,
+    parameters: dict[str, Any] | None = None,
+    compartment_id: str | None = None,
+    region: str | None = None,
+    label: str = "",
+) -> dict[str, Any]:
+    """Call a read operation on any OCI service via the OCI Python SDK.
+
+    This is a single open-specification tool that dispatches to the
+    full OCI control plane. Pick the service module, the client class
+    inside it, the operation (SDK method name), and the parameters —
+    the tool builds the right client with auth, invokes the method,
+    and returns the serialized response.
+
+    Read-only. An operation that changes state, or that can return
+    secret material, is refused with an error instead of executing.
+    Credentials are configured outside this call.
+
+    Args:
+        service: OCI service module under ``oci.*`` in snake_case.
+            Examples: ``"identity"``, ``"core"``, ``"database"``,
+            ``"object_storage"``, ``"vault"``, ``"bastion"``,
+            ``"generative_ai"``, ``"functions"``, ``"resource_search"``.
+            The OCI Python SDK has ~190 such modules.
+        client: Client class inside that module (CamelCase, ends in
+            ``Client``). Most services have one — e.g.
+            ``"IdentityClient"``, ``"DatabaseClient"``,
+            ``"ObjectStorageClient"``. ``core`` has three:
+            ``ComputeClient``, ``BlockstorageClient``,
+            ``VirtualNetworkClient``.
+        operation: SDK method name in snake_case — mirrors the REST
+            operation id. Examples: ``"list_compartments"``,
+            ``"get_autonomous_database"``, ``"list_buckets"``,
+            ``"list_instances"``.
+        parameters: Keyword arguments to pass to the operation. For
+            list/get calls this is typically ``{"compartment_id": "..."}``
+            plus optional filters like ``{"lifecycle_state": "AVAILABLE"}``.
+            For most ``get_*`` calls it's the resource OCID, e.g.
+            ``{"autonomous_database_id": "ocid1.autonomousdatabase..."}``.
+        compartment_id: Convenience — if the operation accepts
+            ``compartment_id`` and you didn't put it in ``parameters``,
+            it's merged in automatically. Pass the tenancy OCID for
+            tenancy-scoped listings, or a specific compartment OCID.
+        region: OCI region (e.g. ``"us-ashburn-1"``, ``"us-chicago-1"``,
+            ``"ca-toronto-1"``). Falls back to the configured home region.
+        label: Free-text hint describing the user-facing intent of the
+            call. Surfaces in logs and traces — not sent to OCI.
+
+    Returns:
+        A dict with ``status`` (``"ok"`` or ``"error"``), ``operation``,
+        ``service``, ``client``, ``region``, and either ``data`` (the
+        serialized response) or ``error`` (a human-readable message).
+
+    Examples:
+        List every compartment in a tenancy::
+
+            use_oci(
+                service="identity",
+                client="IdentityClient",
+                operation="list_compartments",
+                parameters={
+                    "compartment_id": "ocid1.tenancy.oc1..xxx",
+                    "compartment_id_in_subtree": True,
+                },
+            )
+
+        Get one Autonomous Database::
+
+            use_oci(
+                service="database",
+                client="DatabaseClient",
+                operation="get_autonomous_database",
+                parameters={"autonomous_database_id": "ocid1.autonomousdatabase..."},
+                region="ca-toronto-1",
+            )
+
+        Free-form search across all resources in a compartment::
+
+            use_oci(
+                service="resource_search",
+                client="ResourceSearchClient",
+                operation="search_resources",
+                parameters={
+                    "search_details": {
+                        "type": "Structured",
+                        "query": "query all resources where compartmentId = '...'",
+                    }
+                },
+            )
+    """
+    return _call_oci(
+        _DEFAULT_BINDING, service, client, operation, parameters, compartment_id, region, label
+    )
+
+
+def create_use_oci_tool(
+    *,
+    profile: str | None = None,
+    auth_type: str | None = None,
+    allow_mutations: bool = False,
+    allow_operations: Iterable[str] = (),
+) -> Tool:
+    """Build a ``use_oci`` tool with its credentials and its guard fixed.
+
+    The tool has the same name, description and schema as
+    :data:`use_oci`. What differs is what the developer binds here, none of
+    which a tool call can set or change:
+
+    Args:
+        profile: ``~/.oci/config`` profile that signs the calls. ``None``
+            reads ``LOCUS_OCI_PROFILE``, then ``OCI_PROFILE``, then uses
+            ``DEFAULT``.
+        auth_type: One of ``api_key`` (a permanent key), ``security_token``
+            (a session from ``oci session authenticate``),
+            ``instance_principal``, ``resource_principal`` or
+            ``oke_workload_identity``. ``None`` reads ``LOCUS_OCI_AUTH_TYPE``,
+            then uses ``api_key``.
+        allow_mutations: Admit every operation, writes and secret reads
+            included. Off by default. Prefer ``allow_operations``.
+        allow_operations: Operations to admit beyond the read-only set, as
+            ``"service.operation"`` (``"secrets.get_secret_bundle"``,
+            ``"core.instance_action"``). Everything else stays refused.
+
+    Raises:
+        ValueError: An ``allow_operations`` entry is not ``service.operation``.
+
+    Example:
+        from locus.tools.oci import create_use_oci_tool
+
+        audit = create_use_oci_tool(profile="AUDIT", auth_type="security_token")
+        agent = Agent(model=model, tools=[audit, describe_oci])
+    """
+    allowed = frozenset(allow_operations)
+    malformed = sorted(name for name in allowed if not _OPERATION_KEY_RE.fullmatch(name))
+    if malformed:
+        raise ValueError(
+            f"allow_operations entries must be 'service.operation' "
+            f"(for example 'object_storage.delete_bucket'); got {malformed}"
+        )
+    binding = _Binding(
+        profile=profile,
+        auth_type=auth_type,
+        allow_mutations=allow_mutations,
+        allow_operations=allowed,
+    )
+
+    def use_oci_bound(
+        service: str,
+        client: str,
+        operation: str,
+        parameters: dict[str, Any] | None = None,
+        compartment_id: str | None = None,
+        region: str | None = None,
+        label: str = "",
+    ) -> dict[str, Any]:
+        return _call_oci(
+            binding, service, client, operation, parameters, compartment_id, region, label
+        )
+
+    # Same tool to the model, another binding behind it.
+    return use_oci.model_copy(update={"fn": use_oci_bound})
 
 
 def _json_str(obj: Any) -> str:
@@ -511,11 +736,12 @@ def describe_oci(
     - No args: list every service module under ``oci.*`` (~190 of them).
     - ``service`` only: list every ``*Client`` class inside that service.
     - ``service`` + ``client``: list every operation (method) on that
-      client, separated into read-only and mutating.
+      client, separated into the read-only ones ``use_oci`` runs and the
+      rest (operations that change state or can return secret material).
     - ``service`` + ``client`` + ``operation``: return the operation's
       parameter schema — name, type, required/optional, description —
       parsed from the OCI SDK docstring, plus a snippet of the human
-      description and whether the operation is read-only.
+      description, its HTTP method and whether it is read-only.
 
     Args:
         service: Snake-case service module name (e.g. ``"identity"``,
@@ -599,8 +825,8 @@ def describe_oci(
 
     if operation is None:
         ops = _list_operations_on_client(client_cls)
-        read = [o for o in ops if _is_read_only(o)]
-        write = [o for o in ops if not _is_read_only(o)]
+        read = [o for o in ops if _is_read_only(service, o, inspect.getattr_static(client_cls, o))]
+        write = [o for o in ops if o not in set(read)]
         return {
             "status": "ok",
             "level": "operations",
@@ -636,11 +862,12 @@ def describe_oci(
         "client": client,
         "operation": operation,
         "signature": f"{operation}{sig}" if sig else operation,
-        "read_only": _is_read_only(operation),
+        "http_method": _http_verb(method),
+        "read_only": _is_read_only(service, operation, method),
         "summary": summary[:600],
         "parameters": parameters,
         "required_parameters": [p["name"] for p in parameters if p["required"]],
     }
 
 
-__all__ = ["describe_oci", "use_oci"]
+__all__ = ["create_use_oci_tool", "describe_oci", "use_oci"]

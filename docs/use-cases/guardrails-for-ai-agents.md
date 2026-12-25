@@ -89,9 +89,13 @@ to steer, and the gate for what must not happen.
 ## Take the capability away
 
 The strongest guardrail is a tool that cannot do the dangerous thing at all.
-The built-in `use_oci` tool only admits operations whose names start with a
-read prefix such as `list_` or `get_`. Pair it with a read-only IAM group, so
-that if one layer is bypassed, the other still refuses.
+The built-in `use_oci` tool only runs operations the OCI SDK sends as reads,
+and leaves out the ones that can return secret material. The model cannot
+switch that off: the credentials and the guard are bound when the developer
+builds the tool, and are not arguments of a call.
+
+Pair it with a read-only IAM group, so that if one layer is bypassed, the
+other still refuses.
 
 ## Go further
 

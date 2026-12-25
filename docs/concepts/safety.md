@@ -237,16 +237,25 @@ in the first place. Hooks and steering inspect a call and decide; a
 capability-restricted tool removes the capability, so there is nothing to
 decide. The two compose — but when you can constrain the tool, do that first.
 
-The built-in `use_oci` tool is the worked example. It admits an operation only if its name starts with a read prefix
-(`list_` / `get_` / `summarize_` / …), and it checks **before** any API call:
+The built-in `use_oci` tool is the worked example. It runs an operation only
+when the OCI SDK sends it as `GET` or `HEAD` (or it is on a short list of
+queries the services take as `POST`), and it checks **before** credentials are
+loaded or any request is made:
 
 ```python
 from locus.tools import use_oci
 
 use_oci("identity", "IdentityClient", "create_user", parameters={"name": "x"})
 # {"status": "error",
-#  "error": "Operation 'create_user' looks mutating ... Refusing by default."}
+#  "error": "Operation 'create_user' is refused: it is a mutating operation
+#            (HTTP POST), and this tool runs read operations only."}
 ```
+
+The decision does not rest on the operation's name, and an operation that can
+return secret material is not a read. What signs the call and what lifts the
+guard are not arguments of the tool: the developer binds them with
+`create_use_oci_tool(...)`, so nothing the model writes in a call can change
+them. [OCI tools](oci-tools.md#read-only-by-default) has the details.
 
 The principle is **defense in depth across a trust boundary**: pair an
 in-process gate (fast, explicit intent) with an out-of-process backstop that
@@ -254,7 +263,7 @@ doesn't trust your code at all —
 
 | In-process gate | Out-of-process backstop |
 |---|---|
-| read-prefix allowlist in `use_oci` | read-only IAM group (policies with `inspect` / `read` verbs only) |
+| read-only check by HTTP verb in `use_oci` | read-only IAM group (policies with `inspect` / `read` verbs only) |
 | `block_dangerous_tools` in `GuardrailsHook` | container without the binary; seccomp profile |
 | SQL-shape detection in tool inputs | database role with `SELECT`-only grants |
 
