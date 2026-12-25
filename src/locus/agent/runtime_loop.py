@@ -81,7 +81,7 @@ from locus.models.base import ModelResponse
 from locus.observability.mechanisms import LEAKED_TOOL_CALLS, record_mechanism
 from locus.tools.context import _progress_sink
 from locus.tools.executor import ConcurrentExecutor, ToolContextFactory, ToolExecutor
-from locus.tools.integrity import signer_for
+from locus.tools.integrity import ToolCallIntegrityError, signer_for
 from locus.tools.registry import ToolRegistry
 
 
@@ -581,6 +581,14 @@ UNFINISHED_CALL_ERROR = (
 )
 
 
+#: The answer to a call of a resumed batch that an integrity abort ended
+#: before it ran: a sibling held for review, or one after it.
+ABORTED_CALL_ERROR = (
+    "This call was not performed: the run ended with a ToolCallIntegrityError "
+    "before it ran, and nobody was asked to review it."
+)
+
+
 def answered_call_ids(state: AgentState) -> set[str]:
     """IDs of the calls answered after the last assistant message with calls.
 
@@ -597,13 +605,14 @@ def answered_call_ids(state: AgentState) -> set[str]:
     return answered
 
 
-def close_unfinished_calls(state: AgentState) -> AgentState:
+def close_unfinished_calls(state: AgentState, error: str = UNFINISHED_CALL_ERROR) -> AgentState:
     """Answer the last assistant message's calls that have no result yet.
 
     A provider rejects an assistant tool call with no result after it, and
     re-running the call could repeat a side effect the stopped attempt
     already performed. The error result keeps the conversation valid and
-    tells the model what is known: nothing about the outcome.
+    tells the model what is known: nothing about the outcome, unless the
+    caller knows more and passes it as ``error``.
     """
     answered = answered_call_ids(state)
     for msg in reversed(state.messages):
@@ -616,7 +625,7 @@ def close_unfinished_calls(state: AgentState) -> AgentState:
                                 tool_call_id=tc.id,
                                 name=tc.name,
                                 content="",
-                                error=UNFINISHED_CALL_ERROR,
+                                error=error,
                             )
                         )
                     )
@@ -1894,11 +1903,6 @@ class AgentRuntimeMixin:
                             if slot["result"] is None:
                                 slot["kind"] = "unrun"
 
-                # ``tool_call_integrity="abort"``: a refused call ends the run
-                # once its siblings have finished.
-                if rc.integrity is not None:
-                    rc.integrity.raise_pending_abort()
-
                 # Phase 3 — per-result fold, in tool_call order.
                 paused_on: tuple[ToolResult, dict[str, Any]] | None = None
                 paused_arguments: dict[str, Any] | None = None
@@ -2112,6 +2116,20 @@ class AgentRuntimeMixin:
                 # Add tool results to messages
                 for result in tool_results:
                     state = state.with_message(Message.tool(result))
+
+                # ``tool_call_integrity="abort"``: a refused call ends the run
+                # once its siblings have finished, and only once their results
+                # are in the state, so the final checkpoint holds them. Raised
+                # before the fold, the checkpoint kept the batch unanswered: a
+                # resume ran the finished calls again and the refused one with
+                # them. A call the abort kept from running (held for review,
+                # or after a pause) is answered as not performed.
+                if rc.integrity is not None:
+                    try:
+                        rc.integrity.raise_pending_abort()
+                    except ToolCallIntegrityError:
+                        state = close_unfinished_calls(state, error=ABORTED_CALL_ERROR)
+                        raise
 
                 if paused_on is not None:
                     held_result, interrupt_data = paused_on
@@ -2655,8 +2673,17 @@ class AgentRuntimeMixin:
                             duration_ms=(sources.monotonic() - start_time) * 1000,
                         )
 
+                    # Same rule as the run loop's abort: the refused call's
+                    # result goes into the state before the run ends, and the
+                    # calls after it are answered as not performed, so the
+                    # final checkpoint leaves nothing for a resume to run.
                     if rc.integrity is not None:
-                        rc.integrity.raise_pending_abort()
+                        try:
+                            rc.integrity.raise_pending_abort()
+                        except ToolCallIntegrityError:
+                            state = state.with_message(Message.tool(result))
+                            state = close_unfinished_calls(state, error=ABORTED_CALL_ERROR)
+                            raise
 
                     # Interrupt marker from a marker-returning tool (``ask_user``)
                     # on the RESUME path. The first-pass loop catches this at its
