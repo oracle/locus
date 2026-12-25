@@ -4,17 +4,16 @@
 
 """Transport rules the server-backed vector stores share.
 
-Three questions come up in every store that talks to a server, and each
+Two questions come up in every store that talks to a server, and each
 store used to answer them on its own:
 
 * Is the connection encrypted when the caller did not say?
   (:func:`tls_by_default`)
 * Is a credential about to cross the network in clear?
   (:func:`warn_cleartext_credentials`)
-* Can this address be shown in a ``repr`` or a log line?
-  (:func:`redact_url`)
 
-Keeping the answers here keeps them the same in every store.
+Keeping the answers here keeps them the same in every store. What a store
+may print of its address is decided in :mod:`locus.models._masking`.
 """
 
 from __future__ import annotations
@@ -22,7 +21,7 @@ from __future__ import annotations
 import ipaddress
 import warnings
 from collections.abc import Sequence
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 from locus.core.warnings import LocusWarning
 
@@ -30,7 +29,6 @@ from locus.core.warnings import LocusWarning
 __all__ = [
     "host_of",
     "is_loopback",
-    "redact_url",
     "tls_by_default",
     "warn_cleartext_credentials",
 ]
@@ -105,28 +103,3 @@ def warn_cleartext_credentials(store: str, targets: Sequence[str]) -> None:
             LocusWarning,
             stacklevel=3,
         )
-
-
-def redact_url(url: str) -> str:
-    """``url`` with its ``user:password@`` part and its query string masked, safe to show.
-
-    Both are places a credential can sit. Text that is not a URL (a file
-    path, a bare host) is returned unchanged.
-    """
-    if "://" not in url:
-        return url
-    try:
-        parts = urlsplit(url)
-        port = parts.port
-    except ValueError:
-        # Not parseable, so there is no telling where a credential sits.
-        return f"{url.split('://', 1)[0]}://***"
-    has_userinfo = parts.username is not None or parts.password is not None
-    if not has_userinfo and not parts.query:
-        return url
-    host = parts.hostname or ""
-    if ":" in host:
-        host = f"[{host}]"
-    netloc = ("***@" if has_userinfo else "") + host + (f":{port}" if port is not None else "")
-    query = "***" if parts.query else ""
-    return urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))

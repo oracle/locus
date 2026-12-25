@@ -27,6 +27,7 @@ from uuid import uuid4
 from pydantic import BaseModel, Field, PrivateAttr
 
 from locus.core.loop_bound import loop_bound
+from locus.models._masking import MaskedReprModel
 from locus.rag.stores._hybrid import blend_hybrid
 from locus.rag.stores._transport import tls_by_default, warn_cleartext_credentials
 from locus.rag.stores.base import (
@@ -86,8 +87,12 @@ def _exact_field(path: str, field: dict[str, Any]) -> str:
     )
 
 
-class OpenSearchVectorConfig(BaseModel):
-    """Configuration for OpenSearch Vector Store."""
+class OpenSearchVectorConfig(MaskedReprModel):
+    """Configuration for OpenSearch Vector Store.
+
+    ``repr()`` and ``str()`` print ``http_auth`` masked and each host without
+    a ``user:password@`` part.
+    """
 
     hosts: list[str] = Field(
         default=["localhost:9200"],

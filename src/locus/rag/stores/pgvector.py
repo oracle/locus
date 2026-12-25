@@ -19,6 +19,7 @@ from uuid import uuid4
 from pydantic import BaseModel, Field, SecretStr
 
 from locus.core.loop_bound import loop_bound_async
+from locus.models._masking import MaskedReprModel
 from locus.rag.stores.base import (
     BaseVectorStore,
     Document,
@@ -48,8 +49,11 @@ def _validate_sql_identifier(value: str, field_name: str) -> str:
     return value
 
 
-class PgVectorConfig(BaseModel):
-    """Configuration for PostgreSQL pgvector Store."""
+class PgVectorConfig(MaskedReprModel):
+    """Configuration for PostgreSQL pgvector Store.
+
+    ``repr()`` and ``str()`` print ``dsn`` without its ``user:password@`` part.
+    """
 
     # A typo'd or renamed keyword must raise, not vanish: a config that
     # silently ignores what it was handed once sent every declared DSN,

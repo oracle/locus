@@ -43,6 +43,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
+from locus.models._masking import redact_address
 from locus.rag.stores._transport import tls_by_default, warn_cleartext_credentials
 from locus.rag.stores.base import (
     BaseVectorStore,
@@ -524,5 +525,6 @@ class WeaviateVectorStore(BaseVectorStore):
             self._known_props = {}
 
     def __repr__(self) -> str:
-        target = "embedded" if self._embedded else (self._cluster_url or self._host or "localhost")
+        address = self._cluster_url or self._host or "localhost"
+        target = "embedded" if self._embedded else redact_address(address)
         return f"WeaviateVectorStore(target={target!r}, collection={self._collection_name!r})"

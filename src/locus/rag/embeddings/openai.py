@@ -12,9 +12,10 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from locus.core.loop_bound import loop_bound, own_loop_http_client
+from locus.models._masking import MaskedReprModel
 from locus.rag.embeddings.base import (
     BaseEmbedding,
     EmbeddingCapabilities,
@@ -27,8 +28,11 @@ if TYPE_CHECKING:
     from openai import AsyncOpenAI
 
 
-class OpenAIEmbeddingsConfig(BaseModel):
-    """Configuration for OpenAI Embeddings."""
+class OpenAIEmbeddingsConfig(MaskedReprModel):
+    """Configuration for OpenAI Embeddings.
+
+    ``repr()`` and ``str()`` print ``api_key`` masked.
+    """
 
     model: str = Field(
         default="text-embedding-3-small",

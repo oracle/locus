@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from pydantic import BaseModel, Field
 
 from locus.core.messages import Message
+from locus.models._masking import MaskedReprModel
 
 
 if TYPE_CHECKING:
@@ -131,8 +132,14 @@ class ModelResponse(BaseModel):
         return self.prompt_tokens + self.completion_tokens
 
 
-class ModelConfig(BaseModel):
-    """Base configuration for models."""
+class ModelConfig(MaskedReprModel):
+    """Base configuration for models.
+
+    ``repr()`` and ``str()`` of a configuration show no credential: keys and
+    tokens print as ``'***'``, headers by name only, and an address without
+    its ``user:password@`` part or query string. This covers settings passed
+    as extra keywords too.
+    """
 
     model: str
     max_tokens: int = 4096

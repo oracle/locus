@@ -37,6 +37,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
+from locus.models._masking import redact_address
 from locus.rag.stores.base import (
     BaseVectorStore,
     Document,
@@ -522,4 +523,6 @@ class MilvusVectorStore(BaseVectorStore):
                 await asyncio.to_thread(_release_lite_server, self._uri)
 
     def __repr__(self) -> str:
-        return f"MilvusVectorStore(uri={self._uri!r}, collection={self._collection!r})"
+        # A Milvus URI may carry ``user:password@``; the printed form leaves it out.
+        uri = redact_address(self._uri)
+        return f"MilvusVectorStore(uri={uri!r}, collection={self._collection!r})"
