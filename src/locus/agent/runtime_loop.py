@@ -30,7 +30,7 @@ import functools
 import json
 import logging
 import threading
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -196,6 +196,13 @@ def _invocation_arguments(tool_event: Any) -> dict[str, Any]:
     if not secret:
         return arguments
     return {**arguments, **secret}
+
+
+def _recorded_arguments(
+    call_id: str, recorded: dict[str, Any], invoked: dict[str, Any]
+) -> dict[str, dict[str, Any]]:
+    """``ToolContextFactory.recorded_arguments`` for one call: empty when it is invoked as recorded."""
+    return {} if invoked is recorded else {call_id: recorded}
 
 
 _EXHAUSTED: Any = object()
@@ -626,7 +633,21 @@ def answered_call_ids(state: AgentState) -> set[str]:
     return answered
 
 
-def close_unfinished_calls(state: AgentState, error: str = UNFINISHED_CALL_ERROR) -> AgentState:
+def unfinished_calls(state: AgentState) -> list[ToolCall]:
+    """The last assistant message's calls that have no result yet, in order."""
+    answered = answered_call_ids(state)
+    for msg in reversed(state.messages):
+        if msg.role == Role.ASSISTANT and msg.tool_calls:
+            return [tc for tc in msg.tool_calls if tc.id not in answered]
+    return []
+
+
+def close_unfinished_calls(
+    state: AgentState,
+    error: str = UNFINISHED_CALL_ERROR,
+    *,
+    results: Mapping[str, ToolResult] | None = None,
+) -> AgentState:
     """Answer the last assistant message's calls that have no result yet.
 
     A provider rejects an assistant tool call with no result after it, and
@@ -634,23 +655,23 @@ def close_unfinished_calls(state: AgentState, error: str = UNFINISHED_CALL_ERROR
     already performed. The error result keeps the conversation valid and
     tells the model what is known: nothing about the outcome, unless the
     caller knows more and passes it as ``error``.
+
+    ``results`` holds, by call id, what is known to have come back: a call
+    found there is answered with its result instead of the error.
     """
-    answered = answered_call_ids(state)
-    for msg in reversed(state.messages):
-        if msg.role == Role.ASSISTANT and msg.tool_calls:
-            for tc in msg.tool_calls:
-                if tc.id not in answered:
-                    state = state.with_message(
-                        Message.tool(
-                            ToolResult(
-                                tool_call_id=tc.id,
-                                name=tc.name,
-                                content="",
-                                error=error,
-                            )
-                        )
-                    )
-            break
+    for tc in unfinished_calls(state):
+        known = results.get(tc.id) if results else None
+        state = state.with_message(
+            Message.tool(
+                known
+                or ToolResult(
+                    tool_call_id=tc.id,
+                    name=tc.name,
+                    content="",
+                    error=error,
+                )
+            )
+        )
     return state
 
 
@@ -1829,6 +1850,11 @@ class AgentRuntimeMixin:
                         ephemeral_metadata=rc.ephemeral,
                         integrity=rc.integrity,
                         ledger=rc.ledger,
+                        recorded_arguments={
+                            slots[i]["tool_call"].id: slots[i]["arguments"]
+                            for i in to_execute_indices
+                            if slots[i]["invoke_arguments"] is not slots[i]["arguments"]
+                        },
                     )
                     batch_start = sources.monotonic()
                     interrupted_slot_idx: int | None = None
@@ -2080,6 +2106,11 @@ class AgentRuntimeMixin:
                                 ephemeral_metadata=rc.ephemeral,
                                 integrity=rc.integrity,
                                 ledger=retry_ledger(rc),
+                                recorded_arguments=_recorded_arguments(
+                                    tool_call.id,
+                                    modified_args,
+                                    slot.get("invoke_arguments", modified_args),
+                                ),
                             )
                             [result] = await self._executor.execute(
                                 [
@@ -2637,6 +2668,9 @@ class AgentRuntimeMixin:
                             ephemeral_metadata=rc.ephemeral,
                             integrity=rc.integrity,
                             ledger=rc.ledger,
+                            recorded_arguments=_recorded_arguments(
+                                tc.id, modified_args, invoke_args
+                            ),
                         )
                         call = tc.model_copy(update={"arguments": invoke_args})
                         if self._emits_progress([call]):
@@ -2753,6 +2787,9 @@ class AgentRuntimeMixin:
                                 ephemeral_metadata=rc.ephemeral,
                                 integrity=rc.integrity,
                                 ledger=retry_ledger(rc),
+                                recorded_arguments=_recorded_arguments(
+                                    tc.id, modified_args, invoke_args
+                                ),
                             )
                             [result] = await self._executor.execute(
                                 [tc.model_copy(update={"arguments": invoke_args})],

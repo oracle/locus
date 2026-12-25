@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 if TYPE_CHECKING:
     from locus.agent.config import AgentConfig
     from locus.agent.run_context import RunContext
-    from locus.memory.ledger import RunLedger
+    from locus.memory.ledger import RunLedger, ToolEffectLedger
 
 
 __all__ = [
@@ -53,6 +53,7 @@ __all__ = [
     "attach_durability",
     "check_durability",
     "ledger_enabled",
+    "recovery_ledger",
     "retry_ledger",
 ]
 
@@ -253,6 +254,25 @@ def attach_durability(
             durability=mode,
             rerun_idempotent=config.rerun_idempotent_on_replay,
         )
+
+
+def recovery_ledger(
+    config: AgentConfig, checkpointer: Any, durability: DurabilityMode | None = None
+) -> ToolEffectLedger | None:
+    """The thread ledger a run reads to recover a turn, or ``None`` when it keeps none.
+
+    For the moment before the run has its context: ``continue_turn`` answers
+    the checkpoint's unfinished calls first. ``durability`` is the per-run
+    override, as for :func:`attach_durability`.
+    """
+    if checkpointer is None:
+        return None
+    mode = check_durability(durability if durability is not None else config.durability)
+    if not ledger_enabled(config, mode):
+        return None
+    from locus.memory.ledger import ToolEffectLedger  # noqa: PLC0415
+
+    return ToolEffectLedger(checkpointer)
 
 
 def retry_ledger(rc: RunContext) -> RunLedger | None:

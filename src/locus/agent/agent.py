@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, Field, PrivateAttr
 
 from locus.agent.config import AgentConfig, GroundingConfig, ReflexionConfig
-from locus.agent.durability import DurabilityMode, retry_ledger
+from locus.agent.durability import DurabilityMode, recovery_ledger, retry_ledger
 from locus.agent.result import (
     STOP_REASONS,
     AgentResult,
@@ -37,8 +37,10 @@ from locus.agent.runtime_loop import (
     UNFINISHED_CALL_ERROR,
     AgentRuntimeMixin,
     _invocation_arguments,
+    _recorded_arguments,
     _take_iteration_checkpoints,
     close_unfinished_calls,
+    unfinished_calls,
 )
 from locus.core import sources
 from locus.core.errors import ApprovalPendingError, GSARValidationError
@@ -69,7 +71,7 @@ if TYPE_CHECKING:
     from locus.agent.subagent import SubagentResult
     from locus.control.holds import PendingHold
     from locus.memory.conversation import ConversationManager
-    from locus.memory.ledger import LedgerManifest
+    from locus.memory.ledger import LedgerManifest, ToolEffectLedger
     from locus.reasoning.grounding import GroundingEvaluator
     from locus.reasoning.reflexion import Reflector
 
@@ -144,6 +146,24 @@ async def _closing(stream: Any) -> AsyncIterator[Any]:
         aclose = getattr(stream, "aclose", None)
         if aclose is not None:
             await aclose()
+
+
+def _recovered_events(call: Any, result: ToolResult) -> list[LocusEvent]:
+    """The start and complete events of a call answered from the tool-effect ledger.
+
+    The process that performed the call is gone, and so is whoever read its
+    events. The run that recovers the turn reports the call the way it
+    reports one it performs, so a trace or an audit stream that starts here
+    still shows the action and what it returned.
+    """
+    from locus.agent.runtime_loop import _complete_event  # noqa: PLC0415
+
+    return [
+        ToolStartEvent(
+            tool_name=call.name, tool_call_id=call.id, arguments=dict(call.arguments or {})
+        ),
+        _complete_event(result),
+    ]
 
 
 class Agent(AgentRuntimeMixin, BaseModel):
@@ -1332,7 +1352,14 @@ class Agent(AgentRuntimeMixin, BaseModel):
                 )
         self._initialize()
         if mid_turn and loaded is not None:
-            state = close_unfinished_calls(loaded)
+            # A call a resume performed before the process stopped has its
+            # result in the ledger: that answers it. The rest stay unknown.
+            state = close_unfinished_calls(
+                loaded,
+                results=await self._results_on_record(
+                    loaded, recovery_ledger(self.config, checkpointer, durability), thread_id
+                ),
+            )
             prompt = ""
             metadata_source = dict(loaded.metadata)
         elif unsaved_turn and manifest is not None:
@@ -1393,6 +1420,45 @@ class Agent(AgentRuntimeMixin, BaseModel):
             )
             return None
 
+    async def _results_on_record(
+        self, state: AgentState, ledger: ToolEffectLedger | None, thread_id: str | None
+    ) -> dict[str, ToolResult]:
+        """What the unanswered calls of ``state`` returned before the process stopped.
+
+        A resume that performed a call and died before the turn's next
+        checkpoint leaves the checkpoint still waiting on that call, and the
+        call's result in the tool-effect ledger. A call found there, by the
+        same run, step and call id, is answered with that result: the tool
+        does not run a second time and the model is not told its outcome is
+        unknown. Keyed by call id; empty without a ledger.
+
+        A recorded pause is a question, not a result, so the call it belongs
+        to is still to be decided. Only the registered tool can say which of
+        the two its record is, so a call whose tool is gone is left out.
+        """
+        if ledger is None or not thread_id:
+            return {}
+        found: dict[str, ToolResult] = {}
+        for call in unfinished_calls(state):
+            if self._tool_registry.get(call.name) is None:
+                continue
+            try:
+                entry = await ledger.performed(thread_id, state.run_id, state.iteration, call)
+            except Exception:  # noqa: BLE001 — a ledger that cannot be read is a miss, not a failure
+                logger.warning(
+                    "could not read the tool-effect ledger of thread %s for %s",
+                    thread_id,
+                    call.name,
+                    exc_info=True,
+                )
+                continue
+            if entry is None:
+                continue
+            result = entry.tool_result(call.id)
+            if self._pause_of(result) is None:
+                found[call.id] = result
+        return found
+
     def _take_interrupt(self, thread_id: str | None) -> PendingInterrupt | None:
         """Pop the in-memory interrupt ``resume`` should continue, if any.
 
@@ -1435,6 +1501,7 @@ class Agent(AgentRuntimeMixin, BaseModel):
         """
         from locus.agent.runtime_loop import _apply_hook_result, _complete_event, _hook_hold
         from locus.core.messages import ToolCall as _ToolCall
+        from locus.memory.ledger import canonical_arguments
         from locus.tools.executor import ToolContextFactory
 
         # A deep copy. The hooks below may change it in place, and a nested
@@ -1511,6 +1578,7 @@ class Agent(AgentRuntimeMixin, BaseModel):
                     ledger=retry_ledger(rc)
                     if rc.ledger is not None and rc.ledger.replay_enabled
                     else rc.ledger,
+                    recorded_arguments=_recorded_arguments(call.id, arguments, invoke_arguments),
                 ),
             )
             # Whether the result is a pause is the tool's to say, never its
@@ -1523,6 +1591,19 @@ class Agent(AgentRuntimeMixin, BaseModel):
                 # caller keeps the thread paused on it; nothing is folded.
                 held = invoked.model_copy(update={"tool_call_id": call.id, "name": call.name})
                 return held, _HeldCall(still_held, invoke_arguments)
+            # The ledger filed the result under the arguments the run records
+            # for the call. A run that recovers this turn reads the call from
+            # the checkpoint, so when a hook changed the arguments the result
+            # is filed under the checkpoint's as well, where that run looks.
+            as_checkpointed = dict(call.arguments or {})
+            if rc.ledger is not None and canonical_arguments(arguments) != canonical_arguments(
+                as_checkpointed
+            ):
+                await rc.ledger.record(
+                    _ToolCall(id=call.id, name=call.name, arguments=as_checkpointed),
+                    invoked,
+                    step=state.iteration,
+                )
             # Keep the structured result: the approved call is the
             # one a UI most needs to render (the confirmed booking).
             folded = invoked.model_copy(update={"tool_call_id": call.id, "name": call.name})
@@ -1623,7 +1704,18 @@ class Agent(AgentRuntimeMixin, BaseModel):
                 )
                 break
         if dangling is not None:
-            folded: ToolResult | None = None
+            # A call this run already performed, in a process that stopped
+            # before the turn's next checkpoint, is answered with the result
+            # it produced, whatever ``response`` says: running it again would
+            # repeat its effect, and declining it would report an action that
+            # took effect as one that did not.
+            self._initialize()
+            on_record = await self._results_on_record(
+                state, rc.ledger.ledger if rc.ledger is not None else None, rc.thread_id
+            )
+            folded: ToolResult | None = on_record.get(dangling.id)
+            if folded is not None:
+                out_events.extend(_recovered_events(dangling, folded))
             # A gate decision never approves a hook. Carry only the hook
             # decision recorded for this very request. That person approved
             # the call through the hook, which performs it with or without
@@ -1634,7 +1726,14 @@ class Agent(AgentRuntimeMixin, BaseModel):
                 h.tool_call_id == dangling.id and h.approval_id == approved_for
                 for h in holds_of(state)
             )
-            if hook_held_id is not None and dangling.id == hook_held_id:
+            if folded is not None:
+                logger.info(
+                    "%s on thread %s had run before the process stopped; its recorded "
+                    "result answers the call",
+                    dangling.name,
+                    rc.thread_id,
+                )
+            elif hook_held_id is not None and dangling.id == hook_held_id:
                 # A hook held this call for a person and it has not run. The
                 # response decides, here and not in the model's reading of it:
                 # an approval performs the call (hooks see ``event.approved``),
@@ -1760,6 +1859,11 @@ class Agent(AgentRuntimeMixin, BaseModel):
                     continue
                 self._initialize()
                 if self._tool_registry.get(sibling.name) is None:
+                    continue
+                recovered = on_record.get(sibling.id)
+                if recovered is not None:
+                    out_events.extend(_recovered_events(sibling, recovered))
+                    state = state.with_message(Message.tool(recovered))
                     continue
                 result, held_again = await self._perform_paused_call(state, rc, sibling, out_events)
                 if held_again is not None:

@@ -193,6 +193,10 @@ not make a new key but a changed value does. The entry carries the full
 `ToolResult` (content, error, structured content), the id of the call that
 produced it, and the invocation (the run id) it belongs to.
 
+The arguments are the ones the run records for the call. What a hook hands
+the tool through `secret_arguments` is in neither the key nor the entry, so a
+hook that hands the tool a new value on every run still finds the record.
+
 Entries live in
 the thread's own checkpointer — as checkpoints of the sidecar thread
 `<thread_id>~ledger`, one per call under its key, plus a `manifest` naming the
@@ -239,6 +243,31 @@ A call with no record runs
 and is recorded. A record from another invocation (an earlier turn on the
 thread that never finished) is never served: a new turn on the thread starts
 with a fresh run id.
+
+### A held call that was already performed
+
+A call held for an answer is performed by `agent.resume(response, ...)` and
+recorded as it returns, like any other. A process killed after that, before
+the next save, leaves a checkpoint that still shows the call waiting.
+
+The run that picks the thread up looks for the record of that very call
+(same run, same step, same call id) before it does anything else with it:
+
+- **`resume(response, thread_id=...)` again** answers the call with the
+  recorded result. The tool does not run a second time, whatever the reply
+  says: a refusal given after the crash does not undo a call that ran.
+- **`continue_turn(thread_id)` and `resume(invocation_id=...)`** hand the
+  model the recorded result. Without a record they tell it the outcome is
+  unknown, since the call may or may not have taken effect.
+
+The other calls of the same batch are treated the same way, one by one: a
+call on record is answered from it, and one the dead process never reached is
+performed by `resume(response, ...)`.
+
+A recorded pause is not a result, so a gate nobody has decided is still
+asked. Two calls of one step with the same tool and the same arguments share
+a key, and the record belongs to the one that wrote it last: the earlier one
+is treated as a call with no record.
 
 ### What each annotation guarantees
 
