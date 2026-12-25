@@ -57,7 +57,21 @@ NO_HOOKS = (
     if sys.platform == "win32"
     else "/dev/null"
 )
-GIT_OPTIONS = ("-c", "core.fsmonitor=false", "-c", f"core.hooksPath={NO_HOOKS}")
+#: The options every git call of the engine is given. Beside the two above, a
+#: signature is never checked: checking one starts the program the
+#: configuration names for it. What else a repository can have git start (a
+#: filter for the content of a file, a program that shows a difference) has
+#: no switch that holds for every command. So before a folder is trusted the
+#: engine makes only the calls that read no file content and no history,
+#: ``rev-parse`` and ``ls-files``.
+GIT_OPTIONS = (
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    f"core.hooksPath={NO_HOOKS}",
+    "-c",
+    "log.showSignature=false",
+)
 #: The same with the program left to ``PATH``. The engine's own calls take
 #: :func:`git_command`, which says which file ``git`` is.
 GIT = ("git", *GIT_OPTIONS)

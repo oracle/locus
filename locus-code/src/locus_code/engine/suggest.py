@@ -53,7 +53,7 @@ from typing import Any
 from locus_code.engine import autocheck, models
 from locus_code.engine.effort import PREFERENCES_FILE
 from locus_code.engine.instructions import git_command
-from locus_code.engine.settings import Settings, home
+from locus_code.engine.settings import Settings, home, is_trusted
 
 log = logging.getLogger("locus_code.suggest")
 
@@ -308,7 +308,13 @@ def _shown(path: str) -> bool:
     )
 
 
-def examples(cwd: Path) -> list[str]:
+#: What keeps a ``git diff`` or ``git log`` of the engine's own from starting a
+#: program the repository's configuration names for showing a difference or
+#: for turning a file into text.
+_PLAIN = ("--no-ext-diff", "--no-textconv")
+
+
+def examples(cwd: Path, *, trusted: bool | None = None) -> list[str]:
     """Messages to offer in the empty prompt before the first turn, from the project's git.
 
     Read from the working tree and the recent history, so they name the files
@@ -316,26 +322,54 @@ def examples(cwd: Path) -> list[str]:
     to summarize, a file changed often lately to explain or to test. No model
     is asked, and nothing is spent. Empty outside a git repository, or where
     git says nothing useful: the client then shows its own examples.
+
+    Before the folder is trusted git is asked for the name of the branch and
+    nothing else. Comparing the files with what is committed puts their
+    content through the filters the repository's configuration names, and
+    reading the history can start what it names for checking a signature or
+    for fetching what is missing: programs the folder chose. In a trusted
+    folder both are read, and still no signature is checked and no program
+    is started to show a difference.
+
+    Args:
+        cwd: The session's folder.
+        trusted: Whether the folder is trusted. Left out, the person's own
+            record of trusted folders says.
     """
     if not _git(cwd, "rev-parse", "--is-inside-work-tree").strip():
         return []
+    if trusted is None:
+        trusted = is_trusted(cwd)
     found: list[str] = []
-    # Paths as the session names them: from its folder, and only the files under it.
-    changed = [
-        path.strip()
-        for path in _git(cwd, "diff", "--name-only", "--relative", "HEAD", "--").splitlines()
-    ]
-    changed = [path for path in changed if _shown(path)]
-    if len(changed) == 1:
-        found.append(f"review my changes to {changed[0]}")
-    elif changed:
-        found.append("review my uncommitted changes")
+    if trusted:
+        # Paths as the session names them: from its folder, and only the files under it.
+        changed = [
+            path.strip()
+            for path in _git(
+                cwd, "diff", *_PLAIN, "--name-only", "--relative", "HEAD", "--"
+            ).splitlines()
+        ]
+        changed = [path for path in changed if _shown(path)]
+        if len(changed) == 1:
+            found.append(f"review my changes to {changed[0]}")
+        elif changed:
+            found.append("review my uncommitted changes")
     branch = _git(cwd, "rev-parse", "--abbrev-ref", "HEAD").strip()
     if branch and branch not in ("HEAD", "main", "master", "trunk", "develop"):
         found.append("summarize what this branch changes")
+    if not trusted:
+        return found[:EXAMPLES]
     counts: dict[str, int] = {}
     log = _git(
-        cwd, "log", f"-n{RECENT_COMMITS}", "--no-merges", "--name-only", "--relative", "--format="
+        cwd,
+        "log",
+        f"-n{RECENT_COMMITS}",
+        "--no-merges",
+        "--no-show-signature",
+        *_PLAIN,
+        "--name-only",
+        "--relative",
+        "--format=",
     )
     for path in log.splitlines():
         path = path.strip()

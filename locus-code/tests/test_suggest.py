@@ -696,6 +696,8 @@ def git(cwd: Path, *args: str) -> None:
 def test_the_examples_name_what_the_person_has_been_working_on(project: Path) -> None:
     assert suggest.examples(project) == []  # not a repository: the client's own
 
+    # The history and the changes are read in a folder the person has trusted.
+    trust(project)
     git(project, "init", "-q", "-b", "main")
     (project / "src" / "parser.py").write_text("def parse(): ...\n")
     (project / "src" / "lexer.py").write_text("def lex(): ...\n")
@@ -724,6 +726,7 @@ def test_the_examples_name_what_the_person_has_been_working_on(project: Path) ->
 
 
 def test_the_examples_name_files_from_the_sessions_folder(project: Path) -> None:
+    trust(project)
     git(project, "init", "-q", "-b", "main")
     git(project, "add", ".")
     git(project, "commit", "-q", "-m", "first")
