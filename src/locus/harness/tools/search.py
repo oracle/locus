@@ -18,6 +18,7 @@ import re
 import shlex
 from datetime import UTC, datetime
 
+from locus.core.json_schema import bounded_pattern
 from locus.deepagent.backends.protocol import BackendError
 from locus.harness.backend import SKIP_DIRS
 from locus.harness.tools.common import HarnessContext, outside
@@ -138,7 +139,9 @@ def make_grep(h: HarnessContext) -> Tool:
             offset: Skip this many matches, to page through a long result.
         """
         try:
-            re.compile(pattern)
+            # The same limit whichever engine runs the search, so a pattern
+            # is refused here and not halfway into the fallback.
+            bounded_pattern(pattern)
         except re.error as exc:
             return f"bad regex: {exc}"
         caps = h.backend.capabilities

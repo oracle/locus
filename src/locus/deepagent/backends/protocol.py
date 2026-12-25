@@ -167,4 +167,13 @@ class BackendProtocol(Protocol):
         *,
         path: str = "/",
         recursive: bool = True,
-    ) -> list[Match]: ...
+    ) -> list[Match]:
+        """Lines that match ``pattern``, a regular expression.
+
+        The pattern comes from a model, so the backends in this package run
+        it within :func:`locus.core.json_schema.bounded_pattern` and
+        :func:`~locus.core.json_schema.bounded_search`: an over-long pattern
+        is a ``re.error``, and a line is matched on its first
+        :data:`~locus.core.json_schema.MAX_SUBJECT_CHARS` characters.
+        """
+        ...

@@ -27,6 +27,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 
+from locus.core.json_schema import bounded_pattern, bounded_search
 from locus.deepagent.backends.protocol import (
     BackendError,
     FileInfo,
@@ -220,7 +221,7 @@ class FilesystemBackend:
         target = self._resolve(path)
         if not target.exists():
             raise BackendError("file_not_found", path)
-        regex = re.compile(pattern)
+        regex = bounded_pattern(pattern)
         out: list[Match] = []
         if target.is_file():
             self._grep_one(target, regex, out)
@@ -243,5 +244,5 @@ class FilesystemBackend:
             return
         agent_path = self._to_agent_path(target)
         for i, line in enumerate(content.splitlines(), start=1):
-            if regex.search(line):
+            if bounded_search(regex, line):
                 out.append(Match(path=agent_path, line=i, text=line))

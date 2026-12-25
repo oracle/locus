@@ -32,7 +32,6 @@ import fnmatch
 import hashlib
 import itertools
 import os
-import re
 import shutil
 import signal
 import subprocess
@@ -45,6 +44,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from locus.core.errors import ValidationError
+from locus.core.json_schema import bounded_pattern, bounded_search
 from locus.deepagent.backends.protocol import BackendError, FileInfo, Match, resolves_inside
 from locus.harness.backend import (
     MAX_LINE_CHARS,
@@ -503,7 +503,9 @@ class LocalBackend(SandboxMixin, WorkspaceTextMixin):
         glob_filter: str = "*",
         limit: int | None = None,
     ) -> list[Match]:
-        rx = re.compile(pattern)
+        # The pattern is a model's: its length and the length of each line
+        # it is run against are limited (:func:`bounded_search`).
+        rx = bounded_pattern(pattern)
         top = self._path(path)
         if top.is_file():
             targets = [top]
@@ -521,7 +523,7 @@ class LocalBackend(SandboxMixin, WorkspaceTextMixin):
                 with f.open("rb") as fh:
                     for i, raw in enumerate(fh, 1):
                         line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
-                        if rx.search(line):
+                        if bounded_search(rx, line):
                             hits.append(Match(path=str(f), line=i, text=line))
                             if limit is not None and len(hits) >= limit:
                                 return hits
