@@ -21,12 +21,14 @@ What it is not:
   guesses that read as the agent speaking, as praise or as a remark about the
   guess are let go (:func:`clean`).
 
-It is off until the person chooses the model that guesses: with ``/suggest``,
-which keeps the choice for later sessions (:func:`save`), or with
-``promptSuggestions.model`` in a settings file, which wins over that choice.
-Nothing picks or recommends a model for them: what a guess costs depends on
-the model, and they are told so (:data:`DISCLAIMER`) where they choose.
-``"promptSuggestions": false`` turns it off whatever was chosen.
+It is on from the first session, by a small model of the provider the session
+is signed in to (:func:`small_models`), where that provider has one. The
+person is told so before that model is asked anything, once, with what a
+guess costs (:data:`DISCLAIMER`) and how to turn it off: the turn that tells
+them makes no guess, and the next one makes the first. ``/suggest`` chooses
+another model or ``off`` and keeps the choice for later sessions
+(:func:`save`); ``promptSuggestions.model`` in a settings file wins over that
+choice, and ``"promptSuggestions": false`` turns it off whatever was chosen.
 
 What one guess reads goes to the provider of the model chosen. What it may
 spend is bounded: what one guess reads is cut to :data:`CONVERSATION_CHARS`,
@@ -42,7 +44,6 @@ import json
 import logging
 import os
 import re
-import subprocess
 import time
 import unicodedata
 from collections.abc import Callable, Sequence
@@ -52,8 +53,8 @@ from typing import Any
 
 from locus_code.engine import autocheck, models
 from locus_code.engine.effort import PREFERENCES_FILE
-from locus_code.engine.instructions import git_command
-from locus_code.engine.settings import Settings, home, is_trusted
+from locus_code.engine.prompt_examples import EXAMPLES, examples
+from locus_code.engine.settings import Settings, home
 
 log = logging.getLogger("locus_code.suggest")
 
@@ -151,7 +152,8 @@ _QUOTES = "\"'`\u201c\u201d\u2018\u2019\u00ab\u00bb"
 PREFERENCE = "promptSuggestions"
 #: What ``/suggest`` takes for no guesses.
 OFF = "off"
-#: Who chose the model: a settings file, the person with ``/suggest``, or nobody.
+#: Who chose the model: a settings file, the person with ``/suggest``, or nobody,
+#: and then a small model of the session's provider guesses.
 SETTINGS, CHOSEN, NOBODY = "settings", "chosen", "nobody"
 
 
@@ -163,23 +165,28 @@ def _preferences() -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def saved() -> str:
-    """The model the person chose with ``/suggest``; ``""`` when none is chosen."""
+def _kept() -> dict[str, Any]:
     kept = _preferences().get(PREFERENCE)
-    model = kept.get("model") if isinstance(kept, dict) else None
+    return dict(kept) if isinstance(kept, dict) else {}
+
+
+def saved() -> str:
+    """What the person chose with ``/suggest``: a model, :data:`OFF`, or ``""`` for no choice."""
+    model = _kept().get("model")
     return model.strip() if isinstance(model, str) else ""
 
 
-def save(model: str | None) -> Path:
-    """Keep ``model`` as the one that guesses, in later sessions too; ``None`` forgets it.
+def told() -> bool:
+    """Whether the person was told that guesses are made without their choosing a model."""
+    return _kept().get("told") is True
 
-    Returns the file.
-    """
+
+def _write(kept: dict[str, Any]) -> Path:
     path = home() / PREFERENCES_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     data = _preferences()
-    if model:
-        data[PREFERENCE] = {"model": model}
+    if kept:
+        data[PREFERENCE] = kept
     else:
         data.pop(PREFERENCE, None)
     # Written whole and moved into place: a reader never sees half a file.
@@ -189,13 +196,33 @@ def save(model: str | None) -> Path:
     return path
 
 
+def save(model: str | None) -> Path:
+    """Keep ``model`` (or :data:`OFF`) as the choice of ``/suggest``, in later sessions too;
+    ``None`` forgets the choice, and a small model guesses again.
+
+    Returns the file.
+    """
+    kept = _kept()
+    if model:
+        kept["model"] = model
+    else:
+        kept.pop("model", None)
+    return _write(kept)
+
+
+def keep_told() -> Path:
+    """Keep that the person was told guesses are made without their choosing a model."""
+    return _write({**_kept(), "told": True})
+
+
 @dataclass(frozen=True)
 class Config:
     """The ``promptSuggestions`` settings, and the choice of ``/suggest``, read."""
 
-    #: Off unless a model was chosen, and off when a settings file says ``false``.
-    enabled: bool = False
-    #: ``provider:model``: the model that guesses.
+    #: On unless the person chose ``off`` or a settings file says ``false``.
+    enabled: bool = True
+    #: ``provider:model``: the model that guesses; ``""`` when nobody chose one,
+    #: and a small model of the session's provider does (:func:`candidates`).
     model: str = ""
     #: :data:`SETTINGS`, :data:`CHOSEN` or :data:`NOBODY`.
     by: str = NOBODY
@@ -211,7 +238,8 @@ class Config:
         named = said.get("model")
         named = named.strip() if isinstance(named, str) else ""
         chosen = "" if named else saved()
-        model = named or chosen
+        off = chosen.lower() == OFF
+        model = named or ("" if off else chosen)
         refused = said.get("enabled") is False
         low, high = _TIMEOUTS
         limit = said.get("timeout")
@@ -222,7 +250,7 @@ class Config:
             most = MAX_TOKENS
         floor, ceiling = _MAX_TOKENS
         return cls(
-            enabled=bool(model) and not refused,
+            enabled=not off and not refused,
             model=model,
             by=SETTINGS if named else CHOSEN if chosen else NOBODY,
             refused=refused,
@@ -232,15 +260,19 @@ class Config:
 
 
 def candidates(session_model: str, settings: Settings, config: Config | None = None) -> list[str]:
-    """The model that guesses: the one chosen, alone; none when nobody chose one."""
+    """The models that may guess, in the order they are tried: the one chosen, alone;
+    the small models of the session's provider when nobody chose one."""
     config = config if config is not None else Config.of(settings)
-    return [config.model] if config.enabled else []
+    if not config.enabled:
+        return []
+    return [config.model] if config.model else small_models(session_model, settings)
 
 
 #: What a person is told about choosing the model: shown with the list of
 #: ``/suggest`` and when a model is chosen.
 DISCLAIMER = (
-    "Suggestions send a short request to the model you choose after each of your "
+    "Suggestions send a short request to a small model of your provider, or to the "
+    "model you choose, after each of your "
     "turns, and it is billed like any other request: to your provider account, at "
     "that model's price. A small model costs least; the model this session runs on "
     "costs the most. A session spends at most {limit:,} tokens on suggestions."
@@ -250,9 +282,9 @@ DISCLAIMER = (
 def small_models(session_model: str, settings: Settings) -> list[str]:
     """The small models of the provider the session is on, where its models are known.
 
-    The ones the check on automatic mode uses. They are listed by ``/suggest``
-    and marked small, since what a guess costs depends on the model; none is
-    chosen or recommended.
+    The ones the check on automatic mode uses. They guess when the person has
+    chosen no model, and ``/suggest`` lists them marked small, since what a
+    guess costs depends on the model.
     """
     found = autocheck.candidates(session_model, settings, autocheck.Config())
     small = [c.model for c in found if c.model != session_model]
@@ -262,126 +294,6 @@ def small_models(session_model: str, settings: Settings) -> list[str]:
 def disclaimer(settings: Settings) -> str:
     """:data:`DISCLAIMER` with the session's token limit."""
     return DISCLAIMER.format(limit=Config.of(settings).max_tokens)
-
-
-# ------------------------------------------------- examples before any turn --
-
-#: Examples the empty prompt offers at most, and how far back the history is read.
-EXAMPLES = 4
-RECENT_COMMITS = 30
-#: Files that tell nothing about the work: lock files, generated and vendored ones.
-_NOT_WORK = re.compile(
-    r"(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|uv\.lock|"
-    r"Cargo\.lock|go\.sum|Gemfile\.lock|composer\.lock|CHANGELOG[^/]*|"
-    r"node_modules/.*|dist/.*|build/.*|vendor/.*|\.[^/]+)$"
-)
-_CODE = re.compile(
-    r"\.(py|ts|tsx|js|jsx|mjs|go|rs|java|kt|swift|c|cc|cpp|h|hpp|cs|rb|php|scala|ex|exs)$"
-)
-_TEST = re.compile(r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|[._-](test|spec)\.[a-z]+$")
-#: The longest path an example names; a longer one is not offered.
-PATH_CHARS = 60
-
-
-def _git(cwd: Path, *args: str) -> str:
-    """What a read-only git command prints in ``cwd``; ``""`` when it fails."""
-    try:
-        done = subprocess.run(
-            [*git_command(cwd), *args],
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return done.stdout if done.returncode == 0 else ""
-
-
-def _shown(path: str) -> bool:
-    return (
-        0 < len(path) <= PATH_CHARS
-        and path.isprintable()
-        and '"' not in path
-        and not _NOT_WORK.search(path)
-    )
-
-
-#: What keeps a ``git diff`` or ``git log`` of the engine's own from starting a
-#: program the repository's configuration names for showing a difference or
-#: for turning a file into text.
-_PLAIN = ("--no-ext-diff", "--no-textconv")
-
-
-def examples(cwd: Path, *, trusted: bool | None = None) -> list[str]:
-    """Messages to offer in the empty prompt before the first turn, from the project's git.
-
-    Read from the working tree and the recent history, so they name the files
-    the person has been working on: uncommitted changes to review, the branch
-    to summarize, a file changed often lately to explain or to test. No model
-    is asked, and nothing is spent. Empty outside a git repository, or where
-    git says nothing useful: the client then shows its own examples.
-
-    Before the folder is trusted git is asked for the name of the branch and
-    nothing else. Comparing the files with what is committed puts their
-    content through the filters the repository's configuration names, and
-    reading the history can start what it names for checking a signature or
-    for fetching what is missing: programs the folder chose. In a trusted
-    folder both are read, and still no signature is checked and no program
-    is started to show a difference.
-
-    Args:
-        cwd: The session's folder.
-        trusted: Whether the folder is trusted. Left out, the person's own
-            record of trusted folders says.
-    """
-    if not _git(cwd, "rev-parse", "--is-inside-work-tree").strip():
-        return []
-    if trusted is None:
-        trusted = is_trusted(cwd)
-    found: list[str] = []
-    if trusted:
-        # Paths as the session names them: from its folder, and only the files under it.
-        changed = [
-            path.strip()
-            for path in _git(
-                cwd, "diff", *_PLAIN, "--name-only", "--relative", "HEAD", "--"
-            ).splitlines()
-        ]
-        changed = [path for path in changed if _shown(path)]
-        if len(changed) == 1:
-            found.append(f"review my changes to {changed[0]}")
-        elif changed:
-            found.append("review my uncommitted changes")
-    branch = _git(cwd, "rev-parse", "--abbrev-ref", "HEAD").strip()
-    if branch and branch not in ("HEAD", "main", "master", "trunk", "develop"):
-        found.append("summarize what this branch changes")
-    if not trusted:
-        return found[:EXAMPLES]
-    counts: dict[str, int] = {}
-    log = _git(
-        cwd,
-        "log",
-        f"-n{RECENT_COMMITS}",
-        "--no-merges",
-        "--no-show-signature",
-        *_PLAIN,
-        "--name-only",
-        "--relative",
-        "--format=",
-    )
-    for path in log.splitlines():
-        path = path.strip()
-        if _shown(path) and _CODE.search(path):
-            counts[path] = counts.get(path, 0) + 1
-    recent = sorted(counts, key=lambda path: -counts[path])
-    code = [path for path in recent if not _TEST.search(path)]
-    if code:
-        found.append(f"explain how {code[0]} works")
-    if len(code) > 1:
-        found.append(f"add tests for {code[1]}")
-    return found[:EXAMPLES]
 
 
 # ------------------------------------------------------------ what it reads --
@@ -587,6 +499,21 @@ class Suggester:
         )
 
     @property
+    def guesser(self) -> str:
+        """The model that guesses: the one that answered, else the first to be tried."""
+        return self.model or (self._candidates[0] if self._candidates else "")
+
+    @property
+    def guessers(self) -> list[str]:
+        """The models that may guess, in the order tried; once one answered, that one alone."""
+        return [self.model] if self.model else list(self._candidates)
+
+    @property
+    def unchosen(self) -> bool:
+        """Whether guesses are made without the person having chosen the model."""
+        return self.config.by == NOBODY
+
+    @property
     def spent_all(self) -> bool:
         """Whether the session has spent what it may on guesses."""
         return self.tokens >= self.config.max_tokens
@@ -600,6 +527,9 @@ class Suggester:
         if self.config.refused:
             return "off in the settings"
         if not self.config.enabled:
+            return "off: turned off with /suggest"
+        if not self._candidates:
+            # The session's provider has no small model to guess with.
             return "off: choose a model with /suggest"
         if self.problem:
             return f"off: {self.problem}"
@@ -608,7 +538,10 @@ class Suggester:
         if self.resting:
             return f"resting: {self.model or ', '.join(self._candidates)} did not answer"
         if not self.made:
-            return f"on, no guess made yet · up to {self.config.max_tokens:,} tokens"
+            return (
+                f"on, by {self.guesser}, no guess made yet · "
+                f"up to {self.config.max_tokens:,} tokens"
+            )
         who = f"{self.model} · " if self.model else ""
         spent = f"{self.tokens:,} of {self.config.max_tokens:,} tokens"
         fewer = f" · fewer: {self.unused} unused in a row" if self.fewer else ""
@@ -716,6 +649,7 @@ class Suggester:
 
 __all__ = [
     "DISCLAIMER",
+    "EXAMPLES",
     "FEWER_AFTER",
     "FEWER_EVERY",
     "OFF",
@@ -729,7 +663,9 @@ __all__ = [
     "conversation",
     "disclaimer",
     "examples",
+    "keep_told",
     "save",
     "saved",
     "small_models",
+    "told",
 ]

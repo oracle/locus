@@ -28,6 +28,7 @@ from locus_code.engine.autocheck.base import (
     COVERED,
     HEARD,
     HEARD_CHARS,
+    HEARD_TOTAL,
     MIN_COVERAGE,
     PARTS,
     PRACTICE_PATIENCE,
@@ -146,8 +147,12 @@ class Reviewer:
     def hear(self, said: str) -> None:
         """The person typed ``said``: the model reads it with every call from now on."""
         text = " ".join(str(said or "").split())
-        if text:
-            self._heard.append(text[:HEARD_CHARS])
+        if not text:
+            return
+        self._heard.append(text[:HEARD_CHARS])
+        # The newest is always read; older ones go while they do not fit.
+        while len(self._heard) > 1 and sum(map(len, self._heard)) > HEARD_TOTAL:
+            self._heard.popleft()
 
     # ---------------------------------------------------------- choosing --
 

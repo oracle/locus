@@ -167,22 +167,65 @@ def test_a_settings_file_names_the_model_or_turns_it_off_and_an_untrusted_one_ca
 
 
 @pytest.mark.parametrize(
-    "session_model",
-    ["oci:openai.gpt-5.5", "anthropic:claude-opus-5-5", "groq:llama-3.3-70b", "demo:coder"],
+    ("session_model", "small"),
+    [
+        ("oci:openai.gpt-5.5", "oci:meta.llama-3.3-70b-instruct"),
+        ("anthropic:claude-opus-5-5", "anthropic:claude-haiku-5-5"),
+    ],
 )
-def test_nothing_guesses_until_the_person_chooses_a_model(session_model: str) -> None:
-    # No model is picked for the person: not a small one, not the session's own.
-    assert suggest.candidates(session_model, Settings()) == []
+def test_a_small_model_of_the_provider_guesses_until_the_person_chooses(
+    session_model: str, small: str
+) -> None:
+    # Nobody chose: a small model of the session's provider guesses, never the session's own.
+    unchosen = suggest.Config.of(Settings())
+    assert unchosen.enabled and unchosen.model == "" and unchosen.by == suggest.NOBODY
+    tried = suggest.candidates(session_model, Settings())
+    assert tried[0] == small and session_model not in tried
     made = suggest.Suggester(Settings(), session_model)
-    assert not made.on
-    assert made.status() == "off: choose a model with /suggest"
+    assert made.on and made.unchosen and made.guesser == small
+    assert made.status() == f"on, by {small}, no guess made yet · up to 100,000 tokens"
 
     suggest.save(GUESSER)
     chosen = suggest.Config.of(Settings())
     assert chosen.enabled and chosen.model == GUESSER and chosen.by == suggest.CHOSEN
     assert suggest.candidates(session_model, Settings()) == [GUESSER]
+    assert not suggest.Suggester(Settings(), session_model).unchosen
+
+    # Off is a choice too, and it is kept: no small model guesses in its place.
+    suggest.save(suggest.OFF)
+    off = suggest.Config.of(Settings())
+    assert not off.enabled and off.model == "" and off.by == suggest.CHOSEN
+    assert suggest.candidates(session_model, Settings()) == []
+    turned_off = suggest.Suggester(Settings(), session_model)
+    assert not turned_off.on and turned_off.status() == "off: turned off with /suggest"
+
     suggest.save(None)
     assert suggest.Config.of(Settings()) == suggest.Config()
+
+
+@pytest.mark.parametrize("session_model", ["groq:llama-3.3-70b", "demo:coder"])
+def test_nothing_guesses_where_the_provider_has_no_small_model(session_model: str) -> None:
+    assert suggest.candidates(session_model, Settings()) == []
+    made = suggest.Suggester(Settings(), session_model)
+    assert not made.on
+    assert made.status() == "off: choose a model with /suggest"
+
+
+def test_a_settings_file_that_says_false_holds_over_the_small_model() -> None:
+    refused = settings_with(enabled=False)
+    assert suggest.candidates("anthropic:claude-opus-5-5", refused) == []
+    assert suggest.Suggester(refused, "anthropic:claude-opus-5-5").status() == (
+        "off in the settings"
+    )
+
+
+def test_being_told_is_kept_beside_the_choice(home: Path) -> None:
+    assert not suggest.told()
+    suggest.keep_told()
+    suggest.save(GUESSER)
+    assert suggest.told() and suggest.saved() == GUESSER
+    suggest.save(None)
+    assert suggest.told() and suggest.saved() == ""
 
 
 def test_the_disclaimer_says_who_bills_and_what_drives_the_cost() -> None:
@@ -259,7 +302,7 @@ async def test_a_guess_is_the_cleaned_reply_and_its_tokens_are_counted() -> None
 
 async def test_the_status_says_whether_it_guesses_and_why_not() -> None:
     made, _ = suggester(Small("Let me run the tests"))
-    assert made.status() == "on, no guess made yet · up to 100,000 tokens"
+    assert made.status() == "on, by demo:guess, no guess made yet · up to 100,000 tokens"
     made.remember(exchange())
     assert await made.guess() is None
     assert made.status() == f"on, {GUESSER} · 1 guessed, 0 shown, 0 used · 205 of 100,000 tokens"
@@ -375,6 +418,178 @@ async def opened(
         **settings,
     )
     return session, host
+
+
+async def test_a_model_nobody_chose_is_asked_nothing_before_the_person_is_told(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answering(monkeypatch, text("The parser is fixed. Want me to run the tests?"))
+    small = Small("yes, run them")
+    monkeypatch.setattr(suggest, "_build", lambda name, settings: small)
+    monkeypatch.setattr(suggest, "small_models", lambda model, settings: [GUESSER])
+    host = Host()
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+    try:
+        await session.prompt(say("fix the parser"))
+        await session.suggestion()
+
+        # The first turn says what will happen, and the model has been asked nothing.
+        assert host.suggestions == [] and small.asked == []
+        severity, title, detail = host.notices[-1]
+        assert (severity, title) == ("info", "Suggestions are on")
+        assert detail.startswith(f"From your next turn on, {GUESSER} guesses")
+        assert "/suggest off" in detail and "when it does not answer" not in detail
+        assert suggest.disclaimer(session.settings) in detail
+        assert suggest.told()
+
+        # Told once: the turns after get a guess each, without the notice.
+        told = len(host.notices)
+        await session.prompt(say("and the lexer"))
+        await session.suggestion()
+        assert host.suggestions == ["yes, run them"] and len(small.asked) == 1
+        await session.prompt(say("and the printer"))
+        await session.suggestion()
+        assert len(host.suggestions) == 2 and len(host.notices) == told
+    finally:
+        await session.close()
+
+
+async def test_the_notice_is_said_once_where_it_cannot_be_kept(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answering(monkeypatch, text("The parser is fixed. Want me to run the tests?"))
+    small = Small("yes, run them")
+    monkeypatch.setattr(suggest, "_build", lambda name, settings: small)
+    monkeypatch.setattr(suggest, "small_models", lambda model, settings: [GUESSER])
+
+    def read_only() -> Path:
+        raise PermissionError("the preferences cannot be written")
+
+    monkeypatch.setattr(suggest, "keep_told", read_only)
+    host = Host()
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+    try:
+        await session.prompt(say("fix the parser"))
+        await session.suggestion()
+        assert host.suggestions == [] and not suggest.told()
+        await session.prompt(say("and the lexer"))
+        await session.suggestion()
+        # Nothing was kept, and the session still says it once and then guesses.
+        assert host.suggestions == ["yes, run them"]
+        assert [n[1] for n in host.notices].count("Suggestions are on") == 1
+    finally:
+        await session.close()
+
+
+async def test_unchosen_guesses_hold_across_sessions_until_turned_off(
+    project: Path, monkeypatch: pytest.MonkeyPatch, home: Path
+) -> None:
+    answering(monkeypatch, text("The parser is fixed. Want me to run the tests?"))
+    small = Small("yes, run them")
+    built: list[str] = []
+
+    def build(name: str, settings: Settings) -> Small:
+        built.append(name)
+        return small
+
+    monkeypatch.setattr(suggest, "_build", build)
+    monkeypatch.setattr(suggest, "small_models", lambda model, settings: [GUESSER, "demo:next"])
+
+    async def one_turn() -> Host:
+        host = Host()
+        session = await Session.create(cwd=project, host=host, model="demo:coder")
+        try:
+            await session.prompt(say("fix the parser"))
+            await session.suggestion()
+        finally:
+            await session.close()
+        return host
+
+    # The first turn of all says that guesses will be made, and asks no model.
+    first = await one_turn()
+    assert first.suggestions == [] and built == [] and small.asked == []
+    assert [n[1] for n in first.notices].count("Suggestions are on") == 1
+
+    # A later session guesses, and does not say it again.
+    second = await one_turn()
+    assert second.suggestions == ["yes, run them"]
+    assert "Suggestions are on" not in [n[1] for n in second.notices]
+    # The first small model is the one asked, and never the session's own.
+    assert built == [GUESSER]
+
+    # Turned off, it stays off in the sessions after.
+    host = Host()
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+    try:
+        await session.prompt(say("/suggest off"))
+        assert host.notices[-1][1] == "Suggestions off"
+        assert session.suggestion_model() == suggest.OFF
+    finally:
+        await session.close()
+    asked = len(small.asked)
+    third = await one_turn()
+    assert third.suggestions == [] and len(small.asked) == asked
+    kept = json.loads((home / "preferences.json").read_text())["promptSuggestions"]
+    assert kept == {"model": "off", "told": True}
+
+
+async def test_unchosen_guesses_are_not_made_without_a_person_or_while_planning(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answering(monkeypatch, text("Done."))
+    small = Small("run the tests")
+    monkeypatch.setattr(suggest, "_build", lambda name, settings: small)
+    monkeypatch.setattr(suggest, "small_models", lambda model, settings: [GUESSER])
+
+    unattended = RecordingHost()
+    session = await Session.create(cwd=project, host=unattended, model="demo:coder")
+    try:
+        await session.prompt(say("fix the parser"))
+        await session.suggestion()
+    finally:
+        await session.close()
+
+    host = Host()
+    planning = await Session.create(cwd=project, host=host, model="demo:coder", mode="plan")
+    try:
+        await planning.prompt(say("fix the parser"))
+        await planning.suggestion()
+    finally:
+        await planning.close()
+
+    assert small.asked == [] and host.suggestions == [] and not suggest.told()
+
+
+async def test_the_second_small_model_guesses_when_the_first_cannot_be_set_up(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answering(monkeypatch, text("Done."))
+    small = Small("run the tests")
+
+    def build(name: str, settings: Settings) -> Small:
+        if name == GUESSER:
+            raise RuntimeError("no such model for this account")
+        return small
+
+    monkeypatch.setattr(suggest, "_build", build)
+    monkeypatch.setattr(suggest, "small_models", lambda model, settings: [GUESSER, "demo:next"])
+    host = Host()
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+    try:
+        await session.prompt(say("fix the parser"))
+        await session.suggestion()
+        # The notice names the models in the order they are tried.
+        detail = host.notices[-1][2]
+        assert f"{GUESSER} guesses" in detail
+        assert "(demo:next when it does not answer)" in detail
+        assert host.suggestions == []
+
+        await session.prompt(say("and the lexer"))
+        await session.suggestion()
+        assert host.suggestions == ["run the tests"]
+        assert session.suggestion_model() == "demo:next"
+    finally:
+        await session.close()
 
 
 async def test_after_a_turn_the_host_is_sent_the_guess(
@@ -560,7 +775,7 @@ async def test_suggest_chooses_the_model_and_later_sessions_keep_it(
         assert host.notices[-1][1] == "Suggestions off"
         await later.prompt(say("fix it again"))
         await later.suggestion()
-        assert host.suggestions == [] and suggest.saved() == ""
+        assert host.suggestions == [] and suggest.saved() == suggest.OFF
     finally:
         await later.close()
 
@@ -634,7 +849,8 @@ async def test_the_picker_offers_off_then_the_models_recommending_none(project: 
         assert about["anthropic:claude-haiku-5-5"].startswith("small model")
 
         option = next(o for o in acp_agent.config_options(session) if o.id == "suggestions")
-        assert option.current_value == suggest.OFF
+        # Nobody chose: the small model that guesses is the one marked.
+        assert option.current_value == "anthropic:claude-haiku-5-5"
         assert [o.value for o in option.options] == names
         # What choosing costs goes with the list.
         assert option.description == suggest.disclaimer(session.settings)

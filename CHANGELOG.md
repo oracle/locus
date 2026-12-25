@@ -8,7 +8,56 @@ policy.
 
 ## [Unreleased]
 
+### Changed
+
+- **Locus Code suggests your next message without a model being chosen
+  first.** A small model of the provider the session is signed in to
+  guesses, the one the check on automatic mode uses; it was off until
+  `/suggest` chose a model. Before that model is asked anything you are
+  told which model it is, what a guess costs and how to turn the guesses
+  off, once: the guesses start with the turn after.
+  `/suggest off` is kept for later sessions, `/suggest <provider:model>`
+  chooses another model, and `"promptSuggestions": false` in a settings
+  file still turns them off for everyone it covers. A provider with no
+  small model on the list guesses nothing until a model is chosen.
+
+- **Locus Code shows the subagents at work under the prompt.** Each has
+  one row there: what it was asked for, its type, how long it has run, how
+  many tool calls it has made and the call it is making now. Down at the
+  end of the prompt moves onto the rows, Enter shows the calls of the one
+  chosen, and Esc goes back. The transcript keeps one row for each until it
+  reports, where it listed the last three calls of each: a swarm of five
+  no longer pushes the conversation off the screen.
+
 ### Fixed
+
+- **Automatic mode in Locus Code holds fewer steps of ordinary work.** The
+  policy its check reads counted only the project folder as the place of
+  work, so tests run in a worktree beside it, a check in a temporary folder
+  or a build of a neighbouring checkout were put to the person as "beyond
+  what you asked for". It now names where an agent works (the project,
+  another checkout or worktree, a scratch folder), short programs the agent
+  writes to edit a file or try the code, `git pull`, `git worktree add` and
+  looking at a page on the machine as ordinary work, and says that a step is
+  judged by what it does and not by whether it was named. What reaches
+  beyond is spelled out as before, with opening a pull request, commenting
+  on the hosting service, signing in and submitting a form for the person
+  added to it.
+
+- **Locus Code no longer shows empty boxes where the terminal has no font
+  for a mark.** The corner under a call's result and the marks of the
+  permission modes in the status row are characters few fonts have. On Linux
+  and BSD the interface asks fontconfig at start-up whether a font draws
+  each; one that none draws is replaced by a character common fonts have
+  (`└`, `►`, `‖`). Over SSH and under WSL the fonts are another machine's,
+  so nothing is asked and the marks stay; `LOCUS_CODE_GLYPHS=common` or
+  `full` decides it by hand.
+
+- **The check on automatic mode still reads what you asked for after
+  "continue" and "go".** It read your last six messages, so six short ones
+  pushed out the request they followed, and the pushes and pull requests
+  you had asked for were put to you one by one. It now reads your latest
+  messages that fit in about 3,600 characters, the most it read before.
 
 - **A hook cannot hold a call it changed without re-signing.** A
   before-hook that changed a call's arguments in place without `resign()`

@@ -25,17 +25,17 @@ import {
   wrapText,
 } from "../render/text";
 import { S, glyphs } from "../render/theme";
-import { countTools } from "../state/selectors";
+import { countTools, isAgent } from "../state/selectors";
 import type { ToolContent, ToolItem } from "../state/types";
 import {
   EXPAND_HINT,
   RESULT_INDENT,
-  RESULT_PREFIX,
+  resultPrefix,
   RESULT_WIDTH,
   type RenderContext,
 } from "./itemParts";
 
-function statusBullet(tool: ToolItem, ctx: RenderContext): Segment {
+export function statusBullet(tool: ToolItem, ctx: RenderContext): Segment {
   if (tool.status === "completed") return { text: glyphs.bullet, style: S.success };
   if (tool.status === "failed")
     return { text: ctx.color ? glyphs.bullet : glyphs.noticeError, style: S.error };
@@ -143,13 +143,6 @@ export function renderToolContent(
   return out;
 }
 
-function childLine(child: ToolItem, room: number, ctx: RenderContext): Line {
-  return truncateLine(
-    [statusBullet(child, ctx), { text: " " }, ...titleSegments(child.title)],
-    room,
-  );
-}
-
 /**
  * The command of a call that is titled with a description of what it does.
  * A call without a description has the command as its title already.
@@ -181,27 +174,14 @@ function commandRows(command: string, room: number, ctx: RenderContext): Line[] 
   return [truncateLine([prompt, { text: first + more, style: S.dim }], room)];
 }
 
-/** The calls a subagent made: all of them in the detail view, the last few while it runs. */
-function childRows(
-  tool: ToolItem,
-  room: number,
-  ctx: RenderContext,
-  cwd: string,
-  running: boolean,
-): Line[] {
-  const rows: Line[] = [];
-  if (ctx.detail) {
-    for (const child of tool.children) rows.push(...renderToolLines(child, room, ctx, cwd));
-  } else if (running) {
-    const shown = tool.children.slice(-3);
-    const hidden = tool.children.length - shown.length;
-    if (hidden > 0)
-      rows.push([
-        { text: `… +${plural(hidden, "earlier tool use")} ${EXPAND_HINT}`, style: S.dim },
-      ]);
-    for (const child of shown) rows.push(childLine(child, room, ctx));
-  }
-  return rows;
+/**
+ * The calls a subagent made, in the detail view. While it runs its row stands
+ * alone otherwise: what it is doing is said under the input (`agentRows`),
+ * where several at work take a row each.
+ */
+function childRows(tool: ToolItem, room: number, ctx: RenderContext, cwd: string): Line[] {
+  if (!ctx.detail) return [];
+  return tool.children.flatMap((child) => renderToolLines(child, room, ctx, cwd));
 }
 
 /** How the call ended, or that it is still running. */
@@ -233,7 +213,7 @@ function outcomeRows(tool: ToolItem, room: number, ctx: RenderContext, running: 
   // What a running command has printed so far goes under this row, where its
   // result row will be: the output does not move when the command ends.
   const waiting = tool.content.length === 0 || tool.live;
-  if (tool.status === "in_progress" && waiting && tool.children.length === 0)
+  if (tool.status === "in_progress" && waiting && !isAgent(tool))
     return [[{ text: "Running…", style: S.dim }]];
   return [];
 }
@@ -245,7 +225,7 @@ function toolBody(tool: ToolItem, room: number, ctx: RenderContext, cwd: string)
   const body: Line[] = [];
   const command = describedCommand(tool);
   if (command !== null) body.push(...commandRows(command, room, ctx));
-  body.push(...childRows(tool, room, ctx, cwd, running));
+  body.push(...childRows(tool, room, ctx, cwd));
   body.push(...outcomeRows(tool, room, ctx, running));
   body.push(
     ...renderToolContent(
@@ -274,5 +254,5 @@ export function renderToolLines(
     ? prefixLines(wrapLine(title, Math.max(10, width - 2)), [], [{ text: "  " }])
     : [truncateLine(title, width)];
   const body = toolBody(tool, Math.max(10, width - RESULT_WIDTH), ctx, cwd);
-  return [...head, ...prefixLines(body, RESULT_PREFIX, RESULT_INDENT)];
+  return [...head, ...prefixLines(body, resultPrefix(), RESULT_INDENT)];
 }

@@ -13,8 +13,10 @@
  */
 import type { Controller } from "../app/controller";
 import type { UiHooks } from "../app/types";
-import { EMPTY_EDITOR, insertText, isEmpty } from "../input/buffer";
+import { EMPTY_EDITOR, insertText, isEmpty, moveDown } from "../input/buffer";
 import type { KeyEvent } from "../input/keys";
+import { runningAgents } from "../state/selectors";
+import type { AppState } from "../state/types";
 import { Composer } from "./composerKeys";
 import { PermissionKeys } from "./permissionKeys";
 import { PickerKeys } from "./pickerKeys";
@@ -139,6 +141,56 @@ export class Interaction {
     }
   }
 
+  /**
+   * The subagents under the input: Down from the end of the prompt moves onto
+   * them, Up and Down choose one, Enter shows its calls, Esc goes back. Any
+   * other key is the prompt's, and takes the keyboard back to it.
+   */
+  private agentsKey(ev: KeyEvent, app: AppState): boolean {
+    const agents = runningAgents(app);
+    const ui = this.ui.state.agents ?? null;
+    const at = ui ? agents.findIndex((agent) => agent.toolCallId === ui.selected) : -1;
+    if (ui === null || at < 0) {
+      // The one pointed at has reported: the keyboard is the prompt's again.
+      if (ui !== null) this.ui.set({ agents: null });
+      const first = agents[0];
+      const state = this.ui.state;
+      const enters =
+        ev.name === "down" &&
+        !ev.ctrl &&
+        !ev.alt &&
+        first !== undefined &&
+        state.menu === null &&
+        state.history.index === null &&
+        !moveDown(state.editor, this.ui.options.textWidth?.() ?? 80).moved;
+      if (enters) this.ui.set({ agents: { selected: first.toolCallId, open: false, scroll: 0 } });
+      return enters;
+    }
+    if (ev.name === "escape") {
+      this.ui.set({ agents: ui.open ? { ...ui, open: false, scroll: 0 } : null });
+      return true;
+    }
+    if (ev.name === "up" || ev.name === "down") {
+      const delta = ev.name === "up" ? -1 : 1;
+      if (ui.open) {
+        // Up goes back through its calls, Down towards the newest.
+        this.ui.set({ agents: { ...ui, scroll: Math.max(0, ui.scroll - delta) } });
+      } else if (at + delta < 0) {
+        this.ui.set({ agents: null });
+      } else {
+        const next = agents[Math.min(agents.length - 1, at + delta)]!;
+        this.ui.set({ agents: { selected: next.toolCallId, open: false, scroll: 0 } });
+      }
+      return true;
+    }
+    if (ev.name === "enter") {
+      if (!ui.open) this.ui.set({ agents: { ...ui, open: true, scroll: 0 } });
+      return true;
+    }
+    this.ui.set({ agents: null });
+    return false;
+  }
+
   handleKey(ev: KeyEvent): void {
     if (this.ui.state.closed) return;
     this.noteDialog();
@@ -172,6 +224,7 @@ export class Interaction {
         this.permission.key(ev, app.permissions[0]!);
         return;
       case "composer": {
+        if (this.agentsKey(ev, app)) return;
         const before = this.ui.state.editor.text;
         this.composer.key(ev, app);
         // Text was added or changed: the person is typing. Sending it is not.

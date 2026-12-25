@@ -482,6 +482,190 @@ describe("tool rows", () => {
     expect(ended).not.toContain("     test_9 passed");
   });
 
+  /** A turn with `count` subagents at work, each with `calls` calls of its own, the last one running. */
+  function swarm(count: number, calls = 4): AppState {
+    const actions: Action[] = [{ type: "prompt_started", text: "/swarm ship it", now: 1000 }];
+    for (let n = 1; n <= count; n += 1) {
+      actions.push(
+        update({
+          sessionUpdate: "tool_call",
+          toolCallId: `t${n}`,
+          title: `Task(Ship part ${n})`,
+          kind: "think",
+          status: "in_progress",
+          rawInput: { description: `Ship part ${n}` },
+          _meta: { locus: { tool: "task" } },
+        }),
+      );
+      for (let k = 1; k <= calls; k += 1)
+        actions.push(
+          update({
+            sessionUpdate: "tool_call",
+            toolCallId: `t${n}k${k}`,
+            title: `Bash(step ${k} of part ${n})`,
+            kind: "execute",
+            status: k === calls ? "in_progress" : "completed",
+            _meta: { locus: { parentToolCallId: `t${n}`, agent: "general" } },
+          }),
+        );
+    }
+    return run(baseState(), ...actions);
+  }
+
+  const frameOf = (app: AppState, context: FrameContext): string[] =>
+    renderLive(app, uiFor(app).ui, partition(app).live, context).lines.map(lineText);
+
+  it("says what each subagent at work is doing under the input, one row each", () => {
+    const text = frameOf(swarm(3), ctx(100, 40));
+    const status = text.findIndex((ln) => ln.includes("accept edits on"));
+    expect(text.slice(status + 1)).toEqual([
+      "  ● Ship part 1 · general · 58s · 4 tool uses · Bash(step 4 of part 1)",
+      "  ● Ship part 2 · general · 58s · 4 tool uses · Bash(step 4 of part 2)",
+      "  ● Ship part 3 · general · 58s · 4 tool uses · Bash(step 4 of part 3)",
+    ]);
+    // The transcript keeps one row for each: its calls are not listed above the input.
+    const above = text.slice(0, status);
+    expect(above.filter((ln) => ln.includes("Task(Ship part"))).toHaveLength(3);
+    expect(above.some((ln) => ln.includes("Bash(step"))).toBe(false);
+    expect(above.some((ln) => ln.includes("earlier tool use"))).toBe(false);
+  });
+
+  it("names a subagent that has made no call yet, and drops the rows when all have reported", () => {
+    const waiting = frameOf(swarm(1, 0), ctx(100, 40));
+    expect(waiting[waiting.length - 1]).toBe("  ● Ship part 1 · 58s");
+    expect(waiting.some((ln) => ln.includes("Running…") && ln.includes("⎿"))).toBe(false);
+
+    const done = run(
+      swarm(1),
+      update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "t1",
+        status: "completed",
+        content: [{ type: "content", content: { type: "text", text: "Part 1 is shipped." } }],
+      }),
+    );
+    const text = frameOf(done, ctx(100, 40));
+    expect(text[text.length - 1]).toContain("accept edits on");
+    const printed = partition(done)
+      .fixed.flatMap((block) => renderBlock(block, done, ctx(100)))
+      .map(lineText);
+    expect(printed.some((ln) => ln.startsWith("  ⎿  Done (4 tool uses"))).toBe(true);
+    expect(printed).toContain("     Part 1 is shipped.");
+  });
+
+  it("counts the subagents it has no row for, and gives the rows up on a short screen", () => {
+    const many = frameOf(swarm(9), ctx(100, 60));
+    const status = many.findIndex((ln) => ln.includes("accept edits on"));
+    const rows = many.slice(status + 1);
+    expect(rows).toHaveLength(6);
+    expect(rows[4]).toContain("Ship part 5");
+    expect(rows[5]).toBe("  ↓ 4 more");
+
+    for (const width of [20, 40, 80]) {
+      for (let rows = 2; rows <= 16; rows += 1) {
+        const app = swarm(9);
+        const frame = renderLive(app, uiFor(app).ui, partition(app).live, ctx(width, rows));
+        const label = `swarm at ${width}x${rows}`;
+        expect(frame.lines.length, label).toBeLessThanOrEqual(Math.max(1, rows - 1));
+        for (const ln of frame.lines) expect(lineWidth(ln), label).toBeLessThanOrEqual(width);
+        if (frame.cursor) expect(frame.cursor.y, label).toBeLessThan(frame.lines.length);
+      }
+    }
+  });
+
+  it("moves onto the subagents with Down, opens one with Enter and goes back with Esc", () => {
+    const controller = new Controller({ cwd: "/home/dev/p", clientVersion: "0.1.0" });
+    const interaction = new Interaction(controller, { history: memoryHistory() });
+    const app = swarm(3);
+    (controller as unknown as { getState: () => AppState }).getState = () => app;
+    const press = (name: string): void => {
+      interaction.handleKey({ name, text: "", ctrl: false, alt: false, shift: false });
+    };
+    const frame = (): string[] =>
+      renderLive(app, interaction.getState(), partition(app).live, ctx(100, 40)).lines.map(
+        lineText,
+      );
+
+    press("down");
+    expect(interaction.getState().agents).toEqual({ selected: "t1", open: false, scroll: 0 });
+    press("down");
+    let text = frame();
+    expect(text).toContain("  ↑↓ to select · enter to view · esc to go back");
+    expect(text.some((ln) => ln.startsWith("❯ ● Ship part 2 · "))).toBe(true);
+
+    press("enter");
+    text = frame();
+    expect(text).toContain("● Ship part 2 · general · 58s · 4 tool uses");
+    expect(text.filter((ln) => ln.startsWith("  ● Bash(step"))).toHaveLength(4);
+    // The other subagents keep their one row in the panel, and are not in the view.
+    expect(text.some((ln) => ln.includes("Task(Ship part 1)"))).toBe(false);
+
+    press("escape");
+    expect(interaction.getState().agents).toEqual({ selected: "t2", open: false, scroll: 0 });
+    press("up");
+    press("up");
+    expect(interaction.getState().agents).toBeNull();
+    expect(frame().some((ln) => ln.includes("accept edits on"))).toBe(true);
+  });
+
+  it("gives the list's rows to an opened subagent's calls on a short screen", () => {
+    const controller = new Controller({ cwd: "/home/dev/p", clientVersion: "0.1.0" });
+    const interaction = new Interaction(controller, { history: memoryHistory() });
+    const app = swarm(3);
+    (controller as unknown as { getState: () => AppState }).getState = () => app;
+    const press = (name: string): void => {
+      interaction.handleKey({ name, text: "", ctrl: false, alt: false, shift: false });
+    };
+    const frame = (rows: number, width = 100): string[] =>
+      renderLive(app, interaction.getState(), partition(app).live, ctx(width, rows)).lines.map(
+        lineText,
+      );
+    press("down");
+    press("down");
+    press("enter");
+    expect(interaction.getState().agents).toEqual({ selected: "t2", open: true, scroll: 0 });
+
+    // Thirteen rows: the calls had no row left, and Enter opened nothing.
+    const short = frame(13);
+    expect(short).toContain("● Ship part 2 · general · 58s · 4 tool uses");
+    expect(short).toContain("  ● Bash(step 4 of part 2)");
+    expect(short).toContain("  ↑↓ to scroll · esc to go back");
+    // The list keeps the row of the subagent opened, and no other.
+    const listed = short.filter((ln) => /^[❯ ] ● Ship part \d · /.test(ln));
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatch(/^❯ ● Ship part 2 · /);
+
+    // A screen with rows to spare keeps the whole list under the calls.
+    const tall = frame(40);
+    expect(tall.filter((ln) => /^[❯ ] ● Ship part \d · /.test(ln))).toHaveLength(3);
+    expect(tall.filter((ln) => ln.startsWith("  ● Bash(step"))).toHaveLength(4);
+
+    // Whatever the size, the view names the subagent as soon as it has a row, and fits.
+    for (const width of [20, 40, 80]) {
+      for (let rows = 2; rows <= 16; rows += 1) {
+        const lines = renderLive(
+          app,
+          interaction.getState(),
+          partition(app).live,
+          ctx(width, rows),
+        ).lines;
+        const label = `opened subagent at ${width}x${rows}`;
+        expect(lines.length, label).toBeLessThanOrEqual(Math.max(1, rows - 1));
+        for (const ln of lines) expect(lineWidth(ln), label).toBeLessThanOrEqual(width);
+      }
+    }
+    for (let rows = 11; rows <= 16; rows += 1)
+      expect(
+        frame(rows).some((ln) => ln.startsWith("● Ship part 2 · ")),
+        `the head at ${rows} rows`,
+      ).toBe(true);
+  });
+
+  it("lists a subagent's calls in the transcript in the detail view", () => {
+    const text = frameOf(swarm(1), ctx(100, 40, { detail: true }));
+    expect(text.filter((ln) => ln.includes("Bash(step"))).toHaveLength(5);
+  });
+
   it("renders a subagent's report as Markdown", () => {
     const rows = rowsFor(
       update({

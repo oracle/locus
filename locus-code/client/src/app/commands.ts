@@ -46,6 +46,10 @@ export const HELP_KEYS: readonly [string, string][] = [
   ["ctrl+d", "quit when the input is empty"],
   ["up / down", "move in the input, then walk the prompt history"],
   [
+    "down, then enter",
+    "while subagents work: move onto their rows under the input, and show one's calls (esc goes back)",
+  ],
+  [
     "ctrl+v",
     "paste a picture from the clipboard (also alt+v); a picture file dragged in is attached too",
   ],

@@ -58,6 +58,10 @@ def _suggest_later(self: Session) -> None:
 
 
 async def _suggest_now(self: Session, suggester: suggest.Suggester) -> None:
+    # A model the person did not choose is asked nothing before they are told it
+    # will be: the turn that tells them makes no guess, the next one makes the first.
+    if await self._tell_suggesting(suggester):
+        return
     try:
         guessed = await suggester.guess()
     except asyncio.CancelledError:
@@ -68,6 +72,34 @@ async def _suggest_now(self: Session, suggester: suggest.Suggester) -> None:
     if guessed and not self._busy:
         suggester.offered = guessed
         await self.host.suggest(guessed)
+
+
+async def _tell_suggesting(self: Session, suggester: suggest.Suggester) -> bool:
+    """Before the first guess of a model the person did not choose: say that guesses
+    will be made, by which model, what they cost and how to turn them off.
+
+    Said once, and kept for later sessions. Returns whether it was said now: the
+    model is asked nothing in the turn that says it.
+    """
+    names = suggester.guessers
+    if not suggester.unchosen or not names or self._suggestions_told or suggest.told():
+        return False
+    # Kept here as well: where the preferences cannot be written, it is still said once.
+    self._suggestions_told = True
+    try:
+        suggest.keep_told()
+    except OSError:
+        log.debug("that the person was told about suggestions was not kept", exc_info=True)
+    first, *others = names
+    standby = f" ({' or '.join(others)} when it does not answer)" if others else ""
+    await self.host.notice(
+        "info",
+        "Suggestions are on",
+        f"From your next turn on, {first} guesses your next message after each of your "
+        f"turns{standby}; Tab or → puts it in the prompt. {suggest.disclaimer(self.settings)} "
+        "/suggest chooses another model; /suggest off turns them off.",
+    )
+    return True
 
 
 async def _take_message(self: Session, blocks: list[dict[str, Any]]) -> None:
@@ -112,7 +144,7 @@ async def suggestion(self: Session) -> None:
 def suggestion_choices(self: Session) -> list[tuple[str, str]]:
     """What ``/suggest`` offers: off, the models ``/model`` offers, then the small
     models of the session's provider, and the one chosen among them; each with a
-    line about it. None is recommended: the person chooses, told what it costs
+    line about it. The person is told what a guess costs
     (:func:`suggest.disclaimer`), and the small ones are marked as such."""
     chosen = self.suggester.config.model if self.suggester is not None else ""
     small = suggest.small_models(self.meta.model, self.settings)
@@ -134,8 +166,10 @@ def suggestion_choices(self: Session) -> list[tuple[str, str]]:
 
 def suggestion_model(self: Session) -> str:
     """The model that guesses, or :data:`suggest.OFF`."""
-    config = self.suggester.config if self.suggester is not None else None
-    return config.model if config is not None and config.enabled else suggest.OFF
+    suggester = self.suggester
+    if suggester is None or not suggester.config.enabled:
+        return suggest.OFF
+    return suggester.config.model or suggester.guesser or suggest.OFF
 
 
 def examples(self: Session) -> list[str]:
@@ -169,7 +203,7 @@ async def choose_suggestions(self: Session, wanted: str) -> None:
             "A settings file sets promptSuggestions, and it holds over /suggest: change it there."
         )
     if word.lower() in (suggest.OFF, "none", "false", "no"):
-        suggest.save(None)
+        suggest.save(suggest.OFF)
         title, line = "Suggestions off", "The empty prompt shows examples."
     else:
         name = models.validate(word)

@@ -12,7 +12,9 @@ import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs, USAGE, UsageError, type CliOptions } from "./args";
 import { Client } from "./client";
+import { fontDraws } from "./fonts";
 import { ShellWordsError, splitCommandLine } from "./input/shellwords";
+import { fitGlyphs } from "./render/theme";
 import { noTerminal, restoreTerminal } from "./terminal";
 import { VERSION } from "./version";
 
@@ -66,6 +68,7 @@ async function main(): Promise<number> {
   const cwd = resolve(options.cwd ?? process.cwd());
   if (!isDirectory(cwd)) return fail(`not a directory: ${cwd}`);
   if (!process.stdin.isTTY || !process.stdout.isTTY) return fail(noTerminal());
+  fitGlyphs(process.env, (glyph) => fontDraws(glyph));
   return new Client(options, engineArgv, cwd).run();
 }
 

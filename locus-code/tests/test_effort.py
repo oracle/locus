@@ -576,7 +576,7 @@ async def test_the_interface_changes_the_level(
     answer = await agent.set_config_option("effort", session.id, "xhigh")
 
     chosen = {option.id: option.current_value for option in answer.config_options}
-    assert chosen == {"model": OPUS, "effort": "xhigh", "suggestions": "off"}
+    assert chosen == {"model": OPUS, "effort": "xhigh", "suggestions": "anthropic:claude-haiku-5-5"}
     assert session.effort_held() == "xhigh" and effort.saved(OPUS) == "xhigh"
     # A level picked from a list is answered as one typed after /effort is.
     assert host.notices[-1][1:] == (

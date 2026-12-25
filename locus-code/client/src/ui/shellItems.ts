@@ -12,7 +12,7 @@ import type { ShellItem } from "../state/types";
 import {
   EXPAND_HINT,
   RESULT_INDENT,
-  RESULT_PREFIX,
+  resultPrefix,
   RESULT_WIDTH,
   type RenderContext,
 } from "./itemParts";
@@ -85,5 +85,5 @@ export function renderShell(item: ShellItem, ctx: RenderContext): Line[] {
       body.push([{ text: `exit ${item.exitCode}`, style: S.error }]);
     else if (!hasOutput) body.push([{ text: "(no output)", style: S.dim }]);
   }
-  return [...head, ...prefixLines(body, RESULT_PREFIX, RESULT_INDENT)];
+  return [...head, ...prefixLines(body, resultPrefix(), RESULT_INDENT)];
 }

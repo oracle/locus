@@ -38,6 +38,7 @@ write patches well get both sets, the others get the replace set.
 | `LOCUS_CODE_NODE` | the `node` binary that runs the interface |
 | `LOCUS_CODE_CLIENT` | the built interface to run, a `cli.js`, in place of the one in the package |
 | `LOCUS_CODE_THEME` | `light` or `dark`, when the terminal's background is guessed wrong |
+| `LOCUS_CODE_GLYPHS` | `common` draws the result corner and the mode marks with characters common fonts have, `full` with the marks themselves; unset, fontconfig is asked on Linux and BSD which of them a font draws |
 | `NO_COLOR` | any value turns colour and text styling off |
 
 ## Model providers

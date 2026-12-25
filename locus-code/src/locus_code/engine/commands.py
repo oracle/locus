@@ -311,7 +311,8 @@ EFFORT = CommandInfo(
 SUGGEST = CommandInfo(
     name="suggest",
     description=(
-        "Choose the model that suggests your next message in the empty prompt, or turn "
+        "Choose the model that suggests your next message in the empty prompt (a small "
+        "model of your provider until you do), or turn "
         "the suggestions off. The choice is kept for later sessions"
     ),
     hint="[provider:model | off]",
