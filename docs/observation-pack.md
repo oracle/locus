@@ -25,15 +25,61 @@ SDK.
    first and last lines, and a hint to call `obs_recall`.
 2. **Only the outgoing request changes.** The run's stored history and its
    checkpoints always keep the full output.
-3. **The exact bytes are archived.** They go to a content-addressed archive
-   per session: `<directory>/<session>/observation-pack/objects/<obs_id>.txt`.
-   The archive is written exclusively, refuses symlinks, and checks hashes.
+3. **The exact bytes are archived.** They go to an archive per session, as
+   plain text: `<directory>/<session>/observation-pack/objects/<obs_id>.txt`.
+   Beside each object, `<obs_id>.json` records what its id was made from.
    `swapped.txt` keeps the swaps across a restart, and `ledger.jsonl` logs
-   what happened.
+   what happened. [The archive on disk](#the-archive-on-disk) says where it
+   lives and how it is protected.
 4. **`obs_recall(id, offset | line)` reads them back.** It is registered
    automatically. It pages the exact bytes, up to 16 KB or 400 lines per call,
-   and never splits a UTF-8 character.
+   and never splits a UTF-8 character. Every read is checked against the
+   object's record first.
 5. **It fails open.** Any error sends the full output instead.
+
+### The archive on disk
+
+The archive holds the session's tool outputs as **plain text**. It is not
+encrypted, whatever encryption the checkpointer applies to the run's state.
+Keep it where a file with that content may be: `directory=` chooses the
+place.
+
+Where it lives:
+
+- Without a `directory`, archives go to a folder of the current user's own
+  in the system's temp folder: `locus-observation-pack-<uid>`. On Windows the
+  temp folder already belongs to one user, and the name has no suffix.
+- That folder is created with mode `0700`. One that is open to group or
+  others is closed. One that is a symbolic link, or belongs to another user,
+  is refused.
+- A `directory` you pass is used as it is, whether it is a real directory
+  or a symbolic link to one. Its owner and mode are not checked, so pass one
+  that only the current user can write to.
+- A subagent's archive is a folder inside its parent's. Inside the default
+  folder, the checks on that folder cover it too.
+
+What the archive does in either place:
+
+- Every folder it creates is `0700` and every file `0600`. These are POSIX
+  modes; on Windows, access follows the rules of the folder the archive is
+  in.
+- Objects and records are written once, exclusively. An object that is
+  already there is reused only after a check: against the output in hand,
+  or, for an output that was cut on arrival, against its record.
+- Inside `directory`, no folder and no file is used through a symbolic
+  link. That covers the session's folders, the objects, the records,
+  `swapped.txt` and `ledger.jsonl`.
+- Every read is checked. `obs_recall` returns bytes only when they hash to
+  the SHA-256 in the object's record, and the record's tool, call id and
+  hash give the id that was asked for. Otherwise the call reports an error
+  and returns nothing from the archive.
+- An object without a record is not served. When a session is loaded, its
+  output counts as not swapped: it is sent whole again, and the record is
+  written the next time the same output is archived.
+
+A folder or file that is refused does not fail the request. The output is
+sent as it would be without the pack, and a ledger line that cannot be
+written is dropped.
 
 ### The prompt-cache problem, and how it is handled
 
@@ -105,7 +151,7 @@ a named agent such as a subagent. Per-session counters are also available from
 | Config | `ObservationPackConfig` in `src/locus/agent/config.py`; <code>AgentConfig(observation_pack=True &#124; ObservationPackConfig(...))</code>, off by default in the SDK |
 | Request transform | `_get_model_response` in `src/locus/agent/runtime_loop.py` |
 | Compaction hooks | `src/locus/memory/compaction.py` (`archive=` on `compact`) |
-| Tests | `tests/unit/test_observation_pack.py`; prefix-break bounds in `tests/unit/test_cache_prefix.py` |
+| Tests | `tests/unit/test_observation_pack.py`; prefix-break bounds in `tests/unit/test_cache_prefix.py`; the archive's protection in `tests/unit/test_hardening_observation_pack.py` |
 | locus-code wiring | `src/locus_code/observation.py`; on by default; off with `LOCUS_CODE_OBSERVATION_PACK=0` or `"observationPack": false`; the result record has `observation_pack` and `mechanisms.observation_pack` |
 
 ## Status
