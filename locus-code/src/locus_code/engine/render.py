@@ -233,11 +233,16 @@ def _whole_line(text: object, limit: int = 0) -> str:
     return " ".join(marked(str(text)).split())
 
 
+#: The lines of an ``apply_patch`` envelope that name a file. The last is the
+#: place a file is moved to: the patch writes there like anywhere else.
+_PATCH_NAMES = ("*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: ")
+
+
 def patch_paths(patch: str) -> list[str]:
     """The files an ``apply_patch`` envelope names, in order."""
     paths: list[str] = []
     for line in patch.splitlines():
-        for marker in ("*** Add File: ", "*** Update File: ", "*** Delete File: "):
+        for marker in _PATCH_NAMES:
             if line.startswith(marker):
                 path = line[len(marker) :].strip()
                 if path and path not in paths:

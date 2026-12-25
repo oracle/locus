@@ -80,8 +80,9 @@ def decides_what_runs(path: Path, cwd: Path) -> str | None:
     ``None`` for every other file. The path is weighed as it is spelled and
     with links followed: a link into a git folder is the git folder.
     """
-    spelled = Path(os.path.normpath(path if path.is_absolute() else cwd / path))
-    real = Path(os.path.realpath(spelled))
+    full = path if path.is_absolute() else cwd / path
+    spelled = Path(os.path.normpath(full))
+    real = Path(os.path.realpath(full))
     for name in (spelled, real):
         found = _by_name(name)
         if found is not None:
