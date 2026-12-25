@@ -624,7 +624,8 @@ def test_on_linux_a_commondir_that_appears_is_taken_away_after_the_command(place
     taken = sandbox.linux.unheld(layout)
     assert git / "commondir" in taken and git / "modules" / "sub" / "commondir" in taken
     assert git / "worktrees" / "wt" / "commondir" not in taken
-    line = sandbox.linux._linux_line("true", [], policy.home, taken=taken)
+    tools = {name: shutil.which(name) or f"/bin/{name}" for name in sandbox.linux.TIDY}
+    line = sandbox.linux._linux_line("true", [], policy.home, programs=tools, taken=taken)
     done = subprocess.run(["/bin/sh", "-n", "-c", line], capture_output=True, check=False)
     assert done.returncode == 0, done.stderr
     # Run with a stand-in for the command: the file it left is gone, the rest is not.

@@ -37,7 +37,7 @@ from locus_code.engine.sandbox.base import (
 from locus_code.engine.sandbox.explaining import explain
 from locus_code.engine.sandbox.linux import _RELAY, sweep
 from locus_code.engine.sandbox.mac import mac_profile
-from locus_code.engine.sandbox.paths import _listed, _shell
+from locus_code.engine.sandbox.paths import _listed, _program, _shell
 from locus_code.engine.sandbox.policy import Policy
 from locus_code.engine.sandbox.wrapping import Wrapped, wrap
 from locus_code.engine.settings import home as locus_home
@@ -177,7 +177,9 @@ def _mechanism() -> Found:
             return Found(MAC)
         return Found(None, "this Mac has no sandbox-exec, which the sandbox is built on")
     if sys.platform.startswith("linux"):
-        if shutil.which("bwrap"):
+        # Found by its full path: an entry of the PATH that is not one is
+        # read from the folder the process is in, which is the project.
+        if _program("bwrap"):
             return Found(LINUX)
         return Found(
             None, "bubblewrap (the bwrap program) is not installed, and the sandbox is built on it"

@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import shutil
 import sys
 import time
 from dataclasses import dataclass
@@ -21,6 +20,7 @@ from locus_code.engine.sandbox.linux import (
     _note,
     absent,
     linux_arguments,
+    programs,
     unheld,
 )
 from locus_code.engine.sandbox.mac import mac_profile
@@ -74,11 +74,11 @@ def wrap(
         profile = mac_profile(policy, layout, proxy_port=port)
         parts = [SANDBOX_EXEC, "-p", profile, *inner]
     elif how == LINUX:
-        bwrap = shutil.which("bwrap")
-        if bwrap is None:
-            raise SandboxError("bubblewrap (bwrap) is not installed")
+        found = programs(layout)
         socket_path = proxy.unix_path if proxy is not None else None
-        arguments = linux_arguments(policy, layout, bwrap=bwrap, cwd=cwd, proxy_socket=socket_path)
+        arguments = linux_arguments(
+            policy, layout, bwrap=found["bwrap"], cwd=cwd, proxy_socket=socket_path
+        )
         if socket_path is not None:
             env = _proxy_environment(RELAY_PORT)
             inner = [sys.executable, "-I", "-c", _RELAY, str(socket_path), str(RELAY_PORT), *inner]
@@ -86,7 +86,7 @@ def wrap(
         taken = unheld(layout)
         _note(policy.home, held, taken)
         run = " ".join(_shell(part) for part in (*arguments, *inner))
-        line = _linux_line(run, held, policy.home, taken=taken)
+        line = _linux_line(run, held, policy.home, programs=found, taken=taken)
         return Wrapped(command=command, line=line, env=env, layout=layout, cwd=cwd, at=time.time())
     else:
         raise SandboxError(f"no sandbox called {how!r}")

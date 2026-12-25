@@ -166,5 +166,8 @@ command starts, so some things differ:
   stopped. Its hooks run only if git is later used in that folder outside
   the sandbox.
 - A protected name that is a link closes the folder the link is in.
+- `bwrap` is started by its full path, from a folder of your `PATH` that a
+  sandboxed command cannot write. A `bwrap` found only in the project or in
+  a temp folder is not used, and no command runs.
 - `"network": true` is the machine's whole network, its own services
   included, and `local` cannot open single ports.

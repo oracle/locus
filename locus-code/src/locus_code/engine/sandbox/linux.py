@@ -11,7 +11,7 @@ import json
 import os
 import stat
 import sys
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 from locus_code.engine.sandbox.base import (
@@ -19,8 +19,9 @@ from locus_code.engine.sandbox.base import (
     LINUX_SOCKETS,
     MAX_SOCKETS,
     PROTECTED_FILES,
+    SandboxError,
 )
-from locus_code.engine.sandbox.paths import _folder, _real, _shell, _there, _within
+from locus_code.engine.sandbox.paths import _folder, _program, _real, _shell, _there, _within
 from locus_code.engine.sandbox.policy import Layout, Policy
 
 #: Runs inside the sandbox's own network, in front of the command: listens on
@@ -239,8 +240,48 @@ def sweep(home: Path) -> None:
         _ledger(home).unlink()
 
 
+#: The programs the line around ``bwrap`` tidies with. The rest of that line
+#: is the shell's own.
+TIDY = ("mkdir", "rm", "rmdir")
+
+
+def programs(layout: Layout) -> dict[str, str]:
+    """``bwrap`` and the programs the line tidies with, each by its full path.
+
+    The line runs outside the sandbox. A program in a folder a sandboxed
+    command can write could be one an earlier command put there, so such a
+    folder is passed over, and so is a link that leads into one.
+
+    Raises:
+        SandboxError: One of them is nowhere else.
+    """
+
+    def out_of_reach(found: Path) -> bool:
+        spelled = _real(found.parent) / found.name
+        return all(layout.blocks_write(path) is not None for path in (spelled, found))
+
+    where: dict[str, str] = {}
+    for name in ("bwrap", *TIDY):
+        found = _program(name, out_of_reach)
+        if found is None:
+            called = "bubblewrap (bwrap)" if name == "bwrap" else f"the {name} program"
+            if _program(name) is None:
+                raise SandboxError(f"{called} is not installed")
+            raise SandboxError(
+                f"{called} was found only in a folder a sandboxed command can write, "
+                "and the sandbox starts no program from there"
+            )
+        where[name] = found
+    return where
+
+
 def _linux_line(
-    run: str, held: Sequence[tuple[Path, bool]], home: Path, *, taken: Sequence[Path] = ()
+    run: str,
+    held: Sequence[tuple[Path, bool]],
+    home: Path,
+    *,
+    programs: Mapping[str, str],
+    taken: Sequence[Path] = (),
 ) -> str:
     """The line that runs ``run`` and then takes away what was put in place for it.
 
@@ -248,22 +289,26 @@ def _linux_line(
     command runs, and tidies only when no other sandboxed command is running.
     What is in ``taken`` was not there before and no mount holds it: it is
     removed as soon as the command ends, whatever else runs.
+
+    ``programs`` names :data:`TIDY` by full path (:func:`programs`): the line
+    looks nothing up by its bare name.
     """
+    mkdir, rm, rmdir = (_shell(programs[name]) for name in TIDY)
     undo = []
     for path, folder in held:
         name = _shell(str(path))
         if folder:
-            undo.append(f"rmdir {name} 2>/dev/null")
+            undo.append(f"{rmdir} {name} 2>/dev/null")
         else:
-            undo.append(f"{{ [ -f {name} ] && [ ! -s {name} ] && rm -f {name}; }}")
-    gone = "".join(f"rm -f {_shell(str(path))} 2>/dev/null; " for path in taken)
+            undo.append(f"{{ [ -f {name} ] && [ ! -s {name} ] && {rm} -f {name}; }}")
+    gone = "".join(f"{rm} -f {_shell(str(path))} 2>/dev/null; " for path in taken)
     return (
         f"m={_shell(str(_running(home)))}; "
-        'mkdir -p "$m" 2>/dev/null && : > "$m/$$"; '
+        f'{mkdir} -p "$m" 2>/dev/null && : > "$m/$$"; '
         f"{run}; "
-        f's=$?; {gone}rm -f "$m/$$"; b=; '
+        f's=$?; {gone}{rm} -f "$m/$$"; b=; '
         'for f in "$m"/*; do [ -e "$f" ] || continue; '
-        'if kill -0 "${f##*/}" 2>/dev/null; then b=1; else rm -f "$f"; fi; done; '
+        f'if kill -0 "${{f##*/}}" 2>/dev/null; then b=1; else {rm} -f "$f"; fi; done; '
         f'[ -n "$b" ] || {{ {"; ".join(undo) or ":"}; }}; '
         "exit $s"
     )

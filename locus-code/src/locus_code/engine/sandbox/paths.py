@@ -14,7 +14,7 @@ import re
 import stat
 import sys
 import tempfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 
 from locus_code.engine.sandbox.base import (
@@ -359,6 +359,22 @@ def _hooks_path(git_folder: Path, root: Path) -> Path | None:
         return None
     path = Path(os.path.expanduser(named))
     return _real(path if path.is_absolute() else root / path)
+
+
+def _program(name: str, usable: Callable[[Path], bool] = lambda path: True) -> str | None:
+    """The program ``name`` by its full path, from the ``PATH`` of this process.
+
+    Only an entry of the ``PATH`` that is itself a full path is looked into:
+    one that is not is read from wherever the process happens to be, which is
+    the project. Of the programs found, the first that ``usable`` accepts.
+    """
+    for entry in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        if not os.path.isabs(entry):
+            continue
+        found = Path(entry) / name
+        if found.is_file() and os.access(found, os.X_OK) and usable(found):
+            return str(found)
+    return None
 
 
 def _shell(text: str) -> str:

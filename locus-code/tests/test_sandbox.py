@@ -563,7 +563,14 @@ def test_a_linux_line_takes_away_what_it_put_in_place(
     place: Place, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
-    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/bwrap")
+    # The programs the line starts, in a folder no sandboxed command writes:
+    # each is named by its full path.
+    system = place.base / "system"
+    system.mkdir()
+    for name in ("bwrap", "mkdir", "rm", "rmdir"):
+        (system / name).write_text("#!/bin/sh\n", encoding="utf-8")
+        (system / name).chmod(0o755)
+    monkeypatch.setenv("PATH", str(system))
     (place.project / ".locus" / "settings.local.json").unlink(missing_ok=True)
     policy = place.policy()
     wrapped = sandbox.wrap(
@@ -571,24 +578,26 @@ def test_a_linux_line_takes_away_what_it_put_in_place(
     )
     line = wrapped.line
     running = place.locus / "sandbox" / "running"
-    assert line.startswith(f'm=\'{running}\'; mkdir -p "$m" 2>/dev/null && : > "$m/$$"; ')
-    assert "'/usr/bin/bwrap' '--die-with-parent'" in line
+    made = f'\'{system}/mkdir\' -p "$m" 2>/dev/null && : > "$m/$$"; '
+    assert line.startswith(f"m='{running}'; {made}")
+    assert f"'{system}/bwrap' '--die-with-parent'" in line
     assert "'/bin/sh' '-c' 'echo hi'; s=$?; " in line
     assert line.endswith("exit $s")
     # The shell stays to tidy, so the sandbox is not started in its place.
-    assert "exec " not in line.split("'/usr/bin/bwrap'")[0]
+    assert "exec " not in line.split(f"'{system}/bwrap'")[0]
     local = place.project / ".locus" / "settings.local.json"
     worktree = place.project / ".git" / "config.worktree"
-    assert f"{{ [ -f '{local}' ] && [ ! -s '{local}' ] && rm -f '{local}'; }}" in line
+    gone = f"'{system}/rm' -f"
+    assert f"{{ [ -f '{local}' ] && [ ! -s '{local}' ] && {gone} '{local}'; }}" in line
     assert f"[ -f '{worktree}' ]" in line
     # What was put in place is written down, for a command that is stopped before it tidies.
     noted = json.loads((place.locus / "sandbox" / "put-in-place.json").read_text())
     info = place.project / ".git" / "info"
-    assert f"rmdir '{info}' 2>/dev/null" in line
+    assert f"'{system}/rmdir' '{info}' 2>/dev/null" in line
     # And a file that names another git folder, which nothing can hold in
     # place, is taken away if it appeared.
     shared = place.project / ".git" / "commondir"
-    assert f"s=$?; rm -f '{shared}' 2>/dev/null; rm -f \"$m/$$\"; " in line
+    assert f"s=$?; {gone} '{shared}' 2>/dev/null; {gone} \"$m/$$\"; " in line
     assert noted == {str(worktree): False, str(info): True, str(local): False, str(shared): "taken"}
 
 
@@ -662,7 +671,8 @@ def test_a_sandbox_that_is_not_there_is_an_error_and_not_a_plain_run(
     layout = policy.layout(place.project)
     with pytest.raises(SandboxError, match="no sandbox called"):
         sandbox.wrap("true", policy, layout, how="a made-up sandbox", cwd=place.project)
-    monkeypatch.setattr(shutil, "which", lambda name: None)
+    # No bwrap in any folder of the PATH.
+    monkeypatch.setenv("PATH", str(place.base))
     with pytest.raises(SandboxError, match="bwrap"):
         sandbox.wrap("true", policy, layout, how=sandbox.LINUX, cwd=place.project)
 
@@ -764,7 +774,7 @@ def test_a_machine_without_the_mechanism_says_why(
     monkeypatch: pytest.MonkeyPatch, forget: None
 ) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setattr(shutil, "which", lambda name: None)
+    monkeypatch.setenv("PATH", os.path.dirname(os.path.abspath(__file__)))
     result = sandbox.check()
     assert result.how is None
     assert "bubblewrap" in result.reason
