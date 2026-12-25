@@ -17,7 +17,9 @@ local gate and the gateway's gate see the same thing for the same call:
     Changes files: write, edit, multi_edit, apply_patch, notebook_edit.
 ``workspace.exec``
     Runs something: any shell line that is not provably read-only, input to
-    a running command, stopping one.
+    a running command, stopping one. Also a file change inside a
+    repository's ``.git`` (tagged ``exec:vcs-control``), because the hooks
+    and the configuration there name programs git runs later.
 ``network``
     Reaches outside the workspace. No tool in this package is network-only;
     the kind is defined here so the web tools that follow use the same word,
@@ -30,6 +32,17 @@ and tags what it finds: ``exec:destructive``, ``exec:vcs-push``,
 ``exec:network``, ``exec:check`` and the rest of :data:`EXEC_TAGS`. A line
 the parser cannot read is ``workspace.exec`` with ``exec:unparsed``: it fails
 closed, as an unknown, never as a read.
+
+``workspace.read`` is given on certainty only. Every program on the line is
+on the read-only list by its exact name, and is given only options known to
+leave it reading (:data:`READS_ANY_ARGUMENTS`, :data:`READER_RULES`). A
+program by another name, an option that is not listed and a line the parser
+is not sure about are all ``workspace.exec``.
+
+The labels say what a call starts. They do not confine it: a program that
+was let through as a command can do anything the workspace lets it do, and
+a read can read any file the workspace can reach. Keeping a command inside
+bounds is the job of the sandbox the workspace runs in.
 
 The never-allow floor and the read-only list moved here from locus-code's
 policy, data and all, so the CLI and the gateway hold one copy.
@@ -931,6 +944,70 @@ def _asset(name: str, kwargs: Mapping[str, Any]) -> str:
     return ""
 
 
+#: The tag on a file write into a repository's ``.git``.
+GIT_CONTROL_TAG = "exec:vcs-control"
+
+#: The lines of an ``apply_patch`` envelope that name a file, and the one
+#: that names where an updated file moves to.
+_PATCH_FILE_HEADERS = ("*** Add File: ", "*** Update File: ", "*** Delete File: ")
+_PATCH_MOVE_HEADER = "*** Move to: "
+
+#: Code points one file system leaves out when it compares names, so a name
+#: that holds them can still be ``.git`` there.
+_IGNORED_IN_NAMES = dict.fromkeys(
+    map(
+        ord,
+        "\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e"
+        "\u206a\u206b\u206c\u206d\u206e\u206f\ufeff",
+    )
+)
+
+#: ``.git`` as a file system may fold a name onto it, and its short name on
+#: the ones that keep short names.
+_GIT_FOLDER_NAMES = frozenset({".git", "git~1"})
+
+
+def _patch_files(patch: str) -> list[tuple[str, str]]:
+    """``(path, moved to)`` for each file a patch names, in order.
+
+    ``moved to`` is empty for a file that stays where it is. The patch is
+    read by its header lines alone, so a patch the tool will refuse as
+    malformed is still labelled by the files it names.
+    """
+    files: list[tuple[str, str]] = []
+    for line in patch.splitlines():
+        if line.startswith(_PATCH_FILE_HEADERS):
+            files.append((line.split(": ", 1)[1].strip(), ""))
+        elif line.startswith(_PATCH_MOVE_HEADER) and files:
+            files[-1] = (files[-1][0], line[len(_PATCH_MOVE_HEADER) :].strip())
+    return files
+
+
+def _written_paths(name: str, kwargs: Mapping[str, Any]) -> list[str]:
+    """The paths a file-changing call names: its ``path``, or every file of its patch."""
+    if name == "apply_patch":
+        files = _patch_files(str(kwargs.get("input", "")))
+        return [path for pair in files for path in pair if path]
+    path = kwargs.get("path")
+    return [str(path)] if path else []
+
+
+def _in_git_folder(path: str) -> bool:
+    """Whether ``path`` is a repository's ``.git`` or lies inside one.
+
+    A git folder holds what git runs later: hooks, and the programs its
+    configuration names. The ``.git`` file of a worktree or a submodule
+    counts too, because it says which folder that is. The name is compared
+    the way a file system may: without regard to case, to a trailing dot or
+    space, or to the code points in :data:`_IGNORED_IN_NAMES`.
+    """
+    for part in re.split(r"[\\/]+", path):
+        name = part.translate(_IGNORED_IN_NAMES).rstrip(". ").casefold()
+        if name in _GIT_FOLDER_NAMES:
+            return True
+    return False
+
+
 def action_spec(name: str, *, environment: str = "unknown") -> ActionSpec:
     """The :data:`~locus.control.action.ActionSpec` for harness tool ``name``.
 
@@ -939,6 +1016,10 @@ def action_spec(name: str, *, environment: str = "unknown") -> ActionSpec:
     tool's own name as a tag, so a policy can still gate a tool by name, and
     the path or command as its asset, so the audit record says what was
     touched.
+
+    A file-changing call that names a path in a repository's ``.git`` is
+    ``workspace.exec`` with :data:`GIT_CONTROL_TAG`, not ``workspace.write``:
+    what it changes decides which programs a later ``git status`` starts.
     """
     if name not in TOOL_KINDS:
         raise ValueError(f"no harness tool named {name!r}")
@@ -953,6 +1034,9 @@ def action_spec(name: str, *, environment: str = "unknown") -> ActionSpec:
                 tags.add("exec:background")
         elif name == "write_stdin":
             tags.add("exec:stdin")
+        elif kind == KIND_WRITE and any(_in_git_folder(p) for p in _written_paths(name, kwargs)):
+            kind = KIND_EXEC
+            tags.add(GIT_CONTROL_TAG)
         return Action(
             name=tool_name,
             asset=_asset(name, kwargs),
