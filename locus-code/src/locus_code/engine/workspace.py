@@ -31,21 +31,25 @@ from locus.harness import SKIP_DIRS, JobError, JobStatus, LocalBackend
 from locus.harness.backend import ExecResult, ExecUnsupportedError
 from locus.harness.local import Shell
 
-from locus_code.engine import onpath, powershell, shells, winproc
+from locus_code.engine import connections, onpath, powershell, shells, winproc
 from locus_code.engine.instructions import git_command
 from locus_code.engine.sandbox import Sandbox, SandboxError, Wrapped
 from locus_code.engine.winpaths import on_windows
 
-#: The credentials the engine itself reads from the environment to reach a
-#: model. A command the agent runs does not get them: its output is read by
-#: whichever model the session is on, which may be another provider's.
-#: ``env`` in the settings passes one to a project's commands on purpose.
-MODEL_CREDENTIALS = frozenset({"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY"})
-
 
 def command_environment() -> dict[str, str]:
-    """This process's environment, without the model credentials."""
-    return {name: value for name, value in os.environ.items() if name not in MODEL_CREDENTIALS}
+    """This process's environment, without the model credentials.
+
+    The credentials are the keys the engine itself reads from the environment
+    to reach a model: the key variable of every provider that can be
+    connected (:func:`~locus_code.engine.connections.key_variables`). A
+    command the agent runs does not get them, and neither does a language
+    server: what they print is read by whichever model the session is on,
+    which may be another provider's. ``env`` in the settings passes one to a
+    project's commands on purpose.
+    """
+    withheld = connections.key_variables()
+    return {name: value for name, value in os.environ.items() if name not in withheld}
 
 
 @dataclass

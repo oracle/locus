@@ -45,7 +45,7 @@ write patches well get both sets, the others get the replace set.
 | Variable | Effect |
 |---|---|
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and the other providers' key variables | a key in the environment is used in place of the stored sign-in for the same provider |
-| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` | not passed on to the commands the agent runs; `env` in the settings passes one on purpose |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and the key variable of every other provider that can be connected, such as `OPENROUTER_API_KEY` or `GEMINI_API_KEY` | not passed on to the commands the agent runs or to a language server; `env` in the settings passes one on purpose |
 | `OCI_PROFILE`, `LOCUS_OCI_PROFILE` | the Oracle Cloud profile to use; with one set, a session can start on OCI Generative AI without a stored sign-in. `LOCUS_OCI_PROFILE` is read first |
 | `OCI_REGION`, `LOCUS_OCI_REGION` | the region that serves the models. `LOCUS_OCI_REGION` is read first |
 | `OCI_COMPARTMENT_ID` | the compartment the calls are made in; without it, the profile's tenancy |
