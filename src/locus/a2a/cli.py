@@ -87,8 +87,12 @@ def register_a2a_commands(commands: Any, load_agent: Any) -> None:
     card.set_defaults(handler=lambda args: _cmd_a2a_card(args, load_agent))
 
 
-def _api_key(args: argparse.Namespace) -> str | None:
+def key_from_arguments(args: argparse.Namespace) -> str | None:
     """The bearer key named on the command line: from the key file, or the argument.
+
+    Reads ``args.api_key_file`` and ``args.api_key``; ``locus serve`` takes
+    the same two options and uses this too. ``None`` when neither was given,
+    so the caller falls back to the environment.
 
     Raises:
         ValueError: ``--api-key-file`` names a file that cannot be read or is empty.
@@ -116,7 +120,7 @@ def _cmd_a2a_card(args: argparse.Namespace, load_agent: Any) -> int:
     agent = load_agent(args.agent)
     transports = [normalise_binding(t) for t in (args.transports or DEFAULT_TRANSPORTS)]
     try:
-        api_key = _api_key(args) or os.environ.get("LOCUS_A2A_API_KEY") or None
+        api_key = key_from_arguments(args) or os.environ.get("LOCUS_A2A_API_KEY") or None
     except ValueError as exc:
         print(f"locus: error: {exc}", file=sys.stderr)
         return 2

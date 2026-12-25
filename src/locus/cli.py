@@ -380,11 +380,18 @@ def _update_notice(command: str | None) -> None:
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:
+    from locus.a2a.cli import key_from_arguments  # noqa: PLC0415
     from locus.server import AgentServer  # noqa: PLC0415
 
     agent = load_agent(args.agent)
     try:
-        AgentServer(agent=agent, api_key=args.api_key).run(host=args.host, port=args.port)
+        # No key here leaves the server to read LOCUS_SERVER_API_KEY itself.
+        api_key = key_from_arguments(args)
+    except ValueError as exc:
+        print(f"locus: error: {exc}", file=sys.stderr)
+        return 2
+    try:
+        AgentServer(agent=agent, api_key=api_key).run(host=args.host, port=args.port)
     except RuntimeError as exc:
         print(f"locus: {exc}", file=sys.stderr)
         return 1
@@ -675,7 +682,18 @@ def _parser() -> tuple[argparse.ArgumentParser, frozenset[str]]:
     serve.add_argument("agent")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
-    serve.add_argument("--api-key", help="bearer key; or set LOCUS_SERVER_API_KEY")
+    serve_key = serve.add_mutually_exclusive_group()
+    serve_key.add_argument(
+        "--api-key-file",
+        help="read the bearer key from this file; or set LOCUS_SERVER_API_KEY",
+    )
+    serve_key.add_argument(
+        "--api-key",
+        help=(
+            "the bearer key as an argument, which other users of this machine can "
+            "see; prefer LOCUS_SERVER_API_KEY or --api-key-file"
+        ),
+    )
     serve.set_defaults(handler=_cmd_serve)
 
     mcp = commands.add_parser("mcp", help="expose an agent or a tool module over MCP")
