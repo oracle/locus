@@ -45,7 +45,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from locus.core.errors import ValidationError
-from locus.deepagent.backends.protocol import BackendError, FileInfo, Match
+from locus.deepagent.backends.protocol import BackendError, FileInfo, Match, resolves_inside
 from locus.harness.backend import (
     MAX_LINE_CHARS,
     MAX_READ_BYTES,
@@ -422,16 +422,35 @@ class LocalBackend(SandboxMixin, WorkspaceTextMixin):
             modified_at=datetime.fromtimestamp(st.st_mtime, UTC),
         )
 
+    def _inside(self, entry: Path) -> bool:
+        """Whether a walked entry resolves inside the root.
+
+        A link placed in the workspace can point anywhere. Reading one by
+        name is refused by :meth:`_path`; a walk leaves it out, so a search
+        does not return its contents and a listing does not return its size.
+        """
+        return resolves_inside(self._root, entry)
+
     def _walk(self, top: Path, depth: int | None) -> list[Path]:
-        """Every entry under ``top``, never descending into :data:`SKIP_DIRS`."""
+        """Every entry under ``top`` that resolves inside the root.
+
+        Never descends into :data:`SKIP_DIRS`. Each directory is resolved
+        before it is listed or entered. A file in a directory that passed can
+        leave the root only by being a link, so only links are resolved.
+        """
         out: list[Path] = []
         base = len(top.parts)
         for dirpath, dirnames, filenames in os.walk(top):
             here = Path(dirpath)
             level = len(here.parts) - base
-            dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+            dirnames[:] = sorted(
+                d for d in dirnames if d not in SKIP_DIRS and self._inside(here / d)
+            )
             out.extend(here / d for d in dirnames)
-            out.extend(here / n for n in sorted(filenames))
+            for name in sorted(filenames):
+                entry = here / name
+                if not entry.is_symlink() or self._inside(entry):
+                    out.append(entry)
             if depth is not None and level + 1 >= depth:
                 dirnames[:] = []
         return out
@@ -448,7 +467,7 @@ class LocalBackend(SandboxMixin, WorkspaceTextMixin):
         if recursive:
             entries = self._walk(target, depth)
         else:
-            entries = sorted(target.iterdir())
+            entries = sorted(p for p in target.iterdir() if self._inside(p))
         infos = [self._info(p) for p in entries]
         return sorted((i for i in infos if i is not None), key=lambda i: i.path)
 

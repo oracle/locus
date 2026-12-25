@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
 
 from locus.tools.text_edit import EditMatchError, apply_edit
@@ -74,6 +75,21 @@ class BackendError(Exception):
         self.code: ErrorCode = code
         self.path = path
         super().__init__(f"{code}: {path}" if path else code)
+
+
+def resolves_inside(root: Path, entry: Path) -> bool:
+    """Whether ``entry``, with every link in it followed, is ``root`` or lies under it.
+
+    ``root`` is given already resolved. A backend confined to a root asks
+    this of each entry a walk turns up, so that a search or a listing stops
+    at the same line as a read by name. An entry that cannot be resolved (a
+    loop of links) counts as outside.
+    """
+    try:
+        entry.resolve(strict=False).relative_to(root)
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return True
 
 
 @dataclass(frozen=True)

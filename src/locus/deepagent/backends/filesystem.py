@@ -13,7 +13,9 @@ research surface is too large to keep in memory.
 Path safety: every operation resolves the requested path *under the
 root* and asserts it stays inside. Symlinks that escape the root are
 rejected. Absolute or ``..``-prefixed inputs that would land outside
-are surfaced as ``BackendError("invalid_path", ...)``.
+are surfaced as ``BackendError("invalid_path", ...)``. ``ls``, ``glob``
+and ``grep`` hold the same line for what they walk: an entry that
+resolves outside the root is left out, so it is neither listed nor read.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -29,6 +32,7 @@ from locus.deepagent.backends.protocol import (
     FileInfo,
     Match,
     replace_in_file,
+    resolves_inside,
 )
 
 
@@ -146,6 +150,14 @@ class FilesystemBackend:
             mtime = None
         return FileInfo(path=agent_path, is_dir=is_dir, size=size, modified_at=mtime)
 
+    def _confined(self, entries: Iterable[Path]) -> list[Path]:
+        """The walked entries that resolve inside the root, sorted.
+
+        A link placed in the root can point anywhere. Reading one by name is
+        refused by :meth:`_resolve`; a walk leaves it out here.
+        """
+        return sorted(entry for entry in entries if resolves_inside(self._root, entry))
+
     def _to_agent_path(self, target: Path) -> str:
         rel = target.relative_to(self._root).as_posix()
         return "/" + rel if rel != "." else "/"
@@ -159,7 +171,7 @@ class FilesystemBackend:
             out.append(self._file_info(target, path))
             return out
         try:
-            entries = sorted(target.iterdir() if not recursive else target.rglob("*"))
+            entries = self._confined(target.iterdir() if not recursive else target.rglob("*"))
         except PermissionError as exc:
             raise BackendError("permission_denied", path) from exc
         for entry in entries:
@@ -182,7 +194,7 @@ class FilesystemBackend:
         # path or the full agent path. Mirrors how the StateBackend
         # behaves so the two are interchangeable for tools.
         try:
-            walked = list(target.rglob("*"))
+            walked = self._confined(target.rglob("*"))
         except PermissionError as exc:
             raise BackendError("permission_denied", path) from exc
         for entry in walked:
@@ -215,7 +227,7 @@ class FilesystemBackend:
             return out
         iterator = target.rglob("*") if recursive else target.iterdir()
         try:
-            entries = sorted(iterator)
+            entries = self._confined(iterator)
         except PermissionError as exc:
             raise BackendError("permission_denied", path) from exc
         for entry in entries:
