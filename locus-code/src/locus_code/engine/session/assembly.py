@@ -52,12 +52,12 @@ from locus_code.engine import worktree as worktree_mod
 from locus_code.engine.instructions import git_branch, git_root, load_instructions
 from locus_code.engine.permissions import (
     DISCARDS_WORK,
-    KIND_NOTE,
     KIND_SERVER,
     PermissionGate,
     rules_from_settings,
 )
 from locus_code.engine.session.common import _as_arguments, _harness_wrap, _wait_shell
+from locus_code.engine.session.owntools import gated_notes, gated_task
 from locus_code.engine.workspace import (
     Workspace,
     command_environment,
@@ -234,30 +234,9 @@ def _add_subagents(
             else None
         ),
     )
-    toolset.append(self.gate.guard(task, kind=_task_kind, asset=_task_asset))
+    toolset.append(gated_task(self.gate, task))
     toolset.append(tools_mod.make_list_agents(specs))
     return specs, subagent_pool, stays
-
-
-def _makes_worktree(arguments: dict[str, Any]) -> bool:
-    """Whether a call of ``task`` would add a worktree and a branch to the repository."""
-    wanted = str(arguments.get("isolation") or "").strip().lower()
-    return wanted == "worktree" and not arguments.get("task_id")
-
-
-def _task_kind(arguments: dict[str, Any]) -> str:
-    """A subagent's own calls are each decided when it makes them, so starting one
-    is weighed like a read. One that is given a worktree changes the repository
-    first, like ``enter_worktree``: that is decided before anything is made.
-    """
-    return KIND_EXEC if _makes_worktree(arguments) else KIND_READ
-
-
-def _task_asset(arguments: dict[str, Any]) -> str:
-    label = str(arguments.get("description") or arguments.get("subagent_type") or "")
-    if _makes_worktree(arguments):
-        return f"git worktree add (a subagent: {label})"
-    return f"a subagent: {label}"
 
 
 def _add_worktrees(self: Session, toolset: list[Tool]) -> None:
@@ -432,28 +411,7 @@ def _add_memory(self: Session, toolset: list[Tool]) -> None:
         self.memory = memory_mod.Memory(project)
         self._memory_index = self.memory.index()
     if self.memory is not None:
-        toolset.extend(_gated_notes(self, memory_mod.make_tools(self.memory)))
-
-
-def _gated_notes(self: Session, tools: list[Tool]) -> list[Tool]:
-    """The note tools, with ``remember`` behind the gate.
-
-    A note for this project is the agent's own record of it and is weighed
-    like a read. A note for the person is read by every later session in
-    every project, so the person is asked about it and shown the note.
-    """
-
-    def kind(arguments: dict[str, Any]) -> str:
-        return KIND_NOTE if arguments.get("scope") == "user" else KIND_READ
-
-    def asset(arguments: dict[str, Any]) -> str:
-        scope = "user" if arguments.get("scope") == "user" else "project"
-        return f"{scope} note {arguments.get('title') or ''}".strip()
-
-    return [
-        self.gate.guard(tool, kind=kind, asset=asset) if tool.name == "remember" else tool
-        for tool in tools
-    ]
+        toolset.extend(gated_notes(self.gate, memory_mod.make_tools(self.memory)))
 
 
 def _add_kept(self: Session, toolset: list[Tool], details: models.ModelInfo) -> None:

@@ -140,6 +140,10 @@ class Session:
     #: elsewhere (a sign-in in the browser). Esc stops it.
     _own_wait: asyncio.Future[Any] | None = None
 
+    #: The settings as they were read for the folder the session was in before
+    #: it first moved to another one. A move keeps them.
+    _settings_before_moves: Settings | None = None
+
     def __init__(
         self,
         *,
@@ -241,9 +245,6 @@ class Session:
         #: The run was started asking for the bypass-permissions mode.
         self._bypass_asked = False
         self._unsaved_told = False
-        #: The settings as they were read for the folder the session was in
-        #: before it first moved to another one. A move keeps them.
-        self._settings_before_moves: Settings | None = None
         #: Set when the session moved to another folder in the middle of a turn:
         #: the agent is built again for that folder when the turn ends.
         self._moved = False
