@@ -3,7 +3,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""The overhead of six agent frameworks, with the model held still.
+"""The overhead of eight agent frameworks, with the model held still.
 
 The same three operations in each framework - build an agent with one tool,
 run one model turn, run a tool call and the turn after it - with the model
@@ -15,7 +15,7 @@ Every framework runs in its own environment, made by ``uv``, at the newest
 release it resolves, so no framework's dependencies meet another's. Locus is
 this checkout.
 
-    python benchmarks/compare/run.py                    # all six, three repeats
+    python benchmarks/compare/run.py                    # all eight, three repeats
     python benchmarks/compare/run.py --only locus --only langgraph
     python benchmarks/compare/run.py --json
 
@@ -23,6 +23,11 @@ A figure is the median of the repeats' medians. Cold import is measured in
 fresh processes and covers what a minimal tool-using agent needs from that
 framework, since some frameworks import lazily and their top-level module
 alone says little.
+
+The Claude Agent SDK runs its loop in a process of its own, which ``query()``
+starts for each run, so its double is a scripted Messages API on localhost
+and its turns are timed over 30 iterations where the others have 1000. The
+same turns in a session kept open are reported beside the table.
 
 This file is maintained by the Locus project, which has a stake in the
 outcome. The adapters are short on purpose: read them, and if one does a
@@ -66,7 +71,18 @@ FRAMEWORKS: dict[str, tuple[str, list[str], str]] = {
         "from google.genai import types",
     ),
     "crewai": ("CrewAI", ["crewai"], "from crewai import Agent; from crewai.tools import tool"),
+    "anthropic_sdk": (
+        "Anthropic SDK tool runner",
+        ["anthropic"],
+        "from anthropic import Anthropic, beta_tool",
+    ),
+    "claude_agent_sdk": (
+        "Claude Agent SDK",
+        ["claude-agent-sdk"],
+        "from claude_agent_sdk import ClaudeAgentOptions, create_sdk_mcp_server, query, tool",
+    ),
 }
+TURNS = ("one_turn", "tool_call_plus_turn")
 ENV = {
     "PYDANTIC_AI_NO_BANNER": "1",
     "CREWAI_DISABLE_TELEMETRY": "true",
@@ -130,8 +146,13 @@ def run(name: str, repeats: int) -> dict[str, object]:
         "version": runs[0]["version"],
         "import_ms": _import_ms(packages, imports),
     }
-    for key in ("construct_1_tool", "one_turn", "tool_call_plus_turn"):
+    for key in ("construct_1_tool", *TURNS):
         result[key] = round(statistics.median(r[key]["median_ms"] for r in runs), 3)
+    if "session_kept_open" in runs[0]:
+        result["session_kept_open"] = {
+            key: round(statistics.median(r["session_kept_open"][key]["median_ms"] for r in runs), 3)
+            for key in TURNS
+        }
     return result
 
 
@@ -170,6 +191,12 @@ def main() -> int:
             f"| {FRAMEWORKS[name][0]} | {r['version']} | {r['import_ms']} ms | {r['construct_1_tool']} ms "
             f"| {r['one_turn']} ms | {r['tool_call_plus_turn']} ms |"
         )
+    for name, r in results.items():
+        if isinstance(kept := r.get("session_kept_open"), dict):
+            print(
+                f"\n{FRAMEWORKS[name][0]} with one session kept open: one model turn "
+                f"{kept['one_turn']} ms, tool call + turn {kept['tool_call_plus_turn']} ms."
+            )
     print()
     return 0
 

@@ -122,7 +122,7 @@ and links to the pages that go deeper.
 - {{ locus_glyph agent-loop }} **[Benchmark an AI agent framework](benchmark-agent-frameworks.md)**
 
     ---
-    For choosing a framework on numbers you can check. Overhead of six
+    For choosing a framework on numbers you can check. Overhead of eight
     frameworks with the model held still, then time, tokens, cost and
     correctness on six tasks you can port to any of them.
 

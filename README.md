@@ -363,7 +363,7 @@ The same three operations in six frameworks, each in its own environment:
 
 Measured by this project, so check it: `python benchmarks/compare/run.py`
 reruns all six. Versions, the machine, the method and what the table does
-not show are in [`benchmarks/`](benchmarks/README.md#against-other-frameworks).
+not show are in [`benchmarks/`](https://github.com/oracle/locus/blob/main/benchmarks/README.md#against-other-frameworks).
 
 ---
 

@@ -1,6 +1,6 @@
 ---
 title: Benchmark an AI agent framework
-description: "Benchmark Python AI agent frameworks: overhead of six frameworks with the model held still, then time, tokens, cost and correctness on six tasks."
+description: "Benchmark Python AI agent frameworks: overhead of eight frameworks with the model held still, then time, tokens, cost and correctness on six tasks."
 ---
 
 # Benchmark an AI agent framework
@@ -89,10 +89,10 @@ print(result.metrics.total_tokens, result.metrics.duration_ms, result.metrics.co
 
 ## Compare frameworks
 
-The repository runs the overhead measurement on six frameworks: Locus,
-LangGraph, the OpenAI Agents SDK, PydanticAI, Google ADK and CrewAI. Each
-gets its own environment and a scripted model built the way that framework's
-own tests build one:
+The repository runs the overhead measurement on eight frameworks: Locus,
+LangGraph, the OpenAI Agents SDK, PydanticAI, Google ADK, CrewAI, the
+Anthropic SDK's tool runner and the Claude Agent SDK. Each gets its own
+environment and a scripted model in place of the real one:
 
 ```bash
 python benchmarks/compare/run.py
@@ -104,6 +104,11 @@ is in
 It is measured by the Locus project, which has a stake in the outcome, so
 the adapters are short and public: run them on your own hardware, and send a
 pull request if one does a framework a disservice.
+
+The Claude Agent SDK runs its loop in a separate process, so its scripted
+model is an endpoint on localhost and a run of `query()` includes starting
+that process. The table's notes also give its figures with a session kept
+open.
 
 For a comparison of your own, on overhead or on the workload:
 

@@ -42,16 +42,26 @@ def report(
     one_turn: Callable[[], Any],
     tool_turn: Callable[[], Any],
     n: int = 1000,
+    warmup: int = 50,
+    construct_n: int | None = None,
+    extra: dict[str, Any] | None = None,
 ) -> None:
-    """Time the three operations and print them as one JSON line, the last line."""
+    """Time the three operations and print them as one JSON line, the last line.
+
+    ``n`` and ``warmup`` are the iterations of each turn; a framework whose
+    turn starts a process passes fewer. Building the agent takes
+    ``construct_n`` iterations, twice ``n`` unless given. ``extra`` is added
+    to the line as it is.
+    """
     print(
         json.dumps(
             {
                 "framework": name,
                 "version": version,
-                "construct_1_tool": measure(construct, 2 * n),
-                "one_turn": measure(one_turn, n),
-                "tool_call_plus_turn": measure(tool_turn, n),
+                "construct_1_tool": measure(construct, construct_n or 2 * n),
+                "one_turn": measure(one_turn, n, warmup),
+                "tool_call_plus_turn": measure(tool_turn, n, warmup),
+                **(extra or {}),
             }
         )
     )
