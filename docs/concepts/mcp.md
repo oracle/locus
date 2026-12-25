@@ -315,7 +315,7 @@ async for event in agent.run("refund order 4821"):
 
 What happens:
 
-1. The client tells the server the question is unanswered for now (`cancel`), the tool call returns the interrupt marker, and the run pauses on an `InterruptEvent` whose `fields` describe the answer the schema asks for (one field with an `enum` also fills `options`) and whose `metadata["mcp_elicitation"]` carries the server, tool and schema.
+1. The client tells the server the question is unanswered for now (`cancel`), the tool call returns the client's own pause request, and the run pauses on an `InterruptEvent` whose `fields` describe the answer the schema asks for (one field with an `enum` also fills `options`) and whose `metadata["mcp_elicitation"]` carries the server, tool and schema.
 2. `answer_elicitation(event, answer)` parks the answer on the client.
 3. `agent.resume(answer, perform_dangling=True)` re-issues the paused call, the server asks again, and this time it gets the answer.
 

@@ -45,8 +45,8 @@
                                      pauses again instead of continuing. The drawing and the page are scoped
                                      to async def nodes until the body runs under a copied context.
   Agent lane (the same shape, different objects):
-    ask_user returns the "__interrupt__" marker (agent/initializer.py:421-440); so does a gated call
-    held for approval with on_refusal="interrupt" (control/gate.py:459-475). The loop parks the run as
+    ask_user asks with the typed pause request (agent/initializer.py); so does a gated call
+    held for approval with on_refusal="interrupt" (control/gate.py). The loop parks the run as
     a PendingInterrupt keyed by thread_id (runtime_loop.py:633-641; run_context.py:95-104), checkpoints
     before yielding only with a checkpointer and a thread_id (runtime_loop.py:1702-1703), yields
     InterruptEvent(question, options, fields, interrupt_id, metadata) and returns

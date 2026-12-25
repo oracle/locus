@@ -77,8 +77,8 @@ answer back via `agent.resume(...)`. Inside an `async def` graph node the
 same pause is
 [`interrupt(...)`](https://github.com/oracle/locus/blob/main/src/locus/core/interrupt.py),
 which the `StateGraph` catches and resumes with `Command(resume=...)`; in an
-Agent run the pause is the interrupt marker `ask_user` returns, and a gated
-tool held for approval returns the same marker ([below](#a-hold-that-pauses-the-run)).
+Agent run `ask_user` asks for the pause, and so does a gated tool held for
+approval ([below](#a-hold-that-pauses-the-run)).
 
 ### A tool of your own that pauses
 

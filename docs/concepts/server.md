@@ -422,18 +422,19 @@ local work easier.
 Reads (`lookup_order`, `check_refund_policy`, `get_deploy_status`)
 can auto-run. Writes that change the world — `issue_refund`,
 `deploy_service`, isolating a host — should pause
-for a human first. The SDK primitive for this is the in-process
-`interrupt()` / `ask_user()` call: a tool calls it, the agent yields an
-`InterruptEvent` and pauses, and the caller continues with
-`agent.resume(response)` (see [Interrupts](interrupts.md)).
+for a human first. A tool asks for that by returning `pause_request(...)`:
+the agent yields an `InterruptEvent` and pauses, and the caller continues
+with `agent.resume(response)` (see [Interrupts](interrupts.md)).
 
 ```python
-from locus.core.interrupt import interrupt
+from locus.control import pause_request
+from locus.tools import ToolOutput, tool
+
 
 @tool
-def request_human_approval(reason: str, action: str) -> str:
+def request_human_approval(reason: str, action: str) -> ToolOutput:
     """Pause the run until a human approves the pending action."""
-    return interrupt({"reason": reason, "action": action})
+    return pause_request(f"{action}: {reason}", options=["approve", "deny"])
 ```
 
 !!! note "Over HTTP: `/stream` pauses, `/resume` continues"
