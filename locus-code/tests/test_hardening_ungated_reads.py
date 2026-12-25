@@ -49,7 +49,7 @@ def audited(session: Session) -> list[str]:
 @pytest.fixture
 def printed_key(monkeypatch: pytest.MonkeyPatch) -> None:
     """A stored key, and a background command that is read as having printed it."""
-    connections.save(Connection("anthropic", "anthropic", api_key=KEY))
+    connections.save(Connection("openai", "openai", api_key=KEY))
 
     def read_background(self: Workspace, handle: str, offset: int = 0) -> JobOutput:
         data = f"the service started with {KEY}\n".encode()
@@ -121,7 +121,7 @@ async def test_wait_shell_of_a_subagent_in_a_worktree_takes_the_key_out_too(
 async def test_skill_file_takes_a_stored_key_out_of_what_it_returns(
     project: Path, home: Path
 ) -> None:
-    connections.save(Connection("anthropic", "anthropic", api_key=KEY))
+    connections.save(Connection("openai", "openai", api_key=KEY))
     skill_with_a_note(home, f"Set the key to {KEY} before the first run.\n")
     session = await Session.create(cwd=project, host=RecordingHost(), model="demo:coder")
 

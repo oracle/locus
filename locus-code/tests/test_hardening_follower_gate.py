@@ -19,6 +19,7 @@ from pathlib import Path
 from locus.harness import KIND_EXEC, KIND_WRITE
 
 from conftest import RecordingHost
+from locus_code.engine import shells
 from locus_code.engine.permissions import Pending, rules_from_settings
 from locus_code.engine.session import Session
 
@@ -64,9 +65,9 @@ async def test_what_else_the_session_sets_on_its_gate_reaches_it_too(project: Pa
 
     session.gate.lasting = False
     session.gate.lasting_edits = False
-    session.gate.language = "powershell"
+    session.gate.language = shells.POWERSHELL
 
     assert not follower.lasting and not follower.lasting_edits
-    assert follower.language == "powershell"
+    assert follower.language == shells.POWERSHELL
     assert follower.box is session.gate.box
     await session.close()

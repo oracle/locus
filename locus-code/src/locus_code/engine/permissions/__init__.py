@@ -21,15 +21,21 @@ A call is decided in this order, first match wins:
    that is not UTF-8 text, which the tool would damage.
 5. **Plan mode** refuses anything that changes a file or runs a command.
 6. **A command the person alone can allow** asks, in every mode: one that
-   asks out of the sandbox, and one that names where the sign-ins are stored
-   with no sandbox to keep it from them (:mod:`.signins`). No rule or hook
-   answers, and "don't ask again" is not offered.
+   asks out of the sandbox, a line typed into a background command that was
+   let out of it, and one that names where the sign-ins are stored with no
+   sandbox to keep it from them (:mod:`.signins`). No rule or hook answers,
+   and "don't ask again" is not offered.
 7. **An ask rule** asks, in every mode.
 8. **An allow rule**, from the settings files or added during the session
    with "don't ask again", runs the call.
-9. **The mode's default** for the kind of action: reads run; file changes ask
-   unless the mode accepts edits; commands and fetches ask unless the mode is
-   ``auto``.
+9. **A call no mode answers for** asks, in every mode but the one that takes
+   the questions away, and "don't ask again" is not offered: one that throws
+   away work kept nowhere else, a program run outside a sandbox, and a file
+   tool's change to a file that decides what is run later (:mod:`.later`).
+10. **The mode's default** for the kind of action: reads run; file changes
+    ask unless the mode accepts edits; commands and fetches ask unless the
+    mode is ``auto``; a note kept for every project asks unless the mode
+    takes the questions away.
 
 Asking means a :class:`~locus_code.engine.views.PermissionRequest` to the
 host, with the diff or the command. Every decision, with who made it, is
