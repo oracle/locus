@@ -309,7 +309,9 @@ def _add_knowledge(self: Session, toolset: list[Tool]) -> list[str]:
     """Skills, the Locus documentation and web search. Returns what could not be loaded."""
     settings = self.settings
     problems: list[str] = []
-    self.skills = extras.load_skills(self.cwd, problems)
+    self.skills = extras.load_skills(
+        self.cwd, problems, trusted=settings.trusted, withheld=settings.withheld
+    )
     self._skills_seen = extras.skills_mark(self.cwd)
     self._uses_locus = knowledge.project_uses_locus(self.cwd)
     guide = next((s.path for s in self.skills if s.name == "locus" and s.path), None)
@@ -360,7 +362,7 @@ def _add_code_intelligence(self: Session, toolset: list[Tool]) -> lsp_mod.Server
     """The ``lsp`` tool, where a language server is installed."""
     settings = self.settings
     if not self._servers_found:
-        found = lsp_mod.find_servers(settings)
+        found = lsp_mod.find_servers(settings, project=self.cwd)
         if found:
             environment = {**command_environment(), **settings.env}
             self.servers = lsp_mod.Servers(self.cwd, found, environment)
@@ -425,7 +427,7 @@ def _add_kept(self: Session, toolset: list[Tool], details: models.ModelInfo) -> 
             asset=lambda arguments: str(arguments.get("call_id") or "the conversation"),
         )
     )
-    cuts = zoom.cutter() if details.vision else None
+    cuts = zoom.cutter(self.cwd) if details.vision else None
     if cuts is not None:
         toolset.append(
             self.gate.guard(
@@ -494,7 +496,9 @@ def _system_prompt(
 ) -> str:
     """The instructions the agent is given, from the project and from what this session has."""
     self.instructions = load_instructions(self.cwd)
-    self.commands = commands_mod.load_commands(self.cwd)
+    self.commands = commands_mod.load_commands(
+        self.cwd, trusted=self.settings.trusted, withheld=self.settings.withheld
+    )
     top = git_root(self.cwd)
     self.worktree = worktree_mod.describe(self.cwd) if top is not None else None
     system = prompt_mod.system_prompt(

@@ -740,7 +740,7 @@ async def test_the_status_carries_the_examples_once_read(
 ) -> None:
     read: list[Path] = []
 
-    def examples(cwd: Path) -> list[str]:
+    def examples(cwd: Path, *, trusted: bool | None = None) -> list[str]:
         read.append(cwd)
         return ["review my changes to src/calc.py"]
 

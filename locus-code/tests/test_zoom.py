@@ -276,7 +276,7 @@ async def test_a_model_that_does_not_see_is_not_offered_it(project: Path, seeing
 async def test_without_a_program_that_cuts_the_tool_is_not_offered(
     project: Path, monkeypatch: pytest.MonkeyPatch, seeing: None
 ) -> None:
-    monkeypatch.setattr(zoom, "cutter", lambda: None)
+    monkeypatch.setattr(zoom, "cutter", lambda project=None: None)
     session = await Session.create(cwd=project, host=RecordingHost(), model="demo:coder")
     assert "zoom_image" not in session._tool_names
     await session.close()
