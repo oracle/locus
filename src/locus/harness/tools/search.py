@@ -10,6 +10,13 @@ and ``grep`` stops as soon as it has a page of results instead of reading a
 million matches to print three hundred. Otherwise — or when ripgrep refuses
 a pattern Python accepts, such as a look-behind — they fall back to the
 backend's own walk, which skips the same noise directories.
+
+Both tools are reads, so the program they start is not looked up by name
+each time. It is found once per session, as an absolute path in a folder of
+the ``PATH`` that is itself absolute and outside the workspace root, and
+started by that path. A ripgrep inside the workspace is not used, and the
+script around it starts no other program: what it needs besides ripgrep is
+built into the shell.
 """
 
 from __future__ import annotations
@@ -35,6 +42,71 @@ GREP_LIMIT = 300
 SEARCH_TIMEOUT = 60
 
 _MARK = "__locus_rg_exit="
+
+#: Finds ripgrep through the workspace's shell, for a backend that does not
+#: say where it is. Shell builtins only, so the search for one program does
+#: not start another by name. It prints the first ``rg`` that is a regular
+#: file, not a link, in a folder of ``PATH`` given as an absolute path whose
+#: real location is outside the workspace root (``{root}``).
+_FIND_RG = (
+    "root=$(cd -P -- {root} 2>/dev/null && pwd -P) || exit 0; "
+    "old=$IFS; IFS=:; set -f; "
+    "for d in $PATH; do "
+    "IFS=$old; set +f; "
+    'case "$d" in /*) ;; *) continue ;; esac; '
+    '[ -f "$d/rg" ] && [ -x "$d/rg" ] && [ ! -L "$d/rg" ] || continue; '
+    'dir=$(cd -P -- "$d" 2>/dev/null && pwd -P) || continue; '
+    'case "$dir/" in "${{root%/}}"/*) continue ;; esac; '
+    'printf "%s\\n" "$dir/rg"; exit 0; '
+    "done"
+)
+
+
+class _Ripgrep:
+    """Where one session's ripgrep is: looked up once, then started by that path."""
+
+    def __init__(self, h: HarnessContext) -> None:
+        self._h = h
+        self._looked = False
+        self._program: str | None = None
+
+    def program(self) -> str | None:
+        """The absolute path to start, or ``None`` when there is no ripgrep to use."""
+        if not self._looked:
+            self._program = self._find()
+            self._looked = True
+        return self._program
+
+    def _find(self) -> str | None:
+        backend = self._h.backend
+        caps = backend.capabilities
+        if not (caps.has_rg and caps.can_exec):
+            return None
+        if hasattr(backend, "rg_program"):
+            # The host backend found it when it was made (``LocalBackend.rg_program``).
+            known = backend.rg_program
+            return known if isinstance(known, str) and known else None
+        try:
+            result = backend.exec(
+                _FIND_RG.format(root=shlex.quote(caps.root)), timeout=SEARCH_TIMEOUT, cwd=caps.root
+            )
+        except BackendError:
+            return None
+        if result.timed_out or result.exit_code != 0:
+            return None
+        lines = result.output.decode("utf-8", errors="replace").splitlines()
+        found = lines[-1] if lines else ""
+        if not found.startswith("/") or not found.endswith("/rg") or not found.isprintable():
+            return None
+        if _under(found, caps.root):
+            return None
+        return found
+
+
+def _under(path: str, root: str) -> bool:
+    """Whether ``path`` is ``root`` or lies under it, by its text."""
+    prefix = root.rstrip("/") + "/"
+    return path == root or path.startswith(prefix)
 
 
 def _rg_excludes() -> str:
@@ -63,13 +135,20 @@ def _rel(path: str, top: str) -> str:
 def _ripgrep(h: HarnessContext, command: str, cwd: str, keep: int | None) -> list[str] | None:
     """Run ripgrep in the workspace; its lines, or None when it could not search.
 
-    The exit status survives the pipe through ``head`` by way of descriptor
-    4, so "found nothing" (1) and "could not run this search" (2) stay
-    different things.
+    ``command`` starts ripgrep by its absolute path. The exit status
+    survives the pipe by way of descriptor 4, so "found nothing" (1) and
+    "could not run this search" (2) stay different things. The first
+    ``keep`` lines are passed on by a loop of the shell's own, not by
+    ``head``: nothing here is started by name.
     """
-    head = f" | head -n {keep}" if keep else ""
+    first = ""
+    if keep:
+        first = (
+            f' | {{ n=0; while [ "$n" -lt {int(keep)} ] && IFS= read -r line; do '
+            'printf "%s\\n" "$line"; n=$((n + 1)); done; }'
+        )
     script = (
-        f"exec 3>&1; s=$( {{ {{ {command} 2>/dev/null; echo $? >&4; }}{head} >&3; }} 4>&1 ); "
+        f"exec 3>&1; s=$( {{ {{ {command} 2>/dev/null; echo $? >&4; }}{first} >&3; }} 4>&1 ); "
         f'echo "{_MARK}$s"'
     )
     try:
@@ -81,7 +160,7 @@ def _ripgrep(h: HarnessContext, command: str, cwd: str, keep: int | None) -> lis
     code = status.removeprefix(_MARK).strip()
     if result.timed_out or not code.isdigit():
         return None
-    # 0 found, 1 found nothing, 141 stopped by ``head`` once it had enough.
+    # 0 found, 1 found nothing, 141 stopped once the reader had enough.
     if int(code) not in (0, 1, 141) and not lines:
         return None
     return [line.removeprefix("./") for line in lines if line]
@@ -89,6 +168,7 @@ def _ripgrep(h: HarnessContext, command: str, cwd: str, keep: int | None) -> lis
 
 def make_glob(h: HarnessContext) -> Tool:
     """The ``glob`` tool over ``h``."""
+    ripgrep = _Ripgrep(h)
 
     def glob(pattern: str, path: str = ".", offset: int = 0) -> str:
         """Find files by name pattern, newest first. Honours .gitignore.
@@ -102,12 +182,13 @@ def make_glob(h: HarnessContext) -> Tool:
             top = h.backend.resolve(path)
         except BackendError:
             return outside(path, h.backend.capabilities.root)
-        caps = h.backend.capabilities
         found: list[str] | None = None
-        if caps.has_rg and caps.can_exec:
+        program = ripgrep.program()
+        if program is not None:
             found = _ripgrep(
                 h,
-                f"rg --files --sortr modified {_rg_excludes()} --glob {shlex.quote(pattern)} .",
+                f"{shlex.quote(program)} --files --sortr modified {_rg_excludes()} "
+                f"--glob {shlex.quote(pattern)} .",
                 top,
                 None,
             )
@@ -128,6 +209,7 @@ def make_glob(h: HarnessContext) -> Tool:
 
 def make_grep(h: HarnessContext) -> Tool:
     """The ``grep`` tool over ``h``."""
+    ripgrep = _Ripgrep(h)
 
     def grep(pattern: str, path: str = ".", glob_filter: str = "*", offset: int = 0) -> str:
         """Search file contents with a regular expression. Honours .gitignore.
@@ -152,9 +234,11 @@ def make_grep(h: HarnessContext) -> Tool:
         start = max(0, int(offset))
         want = start + GREP_LIMIT
         hits: list[str] | None = None
-        if caps.has_rg and caps.can_exec:
+        program = ripgrep.program()
+        if program is not None:
             where = _rel(target, caps.root) if target != caps.root else "."
-            argv = "rg --line-number --no-heading --with-filename --color never "
+            argv = f"{shlex.quote(program)} --line-number --no-heading --with-filename "
+            argv += "--color never "
             argv += _rg_excludes()
             if glob_filter and glob_filter != "*":
                 argv += f" --glob {shlex.quote(glob_filter)}"
