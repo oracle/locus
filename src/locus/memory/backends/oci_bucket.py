@@ -33,6 +33,7 @@ write time their ``.meta.json`` records, and only those are read for it
 from __future__ import annotations
 
 import asyncio
+import fnmatch
 import json
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -42,7 +43,11 @@ from pydantic import BaseModel
 
 from locus.core.protocols import CheckpointerCapabilities
 from locus.memory.backends.s3 import _live_in_order
-from locus.memory.checkpointer import BaseCheckpointer
+from locus.memory.checkpointer import (
+    BaseCheckpointer,
+    require_checkpoint_id,
+    require_thread_id,
+)
 from locus.memory.expiry import EXPIRES_AT_KEY, is_expired
 from locus.memory.time_travel import (
     CheckpointInfo,
@@ -54,6 +59,8 @@ from locus.memory.time_travel import (
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from oci.object_storage import ObjectStorageClient
 
     from locus.core.state import AgentState
@@ -62,6 +69,8 @@ if TYPE_CHECKING:
 
 
 _LATEST_POINTER = "_latest"
+#: The most entries one ListObjects call returns.
+_LIST_PAGE = 1000
 
 
 class OCIBucketConfig(BaseModel):
@@ -286,13 +295,29 @@ class OCIBucketBackend(BaseCheckpointer):
 
     def _thread_prefix(self, thread_key: str) -> str:
         """The object prefix of a thread, from the id it is stored under (its scope included)."""
+        require_thread_id(thread_key)
         return f"{self.config.prefix}{thread_key}/"
 
     def _checkpoint_key(self, thread_key: str, checkpoint_id: str) -> str:
+        # A ``/`` in the id would file the object under another thread's prefix.
+        require_checkpoint_id(checkpoint_id, forbidden="/")
         return f"{self._thread_prefix(thread_key)}{checkpoint_id}.json"
 
     def _meta_key(self, thread_key: str, checkpoint_id: str) -> str:
+        require_checkpoint_id(checkpoint_id, forbidden="/")
         return f"{self._thread_prefix(thread_key)}{checkpoint_id}.meta.json"
+
+    async def _thread_objects(self, thread_key: str) -> list[Any]:
+        """The objects of one thread: those directly under its prefix, and no deeper.
+
+        A thread id may itself hold a ``/`` (``team`` and ``team/a`` are
+        two threads), so the names under a thread's prefix include those
+        of every thread whose id extends it. A checkpoint id never holds
+        a ``/``; what belongs to this thread is one level down.
+        """
+        prefix = self._thread_prefix(thread_key)
+        objects, _ = await self._list_objects(prefix, delimiter="/")
+        return [obj for obj in objects if "/" not in obj.name[len(prefix) :]]
 
     def _latest_key(self, thread_key: str) -> str:
         return f"{self._thread_prefix(thread_key)}{_LATEST_POINTER}"
@@ -372,27 +397,64 @@ class OCIBucketBackend(BaseCheckpointer):
     async def _list_objects(
         self,
         prefix: str,
-        limit: int = 1000,
+        limit: int | None = None,
         delimiter: str | None = None,
+        counts: Callable[[str], bool] | None = None,
     ) -> tuple[list[Any], list[str]]:
-        """Return (objects, prefixes) from a ListObjects call."""
+        """``(objects, prefixes)`` under ``prefix``, the listing followed to its last page.
+
+        The service returns at most 1000 entries a call and names where
+        the next page starts; a delete, a sweep or a listing that stopped
+        at the first page would leave the rest in the bucket, or out of
+        the answer.
+
+        ``limit`` stops the listing once that many entries (object names
+        and prefixes together) are collected; ``None`` lists them all.
+        With ``counts`` only the entries it accepts count towards
+        ``limit``, for a caller that keeps some of what is listed.
+        """
         client = self._get_client()
         retry = self._get_retry_strategy()
 
         def _list() -> tuple[list[Any], list[str]]:
-            kwargs: dict[str, Any] = {
-                "namespace_name": self.config.namespace,
-                "bucket_name": self.config.bucket_name,
-                "prefix": prefix,
-                "limit": min(limit, 1000),
-                "fields": "name,timeModified,size",
-                "retry_strategy": retry,
-            }
-            if delimiter is not None:
-                kwargs["delimiter"] = delimiter
-            response = client.list_objects(**kwargs)
-            objects = list(response.data.objects or [])
-            prefixes = list(response.data.prefixes or [])
+            objects: list[Any] = []
+            prefixes: list[str] = []
+            seen: set[str] = set()
+            counted = 0
+            start: str | None = None
+            while limit is None or counted < limit:
+                # A full page when entries may be left out; else no more than is wanted.
+                page = _LIST_PAGE
+                if limit is not None and counts is None:
+                    page = min(limit - counted, _LIST_PAGE)
+                kwargs: dict[str, Any] = {
+                    "namespace_name": self.config.namespace,
+                    "bucket_name": self.config.bucket_name,
+                    "prefix": prefix,
+                    "limit": page,
+                    "fields": "name,timeModified,size",
+                    "retry_strategy": retry,
+                }
+                if delimiter is not None:
+                    kwargs["delimiter"] = delimiter
+                if start is not None:
+                    kwargs["start"] = start
+                response = client.list_objects(**kwargs)
+                entries: list[str] = []
+                for obj in response.data.objects or []:
+                    objects.append(obj)
+                    entries.append(obj.name)
+                for common in response.data.prefixes or []:
+                    if common not in seen:
+                        seen.add(common)
+                        prefixes.append(common)
+                        entries.append(common)
+                counted += sum(1 for entry in entries if counts is None or counts(entry))
+                # Only a name the service gave moves the listing on.
+                following = getattr(response.data, "next_start_with", None)
+                if not isinstance(following, str) or not following or following == start:
+                    break
+                start = following
             return objects, prefixes
 
         return await asyncio.to_thread(_list)
@@ -496,11 +558,9 @@ class OCIBucketBackend(BaseCheckpointer):
         ``ttl`` every ``.meta.json`` is read and the expired checkpoints are
         left out.
         """
-        objects, _ = await self._list_objects(self._thread_prefix(thread_key), limit=1000)
-
         thread_prefix_len = len(self._thread_prefix(thread_key))
         entries: list[tuple[str, Any]] = []
-        for obj in objects:
+        for obj in await self._thread_objects(thread_key):
             name = obj.name
             if name.endswith((".meta.json", _LATEST_POINTER)):
                 continue
@@ -544,8 +604,8 @@ class OCIBucketBackend(BaseCheckpointer):
                 await self._delete_object(self._latest_key(key))
             return any(results)
 
-        # Delete every object under the thread prefix.
-        objects, _ = await self._list_objects(self._thread_prefix(key), limit=1000)
+        # Delete every object of the thread: all pages, and no other thread's.
+        objects = await self._thread_objects(key)
         if not objects:
             return False
         await asyncio.gather(*(self._delete_object(o.name) for o in objects))
@@ -562,7 +622,7 @@ class OCIBucketBackend(BaseCheckpointer):
         """
         await self._ensure_bucket()
         now = datetime.now(UTC)
-        objects, _ = await self._list_objects(self.config.prefix, limit=1000)
+        objects, _ = await self._list_objects(self.config.prefix)
         deleted = 0
         gone: dict[str, set[str]] = {}
         for obj in objects:
@@ -581,6 +641,9 @@ class OCIBucketBackend(BaseCheckpointer):
             deleted += 1
             gone.setdefault(thread_prefix[len(self.config.prefix) :], set()).add(checkpoint_id)
         for thread_key, ids in gone.items():
+            if not thread_key:
+                # Objects an earlier release filed under an empty thread id: nothing loads them.
+                continue
             pointer = await self._get_bytes(self._latest_key(thread_key))
             if pointer is not None and pointer.decode("utf-8").strip() in ids:
                 await self._delete_object(self._latest_key(thread_key))
@@ -636,28 +699,29 @@ class OCIBucketBackend(BaseCheckpointer):
         await self._ensure_bucket()
         scoped = self._listing_scope(scope)
 
+        prefix_len = len(self.config.prefix)
+
+        def thread_of(entry: str) -> str | None:
+            """The thread a listed prefix names in this scope, when it matches ``pattern``."""
+            if not entry.endswith("/"):
+                return None
+            thread_id = scoped.unkey(entry[prefix_len:-1])
+            if not thread_id or not fnmatch.fnmatch(thread_id, pattern):
+                return None
+            return thread_id
+
         # delimiter="/" returns synthetic "sub-folders" under our prefix; each
         # entry is exactly `{prefix}{scope prefix}{thread_id}/`, one per thread.
+        # The listing runs on, page after page, until ``limit`` of them are
+        # this scope's threads: a folder of another scope does not count.
         _, prefixes = await self._list_objects(
             f"{self.config.prefix}{scoped.prefix}",
-            limit=limit * 4 if pattern != "*" or scoped.is_empty else limit,
+            limit=limit,
             delimiter="/",
+            counts=lambda entry: thread_of(entry) is not None,
         )
 
-        prefix_len = len(self.config.prefix)
-        threads: list[str] = []
-        for p in prefixes:
-            if not p.endswith("/"):
-                continue
-            thread_id = scoped.unkey(p[prefix_len:-1])
-            if thread_id:
-                threads.append(thread_id)
-
-        if pattern != "*":
-            import fnmatch
-
-            threads = [t for t in threads if fnmatch.fnmatch(t, pattern)]
-
+        threads = [thread_id for thread_id in map(thread_of, prefixes) if thread_id is not None]
         return threads[:limit]
 
     async def list_with_metadata(

@@ -29,6 +29,45 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: The parts of an id that a file system or a URL reads as "here" and "up".
+_DOT_SEGMENTS = frozenset({".", ".."})
+
+
+def require_thread_id(thread_id: str) -> None:
+    """Refuse an empty thread id before it names a directory, an object key or a URL path.
+
+    Takes the id as named or as stored. Under a scope the stored form of
+    an empty id is the scope's own prefix, so the id the caller named is
+    what is checked. A backend calls this where it builds the path: an
+    empty id would otherwise name the store itself, or the folder every
+    thread lives in.
+    """
+    named = thread_id.thread_id if isinstance(thread_id, StoredThreadId) else thread_id
+    if not isinstance(named, str) or not named or not thread_id:
+        raise ValueError("thread id must be a non-empty string")
+
+
+def require_checkpoint_id(checkpoint_id: str, *, forbidden: str = "") -> None:
+    """Refuse an empty checkpoint id, or one holding a character of ``forbidden``.
+
+    An object store passes its key separator: a checkpoint id with one in
+    it would be filed under another thread's key.
+    """
+    if not isinstance(checkpoint_id, str) or not checkpoint_id:
+        raise ValueError("checkpoint id must be a non-empty string")
+    for character in forbidden:
+        if character in checkpoint_id:
+            raise ValueError(f"checkpoint id must not contain {character!r}: {checkpoint_id!r}")
+
+
+def has_dot_segment(value: str) -> bool:
+    """Whether ``value``, read as a path, has a ``.`` or ``..`` part.
+
+    Split on both ``/`` and ``\\``: what receives the id may take either
+    as a separator.
+    """
+    return any(part in _DOT_SEGMENTS for part in value.replace("\\", "/").split("/"))
+
 
 class BaseCheckpointer(ABC):
     """

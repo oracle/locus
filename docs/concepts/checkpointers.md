@@ -468,6 +468,11 @@ checkpoint.
 Zero dependencies; the on-disk case files are grep-able when you need to
 inspect a thread's saved state by hand.
 
+The store's directory and each thread's are created for their owner
+alone (mode `0700`), and each checkpoint file `0600`. A directory that
+already exists keeps the mode it has; tighten an older store with
+`chmod -R go-rwx`. On Windows the files inherit the folder's access list.
+
 ### Production: `S3Backend`
 
 ```python
@@ -554,6 +559,17 @@ If your stack is already on PostgreSQL or MySQL, the SDK ships storage backends 
 Through the `*_checkpointer()` factories above, that key is `<thread_id>:<checkpoint_id>`, so each save adds a row, and a `<thread_id>:latest` row and a `<thread_id>:_checkpoints` index row are updated in place. `list_threads` and `vacuum` work over those rows, and `search_data` matches against the JSON `data` column.
 
 These are **storage backends**, not native checkpointers, so go through the `postgresql_checkpointer` / `mysql_checkpointer` factories (which wrap the backend in a `StorageBackendAdapter`) — see the [Postgres block above](#postgres-postgresql_checkpointer) for the call. `mysql_checkpointer` mirrors the same shape on the official MySQL Connector/Python asyncio driver.
+
+### Thread and checkpoint ids
+
+Where an id becomes a directory, an object key or a URL path, it is
+checked before anything is read or written, and a refused id raises
+`ValueError`:
+
+- An empty thread id or checkpoint id is refused by `FileCheckpointer`, `S3Backend`, `OCIBucketBackend` and `HTTPCheckpointer`.
+- `S3Backend` and `OCIBucketBackend` refuse a `/` in a checkpoint id. A thread id may hold one: `team` and `team/a` are two threads, and deleting or listing one leaves the other alone.
+- `HTTPCheckpointer` refuses an id with a `.` or `..` path part; every other character is percent-encoded into one path segment.
+- `FileCheckpointer` percent-encodes every character outside letters, digits, `-` and `_`, so no id leaves the store's directory.
 
 ## Two checkpointer shapes — how to wire them
 
