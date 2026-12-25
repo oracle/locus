@@ -890,7 +890,7 @@ export function createMockAgent(options: MockOptions = {}): AgentApp {
               () => {
                 resolve(session.cancelled);
               },
-              delay * (50 + index * 10),
+              delay * (150 + index * 30),
             ),
           );
           await endCall(client, session, id, {
