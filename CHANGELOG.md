@@ -152,7 +152,8 @@ policy.
   kept from running, such as one held for review, is answered as not
   performed rather than as having an unknown outcome. The start and
   complete events of the calls the batch did perform reach the caller
-  before the error.
+  before the error. If the abort stops a held call, its start now has a
+  matching completion that says the call was not performed.
 - **`MemoryCheckpointer` returns the latest save when two saves share a
   timestamp.** `load` returned the earlier checkpoint, `list_checkpoints`
   and `list` put it first, and `max_checkpoints_per_thread=1` deleted the

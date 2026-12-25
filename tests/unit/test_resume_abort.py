@@ -262,3 +262,109 @@ async def test_the_caller_sees_the_calls_an_aborted_resume_performed() -> None:
         ("ToolStartEvent", "second"),
         ("ToolCompleteEvent", "second"),
     ]
+
+
+@pytest.mark.parametrize("gate", [False, True], ids=["hook", "gate"])
+@pytest.mark.parametrize("fourth", [False, True], ids=["last", "followed"])
+@pytest.mark.parametrize("abort", [False, True], ids=["pause", "abort"])
+async def test_a_held_sibling_completes_only_if_the_batch_aborts(
+    gate: bool, fourth: bool, abort: bool
+) -> None:
+    from locus.agent.runtime_loop import ABORTED_CALL_ERROR
+    from locus.control import Action, ControlPolicy, InMemoryApprovals, gate_tool
+    from locus.core.events import InterruptEvent, ToolCompleteEvent, ToolStartEvent
+    from locus.memory.backends.memory import MemoryCheckpointer
+
+    calls: list[str] = []
+
+    @tool
+    def label(value: str) -> str:
+        """Record a label."""
+        calls.append(value)
+        return value
+
+    @tool
+    def publish(value: str) -> str:
+        """Publish a label."""
+        calls.append(value)
+        return value
+
+    target = publish
+    if gate:
+        target = gate_tool(
+            publish,
+            approval=InMemoryApprovals(),
+            on_refusal="interrupt",
+            policy=ControlPolicy(
+                require_verification_score=0.0, require_human_for=frozenset({"ops"})
+            ),
+            action=lambda name, args: Action(name=name, asset=args["value"], kind="ops"),
+        )
+    turn = tool_call("label", call_id="first", value="one")
+    batch = turn.message.tool_calls
+    # Omit the refusal to exercise an ordinary pause on the same sibling.
+    if abort:
+        batch.append(ToolCall(id="second", name="label", arguments={"value": "two"}))
+    batch.append(ToolCall(id="third", name="publish", arguments={"value": "three"}))
+    if fourth:
+        batch.append(ToolCall(id="fourth", name="label", arguments={"value": "four"}))
+
+    cp = MemoryCheckpointer()
+    agent = Agent(
+        model=ScriptedModel([turn, "Done"]),
+        tools=[label, target],
+        hooks=[_Normalize("sibling") if gate else _ReviewBatch(repeat=False)],
+        tool_call_integrity="abort",
+        checkpointer=cp,
+        reflexion=False,
+        grounding=False,
+    )
+    async for _ in agent.run("Record", thread_id="T"):
+        pass
+
+    events: list[ToolStartEvent | ToolCompleteEvent | InterruptEvent] = []
+
+    async def collect() -> None:
+        async for event in agent.resume("approve", thread_id="T"):
+            if isinstance(event, ToolStartEvent | ToolCompleteEvent | InterruptEvent):
+                events.append(event)
+
+    if abort:
+        with pytest.raises(ToolCallIntegrityError):
+            await collect()
+    else:
+        await collect()
+    assert calls == ["one"]
+    seen = [
+        (event.event_type, event.tool_call_id)
+        for event in events
+        if isinstance(event, ToolStartEvent | ToolCompleteEvent)
+    ]
+    if not abort:
+        assert seen == [
+            ("tool_start", "first"),
+            ("tool_complete", "first"),
+            ("tool_start", "third"),
+        ]
+        assert isinstance(events[-1], InterruptEvent)
+        assert events[-1].interrupt_id == "third"
+        return
+
+    assert seen == [
+        ("tool_start", "first"),
+        ("tool_complete", "first"),
+        ("tool_start", "second"),
+        ("tool_complete", "second"),
+        ("tool_start", "third"),
+        ("tool_complete", "third"),
+    ]
+    assert len(events) == len(seen)
+    last = events[-1]
+    assert isinstance(last, ToolCompleteEvent)
+    assert last.tool_name == "publish"
+    assert last.error == ABORTED_CALL_ERROR
+    assert last.result is None
+    saved = await cp.load("T")
+    assert saved is not None
+    answers = {m.tool_call_id: m.content for m in saved.messages if m.tool_call_id}
+    assert answers["third"] == f"Error: {last.error}"

@@ -1156,6 +1156,15 @@ class Agent(AgentRuntimeMixin, BaseModel):
                     # stream does not miss an action that took effect.
                     for folded_event in folded_events:
                         yield folded_event
+                    if next_pause is not None:
+                        # The held sibling already emitted a start. The abort
+                        # replaces its interrupt, so close just that call.
+                        yield ToolCompleteEvent(
+                            tool_name=next_pause.result.name,
+                            tool_call_id=next_pause.result.tool_call_id,
+                            error=ABORTED_CALL_ERROR,
+                            duration_ms=0.0,
+                        )
                     raise
         except BaseException:
             self._end_run(rc, state)
