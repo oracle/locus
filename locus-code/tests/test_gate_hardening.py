@@ -469,6 +469,8 @@ STILL_ASKS = [
     "cat a | tee b",
     "ls | xargs rm",
     "wc -l $(ls)",
+    # A program that starts another one, whatever it is handed.
+    "arch echo hi",
 ]
 
 
@@ -515,6 +517,7 @@ async def test_a_deny_rule_still_stops_a_harmless_line(project: Path) -> None:
 def test_the_harmless_list_names_no_program_that_runs_another() -> None:
     runners = {"sh", "bash", "zsh", "env", "xargs", "eval", "exec", "sudo", "nice", "time"}
     runners |= {"python", "python3", "node", "perl", "ruby", "awk", "find", "ssh", "curl", "wget"}
+    runners |= {"arch"}
     assert not runners & set(shellguard._HARMLESS)
     for name in sorted(shellguard._VERSIONED):
         assert shellguard.harmless(name, ["--version"]), name

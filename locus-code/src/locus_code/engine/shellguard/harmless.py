@@ -2,7 +2,12 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""Commands that change nothing and show nothing private: they run without asking."""
+"""Commands that change nothing and show nothing private: they run without asking.
+
+A command is here on this module's word alone: no second reader is asked. So
+each entry says what the command's arguments must look like. No program
+that starts another program is on the list.
+"""
 
 from __future__ import annotations
 
@@ -154,7 +159,6 @@ _HARMLESS: dict[str, Callable[[Sequence[str]], bool] | None] = {
     "groups": None,
     "uptime": None,
     "nproc": None,
-    "arch": None,
     "sw_vers": None,
     "locale": None,
     "getconf": None,
