@@ -318,7 +318,9 @@ side.
   preference, and starts neither `ps` nor `top`. In a git folder only git's
   own store is written. On Linux the sandbox starts `bwrap` by a full path
   that a command cannot write, and hides the folder of system services as a
-  whole. The sandbox's proxy writes the `Host` header from the address it
+  whole. A temp folder there with more than a few hundred places to hide is
+  given to the command empty, with the project and the `allowWrite` folders
+  in it. The sandbox's proxy writes the `Host` header from the address it
   checked.
 - **The release workflow publishes only from a release or a version tag,**
   after the import check. CI unpacks its secret scanner against a checksum,
