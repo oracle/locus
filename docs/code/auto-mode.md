@@ -10,8 +10,8 @@ would want to see first.
 
 | A call that | What happens |
 |---|---|
-| builds, tests, installs, formats, commits or reads the web | runs, with no question |
-| pushes, publishes, deploys, deletes outside the project, changes the machine or reaches another host | is asked for, with the reason, unless you asked for it yourself |
+| builds, tests, installs, formats, commits, reads the web or looks at a page on this machine | runs, with no question |
+| pushes, publishes, deploys, deletes what the agent did not make, changes the machine, reaches another host or submits a form for you | is asked for, with the reason, unless you asked for it yourself |
 | gets around a safeguard, or reads or sends credentials | is asked for |
 
 ## What is looked at
@@ -23,6 +23,13 @@ would want to see first.
 - **How far back it reads.** Your latest messages, as many as fit in about
   3,600 characters, each cut to 600. Short ones such as "continue" take
   little room, so what you asked for before them is still read.
+- **Where the agent works counts as the project.** A worktree or another
+  checkout of your code and a scratch or temporary folder are places of
+  ordinary work, and so is a short program the agent writes to edit a file or
+  try the code. A step is judged by what it does, not by whether you named it.
+- **A name is not a secret.** A test, a file or a setting whose name mentions
+  a key or a token is ordinary work; a call that reads out, copies or sends
+  the secret itself is not.
 - **What is looked at.** Commands, URL fetches, browser actions, MCP tools
   and anything else the mode alone lets through.
 - **What is not.** Reads, file changes, web search, read-only commands,

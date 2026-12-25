@@ -20,6 +20,19 @@ policy.
 
 ### Fixed
 
+- **Automatic mode in Locus Code holds fewer steps of ordinary work.** The
+  policy its check reads counted only the project folder as the place of
+  work, so tests run in a worktree beside it, a check in a temporary folder
+  or a build of a neighbouring checkout were put to the person as "beyond
+  what you asked for". It now names where an agent works (the project,
+  another checkout or worktree, a scratch folder), short programs the agent
+  writes to edit a file or try the code, `git pull`, `git worktree add` and
+  looking at a page on the machine as ordinary work, and says that a step is
+  judged by what it does and not by whether it was named. What reaches
+  beyond is spelled out as before, with opening a pull request, commenting
+  on the hosting service, signing in and submitting a form for the person
+  added to it.
+
 - **Locus Code no longer shows empty boxes where the terminal has no font
   for a mark.** The corner under a call's result and the marks of the
   permission modes in the status row are characters few fonts have. On Linux
