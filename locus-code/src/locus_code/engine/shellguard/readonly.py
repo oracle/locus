@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
+from locus_code.engine.shellguard.options import uses
+
 #: Programs that only read, by their exact name. ``ls-backup`` and ``cat.sh``
 #: are other programs.
 READ_ONLY = frozenset(
@@ -56,12 +58,8 @@ def _short(option: str) -> str:
 
 
 def _sort_reads(arguments: Sequence[str]) -> bool:
-    # -o FILE in any cluster (-uo, -ro, -uopb10), --output and its abbreviations,
-    # and --compress-program, which names a program to run.
-    return not any(
-        "o" in _short(option) or option.startswith(("--o", "--co"))
-        for option in _options(arguments)
-    )
+    # -o FILE and --output write a file; --compress-program names a program to run.
+    return not uses(arguments, long=("--output", "--compress-program"), short="o")
 
 
 def _sed_reads(arguments: Sequence[str]) -> bool:
@@ -79,22 +77,17 @@ def _sed_reads(arguments: Sequence[str]) -> bool:
 
 def _file_reads(arguments: Sequence[str]) -> bool:
     # -C / --compile writes a compiled magic file.
-    return not any(
-        "C" in _short(option) or option.startswith("--c") for option in _options(arguments)
-    )
+    return not uses(arguments, long=("--compile",), short="C")
 
 
 def _tree_reads(arguments: Sequence[str]) -> bool:
     # -o FILE writes the listing; -R with -H writes an index into each directory.
-    return not any(
-        "o" in _short(option) or "R" in _short(option) or option.startswith("--o")
-        for option in _options(arguments)
-    )
+    return not uses(arguments, long=("--output",), short="oR")
 
 
 def _rg_reads(arguments: Sequence[str]) -> bool:
     # --pre and --hostname-bin name a program to run.
-    return not any(option.startswith(("--pre", "--hostname-bin")) for option in arguments)
+    return not uses(arguments, long=("--pre", "--hostname-bin"))
 
 
 def _date_reads(arguments: Sequence[str]) -> bool:
@@ -117,12 +110,28 @@ def _date_reads(arguments: Sequence[str]) -> bool:
     return True
 
 
+#: Options that make a reading subcommand write a file or start a program the
+#: repository names. They are known under every spelling, for every subcommand.
+_GIT_ACTS = ("--output", "--ext-diff", "--textconv")
+
+
+def git_acts(rest: Sequence[str]) -> bool:
+    """Whether the arguments after a git subcommand tell it to write or to start a program."""
+    return uses(rest, long=_GIT_ACTS)
+
+
+#: What ``git branch`` and ``git tag`` take to choose what they list. Each takes a value.
+REF_FILTERS = frozenset(
+    {"--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--sort", "--format"}
+)
+
+
 def _git_reads(arguments: Sequence[str]) -> bool:
     # The subcommand comes first: `git -c core.fsmonitor=… status` runs a program,
-    # and so does `-c diff.external=…`. --output writes a file, abbreviated or not.
+    # and so does `-c diff.external=…`.
     if not arguments or arguments[0] not in GIT_READS:
         return False
-    return not any(a.startswith("--ou") or a == "--ext-diff" for a in arguments[1:])
+    return not git_acts(arguments[1:])
 
 
 def _node_reads(arguments: Sequence[str]) -> bool:

@@ -14,8 +14,9 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Sequence
 
+from locus_code.engine.shellguard.options import only, taken, uses
 from locus_code.engine.shellguard.reading import Line
-from locus_code.engine.shellguard.readonly import reads
+from locus_code.engine.shellguard.readonly import REF_FILTERS, git_acts, reads
 
 #: Variables whose value may be printed: none of them holds a secret.
 _SHOWN_VARIABLES = frozenset(
@@ -42,11 +43,6 @@ def _only_options(allowed: frozenset[str]) -> Callable[[Sequence[str]], bool]:
     return lambda arguments: all(argument in allowed for argument in arguments)
 
 
-def _no_option(*barred: str) -> Callable[[Sequence[str]], bool]:
-    """No argument that is, or starts with, one of ``barred``."""
-    return lambda arguments: not any(argument.startswith(barred) for argument in arguments)
-
-
 def _first_in(*words: str) -> Callable[[Sequence[str]], bool]:
     return lambda arguments: bool(arguments) and arguments[0] in words
 
@@ -56,23 +52,85 @@ def _command_looks_up(arguments: Sequence[str]) -> bool:
     return len(arguments) == 2 and arguments[0] in ("-v", "-V") and not arguments[1].startswith("-")
 
 
+# -------------------------------------------------------------------- pip --
+
+_PIP_ANY = frozenset(
+    {"-v", "--verbose", "-q", "--quiet", "--no-color", "--no-input", "--disable-pip-version-check"}
+)
+
+
+#: What each listing subcommand of pip may be told: options without a value,
+#: and options with one. ``--outdated``, ``--uptodate`` and an index address
+#: go to the network and are not here, under any spelling.
+_PIP_LISTS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    "list": (
+        frozenset(
+            {"-l", "--local", "--user", "-e", "--editable", "--not-required",
+             "--exclude-editable", "--include-editable"}
+        ),
+        frozenset({"--format", "--exclude", "--path"}),
+    ),
+    "show": (frozenset({"-f", "--files"}), frozenset()),
+    "freeze": (
+        frozenset({"-l", "--local", "--user", "--all", "--exclude-editable"}),
+        frozenset({"--exclude", "--path"}),
+    ),
+}  # fmt: skip
+
+
 def _pip_lists(arguments: Sequence[str]) -> bool:
-    if not arguments or arguments[0] not in ("list", "show", "freeze"):
+    if not arguments or arguments[0] not in _PIP_LISTS:
         return False
-    # --outdated and an index address go to the network.
-    return not any(word in a for a in arguments[1:] for word in ("outdated", "uptodate", "index"))
+    flags, valued = _PIP_LISTS[arguments[0]]
+    return only(arguments[1:], flags=flags | _PIP_ANY, valued=valued)
 
 
-_GIT_TAG_LISTS = (
-    "-l", "--list", "-n", "--contains", "--no-contains", "--merged", "--no-merged",
-    "--points-at", "--sort", "--column", "--format",
+# -------------------------------------------------------------------- git --
+
+_GIT_TAG_FLAGS = frozenset(
+    {"-l", "--list", "-i", "--ignore-case", "--column", "--no-column", "--color", "--no-color"}
+)
+
+
+#: ``-n`` and ``-n5``: how many lines of each tag's message to show.
+_GIT_TAG_LINES = re.compile(r"-n\d*")
+
+
+def _git_tag_lists(rest: Sequence[str]) -> bool:
+    """``git tag`` that lists. A bare word names a tag to create.
+
+    The one bare word that lists is a pattern, where ``-l`` or ``--list``
+    asked for a listing by name. An option that only sorts or formats the
+    listing does not ask for one.
+    """
+    found = taken(rest, flags=_GIT_TAG_FLAGS, valued=REF_FILTERS, also=_GIT_TAG_LINES)
+    if found is None:
+        return False
+    return not found.operands or "-l" in found.options or "--list" in found.options
+
+
+#: What ``git cat-file`` may be told. ``--textconv`` and ``--filters`` run the
+#: filter programs the repository names, and are not here.
+_GIT_CAT_FILE_FLAGS = frozenset(
+    {
+        "-t", "-s", "-e", "-p", "--batch", "--batch-check", "--batch-all-objects", "--buffer",
+        "--follow-symlinks", "--unordered", "--allow-unknown-type", "-Z", "--use-mailmap",
+        "--mailmap",
+    }
 )  # fmt: skip
 
 
-_GIT_TAG_CHANGES = frozenset(
-    {"-d", "--delete", "-a", "--annotate", "-s", "--sign", "-u", "-f", "--force", "-m", "-F", "-e",
-     "--edit", "--create-reflog", "-v", "--verify"}
-)  # fmt: skip
+#: ``--batch=FORMAT`` and ``--batch-check=FORMAT``.
+_GIT_CAT_FILE_FORMAT = re.compile(r"--batch(-check)?=.*", re.DOTALL)
+
+
+def _git_cat_file_shows(rest: Sequence[str]) -> bool:
+    return only(rest, flags=_GIT_CAT_FILE_FLAGS, also=_GIT_CAT_FILE_FORMAT)
+
+
+def _git_grep_searches(rest: Sequence[str]) -> bool:
+    # -O hands the matching files to a program.
+    return not uses(rest, long=("--open-files-in-pager",), short="O")
 
 
 _GIT_CONFIG_READS = frozenset({"--get", "--get-all", "--get-regexp", "--list", "-l", "get", "list"})
@@ -82,14 +140,6 @@ _GIT_CONFIG_SCOPE = frozenset(
     {"--global", "--local", "--system", "--worktree", "--show-origin", "--show-scope", "--null",
      "-z", "--name-only", "--includes", "--no-includes"}
 )  # fmt: skip
-
-
-def _git_tag_lists(rest: Sequence[str]) -> bool:
-    if not rest:
-        return True
-    if any(argument in _GIT_TAG_CHANGES for argument in rest):
-        return False
-    return any(argument.startswith(_GIT_TAG_LISTS) for argument in rest)
 
 
 def _git_config_reads(rest: Sequence[str]) -> bool:
@@ -114,10 +164,8 @@ _GIT_MORE: dict[str, Callable[[Sequence[str]], bool] | None] = {
     "diff-tree": None,
     "version": None,
     "--version": None,
-    # --textconv and --filters run the filter programs the repository names.
-    "cat-file": _no_option("--textconv", "--filters"),
-    # -O hands the matching files to a program.
-    "grep": _no_option("-O", "--open-files-in-pager"),
+    "cat-file": _git_cat_file_shows,
+    "grep": _git_grep_searches,
     "tag": _git_tag_lists,
     "stash": _first_in("list", "show"),
     "reflog": lambda rest: not rest or rest[0] not in ("expire", "delete", "drop"),
@@ -130,11 +178,30 @@ def _git_reports(arguments: Sequence[str]) -> bool:
     if not arguments or arguments[0] not in _GIT_MORE:
         return False
     rest = arguments[1:]
-    if any(a.startswith("--ou") or a == "--ext-diff" for a in rest):
+    if git_acts(rest):
         return False
     check = _GIT_MORE[arguments[0]]
     return check is None or check(rest)
 
+
+# ----------------------------------------------------------------- base64 --
+
+_BASE64_FLAGS = frozenset({"-d", "-D", "--decode", "--ignore-garbage", "-h", "--help", "--version"})
+
+
+_BASE64_VALUED = frozenset({"-w", "--wrap", "-b", "--break", "-i", "--input"})
+
+
+#: ``-w0`` and ``-b76``: the line width, attached.
+_BASE64_WIDTH = re.compile(r"-[wb]\d+")
+
+
+def _base64_prints(arguments: Sequence[str]) -> bool:
+    # On macOS -o and --output name a file to write: only the options that print are taken.
+    return only(arguments, flags=_BASE64_FLAGS, valued=_BASE64_VALUED, also=_BASE64_WIDTH)
+
+
+# --------------------------------------------------------------- the list --
 
 #: Each harmless command, with what its arguments must look like (``None``:
 #: any arguments).
@@ -201,8 +268,7 @@ _HARMLESS: dict[str, Callable[[Sequence[str]], bool] | None] = {
     "shasum": None,
     "cksum": None,
     "sum": None,
-    # On macOS -o names a file to write.
-    "base64": _no_option("-o", "--output"),
+    "base64": _base64_prints,
     # What is installed here, asked of the package manager, not of the network.
     "pip": _pip_lists,
     "pip3": _pip_lists,

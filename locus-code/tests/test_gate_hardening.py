@@ -471,6 +471,19 @@ STILL_ASKS = [
     "wc -l $(ls)",
     # A program that starts another one, whatever it is handed.
     "arch echo hi",
+    # An option cut short, or inside a cluster of short ones, is still that option.
+    "git grep --open-files-in=true Demo",
+    "git grep -nO Demo",
+    "git cat-file --textc HEAD:README.md",
+    "git diff --ext",
+    "git diff --o=out",
+    "base64 --outp=out README.md",
+    "base64 -do out README.md",
+    "pip list -o",
+    "pip list --outd",
+    "pip list -i https://packages.example.invalid/simple",
+    "git tag --sort=refname v1",
+    "git tag -ld v1",
     # A version question to a program that loads the project before it answers.
     "pytest --version",
     "yarn --version",
