@@ -112,14 +112,28 @@ _MAX_CANDIDATES = 8
 #: What tells an argument that is a command line from one that is a word.
 _COMMAND_LINE = re.compile(r"[\s;|&$`()<>]")
 
+#: ``sudo`` options that take a value, in their short and their long spelling.
+_SUDO_VALUES = (
+    frozenset({"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "-T", "-R"})
+    | frozenset({"--user", "--group", "--host", "--prompt", "--chdir", "--role", "--type"})
+    | frozenset({"--close-from", "--other-user", "--command-timeout", "--chroot"})
+)
+
 #: Options of a wrapper that take a value, so the value is not taken for the
 #: wrapped program's name.
 _OPTION_VALUES: dict[str, frozenset[str]] = {
-    "sudo": frozenset({"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "-T", "-R"}),
+    "sudo": _SUDO_VALUES,
     "doas": frozenset({"-u", "-C"}),
-    "env": frozenset({"-u", "-C", "--unset", "--chdir"}),
+    "env": frozenset(
+        {"-u", "-C", "-S", "-P", "-a", "--unset", "--chdir", "--split-string", "--argv0"}
+    ),
+    "exec": frozenset({"-a"}),
     "nice": frozenset({"-n", "--adjustment"}),
-    "ionice": frozenset({"-c", "-n", "-p", "--class", "--classdata"}),
+    "ionice": frozenset(
+        {"-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid", "--pgid", "--uid"}
+    ),
+    "stdbuf": frozenset({"-i", "-o", "-e", "--input", "--output", "--error"}),
+    "time": frozenset({"-o", "-f", "--output", "--format"}),
     "timeout": frozenset({"-s", "-k", "--signal", "--kill-after"}),
     "gtimeout": frozenset({"-s", "-k", "--signal", "--kill-after"}),
     "xargs": frozenset({"-I", "-n", "-P", "-L", "-l", "-s", "-d", "-E", "-e", "-a", "--max-args"}),
@@ -177,7 +191,8 @@ class SimpleCommand:
             ``"substitution"``, ``"exec"`` (find), ``"xargs"``, ``"shell -c"``,
             ``"eval"`` or ``"wrapper"``. A ``"wrapper"`` command is one the
             line *may* run: an argument of a loosely read wrapper (``flock``,
-            ``su``, ``watch`` …) that could be the start of its command.
+            ``su``, ``watch`` …) that could be the start of its command, or
+            a command line a wrapper is handed in an option (``env -S``).
         expanded: The words the shell rewrites before the program gets them,
             in the order written: a word with a ``$`` expansion or a
             substitution in it (in double quotes too), an unquoted file-name
@@ -927,7 +942,9 @@ def _unwrap(
             break
         wrappers.append(base)
         if base == "env":
-            i = _skip_options(words, i + 1, _OPTION_VALUES["env"])
+            first = i + 1
+            i = _skip_options(words, first, _OPTION_VALUES["env"])
+            nested_lines.extend((line, "wrapper") for line in _split_strings(words[first:i]))
             while i < len(words) and _ASSIGNMENT.match(words[i]):
                 i += 1
             continue
@@ -958,6 +975,19 @@ def _unwrap(
     elif name == "eval" and len(argv) > 1:
         nested_lines.append((" ".join(argv[1:]), "eval"))
     return argv, wrappers, nested_argvs, nested_lines
+
+
+def _split_strings(options: list[str]) -> list[str]:
+    """The command lines ``env`` is handed in an option: ``-S``, ``--split-string``."""
+    lines: list[str] = []
+    for at, option in enumerate(options):
+        if option in ("-S", "--split-string"):
+            lines.extend(options[at + 1 : at + 2])
+        elif option.startswith("--split-string="):
+            lines.append(option.partition("=")[2])
+        elif option.startswith("-S"):
+            lines.append(option[2:])
+    return lines
 
 
 def _handed_on(arguments: list[str]) -> tuple[list[list[str]], list[str]]:

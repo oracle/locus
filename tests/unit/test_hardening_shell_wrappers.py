@@ -130,6 +130,50 @@ def test_a_wrapped_reader_is_not_a_read(wrapper: str) -> None:
     assert classify_command(f"{wrapper} cat notes.txt").kind == KIND_EXEC
 
 
+#: A wrapper the reader models exactly, with an option that takes a value.
+VALUED = [
+    "stdbuf -o L",
+    "stdbuf -i 0 -e 0",
+    "stdbuf --output L",
+    "exec -a other",
+    "env -a other",
+    "env -P /usr/bin",
+    "env -u HOME -C /srv",
+    "sudo --user nobody",
+    "sudo --group staff --user nobody",
+    "sudo -u nobody -g staff",
+    "ionice -c 3 -n 7",
+    "ionice --class 3",
+    "nice -n 5",
+    "command time -o timing.txt",
+    "command time -f %e",
+]
+
+
+@pytest.mark.parametrize("wrapper", VALUED)
+def test_the_value_of_a_wrapper_option_is_not_taken_for_the_program(wrapper: str) -> None:
+    (command,) = parse_command(f"{wrapper} marker x").commands
+    assert command.name == "marker"
+    assert command.argv == ("marker", "x")
+    assert never(f"{wrapper} rm -rf build") == "recursive delete"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "env -S 'marker x'",
+        "env -S'marker x'",
+        "env --split-string='marker x'",
+        "env --split-string 'marker x'",
+        "env -i -S 'marker x' y",
+        "sudo env -S 'marker x'",
+    ],
+)
+def test_a_command_line_handed_to_env_in_an_option_is_read(line: str) -> None:
+    assert "marker" in _programs(line)
+    assert never(line.replace("marker x", "rm -rf build")) == "recursive delete"
+
+
 @pytest.mark.parametrize(
     "line", ["chrt 10 echo hi", "flock build.lock echo hi", "gtimeout 5 echo hi", "watch echo hi"]
 )
