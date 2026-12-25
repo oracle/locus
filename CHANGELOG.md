@@ -20,6 +20,15 @@ policy.
 
 ### Fixed
 
+- **Locus Code no longer shows empty boxes where the terminal has no font
+  for a mark.** The corner under a call's result and the marks of the
+  permission modes in the status row are characters few fonts have. On Linux
+  and BSD the interface asks fontconfig at start-up whether a font draws
+  each; one that none draws is replaced by a character common fonts have
+  (`└`, `►`, `‖`). Over SSH and under WSL the fonts are another machine's,
+  so nothing is asked and the marks stay; `LOCUS_CODE_GLYPHS=common` or
+  `full` decides it by hand.
+
 - **The check on automatic mode still reads what you asked for after
   "continue" and "go".** It read your last six messages, so six short ones
   pushed out the request they followed, and the pushes and pull requests

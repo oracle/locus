@@ -232,6 +232,8 @@ class Run:
             if not key.startswith(dropped) and key not in ("CI", "CONTINUOUS_INTEGRATION")
         }
         env.update(HOME=str(self.root), LOCUS_CODE_HOME=str(self.home))
+        # The marks are the same on every machine, whatever fonts it has.
+        env["LOCUS_CODE_GLYPHS"] = "full"
         if WINDOWS:
             # A console of Windows names no terminal and no locale, and the
             # home folder of a person is in a variable of its own.
@@ -666,6 +668,36 @@ def mock_crash_flow(run: Run) -> None:
     run.step("exit after a crash")
     run.submit("/exit")
     run.finish(engine_tree, 1)
+
+
+def mock_glyphs_flow(run: Run) -> None:
+    """A machine without the rare marks: each is drawn as its stand-in, and none as itself."""
+    term = run.term
+    run.step("banner")
+    run.wait("/help for commands")
+
+    run.step("the result of a call is under a corner every font has")
+    term.send("!echo batched\r")
+    run.wait("! echo batched", where="transcript")
+    run.idle()
+    run.see("  └  ran: echo batched", "transcript")
+    run.absent("⎿", "transcript")
+
+    run.step("the modes are marked with what every font has")
+    term.send(SHIFT_TAB)
+    run.wait("►► accept edits on")
+    term.send(SHIFT_TAB)
+    run.wait("‖ plan mode on")
+    term.send(SHIFT_TAB)
+    run.wait("►►► auto mode on")
+    run.absent("⏵")
+    run.absent("⏸")
+    run.frame("stand-in marks")
+
+    run.step("exit")
+    engine_tree = descendants(term.process.pid)
+    run.submit("/exit")
+    run.finish(engine_tree, 0)
 
 
 def mock_signal_flow(run: Run) -> None:
@@ -1662,6 +1694,7 @@ def mock_flows() -> list[tuple[str, object, list[str], dict[str, str]]]:
             ("", mock_flow, [], {}),
             (" swarm", mock_swarm_flow, [], {}),
             (" crash", mock_crash_flow, [], {}),
+            (" glyphs", mock_glyphs_flow, [], {"LOCUS_CODE_GLYPHS": "common"}),
             (" signal", mock_signal_flow, [], {}),
             (" fixes", mock_fixes_flow, [], {}),
             (" suspend", mock_suspend_flow, [], {}),
@@ -1674,6 +1707,7 @@ def mock_flows() -> list[tuple[str, object, list[str], dict[str, str]]]:
         ("", mock_flow, [], {}),
         (" swarm", mock_swarm_flow, [], {}),
         (" crash", mock_crash_flow, [], {}),
+        (" glyphs", mock_glyphs_flow, [], {"LOCUS_CODE_GLYPHS": "common"}),
         (" window", mock_window_flow, [], {}),
         (" fixes", mock_fixes_flow, [], {}),
         *((f" from {shell}", windows_shell_flow, [], {}) for shell in shells),
