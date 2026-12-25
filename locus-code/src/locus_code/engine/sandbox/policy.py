@@ -334,24 +334,7 @@ class Policy:
         # One of those names that is a link is held where it is as well:
         # taking the link away would leave the name free for another file.
         never += [_spelled(self.user_home / name) for name in (*DENY_READ, *RUN_BY_THEMSELVES)]
-        # The same places with what each is, apart from those another system
-        # keeps (a Mac's Library).
-        here = [(name, "file" if name in DENY_READ_FILES else "folder") for name in DENY_READ] + [
-            (
-                name,
-                "first"
-                if name in READ_FIRST
-                else "folder"
-                if name in RUN_BY_THEMSELVES_FOLDERS
-                else "file",
-            )
-            for name in RUN_BY_THEMSELVES
-        ]
-        named = [(self.home, "folder")] + [
-            (_real(self.user_home / name), kind)
-            for name, kind in here
-            if sys.platform == "darwin" or not name.startswith("Library/")
-        ]
+        named = [(self.home, "folder"), *_named(self.user_home)]
         # A project that lies inside one of those is still the project, and
         # so is a folder the engine or the settings chose there.
         chosen = [root, *extra, *(self._path(text, root) for text in self.allow_write)]
@@ -359,62 +342,7 @@ class Policy:
         if any(_within(root, shut) for shut in unreadable):
             readable.append(root)
 
-        protected = [root / name for name in PROJECT_PROTECTED]
-        pinned = [root / ".locus"]
-        known = list(git)
-        for folder in git:
-            # The folder git keeps for one worktree holds no store of its own.
-            shared = folder.parent.name != "worktrees"
-            protected += [folder / name for name in GIT_PROTECTED if shared or "/" not in name]
-            hooks = _hooks_path(folder, root)
-            if hooks is not None:
-                protected.append(hooks)
-            pinned += [folder, folder / "info"] if shared else [folder]
-            # Inside it, the git folders of its submodules and its worktrees:
-            # git follows the same files there.
-            worktrees, modules, complete = _inner_git_folders(folder)
-            for inner in modules:
-                protected += [inner / name for name in GIT_PROTECTED]
-                pinned += [inner, inner / "info"]
-                known.append(inner)
-            for inner in worktrees:
-                protected += [inner / name for name in GIT_WORKTREE_PROTECTED]
-                pinned.append(inner)
-            if not complete:
-                # More of them than are looked for: closed as a whole.
-                protected += [folder / "modules", folder / "worktrees"]
-        # The project folder's own ``.git``, whatever it is. A file there
-        # names the git folder (a worktree, a submodule), so rewriting it
-        # would name another one. Nothing there, also when the repository
-        # is a folder above: one made by a sandboxed command would be one
-        # whose hooks it wrote.
-        marker = root / ".git"
-        try:
-            mode = marker.lstat().st_mode
-        except OSError:
-            protected += [marker / name for name in GIT_PROTECTED]
-            pinned.append(marker)
-        else:
-            if stat.S_ISREG(mode):
-                protected.append(marker)
-            elif stat.S_ISLNK(mode):
-                pinned.append(marker)
-        protected += _pointers(root)
-        # The worktrees the engine made of this project. A session that moves
-        # into one reads the settings there, so they are held like the
-        # project's own.
-        held = root / WORKTREES
-        try:
-            there = sorted(entry for entry in held.iterdir() if entry.is_dir())
-        except OSError:
-            there = []
-        for worktree in there[:MAX_GIT_FOLDERS]:
-            protected += [worktree / name for name in PROJECT_PROTECTED]
-            pinned += [worktree / ".locus", worktree]
-            if _is_file(worktree / ".git"):
-                protected.append(worktree / ".git")
-        if there:
-            pinned.append(held)
+        protected, pinned, known = _held_in(root, git)
         # A folder the settings or the engine chose inside a git folder is
         # written as it was asked for, short of the files above.
         asked = [*extra, *(self._path(text, root) for text in self.allow_write)]
@@ -572,3 +500,86 @@ def _local(value: object, problems: list[str]) -> bool | tuple[int, ...]:
             return tuple(dict.fromkeys(ports))
     problems.append("sandbox.local: expected true, false or a list of ports")
     return False
+
+
+def _named(user_home: Path) -> list[tuple[Path, str]]:
+    """The never-written places under ``user_home``, each with what it is when it is there.
+
+    ``"file"``, ``"folder"``, or ``"first"`` for a file a login reads in
+    place of another. Apart from those another system keeps (a Mac's
+    Library).
+    """
+    here = [(name, "file" if name in DENY_READ_FILES else "folder") for name in DENY_READ]
+    for name in RUN_BY_THEMSELVES:
+        folder = name in RUN_BY_THEMSELVES_FOLDERS
+        here.append((name, "first" if name in READ_FIRST else "folder" if folder else "file"))
+    return [
+        (_real(user_home / name), kind)
+        for name, kind in here
+        if sys.platform == "darwin" or not name.startswith("Library/")
+    ]
+
+
+def _held_in(root: Path, git: Sequence[Path]) -> tuple[list[Path], list[Path], list[Path]]:
+    """What is protected and what is held in place in the project ``root``.
+
+    Returns the protected paths, the folders held in place, and every git
+    folder that was found: those of ``git`` and the ones inside them.
+    """
+    protected = [root / name for name in PROJECT_PROTECTED]
+    pinned = [root / ".locus"]
+    known = list(git)
+    for folder in git:
+        # The folder git keeps for one worktree holds no store of its own.
+        shared = folder.parent.name != "worktrees"
+        protected += [folder / name for name in GIT_PROTECTED if shared or "/" not in name]
+        hooks = _hooks_path(folder, root)
+        if hooks is not None:
+            protected.append(hooks)
+        pinned += [folder, folder / "info"] if shared else [folder]
+        # Inside it, the git folders of its submodules and its worktrees:
+        # git follows the same files there.
+        worktrees, modules, complete = _inner_git_folders(folder)
+        for inner in modules:
+            protected += [inner / name for name in GIT_PROTECTED]
+            pinned += [inner, inner / "info"]
+            known.append(inner)
+        for inner in worktrees:
+            protected += [inner / name for name in GIT_WORKTREE_PROTECTED]
+            pinned.append(inner)
+        if not complete:
+            # More of them than are looked for: closed as a whole.
+            protected += [folder / "modules", folder / "worktrees"]
+    # The project folder's own ``.git``, whatever it is. A file there
+    # names the git folder (a worktree, a submodule), so rewriting it
+    # would name another one. Nothing there, also when the repository
+    # is a folder above: one made by a sandboxed command would be one
+    # whose hooks it wrote.
+    marker = root / ".git"
+    try:
+        mode = marker.lstat().st_mode
+    except OSError:
+        protected += [marker / name for name in GIT_PROTECTED]
+        pinned.append(marker)
+    else:
+        if stat.S_ISREG(mode):
+            protected.append(marker)
+        elif stat.S_ISLNK(mode):
+            pinned.append(marker)
+    protected += _pointers(root)
+    # The worktrees the engine made of this project. A session that moves
+    # into one reads the settings there, so they are held like the
+    # project's own.
+    held = root / WORKTREES
+    try:
+        there = sorted(entry for entry in held.iterdir() if entry.is_dir())
+    except OSError:
+        there = []
+    for worktree in there[:MAX_GIT_FOLDERS]:
+        protected += [worktree / name for name in PROJECT_PROTECTED]
+        pinned += [worktree / ".locus", worktree]
+        if _is_file(worktree / ".git"):
+            protected.append(worktree / ".git")
+    if there:
+        pinned.append(held)
+    return protected, pinned, known
