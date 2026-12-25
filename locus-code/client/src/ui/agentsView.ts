@@ -20,6 +20,12 @@ import { windowRows } from "./widgets";
 
 /** Rows the subagents take at most; past it the last row counts the rest. */
 export const AGENT_ROWS = 6;
+/**
+ * Rows the calls of an opened subagent are owed before the list under the
+ * input keeps more than the row of that subagent: a blank row, its head and
+ * two calls.
+ */
+export const AGENT_VIEW_ROWS = 4;
 
 const oneLine = (text: string): string => sanitize(text).replace(/\s*\n\s*/g, " ");
 
@@ -91,7 +97,8 @@ export function agentRows(
 
 /**
  * The calls of one subagent, newest last, in at most `room` rows: what Enter
- * on its row opens, in place of the transcript's last rows.
+ * on its row opens, in place of the transcript's last rows. With one row it
+ * is the head alone, with two the head and the newest call.
  */
 export function agentTranscript(
   agent: ToolItem,
@@ -99,7 +106,7 @@ export function agentTranscript(
   room: number,
   scroll: number,
 ): Line[] {
-  if (room < 3) return [];
+  if (room < 1) return [];
   const head: Line = truncateLine(
     [
       statusBullet(agent, ctx),
@@ -115,7 +122,10 @@ export function agentTranscript(
     ),
   );
   if (calls.length === 0) calls.push([{ text: "  No call yet", style: S.dim }]);
-  const space = room - 2;
+  // A short screen keeps the head and the newest calls, and gives up the blank row first.
+  const gap = room >= 3 ? 1 : 0;
+  const space = room - 1 - gap;
+  if (space < 1) return [head];
   const last = calls.length - Math.max(0, Math.min(scroll, Math.max(0, calls.length - space)));
   const first = Math.max(0, last - space);
   const shown = calls.slice(first, last);
@@ -123,5 +133,5 @@ export function agentTranscript(
     shown[0] = [{ text: `  ↑ ${first + 1} earlier`, style: S.dim }];
   if (last < calls.length && shown.length > 1)
     shown[shown.length - 1] = [{ text: `  ↓ ${calls.length - last + 1} later`, style: S.dim }];
-  return [BLANK, head, ...shown];
+  return [...(gap ? [BLANK] : []), head, ...shown];
 }

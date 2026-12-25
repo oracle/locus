@@ -14,7 +14,13 @@ import { BLANK, type Line, lineWidth, sanitize, truncate, truncateLine } from ".
 import { S } from "../render/theme";
 import { type Block, pinnedPlan } from "../state/selectors";
 import type { AppState } from "../state/types";
-import { agentRows, agentTranscript, agentsHint, selectedAgent } from "./agentsView";
+import {
+  AGENT_VIEW_ROWS,
+  agentRows,
+  agentTranscript,
+  agentsHint,
+  selectedAgent,
+} from "./agentsView";
 import { renderOpening } from "./banner";
 import { MENU_ROWS, composerView, menuView } from "./composerView";
 import { planLines, renderBlock } from "./items";
@@ -133,7 +139,10 @@ function focusedWidget(
           ]
         : statusRow(app, ui, ctx.width, ctx.now),
     );
-    trailer.push(...agentRows(app, ctx, left - 1, pointing));
+    // The calls of an opened subagent are shown above the input. On a short
+    // screen the list gives its rows up to them, down to the row of that one.
+    const most = pointing?.open ? Math.max(1, left - 1 - AGENT_VIEW_ROWS) : left - 1;
+    trailer.push(...agentRows(app, ctx, Math.min(most, left - 1), pointing));
   }
   return { widget, trailer };
 }

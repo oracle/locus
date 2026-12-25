@@ -97,7 +97,8 @@ each until it reports, so several at once leave the conversation on screen.
 - Down, at the end of the prompt, moves onto the rows, and Up and Down
   choose one.
 - Enter shows the calls of the one chosen, newest last. Up and Down scroll
-  them.
+  them. In a short window the rows give way to the calls, down to the row
+  of the subagent shown.
 - Esc goes back: from the calls to the rows, and from the rows to the
   prompt. Typing goes back to the prompt too.
 - A subagent's row goes when it reports, and its report is printed in the
