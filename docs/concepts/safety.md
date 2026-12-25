@@ -72,6 +72,11 @@ overridden to `REDACT`, so an email or card number in a tool argument is
 rewritten to a `[REDACTED_EMAIL]`-style placeholder before the tool runs,
 while a blocked tool or an injection pattern is still refused.
 
+Redaction reaches text nested inside lists and dictionaries, and a rule
+that redacts rewrites a tool result the same way before the model reads it.
+Other findings on a result are recorded on `hook.violations`, not enforced:
+a result is never blocked, and one over `max_tool_result_length` is not cut.
+
 A refusal ends the run. The hook raises `GuardrailError`, which leaves
 `agent.run_sync()` with a message that names the tool or the pattern, and
 the violation stays on `hook.violations`. Catch it where you call the agent:
@@ -97,6 +102,9 @@ blocked, the `location` (`input` or `tool_args`) and, for a tool call, the
 `rm`, `delete`, `drop`, `truncate`; detects email / phone / SSN /
 credit-card / IP patterns; and watches for SQL-injection,
 path-traversal, and command-injection shapes in tool inputs.
+
+The blocklist matches a tool's name whatever its case. The patterns are
+looked for in every piece of text in the arguments, to the end of each one.
 
 ### Topic and content policies — domain restriction
 

@@ -55,6 +55,15 @@ Here an email or card number in a tool argument is rewritten to a
 tool or an injection pattern is refused. To filter what the model itself
 says, add `OutputFilterHook` with a topic or content policy.
 
+The hook reads every piece of text in the arguments, however long they are
+and however deep the text sits, and a blocked tool is blocked whatever the
+case of its name.
+
+A rule that redacts also rewrites a tool result before the model reads it.
+Anything else the hook finds in a result is recorded on `hook.violations`
+and the result is left as it is: a result is not blocked, and one over
+`max_tool_result_length` is not cut.
+
 ## Put a policy in front of actions that must not happen
 
 Hooks inspect a call and can be wrong. For a refund, a deletion or a deploy,
