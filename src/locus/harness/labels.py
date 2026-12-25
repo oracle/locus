@@ -945,13 +945,24 @@ def _discards(sub: str, args: tuple[str, ...]) -> bool:
 
 
 def _asset(name: str, kwargs: Mapping[str, Any]) -> str:
+    """What a call touches, for the audit record: its path, its command, its patch's files."""
     for key in ("path", "command", "handle", "key"):
         value = kwargs.get(key)
         if value:
             return str(value)
     if name == "apply_patch":
-        return "patch"
+        return _patch_asset(str(kwargs.get("input", "")))
     return ""
+
+
+def _patch_asset(patch: str) -> str:
+    """The files a patch changes, as one line: ``a.py, old.py -> new.py``.
+
+    Every file the patch adds, updates or deletes, in the order written, and
+    where a moved file ends up. ``"patch"`` when it names none.
+    """
+    names = [f"{path} -> {moved}" if moved else path for path, moved in _patch_files(patch)]
+    return ", ".join(dict.fromkeys(names)) or "patch"
 
 
 #: The tag on a file write into a repository's ``.git``.
@@ -1025,7 +1036,8 @@ def action_spec(name: str, *, environment: str = "unknown") -> ActionSpec:
     come from the command line it is called with. Every action carries the
     tool's own name as a tag, so a policy can still gate a tool by name, and
     the path or command as its asset, so the audit record says what was
-    touched.
+    touched. For ``apply_patch`` the asset is the list of files the patch
+    changes, with the destination of each move.
 
     A file-changing call that names a path in a repository's ``.git`` is
     ``workspace.exec`` with :data:`GIT_CONTROL_TAG`, not ``workspace.write``:
