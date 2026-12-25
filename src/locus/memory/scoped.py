@@ -24,7 +24,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from locus.memory.checkpointer import BaseCheckpointer
-from locus.memory.scope import CheckpointScope
+from locus.memory.scope import CheckpointScope, rows_in_scope, takes_scope
 
 
 if TYPE_CHECKING:
@@ -194,15 +194,35 @@ class ScopedCheckpointer(BaseCheckpointer):
 
     # -- extended --------------------------------------------------------------
 
-    async def search(self, query: str, limit: int = 10) -> list[dict[str, Any]]:
-        results: list[dict[str, Any]] = await self.inner.search(query, limit=limit)
-        return results
+    async def _rows(
+        self, method_name: str, scope: CheckpointScope | None, *args: Any, **kwargs: Any
+    ) -> list[dict[str, Any]]:
+        """What ``inner``'s search, query or listing returns for one scope.
+
+        The scope is this view's unless the call names another. An
+        ``inner`` whose method takes a ``scope`` answers for it itself.
+        One that does not (a checkpointer written before the parameter, a
+        duck-typed one) is asked as it is and its rows are filtered here
+        by their ``thread_id``; a row that cannot be placed is refused
+        under a non-empty scope (:func:`~locus.memory.scope.rows_in_scope`).
+        """
+        target = scope or self._view_scope
+        method = getattr(self.inner, method_name)
+        if takes_scope(method):
+            confined: list[dict[str, Any]] = await method(*args, scope=target, **kwargs)
+            return confined
+        rows = await method(*args, **kwargs)
+        return rows_in_scope(rows, target, source=f"{type(self.inner).__name__}.{method_name}")
+
+    async def search(
+        self, query: str, limit: int = 10, *, scope: CheckpointScope | None = None
+    ) -> list[dict[str, Any]]:
+        return await self._rows("search", scope, query, limit=limit)
 
     async def query_by_metadata(
-        self, key: str, value: Any, limit: int = 100
+        self, key: str, value: Any, limit: int = 100, *, scope: CheckpointScope | None = None
     ) -> list[dict[str, Any]]:
-        results: list[dict[str, Any]] = await self.inner.query_by_metadata(key, value, limit=limit)
-        return results
+        return await self._rows("query_by_metadata", scope, key, value, limit=limit)
 
     async def get_metadata(
         self, thread_id: str, checkpoint_id: str | None = None
@@ -212,8 +232,27 @@ class ScopedCheckpointer(BaseCheckpointer):
         )
         return meta
 
-    async def vacuum(self, older_than_days: int = 30) -> int:
-        removed: int = await self.inner.vacuum(older_than_days)
+    async def vacuum(
+        self, older_than_days: int = 30, *, scope: CheckpointScope | None = None
+    ) -> int:
+        """Delete the old checkpoints of this view's scope (or of ``scope``), and no other's.
+
+        An ``inner`` whose ``vacuum`` takes no ``scope`` cannot be
+        confined: under a non-empty scope the call is refused, since the
+        sweep would reach the other scopes' checkpoints too.
+        """
+        target = scope or self._view_scope
+        vacuum = self.inner.vacuum
+        if takes_scope(vacuum):
+            confined: int = await vacuum(older_than_days, scope=target)
+            return confined
+        if not target.is_empty:
+            raise NotImplementedError(
+                f"{type(self.inner).__name__}.vacuum takes no scope, so it cannot be confined "
+                f"to the scope {target}; it was not run. Give it a scope parameter, or run "
+                "the sweep on the checkpointer itself, outside any scope."
+            )
+        removed: int = await vacuum(older_than_days)
         return removed
 
     async def copy_thread(self, source_thread_id: str, dest_thread_id: str) -> bool:
@@ -234,9 +273,10 @@ class ScopedCheckpointer(BaseCheckpointer):
         removed: int = await self.inner.expire()
         return removed
 
-    async def list_with_metadata(self, limit: int = 100) -> list[dict[str, Any]]:
-        items: list[dict[str, Any]] = await self.inner.list_with_metadata(limit=limit)
-        return items
+    async def list_with_metadata(
+        self, limit: int = 100, *, scope: CheckpointScope | None = None
+    ) -> list[dict[str, Any]]:
+        return await self._rows("list_with_metadata", scope, limit=limit)
 
     # ``fork`` is the base default over this view's load / list / save, so
     # the fork and its ledger land in the view's scope.

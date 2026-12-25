@@ -510,18 +510,38 @@ class S3Backend(BaseCheckpointer):
                 threads.append(thread_id)
         return threads[:limit]
 
-    async def list_with_metadata(self, limit: int = 100) -> list[dict[str, Any]]:
+    def _stored_thread_id(self, object_key: str) -> str | None:
+        """The stored thread id an object belongs to: its key between the prefix and the name."""
+        rest = object_key[len(self.prefix) :]
+        if "/" not in rest:
+            return None
+        return rest.rsplit("/", 1)[0]
+
+    async def list_with_metadata(
+        self, limit: int = 100, *, scope: CheckpointScope | None = None
+    ) -> list[dict[str, Any]]:
+        """The ``.meta.json`` of the checkpoints of one scope.
+
+        The scope is the one given, else the call's, else the unscoped
+        threads; only the keys under its prefix are listed, and
+        ``thread_id`` is the id ``load`` takes, without the scope prefix.
+        """
         self._require_capability("list_with_metadata")
-        listing = await self._list_keys(self.prefix)
+        scoped = self._listing_scope(scope)
+        listing = await self._list_keys(f"{self.prefix}{scoped.prefix}")
         results: list[dict[str, Any]] = []
         now = datetime.now(UTC)
         for obj in listing["contents"]:
             key = obj["Key"]
             if not key.endswith(".meta.json"):
                 continue
+            stored = self._stored_thread_id(key)
+            thread_id = scoped.unkey(stored) if stored is not None else None
+            if thread_id is None:
+                continue
             meta = await self._get_json(key)
             if meta is not None and not is_expired(meta.get(EXPIRES_AT_KEY), now):
-                results.append(meta)
+                results.append({**meta, "thread_id": thread_id})
             if len(results) >= limit:
                 break
         return results
@@ -564,12 +584,27 @@ class S3Backend(BaseCheckpointer):
             await asyncio.to_thread(_copy, object_key, target)
         return True
 
-    async def vacuum(self, older_than_days: int = 30) -> int:
+    async def vacuum(
+        self, older_than_days: int = 30, *, scope: CheckpointScope | None = None
+    ) -> int:
+        """Delete the objects last modified more than ``older_than_days`` days ago.
+
+        Under a scope — the one given, a scoped run's, or the one this
+        checkpointer was built with — only the objects of that scope's
+        threads are deleted. With no scope anywhere the sweep covers
+        everything under the prefix, every scope included.
+        """
         self._require_capability("vacuum")
         cutoff = datetime.now(UTC) - timedelta(days=older_than_days)
-        listing = await self._list_keys(self.prefix)
+        target = self._sweep_scope(scope)
+        scope_prefix = target.prefix if target is not None else ""
+        listing = await self._list_keys(f"{self.prefix}{scope_prefix}")
         deleted = 0
         for obj in listing["contents"]:
+            if target is not None:
+                stored = self._stored_thread_id(obj["Key"])
+                if stored is None or not target.owns(stored):
+                    continue
             lm = obj.get("LastModified")
             if lm is None:
                 continue

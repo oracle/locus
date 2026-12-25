@@ -19,6 +19,8 @@ from locus.memory.backends.checkpoint_index import index_key
 if TYPE_CHECKING:
     from opensearchpy._async.client import AsyncOpenSearch
 
+    from locus.memory.scope import CheckpointScope
+
 
 #: How many times the service retries a scripted index update that lost a
 #: version race with another writer before it fails (``retry_on_conflict``).
@@ -45,6 +47,24 @@ if (ctx._source.data == null || !(ctx._source.data.checkpoints instanceof List))
   ctx.op = 'none';
 }
 """
+
+
+def _scoped_query(query: dict[str, Any], scope: CheckpointScope | None) -> dict[str, Any]:
+    """``query`` confined to the documents of ``scope``; unchanged for ``None``.
+
+    ``thread_id`` is a ``keyword`` field, so a ``prefix`` clause matches
+    it exactly, character for character. The clauses are filters: they
+    decide which documents count and leave the score to ``query``.
+    """
+    if scope is None:
+        return query
+    prefix, excluded = scope.key_prefixes()
+    confined: dict[str, Any] = {"must": [query]}
+    if prefix:
+        confined["filter"] = [{"prefix": {"thread_id": prefix}}]
+    if excluded:
+        confined["must_not"] = [{"prefix": {"thread_id": other}} for other in excluded]
+    return {"bool": confined}
 
 
 def _is_not_found(exc: BaseException) -> bool:
@@ -299,6 +319,8 @@ class OpenSearchBackend(BaseModel):
         self,
         query: str,
         limit: int = 10,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
         """
         Search checkpoints by content.
@@ -306,22 +328,19 @@ class OpenSearchBackend(BaseModel):
         Args:
             query: Search query
             limit: Maximum results
+            scope: Search only this scope's documents; every document when ``None``
 
         Returns:
             List of matching checkpoints with scores
         """
         await self._ensure_index()
         client = await self._get_client()
+        matching = {"multi_match": {"query": query, "fields": ["data_json", "thread_id"]}}
 
         result = await client.search(
             index=self.config.index_name,
             body={
-                "query": {
-                    "multi_match": {
-                        "query": query,
-                        "fields": ["data_json", "thread_id"],
-                    }
-                },
+                "query": _scoped_query(matching, scope),
                 "size": limit,
                 "_source": ["thread_id", "data", "updated_at"],
             },
@@ -342,15 +361,17 @@ class OpenSearchBackend(BaseModel):
         key: str,
         value: Any,
         limit: int = 100,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
-        """Get checkpoints by metadata field."""
+        """Get checkpoints by metadata field (of ``scope`` only, when one is given)."""
         await self._ensure_index()
         client = await self._get_client()
 
         result = await client.search(
             index=self.config.index_name,
             body={
-                "query": {"term": {f"metadata.{key}": value}},
+                "query": _scoped_query({"term": {f"metadata.{key}": value}}, scope),
                 "size": limit,
             },
         )

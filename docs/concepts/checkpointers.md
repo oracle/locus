@@ -372,9 +372,23 @@ The runtime resolves the run's scope once, when the run starts, and every checkp
 
 From another scope, or from no scope, the same `thread_id` is a miss, not a leak; `fork` keeps the fork in the scope.
 
-`cp.list_threads()` lists one scope at a time: the checkpointer's own
-(or the run's) by default, `scope=` for another, and the unscoped
-threads for a checkpointer with none. `expire()` sweeps every scope.
+The calls that name no thread answer for one scope at a time too:
+`cp.list_threads()`, `cp.search()`, `cp.query_by_metadata()` and
+`cp.list_with_metadata()` cover the checkpointer's own scope (or the
+run's) by default, `scope=` for another, and the unscoped threads for a
+checkpointer with none. The SQL backends and OpenSearch filter in the
+store, so `limit` counts the scope's rows.
+
+`cp.vacuum()` under a scope removes that scope's checkpoints only. On a
+checkpointer with no scope, called outside any scope, it stays the
+maintenance sweep of the whole store (`OCIBucketBackend` sweeps the
+unscoped threads); `scope=CheckpointScope()` sweeps the unscoped threads
+only. `expire()` sweeps every scope.
+
+A backend of your own whose search, query or listing takes no `scope`
+parameter has its rows filtered by their `thread_id`. Under a non-empty
+scope, rows without one, and a `vacuum` that takes no `scope`, are
+refused with `NotImplementedError` rather than answered across scopes.
 
 ## Picking a backend
 
@@ -609,7 +623,7 @@ if caps.list_threads:
 
 | Capability | What it adds |
 |---|---|
-| `search` | Full-text search across all stored checkpoints. |
+| `search` | Full-text search across the stored checkpoints of one scope. |
 | `metadata_query` | Query by metadata fields (tags, agent_id, etc). |
 | `vacuum` | Delete checkpoints older than a threshold. |
 | `branching` | Copy / fork a thread (useful for what-if experiments). |

@@ -23,6 +23,7 @@ from locus.memory.backends.checkpoint_index import (
 )
 from locus.memory.checkpointer import BaseCheckpointer
 from locus.memory.expiry import EXPIRES_AT_KEY, is_expired, ttl_seconds
+from locus.memory.scope import rows_in_scope, takes_scope
 from locus.memory.time_travel import (
     CheckpointInfo,
     checkpoint_iteration,
@@ -543,34 +544,52 @@ class StorageBackendAdapter(BaseCheckpointer):
     # Extended Methods - Delegate to Backend
     # =========================================================================
 
+    async def _backend_rows(
+        self, method: Any, scope: CheckpointScope | None, *args: Any, **kwargs: Any
+    ) -> list[dict[str, Any]]:
+        """What the backend's search, query or listing returns for one scope.
+
+        The scope is the one given, else the call's, else the unscoped
+        namespace. A backend whose method takes a ``scope`` filters in
+        the store, so ``limit`` counts the scope's rows; the rows are
+        checked again here by their storage key either way, and one of
+        another scope is never returned. A backend that takes no scope
+        and returns rows without a ``thread_id`` cannot be confined: it
+        is refused under a non-empty scope.
+        """
+        target = self._listing_scope(scope)
+        aware = takes_scope(method)
+        if aware:
+            kwargs["scope"] = target
+        rows = await method(*args, **kwargs)
+        source = f"{type(self._backend).__name__}.{getattr(method, '__name__', 'query')}"
+        return rows_in_scope(rows, target, source=source, strict=not aware)
+
     async def search(
         self,
         query: str,
         limit: int = 10,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
-        """Delegate to backend search."""
+        """The backend's search, confined to one scope."""
         self._require_capability("search")
-        results: list[dict[str, Any]] = await self._backend.search(query, limit=limit)
-        return results
+        return await self._backend_rows(self._backend.search, scope, query, limit=limit)
 
     async def query_by_metadata(
         self,
         key: str,
         value: Any,
         limit: int = 100,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
-        """Delegate to backend metadata query."""
+        """The backend's metadata query, confined to one scope."""
         self._require_capability("metadata_query")
-        if hasattr(self._backend, "query_by_metadata"):
-            results: list[dict[str, Any]] = await self._backend.query_by_metadata(
-                key, value, limit=limit
-            )
-            return results
-        if hasattr(self._backend, "get_by_metadata"):
-            via_get: list[dict[str, Any]] = await self._backend.get_by_metadata(
-                key, value, limit=limit
-            )
-            return via_get
+        for name in ("query_by_metadata", "get_by_metadata"):
+            method = getattr(self._backend, name, None)
+            if method is not None:
+                return await self._backend_rows(method, scope, key, value, limit=limit)
         raise NotImplementedError("Backend has no metadata query method")
 
     async def get_metadata(
@@ -604,10 +623,31 @@ class StorageBackendAdapter(BaseCheckpointer):
     async def vacuum(
         self,
         older_than_days: int = 30,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> int:
-        """Delegate to backend vacuum."""
+        """The backend's vacuum, confined to the scope of the call when there is one.
+
+        With no scope given, none active and none on this adapter, the
+        backend sweeps its whole table, as it always did. Under a scope
+        the backend is handed it and deletes that scope's rows only; a
+        backend whose ``vacuum`` takes no ``scope`` cannot be confined,
+        so under a non-empty scope the sweep is refused and nothing is
+        deleted.
+        """
         self._require_capability("vacuum")
-        deleted: int = await self._backend.vacuum(older_than_days)
+        vacuum = self._backend.vacuum
+        target = self._sweep_scope(scope)
+        if target is not None and takes_scope(vacuum):
+            confined: int = await vacuum(older_than_days, scope=target)
+            return confined
+        if target is not None and not target.is_empty:
+            raise NotImplementedError(
+                f"{type(self._backend).__name__}.vacuum takes no scope, so it cannot be "
+                f"confined to the scope {target}; it was not run. Give it a scope parameter, "
+                "or run the sweep on a checkpointer with no scope."
+            )
+        deleted: int = await vacuum(older_than_days)
         return deleted
 
     async def copy_thread(
@@ -677,11 +717,12 @@ class StorageBackendAdapter(BaseCheckpointer):
     async def list_with_metadata(
         self,
         limit: int = 100,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
-        """Delegate to backend list_with_metadata."""
+        """The backend's listing with metadata, confined to one scope."""
         self._require_capability("list_with_metadata")
-        items: list[dict[str, Any]] = await self._backend.list_with_metadata(limit=limit)
-        return items
+        return await self._backend_rows(self._backend.list_with_metadata, scope, limit=limit)
 
     async def close(self) -> None:
         """Close the underlying backend if it supports it."""

@@ -663,13 +663,21 @@ class OCIBucketBackend(BaseCheckpointer):
     async def list_with_metadata(
         self,
         limit: int = 100,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
+        """The latest checkpoint's metadata for each thread of one scope.
+
+        The scope is the one given, else the call's, else the unscoped
+        threads; the threads are listed and read under that one scope.
+        """
         await self._ensure_bucket()
 
-        threads = await self.list_threads(limit=limit)
+        listing = self._listing_scope(scope)
+        threads = await self.list_threads(limit=limit, scope=listing)
 
         async def _fetch(thread_id: str) -> dict[str, Any] | None:
-            meta = await self.get_metadata(thread_id)
+            meta = await self.get_metadata(listing.key(thread_id))
             if meta is None:
                 return None
             return {
@@ -682,19 +690,25 @@ class OCIBucketBackend(BaseCheckpointer):
         results = await asyncio.gather(*(_fetch(t) for t in threads))
         return [r for r in results if r is not None]
 
-    async def vacuum(self, older_than_days: int = 30) -> int:
-        """Delete threads whose latest checkpoint is older than the cutoff.
+    async def vacuum(
+        self, older_than_days: int = 30, *, scope: CheckpointScope | None = None
+    ) -> int:
+        """Delete the threads of one scope whose latest checkpoint is older than the cutoff.
 
-        For production, prefer an OCI Object Storage lifecycle rule — it runs
-        server-side and costs nothing in client CPU.
+        The scope is the one given, else the call's, else the unscoped
+        threads: the sweep lists, reads and deletes under that one scope
+        and never reaches another's threads. For production, prefer an
+        OCI Object Storage lifecycle rule — it runs server-side and costs
+        nothing in client CPU.
         """
         await self._ensure_bucket()
 
         cutoff = datetime.now(UTC) - timedelta(days=older_than_days)
-        threads = await self.list_threads(limit=1000)
+        listing = self._listing_scope(scope)
+        threads = await self.list_threads(limit=1000, scope=listing)
 
         async def _maybe_delete(thread_id: str) -> bool:
-            meta = await self.get_metadata(thread_id)
+            meta = await self.get_metadata(listing.key(thread_id))
             if not meta:
                 return False
             updated = meta.get("updated_at")
@@ -706,7 +720,7 @@ class OCIBucketBackend(BaseCheckpointer):
                 return False
             if updated_dt >= cutoff:
                 return False
-            await self.delete(thread_id)
+            await self.delete(listing.key(thread_id))
             return True
 
         results = await asyncio.gather(*(_maybe_delete(t) for t in threads))
