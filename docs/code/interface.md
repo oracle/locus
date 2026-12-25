@@ -86,3 +86,20 @@ The row under the prompt says where the session stands:
 
 `/status` shows the same and more: tokens, tools, skills, and any problem
 found when the session started.
+
+## Subagents at work
+
+While [subagents](subagents.md) work, each has one row under the status row:
+what it was asked for, its type, how long it has run, how many tool calls it
+has made, and the call it is making now. The transcript keeps one row for
+each until it reports, so several at once leave the conversation on screen.
+
+- Down, at the end of the prompt, moves onto the rows, and Up and Down
+  choose one.
+- Enter shows the calls of the one chosen, newest last. Up and Down scroll
+  them.
+- Esc goes back: from the calls to the rows, and from the rows to the
+  prompt. Typing goes back to the prompt too.
+- A subagent's row goes when it reports, and its report is printed in the
+  transcript with the count of its tool calls.
+- Ctrl+O lists every call of every subagent in the transcript instead.

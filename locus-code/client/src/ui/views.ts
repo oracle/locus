@@ -5,7 +5,7 @@
 /**
  * The live area as data: everything below the printed transcript (items still
  * changing, the task list, the working line, the composer or a dialog, the
- * status row) rendered to styled lines, with the cursor position. Pure, so
+ * status row, the subagents at work) rendered to styled lines, with the cursor position. Pure, so
  * the layout is tested without a terminal. No line exceeds the width and the
  * whole frame is kept shorter than the screen.
  */
@@ -14,6 +14,7 @@ import { BLANK, type Line, lineWidth, sanitize, truncate, truncateLine } from ".
 import { S } from "../render/theme";
 import { type Block, pinnedPlan } from "../state/selectors";
 import type { AppState } from "../state/types";
+import { agentRows, agentTranscript, agentsHint, selectedAgent } from "./agentsView";
 import { renderOpening } from "./banner";
 import { MENU_ROWS, composerView, menuView } from "./composerView";
 import { planLines, renderBlock } from "./items";
@@ -119,7 +120,21 @@ function focusedWidget(
   const left = room - widget.lines.length;
   const trailer: Line[] = [];
   if (menu) trailer.push(...menuView(menu, ctx.width, left));
-  else if (left >= 1) trailer.push(statusRow(app, ui, ctx.width, ctx.now));
+  else if (left >= 1) {
+    // While the subagents have the keyboard, the row says what the keys do.
+    const pointing = selectedAgent(app, ui.agents) ? ui.agents : null;
+    trailer.push(
+      pointing
+        ? [
+            {
+              text: `  ${truncate(agentsHint(pointing), Math.max(8, ctx.width - 2))}`,
+              style: S.dim,
+            },
+          ]
+        : statusRow(app, ui, ctx.width, ctx.now),
+    );
+    trailer.push(...agentRows(app, ctx, left - 1, pointing));
+  }
   return { widget, trailer };
 }
 
@@ -192,10 +207,14 @@ export function renderLive(
   const { widget, trailer } = focusedWidget(app, ui, ctx, menu, menuRows, room);
   if (dialog) showHint(widget, ui, ctx);
   const bottom: Line[] = [...middle, ...(gap ? [BLANK] : []), ...widget.lines, ...trailer];
-  const top = [
-    ...openingRows(app, ctx, limit - bottom.length),
-    ...liveRows(live, app, ctx, limit - bottom.length, dialog),
-  ];
+  // An opened subagent takes the rows of the items still running: its calls, newest last.
+  const opened = !dialog && ui.agents?.open ? selectedAgent(app, ui.agents) : null;
+  const top = opened
+    ? agentTranscript(opened, ctx, limit - bottom.length, ui.agents?.scroll ?? 0)
+    : [
+        ...openingRows(app, ctx, limit - bottom.length),
+        ...liveRows(live, app, ctx, limit - bottom.length, dialog),
+      ];
 
   let lines = [...top, ...bottom].map((ln) =>
     lineWidth(ln) > width ? truncateLine(ln, width) : ln,

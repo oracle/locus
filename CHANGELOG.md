@@ -8,6 +8,16 @@ policy.
 
 ## [Unreleased]
 
+### Changed
+
+- **Locus Code shows the subagents at work under the prompt.** Each has
+  one row there: what it was asked for, its type, how long it has run, how
+  many tool calls it has made and the call it is making now. Down at the
+  end of the prompt moves onto the rows, Enter shows the calls of the one
+  chosen, and Esc goes back. The transcript keeps one row for each until it
+  reports, where it listed the last three calls of each: a swarm of five
+  no longer pushes the conversation off the screen.
+
 ### Fixed
 
 - **A hook cannot hold a call it changed without re-signing.** A

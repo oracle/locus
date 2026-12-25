@@ -19,6 +19,7 @@ a dialog. `/help` in a session lists the main ones.
 | Up, Down | move within a message of several lines, then walk the [prompt history](interface.md#prompt-history-and-pastes) |
 | Up, on an empty prompt | take the last waiting message back, when one waits |
 | Ctrl+O | show tool output, diffs and thinking in full |
+| Down, at the end of the prompt, while subagents work | move onto their rows under the prompt; Up and Down choose one, Enter shows its calls, Esc goes back |
 | Ctrl+L | clear the screen and draw it again |
 | Ctrl+C | clear the input; twice on an empty input quits |
 | Ctrl+D | quit, when the input is empty |

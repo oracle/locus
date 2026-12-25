@@ -49,6 +49,7 @@ export class UiContext {
     this.now = options.now ?? Date.now;
     this.later = options.setTimeout ?? ((fn, ms) => setTimeout(fn, ms));
     this.current = {
+      agents: null,
       editor: EMPTY_EDITOR,
       shellMode: false,
       history: NO_HISTORY,
