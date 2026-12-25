@@ -20,7 +20,10 @@ directions, and both directions have been observed:
 ``;``, ``&&``, ``||``, pipes and newlines, inside ``$(...)``, backticks and
 ``<(...)``, behind ``sudo``/``env``/``timeout``-style wrappers, behind the
 shell's keywords (``then``, ``do``), after ``find -exec``, ``xargs``,
-``sh -c`` and ``eval`` — and says which program each one is. Quoted text
+``sh -c`` and ``eval`` — and says which program each one is. Behind a
+wrapper whose options it does not model (``flock``, ``su``, ``watch`` …) it
+does not guess where the command starts: every argument that could start
+one is reported as a command the line may run. Quoted text
 stays a word, so a commit message is never mistaken for a command, and a
 quoted ``;`` is never mistaken for the end of one.
 
@@ -69,11 +72,43 @@ _WRAPPERS = frozenset(
         "ionice",
         "stdbuf",
         "timeout",
+        "gtimeout",
         "unbuffer",
         "chronic",
         "setsid",
     }
 )
+
+#: Wrappers read loosely. Each takes the command it runs after options and
+#: values of its own (a lock file, a priority, a user), or as one argument
+#: that holds a whole command line. The reader does not model those options.
+#: It takes every argument that could start the command as a command the line
+#: may run (:func:`_handed_on`), which finds the real one and a few that are
+#: not; the extra ones can only make a label stricter.
+_LOOSE_WRAPPERS = frozenset(
+    {
+        "su",
+        "runuser",
+        "chrt",
+        "taskset",
+        "caffeinate",
+        "watch",
+        "strace",
+        "ltrace",
+        "flock",
+        "chroot",
+        "arch",
+        "noglob",
+        "parallel",
+    }
+)
+
+#: How many arguments of a loosely read wrapper are tried as the start of the
+#: command it runs. A wrapper given more than this is reported as not parsed.
+_MAX_CANDIDATES = 8
+
+#: What tells an argument that is a command line from one that is a word.
+_COMMAND_LINE = re.compile(r"[\s;|&$`()<>]")
 
 #: Options of a wrapper that take a value, so the value is not taken for the
 #: wrapped program's name.
@@ -84,6 +119,7 @@ _OPTION_VALUES: dict[str, frozenset[str]] = {
     "nice": frozenset({"-n", "--adjustment"}),
     "ionice": frozenset({"-c", "-n", "-p", "--class", "--classdata"}),
     "timeout": frozenset({"-s", "-k", "--signal", "--kill-after"}),
+    "gtimeout": frozenset({"-s", "-k", "--signal", "--kill-after"}),
     "xargs": frozenset({"-I", "-n", "-P", "-L", "-l", "-s", "-d", "-E", "-e", "-a", "--max-args"}),
 }
 
@@ -132,8 +168,10 @@ class SimpleCommand:
             it: ``""`` for the first, else ``;``, ``&&``, ``||``, ``|``, ``&``.
         pipeline: Commands sharing a number are one pipeline.
         origin: How it was reached: ``""`` at top level, else
-            ``"substitution"``, ``"exec"`` (find), ``"xargs"``, ``"shell -c"``
-            or ``"eval"``.
+            ``"substitution"``, ``"exec"`` (find), ``"xargs"``, ``"shell -c"``,
+            ``"eval"`` or ``"wrapper"``. A ``"wrapper"`` command is one the
+            line *may* run: an argument of a loosely read wrapper (``flock``,
+            ``su``, ``watch`` …) that could be the start of its command.
     """
 
     argv: tuple[str, ...]
@@ -232,14 +270,40 @@ def _parse(source: str, *, depth: int, origin: str, pipeline_base: int) -> Shell
         return ShellCommand(source=source, parsed=False)
     scanned = _scan(source)
     tokens = _tokenise(scanned.outer) if scanned.ok else None
+    unread = ShellCommand(source=source, parsed=False, has_substitution=bool(scanned.substitutions))
     if tokens is None:
-        return ShellCommand(
-            source=source, parsed=False, has_substitution=bool(scanned.substitutions)
-        )
+        return unread
+    try:
+        commands, nested_strings, pipeline = _simple_commands(tokens, origin, pipeline_base)
+    except _UnreadableError:
+        return unread
 
-    commands: list[SimpleCommand] = []
     parsed = True
-    nested_strings: list[tuple[str, str]] = [(s, "substitution") for s in scanned.substitutions]
+    nested_strings = [(s, "substitution") for s in scanned.substitutions] + nested_strings
+    for line, how in nested_strings:
+        sub = _parse(line, depth=depth + 1, origin=how, pipeline_base=pipeline + 1000)
+        parsed = parsed and sub.parsed
+        commands.extend(sub.commands)
+        pipeline = max([pipeline, *(c.pipeline for c in sub.commands)])
+
+    return ShellCommand(
+        source=source,
+        commands=tuple(commands),
+        parsed=parsed,
+        has_substitution=bool(scanned.substitutions),
+    )
+
+
+def _simple_commands(
+    tokens: list[_Token], origin: str, pipeline_base: int
+) -> tuple[list[SimpleCommand], list[tuple[str, str]], int]:
+    """The commands of one tokenised line: ``(commands, nested lines, last pipeline)``.
+
+    The nested lines are the command lines found in arguments (``sh -c``,
+    ``eval``, a wrapper's), each with how it was reached, still to be parsed.
+    """
+    commands: list[SimpleCommand] = []
+    nested_strings: list[tuple[str, str]] = []
     pipeline = pipeline_base
     for words, redirects, connector in _segments(tokens):
         if connector not in ("|", "|&"):
@@ -258,15 +322,22 @@ def _parse(source: str, *, depth: int, origin: str, pipeline_base: int) -> Shell
                 origin=origin,
             )
         )
+        # What a wrapper runs takes the wrapper's place in the pipeline: it
+        # reads what was piped to the wrapper. What ``find`` and ``xargs``
+        # run is started once per file and stands by itself.
+        place = pipeline
         for how, nested in nested_argvs:
-            pipeline += 1
+            shares = how == "wrapper"
+            if not shares:
+                pipeline += 1
             inner, inner_wrappers, more_argvs, more_lines = _unwrap(nested)
             commands.append(
                 SimpleCommand(
                     argv=tuple(inner),
                     words=tuple(nested),
                     wrappers=tuple(inner_wrappers),
-                    pipeline=pipeline,
+                    connector=connector if shares else "",
+                    pipeline=place if shares else pipeline,
                     origin=how,
                 )
             )
@@ -280,19 +351,7 @@ def _parse(source: str, *, depth: int, origin: str, pipeline_base: int) -> Shell
                     )
                 )
         nested_strings.extend(nested_lines)
-
-    for line, how in nested_strings:
-        sub = _parse(line, depth=depth + 1, origin=how, pipeline_base=pipeline + 1000)
-        parsed = parsed and sub.parsed
-        commands.extend(sub.commands)
-        pipeline = max([pipeline, *(c.pipeline for c in sub.commands)])
-
-    return ShellCommand(
-        source=source,
-        commands=tuple(commands),
-        parsed=parsed,
-        has_substitution=bool(scanned.substitutions),
-    )
+    return commands, nested_strings, pipeline
 
 
 # ---------------------------------------------------------------- the scan --
@@ -815,7 +874,7 @@ def _unwrap(
         if i >= len(words):
             break
         base = _basename(words[i])
-        if base not in _WRAPPERS and base != "xargs":
+        if base not in _WRAPPERS and base not in _LOOSE_WRAPPERS and base != "xargs":
             break
         wrappers.append(base)
         if base == "env":
@@ -823,9 +882,14 @@ def _unwrap(
             while i < len(words) and _ASSIGNMENT.match(words[i]):
                 i += 1
             continue
-        if base == "timeout":
-            i = _skip_options(words, i + 1, _OPTION_VALUES["timeout"]) + 1  # the duration
+        if base in ("timeout", "gtimeout"):
+            i = _skip_options(words, i + 1, _OPTION_VALUES[base]) + 1  # the duration
             continue
+        if base in _LOOSE_WRAPPERS:
+            argvs, lines = _handed_on(words[i + 1 :])
+            nested_argvs.extend(("wrapper", argv) for argv in argvs)
+            nested_lines.extend((line, "wrapper") for line in lines)
+            return [], wrappers, nested_argvs, nested_lines
         if base == "xargs":
             start = _skip_options(words, i + 1, _OPTION_VALUES["xargs"])
             if start < len(words):
@@ -845,6 +909,51 @@ def _unwrap(
     elif name == "eval" and len(argv) > 1:
         nested_lines.append((" ".join(argv[1:]), "eval"))
     return argv, wrappers, nested_argvs, nested_lines
+
+
+def _handed_on(arguments: list[str]) -> tuple[list[list[str]], list[str]]:
+    """What a loosely read wrapper may run: ``(argvs, command lines)``.
+
+    Every argument that is not an option or an assignment may be where the
+    wrapped command starts, so each is returned with the words after it.
+    The value of a ``--name=value`` option is tried the same way. An
+    argument that holds blanks or shell syntax is returned as a command
+    line too, the way ``su -c`` and ``watch`` are given one.
+
+    Raises :class:`_UnreadableError` when more than :data:`_MAX_CANDIDATES`
+    arguments could start the command: the reader says so, it does not stop
+    looking and call the rest arguments.
+    """
+    argvs: list[list[str]] = []
+    lines: list[str] = []
+    for at, argument in enumerate(arguments):
+        rest = arguments[at + 1 :]
+        start = argument
+        if argument.startswith("-"):
+            start = _option_value(argument)
+        elif _ASSIGNMENT.match(argument):
+            start = ""
+        if not start:
+            continue
+        if _COMMAND_LINE.search(start):
+            lines.append(start)
+        if len(argvs) == _MAX_CANDIDATES:
+            raise _UnreadableError("more arguments than are tried as a command")
+        argvs.append([start, *rest])
+    return argvs, lines
+
+
+def _option_value(option: str) -> str:
+    """The value written into an option word: ``--name=value``, or ``-c'a b'``.
+
+    Empty for an option that carries none. A short option is taken to carry
+    one only when the rest of the word holds a blank, which a cluster of
+    flags never does.
+    """
+    if option.startswith("--"):
+        return option.partition("=")[2]
+    attached = option[2:]
+    return attached if any(ch.isspace() for ch in attached) else ""
 
 
 def _find_runs(argv: list[str]) -> list[list[str]]:
