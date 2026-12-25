@@ -286,6 +286,14 @@ The handle lives in the message text, so it survives a checkpoint round trip
 and every compaction tier (a cleared stub names it): an offloaded result
 is referenced, never lost.
 
+`fetch_tool_result` reads a handle for the run that stored the result, and
+for a later turn of the same conversation as long as the result's
+placeholder, or the stub that replaced it, is still among the messages. Any
+other handle is answered as unknown, and the store is not asked for it: a
+handle of another run, or text that is not a handle at all. Your own code is
+not held to this rule: `offload.load(handle)` and `offload.fetch(handle)`
+read any handle the store issued.
+
 ```python
 from locus.memory import ToolResultOffload
 

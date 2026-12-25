@@ -32,14 +32,25 @@ With no ``store`` the results live in process memory for the life of the
 offload object; pass a :class:`~locus.tools.result_storage.ToolResultStore`
 over a checkpointer, a bucket or a database for anything that must outlive
 the process.
+
+The handle the model passes to ``fetch_tool_result`` is text the model wrote,
+and the store may hold the results of many runs. The tool therefore reads a
+handle only for the run that stored it, or for a later turn of a conversation
+that still holds the result's placeholder (:meth:`ToolResultOffload.serves`).
+Any other handle is answered exactly like one that names nothing.
 """
 
 from __future__ import annotations
 
 import re
+import threading
+from collections import OrderedDict
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
-from locus.tools.result_storage import ToolResultStore
+from locus.core.messages import Role
+from locus.tools.context import ToolContext
+from locus.tools.result_storage import ToolResultStore, parse_result_key
 
 
 if TYPE_CHECKING:
@@ -49,8 +60,10 @@ if TYPE_CHECKING:
 
 __all__ = [
     "FETCH_TOOL_NAME",
+    "MAX_ISSUED_HANDLES",
     "OFFLOAD_MARKER",
     "ToolResultOffload",
+    "conversation_holds_handle",
     "offload_handle",
     "page_of",
 ]
@@ -65,9 +78,19 @@ DEFAULT_PAGE_CHARS = 16_000
 #: offloaded, whatever its size: a page the model asked for must arrive.
 FETCH_TOOL_NAME = "fetch_tool_result"
 
+#: How many issued handles one offload object remembers. Past this the
+#: oldest are forgotten; a run still reads its own by the run they name.
+MAX_ISSUED_HANDLES = 50_000
+
 _PAGE_HEADER = f"[{FETCH_TOOL_NAME} "
 
 _HANDLE = re.compile(r"handle=(\S+?)[\]\s,;]")
+
+# How a tool result names the handle (or key) its full text is stored under,
+# and what ends the name. The offload placeholder, a cleared stub and the
+# stored-output notes all have this form.
+_NAMED_AS = ("handle=", "key=")
+_ENDS_A_HANDLE = frozenset("],;")
 
 
 class ToolResultOffload:
@@ -112,6 +135,10 @@ class ToolResultOffload:
         # A preview longer than the threshold would be the whole result.
         self.preview_chars = min(preview_chars, threshold_chars)
         self.page_chars = page_chars
+        # Handle -> the run it was issued for, oldest first. Offloads of
+        # several runs may share this object across threads.
+        self._issued: OrderedDict[str, str] = OrderedDict()
+        self._issued_lock = threading.Lock()
 
     # ------------------------------------------------------------------
     # Offloading
@@ -141,6 +168,7 @@ class ToolResultOffload:
             tool=result.name,
             tool_call_id=result.tool_call_id,
         )
+        self._remember(handle, run_id)
         return result.model_copy(update={"content": self.render(handle, content)})
 
     def render(self, handle: str, content: str) -> str:
@@ -160,8 +188,49 @@ class ToolResultOffload:
     # Fetching back
     # ------------------------------------------------------------------
 
+    def serves(self, handle: str, ctx: ToolContext | None = None) -> bool:
+        """Whether ``fetch_tool_result`` reads ``handle`` for the call ``ctx`` describes.
+
+        A handle that is not a result key is never read. Otherwise:
+
+        * In a run (``ctx`` given), the handle is read when it was issued for
+          that run, or when the run's conversation still holds it
+          (:func:`conversation_holds_handle`). A new turn on a thread is a new
+          run, and the second rule is what keeps an earlier turn's results
+          readable.
+        * Outside a run (``ctx`` is ``None``, a direct call of the tool), the
+          handle is read only when this object issued it in this process.
+
+        A ``ctx`` that is not a :class:`~locus.tools.context.ToolContext` is
+        not the executor's, and nothing is read for it.
+
+        :meth:`load` and :meth:`fetch` do not apply this rule. They are for
+        the developer's own code, which decides for itself what to read.
+        """
+        key = parse_result_key(handle)
+        if key is None:
+            return False
+        if ctx is not None and not isinstance(ctx, ToolContext):
+            return False
+        with self._issued_lock:
+            issued_for = self._issued.get(handle)
+        if ctx is None:
+            return issued_for is not None
+        if issued_for is not None:
+            # This object stored it, so its run is known exactly.
+            same_run = bool(ctx.run_id) and issued_for == ctx.run_id
+        else:
+            # Another process stored it over the same store: go by the run
+            # the handle names.
+            same_run = key.is_of_run(ctx.run_id)
+        return same_run or conversation_holds_handle(_messages_of(ctx), handle)
+
     def load(self, handle: str) -> str | None:
-        """The whole stored text under ``handle``, or ``None`` when unknown."""
+        """The whole stored text under ``handle``, or ``None`` when unknown.
+
+        A ``handle`` that is not a result key is unknown: the store is not
+        asked for it.
+        """
         return self.store.load(handle)
 
     def fetch(self, handle: str, *, offset: int = 0, limit: int | None = None) -> str:
@@ -192,7 +261,12 @@ class ToolResultOffload:
             ),
             idempotent=True,
         )
-        def fetch_tool_result(handle: str, offset: int = 0, limit: int | None = None) -> str:
+        def fetch_tool_result(
+            handle: str,
+            offset: int = 0,
+            limit: int | None = None,
+            ctx: ToolContext | None = None,
+        ) -> str:
             """Read a page of an offloaded tool result.
 
             Args:
@@ -200,15 +274,29 @@ class ToolResultOffload:
                 offset: Character offset to start at; use the previous page's next_offset.
                 limit: Characters to return, at most the page size.
             """
-            try:
-                return offload.fetch(handle, offset=offset, limit=limit)
-            except KeyError:
-                return (
-                    f"No stored result under handle {handle!r}. It may belong to another "
-                    "run or have expired; call the original tool again if you need it."
-                )
+            # ``ctx`` is the executor's, never the model's. A handle this call
+            # may not read gets the answer an unknown one gets, and the store
+            # is not asked for it, so the answer says nothing about what the
+            # store holds.
+            if offload.serves(handle, ctx):
+                try:
+                    return offload.fetch(handle, offset=offset, limit=limit)
+                except KeyError:
+                    pass
+            return (
+                f"No stored result under handle {handle!r}. It may belong to another "
+                "run or have expired; call the original tool again if you need it."
+            )
 
         return fetch_tool_result
+
+    def _remember(self, handle: str, run_id: str) -> None:
+        """Record that this object issued ``handle`` for the run ``run_id``."""
+        with self._issued_lock:
+            self._issued[handle] = run_id
+            self._issued.move_to_end(handle)
+            while len(self._issued) > MAX_ISSUED_HANDLES:
+                self._issued.popitem(last=False)
 
     def __repr__(self) -> str:
         return (
@@ -231,6 +319,54 @@ def offload_handle(message_or_content: Message | str | None) -> str | None:
         return None
     match = _HANDLE.search(content)
     return match.group(1) if match else None
+
+
+def conversation_holds_handle(messages: Iterable[Any], handle: str) -> bool:
+    """Whether a tool result in ``messages`` still names ``handle`` as its own.
+
+    True when a tool-role message answers the tool call the handle names
+    (its ``tool_call_id`` is the handle's call segment) and its text names
+    exactly this handle: ``handle=<handle>`` or ``key=<handle>``, followed by
+    whitespace or one of ``] , ;``. The offload placeholder and the stub
+    compaction leaves in its place both have that form.
+
+    The call id is what makes this safe to rely on. The text of a tool result
+    is whatever the tool returned, so a result that merely prints a
+    placeholder could name any handle; the id of the call it answers is set
+    by the run, not by the tool. A handle without a call segment, and a
+    message without a call id, never match.
+    """
+    key = parse_result_key(handle)
+    if key is None or key.call is None:
+        return False
+    for message in messages:
+        if getattr(message, "role", None) != Role.TOOL:
+            continue
+        if not key.is_of_call(getattr(message, "tool_call_id", None)):
+            continue
+        content = getattr(message, "content", None)
+        if isinstance(content, str) and _names_handle(content, handle):
+            return True
+    return False
+
+
+def _names_handle(text: str, handle: str) -> bool:
+    """Whether ``text`` names exactly ``handle``, not a longer one that starts with it."""
+    for named_as in _NAMED_AS:
+        needle = f"{named_as}{handle}"
+        start = text.find(needle)
+        while start >= 0:
+            after = text[start + len(needle) : start + len(needle) + 1]
+            if after and (after in _ENDS_A_HANDLE or after.isspace()):
+                return True
+            start = text.find(needle, start + 1)
+    return False
+
+
+def _messages_of(ctx: ToolContext) -> Iterable[Any]:
+    """The conversation of the run ``ctx`` belongs to; empty when it carries none."""
+    messages = getattr(ctx.state, "messages", None)
+    return messages if messages is not None else ()
 
 
 def page_of(content: str, handle: str, *, offset: int = 0, limit: int) -> str:
