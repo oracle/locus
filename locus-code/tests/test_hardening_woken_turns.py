@@ -125,3 +125,21 @@ async def test_a_prompt_command_can_still_be_scheduled(project: Path, answered: 
     assert result.text == "Done." and answered == ["a model call"]
     assert list(session.waker.entries) == ["w1"]
     await session.close()
+
+
+async def test_a_command_refused_in_a_scheduled_turn_is_on_the_audit_trail(
+    project: Path, answered: list[str]
+) -> None:
+    session, _, clock = await waking(project)
+    session.waker.add("/worktree enter side", by=BY_AGENT, every=60)
+    clock.pass_(60)
+    await session.waker.tick()
+
+    await session.wake("w1.1")
+
+    (record,) = session.audit()["records"]
+    payload = record["payload"]
+    assert payload["action"] == "/worktree" and payload["outcome"] == "deny"
+    assert payload["asset"] == "/worktree enter side"
+    assert payload["context"]["decided_by"] == "guard"
+    await session.close()

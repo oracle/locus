@@ -29,6 +29,9 @@ async def _not_scheduled(self: Session, woke: wake_mod.Wake, name: str) -> TurnR
     entry = woke.entry
     if entry is not None and self.waker.holds(entry):
         await self.waker.remove(entry)
+    await self.gate.refuse_unasked(
+        f"/{name}", woke.prompt, "a scheduled prompt runs no command that only the person runs"
+    )
     await self._tell(
         "warning",
         f"{woke.title} was not run",
