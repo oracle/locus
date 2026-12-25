@@ -306,7 +306,7 @@ def test_the_windows_launcher_passes_arguments_and_the_exit_status_through(
     lines = standalone.LAUNCHER_WINDOWS.splitlines()
 
     assert lines[0] == "@echo off"
-    assert r'"%LOCUS_CODE_ROOT%\python\python.exe" -m locus_code.command %*' in lines
+    assert r'"%LOCUS_CODE_ROOT%\python\python.exe" -P -m locus_code.command %*' in lines
     assert lines[-1] == "exit /b %ERRORLEVEL%"
     # A Node.js of one's own is used instead, as on macOS and Linux.
     assert any(line.startswith("if not defined LOCUS_CODE_NODE set ") for line in lines)
@@ -339,7 +339,7 @@ def test_the_launcher_starts_the_python_and_names_the_node_beside_it(
             check=False,
         )
         assert ran.returncode == 3
-        assert "args=-m locus_code.command -p hello there" in ran.stdout
+        assert "args=-P -m locus_code.command -p hello there" in ran.stdout
         assert f"node={root.resolve()}/node/bin/node" in ran.stdout
 
 
@@ -405,7 +405,7 @@ def test_the_installer_needs_no_python_and_no_node_on_the_machine(
     command = tmp_path / "bin" / "locus"
     place = tmp_path / "app" / "standalone"
     assert os.access(command, os.X_OK)
-    assert "args=-m locus_code.command --version" in done.stdout
+    assert "args=-P -m locus_code.command --version" in done.stdout
     assert f"node={place.resolve()}/node/bin/node" in done.stdout
     assert "is not on your PATH" in done.stdout
     for part in ("bin/locus", "python/bin/python3", "node/bin/node", "licenses/LICENSE.txt"):
@@ -421,7 +421,7 @@ def test_the_installer_needs_no_python_and_no_node_on_the_machine(
         check=False,
     )
     assert ran.returncode == 0
-    assert "args=-m locus_code.command doctor" in ran.stdout
+    assert "args=-P -m locus_code.command doctor" in ran.stdout
 
     # The same program under the name that is only its own: the Locus SDK's
     # `locus`, found first in a project's environment, starts it through this.
@@ -435,7 +435,7 @@ def test_the_installer_needs_no_python_and_no_node_on_the_machine(
         check=False,
     )
     assert ran.returncode == 0
-    assert "args=-m locus_code.command code -p two words" in ran.stdout
+    assert "args=-P -m locus_code.command code -p two words" in ran.stdout
 
 
 def test_a_locus_code_the_installer_did_not_write_is_left_alone(

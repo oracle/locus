@@ -125,7 +125,8 @@ def refresh_in_background() -> None:
         options["start_new_session"] = True
     with contextlib.suppress(OSError):
         subprocess.Popen(
-            [sys.executable, "-c", code],
+            # -P: nothing is imported from the folder the session was started in.
+            [sys.executable, "-P", "-c", code],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -205,7 +206,7 @@ def plan(kind: str, version: str) -> list[str] | None:
     if kind == "pipx":
         return [shutil.which("pipx") or "pipx", "install", "--force", wheel_url(version)]
     if kind == "pip":
-        return [sys.executable, "-m", "pip", "install", "--upgrade", wheel_url(version)]
+        return [sys.executable, "-P", "-m", "pip", "install", "--upgrade", wheel_url(version)]
     return None
 
 

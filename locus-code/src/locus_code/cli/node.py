@@ -124,8 +124,13 @@ def node_flags(version: tuple[int, int] | None) -> list[str]:
 
 
 def engine_command(model: str | None, mode: str | None, effort: str | None = None) -> list[str]:
-    """How the client starts the engine: this interpreter, this package."""
-    command = [sys.executable, "-m", "locus_code.engine"]
+    """How the client starts the engine: this interpreter, this package.
+
+    The client starts it in the project folder. ``-P`` keeps that folder off
+    the module path, so a file there named like a module is never imported in
+    place of the real one.
+    """
+    command = [sys.executable, "-P", "-m", "locus_code.engine"]
     if model:
         command += ["--model", model]
     if mode:
