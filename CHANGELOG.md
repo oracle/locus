@@ -190,6 +190,10 @@ policy.
   Pages of both sites, such as the CLI reference of Locus Code, showed
   `git diff \| locus -p "review this diff"`, which fails when it is copied
   into a shell. The pages show the pipe alone.
+- **The tool-effect ledger records calls performed on resume.** With
+  the ledger enabled, a call completed while answering a pause and the
+  remaining calls of its turn now record their results before the final
+  checkpoint clears the ledger.
 - **A provider whose package is missing says what to install.** Model
   providers are extras, so `pip install locus-sdk` alone has no provider
   client, and the errors for that named a module or denied the provider:

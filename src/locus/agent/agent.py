@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, Field, PrivateAttr
 
 from locus.agent.config import AgentConfig, GroundingConfig, ReflexionConfig
-from locus.agent.durability import DurabilityMode
+from locus.agent.durability import DurabilityMode, retry_ledger
 from locus.agent.result import (
     STOP_REASONS,
     AgentResult,
@@ -1440,6 +1440,11 @@ class Agent(AgentRuntimeMixin, BaseModel):
                     invocation_metadata=rc.metadata or {},
                     ephemeral_metadata=rc.ephemeral,
                     integrity=rc.integrity,
+                    # The same step may have recorded the interrupt. Perform
+                    # the call and replace that entry, never replay the pause.
+                    ledger=retry_ledger(rc)
+                    if rc.ledger is not None and rc.ledger.replay_enabled
+                    else rc.ledger,
                 ),
             )
             # Whether the result is a pause is the tool's to say, never its
