@@ -24,7 +24,8 @@ from locus_code.engine.permissions.base import (
     Pending,
     _rule_text,
 )
-from locus_code.engine.permissions.shell import _read
+from locus_code.engine.permissions.rulesets import _strictest
+from locus_code.engine.permissions.shell import _read, line_of
 from locus_code.engine.views import (
     BYPASS,
 )
@@ -39,9 +40,17 @@ def decide(self: PermissionGate, call: Pending) -> Decision:
     if "exec:never" in call.tags:
         why = ", ".join(call.reasons) or "it is on the never-run list"
         return Decision("deny", f"this command is never run ({why})", by="floor")
-    command = str(call.arguments.get("command", ""))
-    reading = _read(command, self.language) if call.tool == "bash" else None
-    match = self._match(self._views, call) if reading is None else self._bash_limit(reading)
+    line = line_of(call)
+    reading = None if line is None else _read(line, self.language)
+    if reading is None:
+        match = self._match(self._views, call)
+    elif call.tool == "bash":
+        match = self._bash_limit(reading)
+    else:
+        # Text typed into a background command: a deny or ask rule for the
+        # tool itself, and the rules for commands read against the text. The
+        # strictest holds. An allow rule is weighed with the rest of the line.
+        match = _strictest((self._match(self._views, call), self._bash_limit(reading)))
     if match is not None and match.outcome == "deny":
         return Decision("deny", "a permission rule denies it", _rule_text(match), by="rule")
     if call.tool in OWN_TOOLS:

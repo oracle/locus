@@ -63,6 +63,10 @@ def _request(
     elif call.tool == "run_code":
         # The program is what the person decides on: shown as it will run.
         view.text = str(call.arguments.get("code", ""))
+    elif call.tool == "write_stdin":
+        # Each text typed into a background command is the person's to judge:
+        # a rule for the tool would let every later line through unread.
+        view.text = json.dumps(call.arguments, indent=2, default=str)
     else:
         view.text = json.dumps(call.arguments, indent=2, default=str)
         rule = call.tool

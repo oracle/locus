@@ -77,6 +77,12 @@ independently of the SDK's parser, and the gate holds to this:
   not parsed at all. It asks in every mode, plan mode refuses it, only a
   hook's answer or the person's can run it, and "don't ask again" is not
   offered.
+- **Text typed into a background command.** What ``write_stdin`` writes is
+  read as a command line as well, since a shell may be what reads it. The
+  never-run list and the deny, ask and allow rules for ``Bash`` hold for the
+  text. It is never a read, the sandbox answers for nothing (the line runs
+  wherever the background command was started), and "don't ask again" is
+  not offered.
 
 Paths
 -----

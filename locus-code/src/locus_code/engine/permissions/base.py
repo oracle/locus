@@ -45,6 +45,13 @@ FILE_TOOLS = frozenset({"edit", "multi_edit", "write", "apply_patch", "notebook_
 READ_TOOLS = frozenset({"read", "ls", "glob", "grep"})
 
 
+#: The tools that carry a command line, and the argument that holds it. What
+#: ``write_stdin`` writes is typed into whatever reads the input of a background
+#: command, and that may be a shell: the gate reads the text as it reads a line
+#: given to ``bash``.
+LINE_TOOLS: Mapping[str, str] = {"bash": "command", "write_stdin": "text"}
+
+
 #: Tools that act only on what the agent itself keeps or started: its task
 #: list, the output of its own commands, stopping one of them. They never ask.
 OWN_TOOLS = frozenset({"todo_write", "todo_read", "bash_output", "kill_shell", "fetch_tool_result"})

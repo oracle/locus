@@ -26,6 +26,7 @@ from locus_code.engine import sandbox, shellguard, shells
 from locus_code.engine.permissions import signins
 from locus_code.engine.permissions.base import (
     _SUBCOMMAND_PROGRAMS,
+    LINE_TOOLS,
     NAMES_SIGN_INS,
     RUNS_OUTSIDE,
     Decision,
@@ -57,6 +58,12 @@ class _Reading:
     never: tuple[str, ...] = ()
     #: The language the line was read as: that of the shell that runs it.
     language: str = shells.BASH
+
+
+def line_of(call: Pending) -> str | None:
+    """The command line ``call`` carries, or ``None`` when its tool carries none."""
+    argument = LINE_TOOLS.get(call.tool)
+    return None if argument is None else str(call.arguments.get(argument, ""))
 
 
 def _read(command: str, language: str = shells.BASH) -> _Reading:
@@ -153,6 +160,15 @@ def _read_cached(command: str) -> _Reading:
     )
 
 
+@lru_cache(maxsize=128)
+def _sdk_floor(command: str) -> tuple[str, ...]:
+    """Why the SDK's classifier holds ``command`` to the never-run list; empty when it does not."""
+    judged = classify_command(command)
+    if not judged.never:
+        return ()
+    return tuple(judged.reasons) or ("it is on the never-run list",)
+
+
 def _exact_rule(command: str) -> tuple[str, str] | None:
     """A rule for exactly this line, when a rule can say exactly that.
 
@@ -234,6 +250,8 @@ def _weighed(self: PermissionGate, call: Pending) -> Pending:
     calls a read is a command unless :mod:`shellguard` vouches for it, and
     a never-run command found only by the second reading is on the floor.
     """
+    if call.tool == "write_stdin":
+        return self._weighed_input(call)
     if call.tool != "bash":
         return call
     reading = _read(str(call.arguments.get("command", "")), self.language)
@@ -262,6 +280,31 @@ def _weighed(self: PermissionGate, call: Pending) -> Pending:
     return replace(call, kind=kind, tags=tags, reasons=reasons)
 
 
+def _weighed_input(self: PermissionGate, call: Pending) -> Pending:
+    """A ``write_stdin`` call, with the floor its text has when read as a command line.
+
+    The SDK labels the call a command and reads nothing of what is written.
+    The text is read here both ways, as a line given to ``bash`` is: by the
+    SDK's classifier and by :mod:`shellguard`. A never-run command found by
+    either puts the call on the floor. Its kind stays a command's whatever
+    the line holds: a line that only reads in a shell may do anything at
+    another program's prompt. A text over the limit is not parsed, like a
+    command line of that length.
+    """
+    text = line_of(call) or ""
+    reading = _read(text, self.language)
+    tags, reasons = call.tags, call.reasons
+    never = () if reading.line.too_long else (*_sdk_floor(text), *reading.never)
+    if never and "exec:never" not in tags:
+        tags = tags | {"exec:never"}
+        reasons = tuple(dict.fromkeys((*reasons, *never)))
+    if NAMES_SIGN_INS not in tags and self._names_sign_ins(call, reading):
+        tags = tags | {NAMES_SIGN_INS}
+    if tags == call.tags:
+        return call
+    return replace(call, tags=tags, reasons=reasons)
+
+
 #: How long what a line was found to name is kept. One call is weighed several
 #: times within a moment, and following a pattern lists a folder each time.
 _NAMED_FOR_SECONDS = 2.0
@@ -272,11 +315,18 @@ def _names_sign_ins(self: PermissionGate, call: Pending, reading: _Reading) -> b
     """Whether ``call`` is a command that names the stored sign-ins and could read them.
 
     Inside the sandbox it cannot: both places are closed to a command there,
-    so nothing is asked.
+    so nothing is asked. That holds for a line given to ``bash`` only. Text
+    typed into a background command runs wherever that command was started,
+    and nothing here says that was inside the sandbox.
     """
     command = reading.line.source
     box = self.box
-    if box is not None and box.confines(command) and not sandbox.asks_outside(call.arguments):
+    if (
+        call.tool == "bash"
+        and box is not None
+        and box.confines(command)
+        and not sandbox.asks_outside(call.arguments)
+    ):
         return False
     key = (command, reading.language, str(self.cwd), signins.written())
     now = time.monotonic()
@@ -357,7 +407,13 @@ _SEEN_THROUGH = frozenset(
 
 
 def _bash_rest(self: PermissionGate, call: Pending, reading: _Reading) -> Decision:
-    """A command line no deny rule, ask rule, plan mode or hook has settled."""
+    """A command line no deny rule, ask rule, plan mode or hook has settled.
+
+    The line is a call to ``bash``, or the text of a ``write_stdin`` call. The
+    second differs in two ways. An allow rule for the tool itself lets it
+    run, as it did before the text was read. And the sandbox answers for
+    nothing: the line runs wherever the background command was started.
+    """
     line = reading.line
     if line.too_long and self.mode != BYPASS:
         return Decision(
@@ -394,11 +450,15 @@ def _bash_rest(self: PermissionGate, call: Pending, reading: _Reading) -> Decisi
         )
     for views, reason, by in sources:
         match = self._bash_allow(views, reading)
+        if match is None and call.tool != "bash":
+            own = self._match(views, call)
+            match = own if own is not None and own.outcome == "allow" else None
         if match is not None:
             return Decision("allow", reason, _rule_text(match), by=by)
     box = self.box
     if (
-        call.kind != KIND_READ
+        call.tool == "bash"
+        and call.kind != KIND_READ
         and box is not None
         and box.policy.auto_allow
         and box.confines(line.source)
