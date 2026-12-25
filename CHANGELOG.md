@@ -10,6 +10,16 @@ policy.
 
 ### Changed
 
+- **Locus Code suggests your next message without a model being chosen
+  first.** A small model of the provider the session is signed in to
+  guesses, the one the check on automatic mode uses; it was off until
+  `/suggest` chose a model. With the first guess you are told which model
+  it is, what a guess costs and how to turn the guesses off, once.
+  `/suggest off` is kept for later sessions, `/suggest <provider:model>`
+  chooses another model, and `"promptSuggestions": false` in a settings
+  file still turns them off for everyone it covers. A provider with no
+  small model on the list guesses nothing until a model is chosen.
+
 - **Locus Code shows the subagents at work under the prompt.** Each has
   one row there: what it was asked for, its type, how long it has run, how
   many tool calls it has made and the call it is making now. Down at the

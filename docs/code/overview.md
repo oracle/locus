@@ -203,7 +203,8 @@ Work that outlasts one question: in the background, toward a goal, on a schedule
 
     ---
     Examples from git before the first message, then a guess at your next
-    one after each turn, by a model you choose, at a cost you are told.
+    one after each turn, by a small model of your provider or one you
+    choose, at a cost you are told.
 
 - {{ locus_glyph observability }} **[Loops and schedules](schedules.md)**
 
