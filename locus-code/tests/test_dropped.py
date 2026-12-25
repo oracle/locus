@@ -72,13 +72,13 @@ async def test_a_dropped_result_is_kept_and_a_note_is_sent_in_its_place(tmp_path
 
     said = holder.drop("a", "the file was read\nand summarized")
     assert said.startswith(f"Dropped {len(LONG):,} characters from read (a.txt).")
-    assert 'under the key "dropped-a"' in said
-    assert kept.saved == {"dropped-a": LONG}
+    assert 'under the key "locus:result:dropped:0:drop_tool_result:a"' in said
+    assert kept.saved == {"locus:result:dropped:0:drop_tool_result:a": LONG}
 
     out = await sent(holder, messages)
     assert out[2].content.startswith("[This result was taken out of the conversation")
     assert "Reason: the file was read and summarized." in out[2].content
-    assert 'fetch_tool_result(key="dropped-a")' in out[2].content
+    assert 'fetch_tool_result(key="locus:result:dropped:0:drop_tool_result:a")' in out[2].content
     assert out[4].content == LONG, "the other result is untouched"
     assert messages[2].content == LONG, "the conversation itself is not changed"
     assert len(out[2].content) < 400
@@ -93,7 +93,7 @@ async def test_what_cannot_be_dropped_is_refused_in_plain_words(tmp_path: Path) 
     assert holder.drop("b").startswith("Error: that result is 5 characters, too short")
     assert not holder.drop("a").startswith("Error")
     assert holder.drop("a") == "Error: the result of a was dropped already."
-    assert list(kept.saved) == ["dropped-a"]
+    assert list(kept.saved) == ["locus:result:dropped:0:drop_tool_result:a"]
 
 
 async def test_what_was_dropped_stays_dropped_in_a_session_opened_again(tmp_path: Path) -> None:
@@ -102,7 +102,7 @@ async def test_what_was_dropped_stays_dropped_in_a_session_opened_again(tmp_path
     messages = conversation(("call/1 x", "read", LONG))
     await sent(first, messages)
     first.drop("call/1 x")
-    assert dropped.key_for("call/1 x") == "dropped-call-1-x"
+    assert dropped.key_for("call/1 x") == "locus:result:dropped:0:drop_tool_result:call-1-x"
 
     again = dropped.Dropped(path, Kept())
     out = await sent(again, messages)
@@ -145,7 +145,11 @@ async def test_the_agent_drops_a_result_and_reads_it_back(
             arguments = {"call_id": "r1", "reason": "read and done with"}
             return tool_call("drop_tool_result", call_id="d2", arguments=arguments)
         if step == 3:
-            return tool_call("fetch_tool_result", call_id="f1", arguments={"key": "dropped-r1"})
+            return tool_call(
+                "fetch_tool_result",
+                call_id="f1",
+                arguments={"key": "locus:result:dropped:0:drop_tool_result:r1"},
+            )
         return text("Done.")
 
     monkeypatch.setattr(DemoModel, "_script", script)

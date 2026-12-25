@@ -140,6 +140,10 @@ def meta_from(data: Any) -> SessionMeta | None:
         return None
 
 
+#: The key an earlier release kept a dropped result under.
+_DROPPED_EARLIER = re.compile(r"dropped-[A-Za-z0-9_.-]{0,120}")
+
+
 class SessionStore:
     """One session's directory."""
 
@@ -194,9 +198,25 @@ class SessionStore:
         """Where a command's output too long to show is kept whole, by key."""
         from locus.tools.result_storage import ToolResultStore
 
+        kept_result = self.kept_result
+
+        class SessionResults(ToolResultStore):
+            """The result store of one session.
+
+            The store looks up result keys only. A session opened again may
+            hold notes that name a key of the shape an earlier release dropped
+            results under, so that one shape is read too. Every key becomes a
+            file name by its hash, inside this session's own folder.
+            """
+
+            def load(self, key: str, *, run_id: str | None = None) -> str | None:
+                if _DROPPED_EARLIER.fullmatch(key):
+                    return kept_result(key)
+                return super().load(key, run_id=run_id)
+
         # The harness cuts a command's output at 30,000 characters: whatever it
         # cuts is kept.
-        return ToolResultStore(
+        return SessionResults(
             save=self.keep_result,
             load=self.kept_result,
             threshold_chars=30_000,
