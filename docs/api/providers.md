@@ -23,6 +23,11 @@ and vector stores, see [RAG](rag.md).
 
 ## Web fetch
 
+`HTTPXWebFetcher` looks a name up once and sends the request to the address
+it checked, on the first hop and on every redirect. It reads the body up to
+`max_body_bytes`, counted after decompression, and `timeout_seconds` is the
+time allowed for the whole fetch.
+
 ::: locus.providers.web_fetch.BaseWebFetchProvider
 ::: locus.providers.web_fetch.HTTPXWebFetcher
 

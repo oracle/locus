@@ -8,6 +8,11 @@ The protocol is one method: ``async fetch(url) -> WebPage``. The default
 :class:`HTTPXWebFetcher` implementation uses the ``httpx`` dep that's
 already in core, plus a tiny stdlib HTML→text shim so we don't pull in
 ``html2text`` / ``beautifulsoup`` for the common case.
+
+The default fetcher holds three limits. A name is looked up once, and the
+request goes to the address that lookup returned and the guard accepted, on
+the first hop and on every redirect. The body is read up to a byte limit,
+counted after decompression. One deadline covers the whole fetch.
 """
 
 from __future__ import annotations
@@ -16,20 +21,33 @@ import asyncio
 import html
 import ipaddress
 import re
+import zlib
 from html.parser import HTMLParser
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 from urllib.parse import urlsplit
 
 from locus.providers.types import WebPage
 
 
+if TYPE_CHECKING:
+    import httpx
+
+#: Most body bytes one fetch reads, counted after decompression. A page's text
+#: is a small part of its markup, so this is far above the default
+#: ``max_chars`` and still a fixed amount of memory.
+DEFAULT_MAX_BODY_BYTES = 5 * 1024 * 1024
+
+
 class WebFetchError(Exception):
-    """A fetch was refused before/while connecting — SSRF guard or bad scheme.
+    """A fetch was refused or stopped — address guard, bad scheme, or a limit.
 
     Raised by :class:`HTTPXWebFetcher` when a URL's scheme isn't http(s), or
     when its host resolves to a private / link-local / loopback / metadata
     address. It is a *refusal*, surfaced to the model as a tool error — never a
     silent fetch of an internal target.
+
+    Also raised when the fetch is not done within its time, and when the body
+    comes in a content encoding the fetcher cannot read up to a limit.
     """
 
 
@@ -65,17 +83,17 @@ def _ip_is_blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     )
 
 
-async def _assert_public_destination(url: str) -> None:
+async def _assert_public_destination(url: str) -> tuple[str, ...]:
     """Refuse ``url`` unless it is http(s) to a host that resolves to only
-    public addresses. Called on the initial URL and again on every redirect.
+    public addresses, and return those addresses.
 
-    Interim SSRF guard (the durable fix is an egress-proxy allow-list): a
-    hostile task or prompt-injected page
-    can make the model emit ``web_fetch("http://169.254.169.254/…")`` from a
-    process that holds real credentials. This blocks the obvious internal
-    targets. Residual risk: DNS rebinding between this resolve and httpx's own
-    connect-time resolve (TOCTOU) — the egress proxy, which connects to a
-    validated, pinned address, is the real closure.
+    Called on the initial URL and again on every redirect. The fetch runs in a
+    process that may hold credentials, so a URL the model wrote must not reach
+    a loopback, private, link-local or metadata address.
+
+    The caller connects to the addresses returned here and does not look the
+    name up again: the address that was judged and the address that is used
+    are the same one.
     """
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https"):
@@ -97,19 +115,124 @@ async def _assert_public_destination(url: str) -> None:
                 f"web_fetch: destination {host} is a blocked address "
                 "(private/link-local/loopback/metadata ranges are refused)"
             )
-        return
+        return (host,)
     port = parts.port or (443 if parts.scheme == "https" else 80)
     try:
         infos = await asyncio.get_running_loop().getaddrinfo(host, port)
     except OSError as exc:
         raise WebFetchError(f"web_fetch: cannot resolve host {host!r}") from exc
+    addresses: list[str] = []
     for info in infos:
-        addr = info[4][0]
+        addr = str(info[4][0])
         if _ip_is_blocked(ipaddress.ip_address(addr)):
             raise WebFetchError(
                 f"web_fetch: host {host!r} resolves to a blocked address ({addr}) — "
                 "private/link-local/loopback/metadata ranges are refused"
             )
+        if addr not in addresses:
+            addresses.append(addr)
+    if not addresses:
+        raise WebFetchError(f"web_fetch: cannot resolve host {host!r}")
+    return tuple(addresses)
+
+
+def _is_address(host: str) -> bool:
+    """True when ``host`` is written as an IP address, not a name."""
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+def _request_for(client: httpx.AsyncClient, url: str, address: str | None) -> httpx.Request:
+    """Build the request for ``url``, addressed to ``address`` when one was validated.
+
+    The validated address goes in the request's URL, so the HTTP client has no
+    name left to look up. The page's own name stays in the ``Host`` header
+    and, over TLS, in the handshake, so the certificate is still checked
+    against the name.
+    """
+    import httpx
+
+    target = httpx.URL(url)
+    if address is None or _is_address(target.host):
+        return client.build_request("GET", target)
+    extensions = (
+        {"sni_hostname": target.raw_host.decode("ascii")} if target.scheme == "https" else {}
+    )
+    return client.build_request(
+        "GET",
+        target.copy_with(host=address),
+        headers={"Host": target.netloc.decode("ascii")},
+        extensions=extensions,
+    )
+
+
+async def _open(client: httpx.AsyncClient, url: str, addresses: tuple[str, ...]) -> httpx.Response:
+    """Send the request for ``url`` and return the response with its body unread.
+
+    Each validated address is tried in turn until one accepts a connection.
+    With no addresses (the guard is off) the request goes by name.
+    """
+    import httpx
+
+    candidates: tuple[str | None, ...] = addresses or (None,)
+    for address in candidates[:-1]:
+        try:
+            return await client.send(_request_for(client, url, address), stream=True)
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            continue
+    return await client.send(_request_for(client, url, candidates[-1]), stream=True)
+
+
+async def _read_body(resp: httpx.Response, limit: int) -> tuple[bytes, bool]:
+    """Read at most ``limit`` body bytes and say whether the body went on.
+
+    The bytes are counted after decompression, and decompression itself stops
+    at the limit, so a small compressed body cannot become a large one in
+    memory. Only encodings that can be bounded this way are read.
+    """
+    encoding = resp.headers.get("content-encoding", "").strip().lower()
+    if encoding in ("", "identity"):
+        inflater = None
+    elif encoding in ("gzip", "x-gzip", "deflate"):
+        # 32 + MAX_WBITS: accept a gzip or a zlib header.
+        inflater = zlib.decompressobj(wbits=zlib.MAX_WBITS | 32)
+    else:
+        raise WebFetchError(
+            f"web_fetch: the page came in content encoding {encoding!r}, "
+            "which this fetcher does not read"
+        )
+    # One byte past the limit tells a body that was cut from one that just fits.
+    room = limit + 1
+    body = bytearray()
+    async for chunk in resp.aiter_raw():
+        if inflater is None:
+            body += chunk[: room - len(body)]
+        else:
+            pending = chunk
+            try:
+                while pending and len(body) < room:
+                    body += inflater.decompress(pending, room - len(body))
+                    pending = inflater.unconsumed_tail
+            except zlib.error as exc:
+                raise WebFetchError(
+                    "web_fetch: the page's compressed body could not be read"
+                ) from exc
+        if len(body) >= room:
+            break
+    return bytes(body[:limit]), len(body) > limit
+
+
+def _decode(body: bytes, charset: str | None) -> str:
+    """Turn body bytes into text with the declared character set, else UTF-8."""
+    if charset:
+        try:
+            return body.decode(charset, errors="replace")
+        except LookupError:
+            pass
+    return body.decode("utf-8", errors="replace")
 
 
 @runtime_checkable
@@ -218,14 +341,22 @@ class HTTPXWebFetcher:
     """Default web-fetch provider using ``httpx`` + a stdlib HTML→text shim.
 
     Args:
-        timeout_seconds: Per-request timeout. Default 10s.
+        timeout_seconds: Time allowed for the whole fetch: the name lookup,
+            every redirect hop and the body. A fetch that is not done by then
+            raises :class:`WebFetchError`. Default 10s.
         user_agent: ``User-Agent`` header. Default ``locus-web-fetch/1.0``.
         follow_redirects: Whether to follow redirects. Default True.
         max_redirects: Redirect hops to follow (each re-validated). Default 10.
         block_private: Refuse hosts resolving to private/link-local/loopback/
-            metadata addresses — the SSRF guard. Default True. Set False ONLY in
-            a trusted network where fetching internal hosts is intended (it
-            re-opens the SSRF class, incl. cloud-metadata credential theft).
+            metadata addresses — the SSRF guard. Default True. A name is looked
+            up once and the request goes to the address that was checked, so
+            the answer cannot change between the check and the connection.
+            Set False ONLY in a trusted network where fetching internal hosts
+            is intended (it re-opens the SSRF class, incl. cloud-metadata
+            credential theft); the request then goes by name, unchecked.
+        max_body_bytes: Most body bytes to read, counted after decompression.
+            A longer body is cut there and the page is marked ``truncated``.
+            Default 5 MiB.
     """
 
     def __init__(
@@ -236,12 +367,14 @@ class HTTPXWebFetcher:
         follow_redirects: bool = True,
         max_redirects: int = 10,
         block_private: bool = True,
+        max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
     ) -> None:
         self._timeout = timeout_seconds
         self._ua = user_agent
         self._follow = follow_redirects
         self._max_redirects = max_redirects
         self._block_private = block_private
+        self._max_body_bytes = max_body_bytes
 
     async def fetch(
         self,
@@ -250,32 +383,76 @@ class HTTPXWebFetcher:
         max_chars: int = 50_000,
         keep_html: bool = False,
     ) -> WebPage:
+        """Fetch ``url`` and return it as a :class:`WebPage`.
+
+        Raises :class:`WebFetchError` when the address is refused or the fetch
+        is not done within ``timeout_seconds``.
+        """
+        try:
+            async with asyncio.timeout(self._timeout) as deadline:
+                return await self._fetch(url, max_chars=max_chars, keep_html=keep_html)
+        except TimeoutError as exc:
+            if not deadline.expired():
+                raise
+            raise WebFetchError(
+                f"web_fetch: the fetch did not finish within {self._timeout:g}s, "
+                "the time allowed for the whole fetch"
+            ) from exc
+
+    async def _addresses(self, url: str) -> tuple[str, ...]:
+        """The validated addresses for ``url``; none when the guard is off."""
+        if not self._block_private:
+            return ()
+        return await _assert_public_destination(url)
+
+    def _redirect_target(self, resp: httpx.Response, current: str) -> str | None:
+        """The address ``resp`` redirects to, or ``None`` when it is the answer."""
         import httpx
 
-        if self._block_private:
-            await _assert_public_destination(url)
+        if not (self._follow and resp.is_redirect):
+            return None
+        location = resp.headers.get("location")
+        if not location:
+            return None
+        return str(httpx.URL(current).join(location))
+
+    async def _fetch(self, url: str, *, max_chars: int, keep_html: bool) -> WebPage:
+        import httpx
+
+        addresses = await self._addresses(url)
+        # The page is reported under the address as written, never under the
+        # numeric address the request was sent to.
+        current = str(httpx.URL(url))
 
         # Redirects are followed MANUALLY so every hop is re-validated — httpx's
         # own follow_redirects would jump to an internal Location without a
         # second SSRF check. Kept off; we loop and validate each target.
+        #
+        # A connection attempt gets half the fetch's time, so a second
+        # validated address can still be tried when the first does not answer.
+        # Only gzip is asked for: its decompression can be stopped at the limit.
         async with httpx.AsyncClient(
-            timeout=self._timeout,
+            timeout=httpx.Timeout(self._timeout, connect=self._timeout / 2),
             follow_redirects=False,
-            headers={"User-Agent": self._ua},
+            headers={"User-Agent": self._ua, "Accept-Encoding": "gzip"},
         ) as client:
-            resp = await client.get(url)
             hops = 0
-            while self._follow and resp.is_redirect and hops < self._max_redirects:
-                location = resp.headers.get("location")
-                if not location:
-                    break
-                next_url = str(resp.url.join(location))
-                if self._block_private:
-                    await _assert_public_destination(next_url)
-                resp = await client.get(next_url)
+            while True:
+                resp = await _open(client, current, addresses)
+                try:
+                    target = (
+                        self._redirect_target(resp, current) if hops < self._max_redirects else None
+                    )
+                    if target is None:
+                        raw, cut = await _read_body(resp, self._max_body_bytes)
+                        break
+                finally:
+                    await resp.aclose()
+                addresses = await self._addresses(target)
+                current = target
                 hops += 1
 
-        body = resp.text or ""
+        body = _decode(raw, resp.charset_encoding)
         ctype = resp.headers.get("content-type", "")
         if "html" in ctype.lower():
             parser = _HTMLToText()
@@ -293,13 +470,13 @@ class HTTPXWebFetcher:
             text = body
             title = ""
 
-        truncated = False
+        truncated = cut
         if len(text) > max_chars:
             text = text[:max_chars]
             truncated = True
 
         return WebPage(
-            url=str(resp.url),
+            url=current,
             status=resp.status_code,
             title=title,
             text=text,
@@ -308,4 +485,9 @@ class HTTPXWebFetcher:
         )
 
 
-__all__ = ["BaseWebFetchProvider", "HTTPXWebFetcher", "WebFetchError"]
+__all__ = [
+    "DEFAULT_MAX_BODY_BYTES",
+    "BaseWebFetchProvider",
+    "HTTPXWebFetcher",
+    "WebFetchError",
+]
