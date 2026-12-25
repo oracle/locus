@@ -13,15 +13,20 @@ The default fetcher holds three limits. A name is looked up once, and the
 request goes to the address that lookup returned and the guard accepted, on
 the first hop and on every redirect. The body is read up to a byte limit,
 counted after decompression. One deadline covers the whole fetch.
+
+A host that decides which addresses may be fetched can decide each redirect
+too: see ``check_redirect`` on :class:`HTTPXWebFetcher`.
 """
 
 from __future__ import annotations
 
 import asyncio
 import html
+import inspect
 import ipaddress
 import re
 import zlib
+from collections.abc import Awaitable, Callable
 from html.parser import HTMLParser
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 from urllib.parse import urlsplit
@@ -36,6 +41,11 @@ if TYPE_CHECKING:
 #: is a small part of its markup, so this is far above the default
 #: ``max_chars`` and still a fixed amount of memory.
 DEFAULT_MAX_BODY_BYTES = 5 * 1024 * 1024
+
+#: A caller's say on one redirect. It is called with the full address a page
+#: redirects to, before that address is looked up or requested, and a false
+#: result ends the fetch there. A plain function or a coroutine function.
+RedirectCheck = Callable[[str], bool | Awaitable[bool]]
 
 
 class WebFetchError(Exception):
@@ -225,6 +235,14 @@ async def _read_body(resp: httpx.Response, limit: int) -> tuple[bytes, bool]:
     return bytes(body[:limit]), len(body) > limit
 
 
+async def _may_follow(check: RedirectCheck, target: str) -> bool:
+    """Ask the caller's check about one redirect target."""
+    verdict = check(target)
+    if inspect.isawaitable(verdict):
+        verdict = await verdict
+    return bool(verdict)
+
+
 def _decode(body: bytes, charset: str | None) -> str:
     """Turn body bytes into text with the declared character set, else UTF-8."""
     if charset:
@@ -251,6 +269,10 @@ class BaseWebFetchProvider(Protocol):
         Implementations should follow redirects, time out within a
         reasonable budget, and cap the returned ``text`` at ``max_chars``
         to keep it agent-context friendly.
+
+        A provider that follows redirects may also take a keyword-only
+        ``check_redirect``, as :meth:`HTTPXWebFetcher.fetch` does, so a host
+        can decide each redirect before it is followed.
         """
         ...
 
@@ -357,6 +379,9 @@ class HTTPXWebFetcher:
         max_body_bytes: Most body bytes to read, counted after decompression.
             A longer body is cut there and the page is marked ``truncated``.
             Default 5 MiB.
+        check_redirect: The caller's say on each redirect, for every fetch
+            this fetcher makes; see :meth:`fetch`. A tool built from the
+            fetcher applies it. Default ``None``: redirects are followed.
     """
 
     def __init__(
@@ -368,6 +393,7 @@ class HTTPXWebFetcher:
         max_redirects: int = 10,
         block_private: bool = True,
         max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
+        check_redirect: RedirectCheck | None = None,
     ) -> None:
         self._timeout = timeout_seconds
         self._ua = user_agent
@@ -375,6 +401,7 @@ class HTTPXWebFetcher:
         self._max_redirects = max_redirects
         self._block_private = block_private
         self._max_body_bytes = max_body_bytes
+        self._check_redirect = check_redirect
 
     async def fetch(
         self,
@@ -382,15 +409,32 @@ class HTTPXWebFetcher:
         *,
         max_chars: int = 50_000,
         keep_html: bool = False,
+        check_redirect: RedirectCheck | None = None,
     ) -> WebPage:
         """Fetch ``url`` and return it as a :class:`WebPage`.
+
+        Args:
+            url: The address to fetch.
+            max_chars: Cap the returned ``text`` at this many characters.
+            keep_html: Also return the page's markup in ``html``.
+            check_redirect: The caller's say on each redirect. A function or
+                coroutine function called with the full address a page
+                redirects to, before that address is looked up or requested.
+                A false result ends the fetch: the address is not requested,
+                and the returned page has the redirect's status and a ``text``
+                that names the address that was not followed. A host that
+                weighs a rule on ``url`` passes the same rule here, so the
+                fetch cannot move on to an address the rule would refuse.
+                Default ``None``: the fetcher's own ``check_redirect`` if it
+                has one, else every redirect is followed.
 
         Raises :class:`WebFetchError` when the address is refused or the fetch
         is not done within ``timeout_seconds``.
         """
+        check = check_redirect if check_redirect is not None else self._check_redirect
         try:
             async with asyncio.timeout(self._timeout) as deadline:
-                return await self._fetch(url, max_chars=max_chars, keep_html=keep_html)
+                return await self._fetch(url, max_chars=max_chars, keep_html=keep_html, check=check)
         except TimeoutError as exc:
             if not deadline.expired():
                 raise
@@ -416,7 +460,9 @@ class HTTPXWebFetcher:
             return None
         return str(httpx.URL(current).join(location))
 
-    async def _fetch(self, url: str, *, max_chars: int, keep_html: bool) -> WebPage:
+    async def _fetch(
+        self, url: str, *, max_chars: int, keep_html: bool, check: RedirectCheck | None
+    ) -> WebPage:
         import httpx
 
         addresses = await self._addresses(url)
@@ -446,6 +492,17 @@ class HTTPXWebFetcher:
                     if target is None:
                         raw, cut = await _read_body(resp, self._max_body_bytes)
                         break
+                    # The caller is asked first: an address it declines is
+                    # neither looked up nor requested.
+                    if check is not None and not await _may_follow(check, target):
+                        return WebPage(
+                            url=current,
+                            status=resp.status_code,
+                            text=(
+                                f"The page at {current} redirects to {target}. "
+                                "That redirect was not followed."
+                            ),
+                        )
                 finally:
                     await resp.aclose()
                 addresses = await self._addresses(target)
@@ -489,5 +546,6 @@ __all__ = [
     "DEFAULT_MAX_BODY_BYTES",
     "BaseWebFetchProvider",
     "HTTPXWebFetcher",
+    "RedirectCheck",
     "WebFetchError",
 ]

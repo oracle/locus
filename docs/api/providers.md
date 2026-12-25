@@ -28,6 +28,11 @@ it checked, on the first hop and on every redirect. It reads the body up to
 `max_body_bytes`, counted after decompression, and `timeout_seconds` is the
 time allowed for the whole fetch.
 
+Pass `check_redirect=` to the fetcher, or to one `fetch` call, to decide each
+redirect. It is called with the redirect's target before that address is
+looked up or requested. A false result ends the fetch with a page whose text
+names the address that was not followed.
+
 ::: locus.providers.web_fetch.BaseWebFetchProvider
 ::: locus.providers.web_fetch.HTTPXWebFetcher
 
