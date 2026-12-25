@@ -80,6 +80,37 @@ which the `StateGraph` catches and resumes with `Command(resume=...)`; in an
 Agent run the pause is the interrupt marker `ask_user` returns, and a gated
 tool held for approval returns the same marker ([below](#a-hold-that-pauses-the-run)).
 
+### A tool of your own that pauses
+
+A tool you write pauses the run by returning `pause_request(...)`:
+
+```python
+from locus.control.holds import pause_request
+from locus.tools import ToolOutput, tool
+
+
+@tool
+def confirm_shipment(order_id: str) -> ToolOutput:
+    """Ask a person before an order ships."""
+    return pause_request(f"Ship order {order_id} today?", options=["yes", "no"])
+```
+
+The run stops at that call and yields an `InterruptEvent` with the question
+and the options. `agent.resume(answer)` hands the answer to the model as the
+call's result.
+
+A tool that builds the interrupt marker itself, and returns nothing it read
+from elsewhere, is declared with `@allow_pause` above `@tool` instead. Both
+names come from `locus.control.holds`.
+
+Only these tools pause a run: one that returns `pause_request(...)`, one
+declared with `allow_pause`, `ask_user`, and a gated tool holding a call. The
+marker in any other tool's result is plain text the model reads, so text a
+tool fetched from a file, a web page or another service cannot pause a run.
+
+A tool imported from an MCP server pauses for one thing only: a question its
+server asks, as [elicitation](mcp.md#when-the-server-asks-a-question-elicitation).
+
 ## Two ways the human responds
 
 ### Synchronous — read from stdin

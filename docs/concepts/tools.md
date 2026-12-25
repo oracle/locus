@@ -206,6 +206,21 @@ If you've built a tool you want other agents to reach, expose it
 through `LocusMCPServer` — same `@tool`, no rewrite. See
 [MCP](mcp.md).
 
+### A tool that pauses the run for a person
+
+```python
+from locus.control.holds import pause_request
+from locus.tools import ToolOutput, tool
+
+@tool
+def confirm_shipment(order_id: str) -> ToolOutput:
+    """Ask a person before an order ships."""
+    return pause_request(f"Ship order {order_id} today?", options=["yes", "no"])
+```
+
+The run stops at the call and resumes with the person's answer as its
+result. See [Interrupts](interrupts.md#a-tool-of-your-own-that-pauses).
+
 ## Common gotchas
 
 | Symptom | Likely cause |
@@ -215,6 +230,7 @@ through `LocusMCPServer` — same `@tool`, no rewrite. See
 | `TypeError: lookup_order was called with the wrong arguments — missing required argument(s): …` in the tool result | Function signature has a parameter without a default that you didn't surface in the docstring; the model omitted it, and `sig.bind()` rejects the call before your function runs. Add a default or explain the parameter. |
 | Tool returns Python objects but the model echoes `<__main__.X object at 0x…>` | Tool return value isn't JSON-serialisable. Return a dict / Pydantic model / list of strings, not arbitrary objects. |
 | Async tool blocks the event loop | The "async" body is calling sync I/O. Wrap the blocking call in `asyncio.to_thread(...)` or use an async client. |
+| Tool returns the interrupt marker as text and the run does not pause | Only a tool that returns `pause_request(...)`, or is declared with `allow_pause`, pauses a run. From any other tool the marker is plain text the model reads. See [Interrupts](interrupts.md#a-tool-of-your-own-that-pauses). |
 
 ## Source
 
