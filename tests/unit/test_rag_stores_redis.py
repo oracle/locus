@@ -13,6 +13,7 @@ import pytest
 
 from locus.rag.stores.base import Document
 from locus.rag.stores.redis import (
+    TAG_SEPARATOR,
     RedisVectorStore,
     escape_tag,
     pack_vector,
@@ -147,8 +148,11 @@ async def test_index_created_with_vector_and_declared_tag_fields() -> None:
     assert create[1] == "t"
     assert create[create.index("PREFIX") + 2] == "t:doc:"
     assert "meta_topic" in create
-    assert create[create.index("meta_topic") + 1 : create.index("meta_topic") + 3] == (
+    # The separator is declared so that a tag value is indexed whole.
+    assert create[create.index("meta_topic") + 1 : create.index("meta_topic") + 5] == (
         "TAG",
+        "SEPARATOR",
+        TAG_SEPARATOR,
         "CASESENSITIVE",
     )
     vector = create[create.index("embedding") :]
@@ -197,7 +201,8 @@ async def test_add_requires_embedding() -> None:
 async def test_search_uses_declared_tag_prefilter() -> None:
     store, fake = _store(metadata_fields=["topic"])
     fake.index_exists = True
-    fake.search_reply = _reply(("a", 0.0, {"topic": "x"}), ("c", 0.3, {"topic": "x"}))
+    # The hits carry the filtered value: the store compares each one again.
+    fake.search_reply = _reply(("a", 0.0, {"topic": "x-y"}), ("c", 0.3, {"topic": "x-y"}))
 
     results = await store.search([1.0, 0.0, 0.0], limit=2, metadata_filter={"topic": "x-y"})
 
