@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from locus_code.engine import commands as commands_mod
 from locus_code.engine import connections
 from locus_code.engine import goal as goal_mod
 from locus_code.engine import login as login_mod
@@ -46,27 +47,11 @@ TITLE_MAX_CHARS = 120
 REPEATS_BEFORE_STOP = 16
 
 
-#: Commands only a person runs: a scheduled prompt that names one is not sent.
-_PERSON_ONLY = frozenset(
-    {
-        "artifacts",
-        "effort",
-        "suggest",
-        "export",
-        "fork",
-        "goal",
-        "login",
-        "logout",
-        "loop",
-        "mcp",
-        "memory",
-        "rename",
-        "rewind",
-        "sandbox",
-        "tasks",
-        "trust",
-    }
-)
+#: Commands only a person runs: a scheduled prompt that names one is not sent,
+#: and a loop is not started on one. They are the commands the engine answers
+#: itself, without the model: moving the session, compacting it, its settings.
+#: The list is the engine's own, so a command added there is covered here.
+_PERSON_ONLY = commands_mod.ENGINE_HANDLED
 
 
 BYPASS_WARNING = (
