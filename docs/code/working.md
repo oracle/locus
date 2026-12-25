@@ -72,13 +72,15 @@ offers to accept edits for the rest of the session in its place.
 
 ### Asked each time
 
-Some calls are put to you every time, with no second answer:
+Some calls come with no second answer, so they are put to you each time
+they are asked:
 
 - A file change to a place that decides what is run later: a git hook,
   git's configuration, a project's settings file. It asks in the modes that
   accept edits too, unless a rule of yours answers.
-- Text the agent types into a background command. It is read like a command
-  line, so the never-run list and your rules for commands hold for it.
+- Text the agent types into a background command. It is asked like a
+  command, and read like a command line, so the never-run list and your
+  rules for commands hold for it.
 - A command line too long to be read.
 
 A command line that holds a character a terminal does not show as written,
