@@ -47,7 +47,9 @@ value on its bound host and nowhere else.
    - `mcp:<id>`: `tools/call` on that mount, from the box.
    - `api:<id>`: one operation of that API connector, from the box. The
      request is `locus.runner.api_request(connector, operation, arguments)`:
-     the gateway computes the same request when it admits the call.
+     the gateway computes the same request when it admits the call. A path
+     with a `.` or `..` segment is refused, because an HTTP client resolves
+     those away and would send another request than the one admitted.
 4. Every call but the gateway's own is admitted first
    (`POST /v1/admit {run_id, call_id, tool, arguments}`). An MCP or API call
    carries the admission's one-shot decision token as `x-locus-decision`; the
