@@ -183,6 +183,10 @@ server = AgentServer(agent=agent)
 uvicorn.run(server.app, port=8000)
 ```
 
+Built without an `api_key`, as here, the server answers callers on its own
+machine only. Set a key before anything else has to reach it: see
+[Auth and thread scoping](server.md#auth-and-thread-scoping).
+
 `/stream` is a **POST** endpoint that reads the prompt from the JSON
 body (and an `Authorization: Bearer` header when an `api_key` is set), so
 the browser `EventSource` API (which only issues GET) cannot drive it.
