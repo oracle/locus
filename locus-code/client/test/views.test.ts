@@ -10,8 +10,9 @@ import { memoryHistory } from "../src/input/history";
 import { lineText, lineWidth, type Line } from "../src/render/text";
 import type { Action } from "../src/state/actions";
 import { initialState, reduce } from "../src/state/reducer";
-import { partition } from "../src/state/selectors";
+import { partition, runningAgents } from "../src/state/selectors";
 import type { AppState, PermissionRequest, QuestionRequest } from "../src/state/types";
+import { agentTranscript } from "../src/ui/agentsView";
 import { composerView } from "../src/ui/composerView";
 import { Interaction } from "../src/ui/interaction";
 import type { RenderContext } from "../src/ui/itemParts";
@@ -659,6 +660,34 @@ describe("tool rows", () => {
         frame(rows).some((ln) => ln.startsWith("● Ship part 2 · ")),
         `the head at ${rows} rows`,
       ).toBe(true);
+  });
+
+  it("keeps a call among the rows wherever an opened subagent is scrolled to", () => {
+    const [agent] = runningAgents(swarm(1, 8));
+    if (!agent) throw new Error("no subagent at work");
+    const view = (room: number, scroll: number): string[] =>
+      agentTranscript(agent, ctx(100), room, scroll).map(lineText);
+    const call = (step: number): string => `  ● Bash(step ${step} of part 1)`;
+
+    // Four rows are a blank row, the head and two rows for eight calls. A
+    // count above and a count below once left no call between them.
+    expect(view(4, 0).slice(2)).toEqual(["  ↑ 7 earlier", call(8)]);
+    expect(view(4, 3).slice(2)).toEqual(["  ↑ 4 earlier · ↓ 3 later", call(5)]);
+    expect(view(4, 7).slice(2)).toEqual([call(1), "  ↓ 7 later"]);
+
+    // Up walks every call, one at a time, and stops at the first.
+    const walked: string[] = [];
+    for (let scroll = 0; scroll <= 9; scroll += 1)
+      walked.push(...view(4, scroll).filter((ln) => ln.startsWith("  ● Bash(step")));
+    expect(walked).toEqual([8, 7, 6, 5, 4, 3, 2, 1, 1, 1].map(call));
+
+    // Whatever the room and the place, the rows under the head hold a call.
+    for (let room = 2; room <= 12; room += 1)
+      for (let scroll = 0; scroll <= 9; scroll += 1)
+        expect(
+          view(room, scroll).some((ln) => ln.startsWith("  ● Bash(step")),
+          `a call in ${room} rows, scrolled ${scroll}`,
+        ).toBe(true);
   });
 
   it("lists a subagent's calls in the transcript in the detail view", () => {

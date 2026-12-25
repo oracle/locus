@@ -112,6 +112,11 @@ PNG = bytes.fromhex(
     "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000"
     "000d4944415478da6338ee66f21f00055a024126902e400000000049454e44ae426082"
 )
+# Erases a whole row. A frame that rewrites every row under the transcript
+# writes it once for each, some thirty times a second while a turn runs.
+ERASE_ROW = "\x1b[2K"
+# Whole rows a turn may erase in a second, on average, and still count as steady.
+ERASED_A_SECOND = 10
 PASTE_START = "\x1b[200~"
 PASTE_END = "\x1b[201~"
 
@@ -366,6 +371,24 @@ class Run:
         self.term.pump(0.05)
         self.term.send(ENTER)
 
+    def steady(self, written: int, started: float) -> None:
+        """While a turn ran, the frames wrote the rows that changed and left the others.
+
+        `written` is how much output there was when the turn began, `started`
+        the time. A frame that erases every row under the transcript before
+        it writes them back is seen half-drawn by a terminal that shows it in
+        pieces: the prompt flashes for as long as the agent works.
+        """
+        if WINDOWS:
+            # A console of Windows draws the screen itself: the output is not the client's.
+            return
+        erased = self.term.raw[written:].count(ERASE_ROW)
+        seconds = max(1.0, time.monotonic() - started)
+        self.check(
+            erased <= ERASED_A_SECOND * seconds,
+            f"{erased} whole rows erased in {seconds:.1f}s of a turn: the frames rewrite every row",
+        )
+
     def frame(self, name: str) -> None:
         self.term.pump(0.25)
         body = "\n".join(self.term.screen.lines())
@@ -491,10 +514,12 @@ def mock_flow(run: Run) -> None:
     run.absent("Effort for gpt-4.1")
 
     run.step("streamed answer")
+    written, started = len(term.raw), time.monotonic()
     run.submit("why does the login test fail on CI?")
     run.wait("esc to interrupt", 10)
     run.wait("session.expires_at = now() + TTL", where="transcript")
     run.idle()
+    run.steady(written, started)
     run.see("> why does the login test fail on CI?", "transcript")
     run.see("● Session handling", "transcript")
     run.see("│ src/auth/login.py", "transcript")
@@ -568,6 +593,7 @@ def mock_swarm_flow(run: Run) -> None:
     run.wait("/help for commands")
 
     run.step("rows under the prompt")
+    written, started = len(term.raw), time.monotonic()
     run.submit("swarm")
     run.wait(" Map the printer · explorer · ")
     screen = run.text().splitlines()
@@ -633,6 +659,7 @@ def mock_swarm_flow(run: Run) -> None:
     run.step("the rows go when the subagents report")
     run.wait("All three parts reported", 30, where="transcript")
     run.idle()
+    run.steady(written, started)
     run.absent(" · explorer · ")
     for part in ("parser", "lexer", "printer"):
         run.see(f"● Task(Map the {part})", "transcript")
@@ -1452,6 +1479,7 @@ def real_subagent_row_flow(run: Run) -> None:
     run.wait("/help for commands", 30)
 
     run.step("the row under the prompt")
+    written, started = len(term.raw), time.monotonic()
     run.submit(SLOW_SUBAGENT)
     run.wait(" Slow part · general · ", 30)
     screen = run.text().splitlines()
@@ -1482,6 +1510,7 @@ def real_subagent_row_flow(run: Run) -> None:
     run.step("the row goes with the report")
     run.check(term.wait_gone(" Slow part · general · ", 30), "the row goes when it reports")
     run.idle()
+    run.steady(written, started)
     run.see("● Task(Slow part)", "transcript")
     run.see("tool use", "transcript")
 
