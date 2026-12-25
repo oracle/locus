@@ -492,6 +492,11 @@ STILL_ASKS = [
     # A version question to a program that loads the project before it answers.
     "pytest --version",
     "yarn --version",
+    # A listing of processes that may show their environment.
+    "ps auxe",
+    # A variable that may be private, whatever is handed it.
+    "basename $ANTHROPIC_API_KEY",
+    "jq -n env",
 ]
 
 

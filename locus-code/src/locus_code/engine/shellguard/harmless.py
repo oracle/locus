@@ -17,19 +17,19 @@ import re
 from collections.abc import Callable, Sequence
 
 from locus_code.engine.shellguard.options import only, taken, uses
-from locus_code.engine.shellguard.reading import Line, Unsettled, settled
+from locus_code.engine.shellguard.reading import (
+    DULL_VARIABLES,
+    Line,
+    Unsettled,
+    settled,
+    shows_only_dull,
+)
 from locus_code.engine.shellguard.readonly import (
     REF_FILTERS,
     git_acts,
     reaches_another_machine,
     reads,
 )
-
-#: Variables whose value may be printed: none of them holds a secret.
-_SHOWN_VARIABLES = frozenset(
-    {"?", "#", "PWD", "OLDPWD", "HOME", "USER", "LOGNAME", "SHELL", "PATH", "LANG", "TERM"}
-)
-
 
 _VARIABLE = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*|[?#])\}?")
 
@@ -39,7 +39,7 @@ def _prints_no_secret(arguments: Sequence[str]) -> bool:
     # `printenv` are kept off the read-only list for. Only named, dull
     # variables are printed without a question.
     for argument in arguments:
-        if any(name not in _SHOWN_VARIABLES for name in _VARIABLE.findall(argument)):
+        if any(name not in DULL_VARIABLES for name in _VARIABLE.findall(argument)):
             return False
         if "$" in _VARIABLE.sub("", argument):
             return False
@@ -56,6 +56,22 @@ def _printf_prints(arguments: Sequence[str]) -> bool:
     if arguments and (isinstance(arguments[0], Unsettled) or arguments[0].startswith("-")):
         return False
     return _prints_no_secret(arguments)
+
+
+def _tests_without_the_shell(arguments: Sequence[str]) -> bool:
+    """``test`` and ``[`` that compare words and look at files.
+
+    ``-v`` and ``-R`` take the name of a variable, and the shell works out a
+    subscript written in that name, which can start a command. A word that
+    holds a pattern or a brace group may arrive as one of them. A variable
+    may be tested: nothing of it is printed.
+    """
+    for argument in arguments:
+        if argument in ("-v", "-R"):
+            return False
+        if isinstance(argument, Unsettled) and any(mark in argument for mark in "*?[{"):
+            return False
+    return True
 
 
 def _only_options(allowed: frozenset[str]) -> Callable[[Sequence[str]], bool]:
@@ -220,6 +236,55 @@ def _base64_prints(arguments: Sequence[str]) -> bool:
     return only(arguments, flags=_BASE64_FLAGS, valued=_BASE64_VALUED, also=_BASE64_WIDTH)
 
 
+# --------------------------------------------------------------------- ps --
+
+#: Options of ``ps`` that choose which processes are listed and in which
+#: columns, written without a dash and with one. ``e`` and ``E`` are in
+#: neither: they add each process's environment to the listing.
+_PS_BARE = re.compile(r"[acfhjlmruvwx]+")
+_PS_DASHED = re.compile(r"-[AacdefFHjlLMmrTwx]+")
+
+
+#: ``-o``, ``-O`` and ``-p`` take the next word, alone or at the end of a cluster.
+_PS_TAKES_NEXT = re.compile(r"-[AacdefFHjlLMmrTwx]*[oOp]")
+_PS_ATTACHED = ("-o", "-O", "-p")
+
+
+_PS_LONG = frozenset(
+    {"--forest", "--headers", "--no-headers", "--no-heading", "--deselect", "--cumulative",
+     "--help", "--version"}
+)  # fmt: skip
+_PS_LONG_VALUED = re.compile(r"--(pid|ppid|format|sort|user|cols|columns|width)=.*", re.DOTALL)
+
+
+def _ps_lists(arguments: Sequence[str]) -> bool:
+    """``ps`` in the forms that list processes and their command lines, and no more.
+
+    Without a dash, ``e`` shows the environment of each process, and ``-E``
+    does where ``ps`` is the BSD one. ``-e`` lists every process, but beside
+    options written without a dash it may be read the old way, so the two
+    spellings are not mixed. A spelling that is not known is asked for.
+    """
+    bare = dashed_e = is_value = False
+    for argument in arguments:
+        if is_value:
+            is_value = False
+        elif _PS_TAKES_NEXT.fullmatch(argument):
+            is_value = True
+            dashed_e = dashed_e or "e" in argument
+        elif argument[:2] in _PS_ATTACHED:
+            continue  # -p123, -opid,comm: the value is attached
+        elif _PS_DASHED.fullmatch(argument):
+            dashed_e = dashed_e or "e" in argument
+        elif _PS_BARE.fullmatch(argument):
+            bare = True
+        elif not (
+            argument.isdigit() or argument in _PS_LONG or _PS_LONG_VALUED.fullmatch(argument)
+        ):
+            return False
+    return not (bare and dashed_e)
+
+
 # --------------------------------------------------------------- the list --
 
 #: Each harmless command, with what its arguments must look like (``None``:
@@ -232,8 +297,8 @@ _HARMLESS: dict[str, Callable[[Sequence[str]], bool] | None] = {
     "true": None,
     "false": None,
     ":": None,
-    "test": None,
-    "[": None,
+    "test": _tests_without_the_shell,
+    "[": _tests_without_the_shell,
     "type": None,
     "command": _command_looks_up,
     "sleep": None,
@@ -250,7 +315,7 @@ _HARMLESS: dict[str, Callable[[Sequence[str]], bool] | None] = {
     "getconf": None,
     "cal": None,
     "ncal": None,
-    "ps": None,
+    "ps": _ps_lists,
     "pgrep": None,
     "whereis": None,
     # With a name, `hostname` sets the machine's name.
@@ -297,8 +362,13 @@ _HARMLESS: dict[str, Callable[[Sequence[str]], bool] | None] = {
 
 
 #: Commands whose check reads the words the shell rewrites for itself: what
-#: `echo` and `printf` print holds whatever the shell makes of a word.
-_JUDGE_REWRITTEN = frozenset({"echo", "printf"})
+#: `echo` and `printf` print holds whatever the shell makes of a word, and a
+#: test may be handed any variable.
+_JUDGE_REWRITTEN = frozenset({"echo", "printf", "test", "["})
+
+
+#: Commands that print nothing of what they are handed: any variable may be tested.
+_SAY_NOTHING = frozenset({"test", "["})
 
 
 #: Tools that may be asked which version they are, or for their help text.
@@ -343,10 +413,13 @@ def _asks_version(name: str, arguments: Sequence[str]) -> bool:
 def harmless(name: str, arguments: Sequence[str]) -> bool:
     """Whether a command changes nothing and starts nothing, on this module's word alone.
 
-    A command handed, on Windows, a path on another machine is not harmless.
-    An entry with a check reads its arguments as text, so each has to reach
-    the command as it is written.
+    A command handed a variable other than the dull ones is not harmless: it
+    may print the value. Nor is one handed, on Windows, a path on another
+    machine. An entry with a check reads its arguments as text, so each has
+    to reach the command as it is written.
     """
+    if name not in _SAY_NOTHING and not shows_only_dull(arguments):
+        return False
     if reaches_another_machine(arguments):
         return False
     if _asks_version(name, arguments):
@@ -368,7 +441,7 @@ def reads_only(line: Line) -> bool:
     """
     if not line.plain or not line.programs:
         return False
-    if reaches_another_machine(line.inputs):
+    if not shows_only_dull(line.inputs) or reaches_another_machine(line.inputs):
         return False
     return all(
         harmless(name, arguments) or reads(name, arguments) for name, arguments in line.programs

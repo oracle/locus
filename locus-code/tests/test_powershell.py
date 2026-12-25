@@ -64,7 +64,6 @@ def on(monkeypatch: pytest.MonkeyPatch, windows: bool) -> None:
         "cd src; Get-Location",
         "python --version",
         "echo hi",
-        "Get-ChildItem Env:",
         "Get-Process | Sort-Object CPU -Descending | Select-Object -First 5",
         'Get-Content "$env:USERPROFILE\\a.txt"',
         "Get-Item 'it''s here.txt'",
@@ -113,6 +112,8 @@ def test_a_plain_line_that_only_reads_is_vouched_for(line: str) -> None:
         "$env:PATH -split ';'",
         '"hello"',
         "42",
+        # The drive that lists every environment variable with its value.
+        "Get-ChildItem Env:",
     ],
 )
 def test_a_plain_line_that_does_more_than_read_is_not_a_read(line: str) -> None:

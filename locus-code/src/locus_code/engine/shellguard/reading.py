@@ -92,6 +92,18 @@ _SPECIAL_IN_DOUBLE = re.compile(r'["\\$`]')
 _PLACEHOLDER = "\x00substitution\x00"
 
 
+#: Variables whose value may be shown: none of them holds a secret. The first
+#: rows are set on every system, the last ones by Windows.
+DULL_VARIABLES = frozenset(
+    {
+        "?", "#", "PWD", "OLDPWD", "HOME", "USER", "LOGNAME", "SHELL", "PATH", "LANG", "TERM",
+        "TMPDIR", "TEMP", "TMP", "USERPROFILE", "USERNAME", "COMPUTERNAME", "HOMEDRIVE",
+        "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMFILES", "PROGRAMDATA", "SYSTEMROOT",
+        "SYSTEMDRIVE", "WINDIR", "OS", "PATHEXT", "COMSPEC", "PROCESSOR_ARCHITECTURE",
+    }
+)  # fmt: skip
+
+
 class Unsettled(str):
     """A word the shell rewrites before a program is handed it.
 
@@ -118,6 +130,21 @@ class Unsettled(str):
 def settled(words: Iterable[str]) -> bool:
     """Whether every word reaches its program as it is written."""
     return not any(isinstance(word, Unsettled) for word in words)
+
+
+def shows_only_dull(words: Iterable[str]) -> bool:
+    """Whether every variable the words read is one whose value may be shown.
+
+    A command handed the value of any other variable may print it: as its
+    result, or in the message that says no such file exists. That puts a
+    secret into the conversation as surely as ``echo`` does.
+    """
+    return all(
+        name in DULL_VARIABLES
+        for word in words
+        if isinstance(word, Unsettled)
+        for name in word.variables
+    )
 
 
 #: Two separators and then a name: where a path on another machine begins.

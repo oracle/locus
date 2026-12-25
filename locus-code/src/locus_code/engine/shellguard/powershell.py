@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 
 from locus_code.engine.shellguard.harmless import harmless as _posix_harmless
 from locus_code.engine.shellguard.reading import (
+    DULL_VARIABLES,
     MAX_COMMANDS,
     MAX_LINE,
     UNREAD_LANGUAGE,
@@ -464,6 +465,26 @@ def _other_machine(argument: str) -> bool:
     return False
 
 
+_ENVIRONMENT_VARIABLE = re.compile(r"\$env:([A-Za-z_][A-Za-z0-9_]*)", re.I)
+#: The drive that holds every environment variable, by its own name or its provider's.
+_ENVIRONMENT_DRIVE = re.compile(r"(?<![\w$])env:|environment::", re.I)
+
+
+def _shows_nothing_private(line: Line) -> bool:
+    """Whether the line reads no environment variable beyond the dull ones.
+
+    Nearly every command of PowerShell prints what it is handed, as its
+    result or in its error, so a variable that may hold a secret is asked
+    for wherever it stands on the line: the POSIX reading asks for ``echo``
+    of the same variable. The ``Env:`` drive lists them all, as ``env`` does.
+    The whole text is searched, quoted or not.
+    """
+    names = _ENVIRONMENT_VARIABLE.findall(line.source)
+    if any(name.upper() not in DULL_VARIABLES for name in names):
+        return False
+    return _ENVIRONMENT_DRIVE.search(_ENVIRONMENT_VARIABLE.sub("", line.source)) is None
+
+
 def reads(word: str, arguments: Sequence[str]) -> bool:
     """Whether the command that ``word`` starts only reads, as written."""
     written, _ = _bare(word)
@@ -488,6 +509,8 @@ def reads_only(line: Line) -> bool:
     nothing on it that the lists of reading commands speak for.
     """
     if not line.plain or not line.programs:
+        return False
+    if not _shows_nothing_private(line):
         return False
     return all(reads(word, arguments) for word, arguments in written(line))
 

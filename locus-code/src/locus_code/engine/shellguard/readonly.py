@@ -9,8 +9,10 @@ SDK as well and both have to agree. Where they run in PowerShell this module
 is the only reader of a program of the system, so nothing here leans on a
 second opinion.
 
-Two rules hold for every program on the list:
+Three rules hold for every program on the list:
 
+- An argument that reads a variable other than the dull ones is not a read:
+  the program may print the value.
 - Where a program's arguments decide whether it only reads, an argument the
   shell rewrites first (:class:`~locus_code.engine.shellguard.reading.Unsettled`)
   is not a read: the check would be reading words the program never sees.
@@ -23,7 +25,7 @@ import re
 from collections.abc import Callable, Sequence
 
 from locus_code.engine.shellguard.options import taken, uses
-from locus_code.engine.shellguard.reading import names_another_machine, settled
+from locus_code.engine.shellguard.reading import names_another_machine, settled, shows_only_dull
 from locus_code.engine.winpaths import on_windows
 
 #: Programs that only read, by their exact name. ``ls-backup`` and ``cat.sh``
@@ -258,6 +260,14 @@ def _rg_reads(arguments: Sequence[str]) -> bool:
     return not uses(arguments, long=("--pre", "--hostname-bin"))
 
 
+def _jq_reads(arguments: Sequence[str]) -> bool:
+    # A program read from a file is not on the line, and `env` and `$ENV` print every
+    # variable of the environment with its value.
+    if uses(arguments, long=("--from-file",), short="f"):
+        return False
+    return not any("env" in argument.lower() for argument in arguments)
+
+
 def _date_reads(arguments: Sequence[str]) -> bool:
     """``date`` that prints. A bare operand, ``-s`` or ``-f`` without ``-j`` sets the clock."""
     skip = False
@@ -307,6 +317,7 @@ _CHECKS: dict[str, Callable[[Sequence[str]], bool]] = {
     "file": _file_reads,
     "tree": _tree_reads,
     "rg": _rg_reads,
+    "jq": _jq_reads,
     "date": _date_reads,
     "git": _git_reads,
     "node": _node_reads,
@@ -323,11 +334,11 @@ def reads(name: str, arguments: Sequence[str]) -> bool:
     A program with a check is one whose arguments decide whether it reads.
     Its check reads them as text, so each has to reach the program as it is
     written. The other programs only read whatever they are handed: a
-    pattern or a variable among their arguments changes nothing.
+    pattern or a dull variable among their arguments changes nothing.
     """
     if name not in READ_ONLY:
         return False
-    if reaches_another_machine(arguments):
+    if not shows_only_dull(arguments) or reaches_another_machine(arguments):
         return False
     check = _CHECKS.get(name)
     return check is None or (settled(arguments) and check(arguments))
