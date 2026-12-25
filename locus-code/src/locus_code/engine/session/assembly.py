@@ -215,29 +215,49 @@ def _add_subagents(
     # A background subagent outlives the turn that starts it. A run nobody
     # attends ends with its answer, so there every subagent is waited for.
     stays = bool(getattr(self._raw_host, "interactive", False))
-    toolset.append(
-        background.make_task(
-            waiting_task,
-            self.jobs if stays else None,
-            specs=wired,
-            pool=lambda: subagent_pool,
-            model=model,
-            resolve_model=self._child_model,
-            registry=self._task_registry,
-            max_iterations=tools_mod.SUBAGENT_STEPS,
-            default_type="general",
-            agent_kwargs=child_options,
-            worktrees=(
-                background.Isolation(
-                    make=self._isolated_make, end=self._isolated_end, again=self._isolated_again
-                )
-                if git_root(self.cwd) is not None
-                else None
-            ),
-        )
+    task = background.make_task(
+        waiting_task,
+        self.jobs if stays else None,
+        specs=wired,
+        pool=lambda: subagent_pool,
+        model=model,
+        resolve_model=self._child_model,
+        registry=self._task_registry,
+        max_iterations=tools_mod.SUBAGENT_STEPS,
+        default_type="general",
+        agent_kwargs=child_options,
+        worktrees=(
+            background.Isolation(
+                make=self._isolated_make, end=self._isolated_end, again=self._isolated_again
+            )
+            if git_root(self.cwd) is not None
+            else None
+        ),
     )
+    toolset.append(self.gate.guard(task, kind=_task_kind, asset=_task_asset))
     toolset.append(tools_mod.make_list_agents(specs))
     return specs, subagent_pool, stays
+
+
+def _makes_worktree(arguments: dict[str, Any]) -> bool:
+    """Whether a call of ``task`` would add a worktree and a branch to the repository."""
+    wanted = str(arguments.get("isolation") or "").strip().lower()
+    return wanted == "worktree" and not arguments.get("task_id")
+
+
+def _task_kind(arguments: dict[str, Any]) -> str:
+    """A subagent's own calls are each decided when it makes them, so starting one
+    is weighed like a read. One that is given a worktree changes the repository
+    first, like ``enter_worktree``: that is decided before anything is made.
+    """
+    return KIND_EXEC if _makes_worktree(arguments) else KIND_READ
+
+
+def _task_asset(arguments: dict[str, Any]) -> str:
+    label = str(arguments.get("description") or arguments.get("subagent_type") or "")
+    if _makes_worktree(arguments):
+        return f"git worktree add (a subagent: {label})"
+    return f"a subagent: {label}"
 
 
 def _add_worktrees(self: Session, toolset: list[Tool]) -> None:

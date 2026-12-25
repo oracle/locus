@@ -804,9 +804,10 @@ async def test_a_subagent_works_in_a_worktree_of_its_own(
     assert f"{place.path}, on branch {place.branch}, which holds 1 file not committed" in answer
     assert f"`git merge {place.branch}`" in answer
     assert answer.rstrip().endswith("pass task_id to continue this subagent's conversation]")
-    # What it did was asked for and shown like any other call of the session.
+    # The worktree was asked for before it was made, and what the subagent did
+    # in it was asked for and shown like any other call of the session.
     # (`pwd` only reads, so it runs without a question, as it does in the session.)
-    assert [request.view.tool for request in host.requests] == ["write"]
+    assert [request.view.tool for request in host.requests] == ["task", "write"]
     assert {view.tool for view in host.tools.values()} >= {"task", "write", "bash"}
     (written,) = host.by_tool("write")
     assert written.diffs and written.diffs[0].new == "tried\n", "its diff reaches the view"
