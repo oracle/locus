@@ -342,6 +342,18 @@ checkpoint id and fork origin, and the `metadata` you pass to `save()`.
 Keep secrets out of that metadata. Key material is never logged, never
 in an exception message and never in a `repr`.
 
+**What is not authenticated.** The cipher's check covers the state, the
+thread id, the checkpoint id and the `iteration`, nothing else. The
+write time, the expiry time, the `size`, the parent checkpoint id, the
+fork origin and the `metadata` are stored as the backend wrote them.
+Whoever can write to the store can change them, or remove a checkpoint,
+without the key and without a failed decryption.
+
+Encryption keeps the state private and in its place. Who may write to
+the store is still for the store's own access control to decide: give
+write access to the bucket, table, keyspace or folder only to the
+processes that save checkpoints.
+
 ### Per-user and per-app scoping
 
 `CheckpointScope(app_id=…, user_id=…)` names the application and the

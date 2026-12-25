@@ -32,14 +32,23 @@ included), the checkpoint id and the plaintext ``iteration`` are the
 cipher's associated data (:func:`associated_data`): a ciphertext copied
 from one thread or checkpoint to another, or an envelope whose
 ``iteration`` was edited, fails to decrypt with
-:class:`CheckpointEncryptionError`. The listing fields stay readable; they
-just cannot be moved or changed without the key noticing.
+:class:`CheckpointEncryptionError`. Those three stay readable; they just
+cannot be moved or changed without the key noticing.
 
 **What stays plaintext.** Only the state is encrypted. Everything a backend
 keeps beside it for ``list()`` and ``load()`` is not: the thread id, the
 checkpoint id, the write time and the expiry time, the iteration, the
 stored size, the parent checkpoint id and the fork origin, and the
 ``metadata`` passed to ``save()`` — so keep secrets out of that metadata.
+
+**What is not authenticated.** The cipher's check covers the state and the
+three fields the envelope is bound to, nothing else. The write time, the
+expiry time, the stored size, the parent checkpoint id, the fork origin
+and the metadata are stored as the backend wrote them: whoever can write
+to the store can change them, or remove a checkpoint, without the key and
+without a failed decryption. Encryption keeps the state private and in
+its place; who may write to the store is for the store's own access
+control to decide.
 
 **Plaintext is refused unless asked for.** With encryption configured, a
 stored checkpoint that is not an envelope is not loaded: a store that
