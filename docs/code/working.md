@@ -70,6 +70,30 @@ offers to accept edits for the rest of the session in its place.
 [Permission modes](permission-modes.md) change how much is asked, and
 [permission rules](permission-rules.md) decide ahead of time.
 
+### Asked each time
+
+Some calls are put to you every time, with no second answer:
+
+- A file change to a place that decides what is run later: a git hook,
+  git's configuration, a project's settings file. It asks in the modes that
+  accept edits too, unless a rule of yours answers.
+- Text the agent types into a background command. It is read like a command
+  line, so the never-run list and your rules for commands hold for it.
+- A command line too long to be read.
+
+A command line that holds a character a terminal does not show as written,
+a carriage return for one, is refused, and the agent writes it again
+without. Where such a character is shown to you, it is a visible mark.
+
+### What a dialog shows
+
+The dialog for a saved workflow shows the file that would run. A file
+that changed after you saw it is not run: the agent calls it again and you
+are shown the new one.
+
+The agent also asks before it keeps a note for every project, and before it
+gives a subagent a worktree of its own.
+
 ## Stop
 
 Esc stops the turn you are watching. It ends where it is: what was done
