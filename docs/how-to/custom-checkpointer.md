@@ -92,6 +92,15 @@ if checkpointer.capabilities.search:
     hits = await checkpointer.search("error handling")
 ```
 
+`search`, `query_by_metadata`, `list_with_metadata` and `vacuum` take a
+`scope=` argument, so each answers for one
+[checkpoint scope](../concepts/checkpointers.md). A checkpointer that does
+not take it still works: its rows are filtered by `thread_id`.
+
+Under a non-empty scope, a row that carries no `thread_id` and a `vacuum`
+that cannot be confined to the scope are refused with `NotImplementedError`
+instead of answering across scopes.
+
 ## Test the contract
 
 Model your suite on `tests/integration/test_checkpoint_backends.py` —
