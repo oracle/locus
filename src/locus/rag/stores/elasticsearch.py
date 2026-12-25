@@ -38,6 +38,7 @@ from locus.rag.stores.base import (
     Document,
     SearchResult,
     VectorStoreConfig,
+    equality_filter_items,
 )
 
 
@@ -59,10 +60,15 @@ def _is_not_found(exc: BaseException) -> bool:
 
 
 def build_filter_clauses(metadata_filter: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Equality filters as ``term`` queries on the flattened ``metadata`` field."""
-    if not metadata_filter:
-        return []
-    return [{"term": {f"metadata.{key}": value}} for key, value in metadata_filter.items()]
+    """Equality filters as ``term`` queries on the flattened ``metadata`` field.
+
+    Values must be plain scalars: a ``term`` query reads a mapping in the
+    value position as its own options, so one is refused with ``TypeError``.
+    """
+    return [
+        {"term": {f"metadata.{key}": value}}
+        for key, value in equality_filter_items(metadata_filter)
+    ]
 
 
 class ElasticsearchVectorStore(BaseVectorStore):

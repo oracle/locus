@@ -39,11 +39,40 @@ from locus.rag.stores.base import (
     Document,
     SearchResult,
     VectorStoreConfig,
+    equality_filter_items,
 )
 
 
 # Chroma metadata values must be scalars.
 _SCALAR = (str, int, float, bool)
+
+
+def build_where(metadata_filter: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Compile an equality metadata filter into a Chroma ``where`` document.
+
+    ``{"tenant": "acme"}`` becomes ``{"tenant": {"$eq": "acme"}}``; several
+    keys are joined with ``$and``, the one form Chroma accepts for more than
+    one condition. Chroma reads a key that starts with ``$`` and a mapping in
+    a value position as operators, so both are refused: a filter value is
+    compared, never interpreted.
+
+    Raises:
+        TypeError: A value is not a ``str``, ``int``, ``float`` or ``bool``.
+        ValueError: A key starts with ``$``.
+    """
+    clauses: list[dict[str, Any]] = []
+    for key, value in equality_filter_items(metadata_filter):
+        if key.startswith("$"):
+            raise ValueError(
+                f"metadata_filter key {key!r} is a Chroma operator; "
+                "a filter names metadata keys only"
+            )
+        clauses.append({key: {"$eq": value}})
+    if not clauses:
+        return None
+    if len(clauses) == 1:
+        return clauses[0]
+    return {"$and": clauses}
 
 
 class ChromaVectorStore(BaseVectorStore):
@@ -200,8 +229,10 @@ class ChromaVectorStore(BaseVectorStore):
         threshold: float | None,
         metadata_filter: dict[str, Any] | None,
     ) -> list[SearchResult]:
+        # Compile the filter before touching the collection: a refused filter
+        # must not reach the server in any form.
+        where = build_where(metadata_filter)
         collection = self._get_collection()
-        where = dict(metadata_filter) if metadata_filter else None
         result = collection.query(
             query_embeddings=[query_embedding],
             n_results=limit,
