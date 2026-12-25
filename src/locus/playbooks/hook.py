@@ -23,6 +23,11 @@ One Agent serves many runs, so the plan's progress belongs to a run, not to
 the hook: each run gets its own enforcer, keyed by ``event.run.run_id``. A
 host that wants a playbook for some runs only passes ``select`` instead of a
 fixed playbook and picks one per run (from ``run.metadata``, say).
+
+A call made from inside a tool (a program in code mode) belongs to the run of
+that tool call. When such an event arrives with no run attached, the hook
+takes the run of the tool call in flight, so a step limit holds there too
+instead of being counted against a plan of its own.
 """
 
 from __future__ import annotations
@@ -35,6 +40,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from locus.hooks.provider import HookPriority, HookProvider
 from locus.playbooks.enforcer import PlaybookEnforcer
 from locus.playbooks.models import Playbook
+from locus.tools.context import current_tool_context
 
 
 if TYPE_CHECKING:
@@ -149,6 +155,9 @@ class PlaybookEnforcerHook(HookProvider):
         # key -> the run's enforcer, or None (no playbook for it), or a str
         # (the selector failed: why every call of the run is cancelled).
         self._runs: OrderedDict[str, PlaybookEnforcer | str | None] = OrderedDict()
+        # run id -> the thread key its plan lives under (``scope="thread"``),
+        # for an event of that run that names the run but not the thread.
+        self._thread_keys: OrderedDict[str, str] = OrderedDict()
         self._last: str | None = None
 
     @property
@@ -195,11 +204,27 @@ class PlaybookEnforcerHook(HookProvider):
         )
 
     def _key(self, run: RunInfo | None) -> str:
-        if self._scope == "agent" or run is None:
+        """The key of the plan an event counts against.
+
+        An event with no run attached, dispatched from inside a tool call,
+        counts against the run of that call. Only an event outside any run
+        and any tool call shares the no-run plan.
+        """
+        if self._scope == "agent":
             return _NO_RUN
-        if self._scope == "thread" and run.thread_id:
-            return f"thread:{run.thread_id}"
-        return run.run_id
+        run_id = run.run_id if run is not None else _run_id_in_flight()
+        if run_id is None:
+            return _NO_RUN
+        if self._scope == "thread":
+            if run is not None and run.thread_id:
+                key = f"thread:{run.thread_id}"
+                self._thread_keys[run_id] = key
+                self._thread_keys.move_to_end(run_id)
+                while len(self._thread_keys) > self._max_runs:
+                    self._thread_keys.popitem(last=False)
+                return key
+            return self._thread_keys.get(run_id, run_id)
+        return run_id
 
     def _for(self, event: Any) -> PlaybookEnforcer | str | None:
         """The enforcer for the event's run, built on its first event."""
@@ -299,6 +324,12 @@ class PlaybookEnforcerHook(HookProvider):
 
         if step.max_tool_calls is not None and step_exec.tool_call_count >= step.max_tool_calls:
             enforcer.complete_current_step()
+
+
+def _run_id_in_flight() -> str | None:
+    """The run of the tool call this code is executing under, if any."""
+    ctx = current_tool_context()
+    return ctx.run_id if ctx is not None and ctx.run_id else None
 
 
 __all__ = ["PlaybookEnforcerHook", "PlaybookScope", "PlaybookSelector"]
