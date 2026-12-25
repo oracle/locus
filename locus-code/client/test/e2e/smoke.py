@@ -559,6 +559,95 @@ def mock_flow(run: Run) -> None:
     run.leave()
 
 
+def mock_swarm_flow(run: Run) -> None:
+    """Several subagents at once: their rows under the prompt, and the keys on them."""
+    term = run.term
+    run.step("banner")
+    run.wait("/help for commands")
+
+    run.step("rows under the prompt")
+    run.submit("swarm")
+    run.wait(" Map the printer · explorer · ")
+    screen = run.text().splitlines()
+    box = max(i for i, ln in enumerate(screen) if ln.startswith("╰"))
+    under = [ln for ln in screen[box + 1 :] if ln.strip()]
+    rows = [ln for ln in under if " · explorer · " in ln]
+    run.check(len(rows) == 3, f"three rows under the prompt, saw {rows}")
+    run.check(
+        [ln.split(" · ")[0].strip(" ●○") for ln in rows]
+        == ["Map the parser", "Map the lexer", "Map the printer"],
+        f"the rows name the subagents in the order they started: {rows}",
+    )
+    run.check(all("Read(src/" in ln for ln in rows), f"each row says the call being made: {rows}")
+    above = "\n".join(screen[:box])
+    for part in ("parser", "lexer", "printer"):
+        run.check(f"Task(Map the {part})" in above, f"the transcript keeps a row for the {part}")
+    run.check("Read(src/" not in above, "the calls are not listed above the prompt")
+    run.absent("earlier tool use")
+    run.frame("swarm rows")
+
+    run.step("down moves onto the rows")
+    term.send(DOWN)
+    run.wait("enter to view")
+    run.check(
+        bool(re.search(r"❯ [●○] Map the parser", run.text())), "the pointer is on the first row"
+    )
+    term.send(DOWN)
+    term.pump(0.3)
+    run.check(
+        bool(re.search(r"❯ [●○] Map the lexer", run.text())), "down moves the pointer to the next"
+    )
+    run.check(not re.search(r"❯ [●○] Map the parser", run.text()), "the pointer left the first row")
+    run.frame("swarm row chosen")
+
+    run.step("enter shows its calls")
+    term.send(ENTER)
+    run.wait("↑↓ to scroll")
+    run.wait("Read(src/lexer/file1.py)")
+    screen = run.text().splitlines()
+    box = max(i for i, ln in enumerate(screen) if ln.startswith("╰"))
+    above = "\n".join(screen[:box])
+    run.check("Read(src/parser/" not in above, "only the chosen subagent's calls are shown")
+    run.check(" Map the lexer · explorer · " in above, "the view is headed by the subagent")
+    run.frame("swarm calls")
+
+    run.step("esc goes back to the rows, then to the prompt")
+    term.send(ESC)
+    run.wait("enter to view")
+    run.see("esc to interrupt")
+    term.send(ESC)
+    run.check(term.wait_gone("enter to view", 5), "esc leaves the rows")
+    run.see("esc to interrupt")
+    run.see("Task(Map the parser)")
+
+    run.step("typing goes to the prompt")
+    term.send(DOWN)
+    run.wait("enter to view")
+    term.send("n")
+    run.check(term.wait_gone("enter to view", 5), "a letter leaves the rows")
+    run.wait("│ > n")
+    term.send("\x7f")
+
+    run.step("the rows go when the subagents report")
+    run.wait("All three parts reported", 30, where="transcript")
+    run.idle()
+    run.absent(" · explorer · ")
+    for part in ("parser", "lexer", "printer"):
+        run.see(f"● Task(Map the {part})", "transcript")
+        run.see(f"The {part} has six files.", "transcript")
+    run.check(
+        run.text("transcript").count("Mapped ") == 3, "each report is printed once with its summary"
+    )
+    run.frame("swarm done")
+
+    run.step("down walks the history again when nothing works")
+    term.send(DOWN)
+    term.pump(0.3)
+    run.absent("enter to view")
+
+    run.leave()
+
+
 def mock_crash_flow(run: Run) -> None:
     """The engine dies in the middle of a turn: the screen says so, nothing is left behind."""
     term = run.term
@@ -1310,6 +1399,63 @@ def real_more_flow(run: Run) -> None:
     run.leave()
 
 
+#: Makes the demo model start a subagent that runs a command for a few seconds: long
+#: enough at work for its row to be read and the keys on it to be tried.
+SLOW_SUBAGENT = "json " + json.dumps(
+    {
+        "tool": "task",
+        "args": {
+            "description": "Slow part",
+            "prompt": "json " + json.dumps({"tool": "bash", "args": {"command": "sleep 6"}}),
+            "subagent_type": "general",
+        },
+    }
+)
+
+
+def real_subagent_row_flow(run: Run) -> None:
+    """A subagent of the engine at work: its row under the prompt, and the keys on it."""
+    term = run.term
+    run.step("banner")
+    run.wait("/help for commands", 30)
+
+    run.step("the row under the prompt")
+    run.submit(SLOW_SUBAGENT)
+    run.wait(" Slow part · general · ", 30)
+    screen = run.text().splitlines()
+    box = max(i for i, ln in enumerate(screen) if ln.startswith("╰"))
+    row = next((ln for ln in screen[box + 1 :] if " Slow part · general · " in ln), "")
+    run.check(bool(row), "the subagent's row is under the prompt")
+    run.check("1 tool use" in row and "Bash(" in row, f"the row says what it is doing: {row!r}")
+    above = "\n".join(screen[:box])
+    run.check("Task(Slow part)" in above, "the transcript keeps one row for it")
+    run.check("Bash(sleep 6)" not in above, "its call is not listed above the prompt")
+    run.frame("subagent row")
+
+    run.step("the keys on it")
+    term.send(DOWN)
+    run.wait("enter to view", 5)
+    term.send(ENTER)
+    run.wait("↑↓ to scroll", 5)
+    screen = run.text().splitlines()
+    box = max(i for i, ln in enumerate(screen) if ln.startswith("╰"))
+    run.check(any("Bash(sleep 6)" in ln for ln in screen[:box]), "enter shows the subagent's calls")
+    run.frame("subagent calls")
+    term.send(ESC)
+    run.wait("enter to view", 5)
+    term.send(ESC)
+    run.check(term.wait_gone("enter to view", 5), "esc leaves the row")
+    run.see("esc to interrupt")
+
+    run.step("the row goes with the report")
+    run.check(term.wait_gone(" Slow part · general · ", 30), "the row goes when it reports")
+    run.idle()
+    run.see("● Task(Slow part)", "transcript")
+    run.see("tool use", "transcript")
+
+    run.leave()
+
+
 def real_plan_flow(run: Run) -> None:
     """Started in plan mode: the plan is shown for approval, kept once, then approved."""
     term = run.term
@@ -1514,6 +1660,7 @@ def mock_flows() -> list[tuple[str, object, list[str], dict[str, str]]]:
     if not WINDOWS:
         return [
             ("", mock_flow, [], {}),
+            (" swarm", mock_swarm_flow, [], {}),
             (" crash", mock_crash_flow, [], {}),
             (" signal", mock_signal_flow, [], {}),
             (" fixes", mock_fixes_flow, [], {}),
@@ -1525,6 +1672,7 @@ def mock_flows() -> list[tuple[str, object, list[str], dict[str, str]]]:
     shells = [shell for shell, command in WINDOWS_SHELLS.items() if shutil.which(command[0])]
     return [
         ("", mock_flow, [], {}),
+        (" swarm", mock_swarm_flow, [], {}),
         (" crash", mock_crash_flow, [], {}),
         (" window", mock_window_flow, [], {}),
         (" fixes", mock_fixes_flow, [], {}),
@@ -1580,6 +1728,7 @@ def main() -> int:
         flows = [
             ("", real_flow, [], {}),
             (" more", real_more_flow, [], {}),
+            (" subagent row", real_subagent_row_flow, ["--mode", "auto"], {}),
             (" plan", real_plan_flow, ["--mode", "plan"], {}),
             (" failure", real_crash_flow, [], {}),
             (" resume", real_resume_flow, [], {}),

@@ -861,7 +861,59 @@ export function createMockAgent(options: MockOptions = {}): AgentApp {
       return stopReason(session);
     },
   };
-  const aliases: Record<string, string> = { run: "bash", todo: "plan", explore: "task" };
+  const aliases: Record<string, string> = {
+    run: "bash",
+    todo: "plan",
+    explore: "task",
+  }; /** Three subagents at work at the same time, long enough for the keys to be tried. */
+  scenarios["swarm"] = async (client, session) => {
+    const parts = ["Map the parser", "Map the lexer", "Map the printer"];
+    const worked = await Promise.all(
+      parts.map(async (part, index) => {
+        const parent = await startCall(client, session, {
+          title: `Task(${part})`,
+          kind: "other",
+          tool: "task",
+          rawInput: { description: part },
+        });
+        for (let step = 1; step <= 6; step += 1) {
+          const id = await startCall(client, session, {
+            title: `Read(src/${part.split(" ")[2]}/file${step}.py)`,
+            kind: "read",
+            tool: "read",
+            rawInput: {},
+            parent,
+            agentName: "explorer",
+          });
+          const stopped = await new Promise<boolean>((resolve) =>
+            setTimeout(
+              () => {
+                resolve(session.cancelled);
+              },
+              delay * (50 + index * 10),
+            ),
+          );
+          await endCall(client, session, id, {
+            status: stopped ? "failed" : "completed",
+            summary: stopped ? "Interrupted" : "ok",
+          });
+          if (stopped) {
+            await endCall(client, session, parent, { status: "failed", summary: "Interrupted" });
+            return false;
+          }
+        }
+        await endCall(client, session, parent, {
+          status: "completed",
+          summary: `Mapped ${part.split(" ")[2]}`,
+          content: [textContent(`The ${part.split(" ")[2]} has six files.`)],
+          durationMs: 3000,
+        });
+        return true;
+      }),
+    );
+    if (worked.every(Boolean)) await say(client, session, "All three parts reported.");
+    return stopReason(session);
+  };
 
   const LOOP_TITLE = "Loop w1 (every 5m)";
   /** Asks the client for the next round of the loop, once this turn's answer is out. */
