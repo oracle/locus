@@ -42,6 +42,25 @@ reaches the network or starts a program the engine cannot read through is
 asked for. So is a line that names
 [where the sign-ins are stored](#where-the-file-tools-reach).
 
+Some calls are not left to the mode:
+
+- A change to a file that decides what is run later is asked for every
+  time, in `accept-edits` and `auto` too, unless a rule of yours allows it.
+  That is a git hook, git's configuration or a project's settings file.
+  `plan` refuses it.
+- A command line that holds a character a terminal does not show as
+  written, such as a carriage return or an escape character, is refused.
+  The agent writes it again without.
+- A command line of more than 10,000 characters is too long to be read, so
+  it is asked for. `plan` refuses it.
+- Text the agent types into a background command is read as a command line:
+  the never-run list and your rules for commands hold for it.
+
+What you are asked to approve is shown whole: a command, an address, the
+lines of a file change, the arguments of a tool. A character a terminal
+would hide is drawn as a visible mark, in the dialog and on the line of the
+call in the transcript.
+
 ## Commands that never run
 
 A short list of commands is refused in every mode, bypass included, and no
@@ -58,8 +77,8 @@ and you run the command yourself when you mean it.
 | stopping the machine | `shutdown`, `reboot`, `halt`, `poweroff` |
 | a fork bomb | |
 
-- A command is read through what wraps it: `sudo`, `env`, `xargs`,
-  `find -exec`, `sh -c` and `$(...)`.
+- A command is read through what wraps it: `sudo`, `env`, `nice`,
+  `timeout`, `xargs`, `find -exec`, `sh -c`, `$(...)` and the like.
 - `git push --force-with-lease` is not on the list, since the lease refuses
   to overwrite work you have not seen. It is asked for like any push.
 - A plain `rm notes.txt` is an ordinary command, asked for as the mode says.

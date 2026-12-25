@@ -77,6 +77,10 @@ the list of its notes and reads one in full when the task touches it.
 - Notes about a project are kept per project, in `~/.locus/memory/<project>/`.
   Notes about you are in `~/.locus/memory/user/` and come along to every
   project.
+- A note about you is read by every later session, in every project. Before
+  the agent keeps one with `remember` you are asked, and shown the note, in
+  every mode but bypass, unless a rule of yours allows it. A note about the
+  project is kept without a question.
 - A note saved now is in the list from the next session on.
 - A note that reads like a credential is refused. `"memory": false` turns
   memory off.

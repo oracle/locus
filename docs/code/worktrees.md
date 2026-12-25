@@ -59,6 +59,11 @@ A session can move into a worktree in the middle of the work, and back.
   work is asked for every time.
 - After a move, every path and every command is in the new folder. The
   project's notes stay the same: a worktree is the same project.
+- The session keeps the settings it had. From the settings files of the new
+  folder it takes the `deny` and `ask` rules and nothing else: their `allow`
+  rules, hooks and environment variables take no force in a session that is
+  already running. A session started in the worktree reads them like any
+  project's.
 - A session resumed after its worktree was removed opens in the folder it
   came from, and says so.
 
@@ -68,7 +73,12 @@ A subagent that changes files while other work goes on in the same checkout
 can be given its own worktree. The agent asks for it when it starts the
 subagent.
 
-- The subagent's file tools and commands work only in that worktree.
+- Making the worktree is asked of you like a command, as it is for
+  `enter_worktree`, before anything is added to the repository. Plan mode
+  refuses it.
+- The subagent's file tools and commands work only in that worktree. Its
+  calls are decided by the session's mode and rules, as they stand when each
+  call is made.
 - A worktree the subagent left unchanged is removed when it ends.
 - One with changes or commits is kept, and the subagent's report says where
   it is, on which branch, and how to bring the work over.
