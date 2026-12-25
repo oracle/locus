@@ -740,7 +740,9 @@ def _git_reads(args: Sequence[str]) -> bool:
 
 
 #: Programs that read when used a certain way, and the check that says
-#: whether a given use is one.
+#: whether a given use is one. A check sees the words as written, so a
+#: command here is a read only when the shell passes every word on as it is
+#: (:attr:`~locus.control.shell.SimpleCommand.expanded` is empty).
 READER_RULES: dict[str, Callable[[Sequence[str]], bool]] = {
     "sort": _SORT.allows,
     "tree": _TREE.allows,
@@ -829,6 +831,12 @@ def _writes_after_all(c: SimpleCommand) -> bool:
     for ``cat``. Its arguments then have to be ones known to leave it
     reading: any at all for :data:`READS_ANY_ARGUMENTS`, the uses
     :data:`READER_RULES` vouches for otherwise.
+
+    A rule judges the words the program is handed, so it can vouch only for
+    a line that shows them. A word the shell rewrites first (a variable, a
+    file-name pattern, a brace group) may reach the program as other words,
+    an option among them, and a command with a rule that is given one is
+    not shown to only read. ``ls *.py`` is: no option of ``ls`` writes.
     """
     if not c.argv:
         return True
@@ -836,7 +844,9 @@ def _writes_after_all(c: SimpleCommand) -> bool:
     if program in READS_ANY_ARGUMENTS:
         return False
     rule = READER_RULES.get(program)
-    return rule is None or not rule(args)
+    if rule is None or c.expanded:
+        return True
+    return not rule(args)
 
 
 # --------------------------------------------------------- classification --

@@ -36,9 +36,11 @@ delimiter the shell would expand. Callers are expected to fail closed on
 that: treat the line as unknown rather than as harmless.
 
 What it reports is what the line starts, as written. It does not know what a
-variable holds or which files a pattern matches, it does not follow aliases
-or functions, and it cannot say what a started program goes on to do.
-Confining that is the job of a sandbox.
+variable holds or which files a pattern matches, so it says which words the
+shell will rewrite (:attr:`SimpleCommand.expanded`) and leaves the caller to
+treat them as unknown. It does not follow aliases or functions, and it cannot
+say what a started program goes on to do. Confining that is the job of a
+sandbox.
 """
 
 from __future__ import annotations
@@ -149,6 +151,10 @@ _MARK = {char: chr(0xE000 + n) for n, char in enumerate("();<>|&$*?[{},")}
 _UNMARK = {mark: char for char, mark in _MARK.items()}
 _RESTORE = str.maketrans(_UNMARK)
 
+#: A brace group the shell expands into several words: ``{a,b}``, ``{1..3}``.
+#: ``{}`` and ``{a}`` hold nothing to choose between and stay as written.
+_BRACE_GROUP = re.compile(r"\{[^{}]*(?:,|\.\.)[^{}]*\}")
+
 #: Inside backticks, a backslash before one of these is removed.
 _BACKTICK_ESCAPE = re.compile(r"\\([$`\\])")
 
@@ -172,6 +178,12 @@ class SimpleCommand:
             ``"eval"`` or ``"wrapper"``. A ``"wrapper"`` command is one the
             line *may* run: an argument of a loosely read wrapper (``flock``,
             ``su``, ``watch`` …) that could be the start of its command.
+        expanded: The words the shell rewrites before the program gets them,
+            in the order written: a word with a ``$`` expansion or a
+            substitution in it (in double quotes too), an unquoted file-name
+            pattern (``*.py``) or an unquoted brace group (``{a,b}``). What
+            such a word becomes is not known from the line: it may be several
+            words, and any of them may be an option.
     """
 
     argv: tuple[str, ...]
@@ -181,6 +193,7 @@ class SimpleCommand:
     connector: str = ""
     pipeline: int = 0
     origin: str = ""
+    expanded: tuple[str, ...] = ()
 
     @property
     def name(self) -> str:
@@ -305,7 +318,7 @@ def _simple_commands(
     commands: list[SimpleCommand] = []
     nested_strings: list[tuple[str, str]] = []
     pipeline = pipeline_base
-    for words, redirects, connector in _segments(tokens):
+    for words, redirects, connector, expanded in _segments(tokens):
         if connector not in ("|", "|&"):
             pipeline += 1
         argv, wrappers, nested_argvs, nested_lines = _unwrap(words)
@@ -320,6 +333,7 @@ def _simple_commands(
                 connector=connector,
                 pipeline=pipeline,
                 origin=origin,
+                expanded=tuple(expanded),
             )
         )
         # What a wrapper runs takes the wrapper's place in the pipeline: it
@@ -339,6 +353,7 @@ def _simple_commands(
                     connector=connector if shares else "",
                     pipeline=place if shares else pipeline,
                     origin=how,
+                    expanded=_those_in(nested, expanded),
                 )
             )
             # ``xargs sh -c '...'`` and ``find -exec sh -c '...'``: one more level.
@@ -347,11 +362,20 @@ def _simple_commands(
                 pipeline += 1
                 commands.append(
                     SimpleCommand(
-                        argv=tuple(more), words=tuple(more), pipeline=pipeline, origin=more_how
+                        argv=tuple(more),
+                        words=tuple(more),
+                        pipeline=pipeline,
+                        origin=more_how,
+                        expanded=_those_in(more, expanded),
                     )
                 )
         nested_strings.extend(nested_lines)
     return commands, nested_strings, pipeline
+
+
+def _those_in(words: list[str], expanded: list[str]) -> tuple[str, ...]:
+    """The words of a nested command that its line marked as rewritten by the shell."""
+    return tuple(word for word in words if word in expanded)
 
 
 # ---------------------------------------------------------------- the scan --
@@ -766,10 +790,12 @@ class _Token:
         text: The token as the shell hands it on, quotes removed.
         operator: Whether it is a control or redirection operator. ``;`` is
             one; ``';'`` and ``\\;`` are words that say ``;``.
+        expands: Whether the shell rewrites the word before a program gets it.
     """
 
     text: str
     operator: bool
+    expands: bool = False
 
 
 def _tokenise(outer: str) -> list[_Token] | None:
@@ -780,7 +806,12 @@ def _tokenise(outer: str) -> list[_Token] | None:
         raw = list(lexer)
     except ValueError:
         return None
-    return [_Token(text=token.translate(_RESTORE), operator=_is_operator(token)) for token in raw]
+    return [
+        _Token(
+            text=token.translate(_RESTORE), operator=_is_operator(token), expands=_expands(token)
+        )
+        for token in raw
+    ]
 
 
 def _is_operator(token: str) -> bool:
@@ -788,10 +819,26 @@ def _is_operator(token: str) -> bool:
     return bool(token) and all(ch in _PUNCTUATION for ch in token)
 
 
-def _segments(tokens: list[_Token]) -> list[tuple[list[str], list[tuple[str, str]], str]]:
-    """``(words, redirects, connector)`` per simple command, in order."""
-    out: list[tuple[list[str], list[tuple[str, str]], str]] = []
+def _expands(token: str) -> bool:
+    """Whether the shell rewrites a raw word before a program gets it.
+
+    The scan wrote every quoted or escaped ``$``, ``*``, ``?``, ``[``, brace
+    and comma as its stand-in, so the ones still in the token are the shell's
+    to act on: an expansion, a file-name pattern, a brace group. A ``$``
+    inside double quotes is among them, because a variable is expanded there.
+    """
+    if _PLACEHOLDER in token or any(char in token for char in "$*?["):
+        return True
+    return _BRACE_GROUP.search(token) is not None
+
+
+def _segments(
+    tokens: list[_Token],
+) -> list[tuple[list[str], list[tuple[str, str]], str, list[str]]]:
+    """``(words, redirects, connector, expanded words)`` per simple command, in order."""
+    out: list[tuple[list[str], list[tuple[str, str]], str, list[str]]] = []
     words: list[str] = []
+    expanded: list[str] = []
     redirects: list[tuple[str, str]] = []
     connector = ""
     i = 0
@@ -799,6 +846,8 @@ def _segments(tokens: list[_Token]) -> list[tuple[list[str], list[tuple[str, str
         token = tokens[i]
         if not token.operator:
             words.append(token.text)
+            if token.expands:
+                expanded.append(token.text)
             i += 1
             continue
         if "<" in token.text or ">" in token.text:
@@ -809,15 +858,15 @@ def _segments(tokens: list[_Token]) -> list[tuple[list[str], list[tuple[str, str
             i += 2
             continue
         if words or redirects:
-            out.append((words, redirects, connector))
-        words, redirects = [], []
+            out.append((words, redirects, connector, expanded))
+        words, redirects, expanded = [], [], []
         # `(`/`)` group commands; what joins the next one is the last
         # real operator in the run.
         stripped = token.text.strip("()")
         connector = stripped or (connector if token.text.startswith(")") else ";")
         i += 1
     if words or redirects:
-        out.append((words, redirects, connector))
+        out.append((words, redirects, connector, expanded))
     return out
 
 
