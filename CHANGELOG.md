@@ -225,6 +225,15 @@ policy.
   answered as not performed. The same holds when the abort ends a resumed
   run: the refused call and every call after it are answered in the
   checkpoint.
+- **An integrity abort on resume ends the current batch.** With
+  `tool_call_integrity="abort"`, the caller now gets `ToolCallIntegrityError`
+  after sibling calls and before another model reply. A text reply could
+  end the run without raising the error. A call of that batch the abort
+  kept from running, such as one held for review, is answered as not
+  performed rather than as having an unknown outcome. The start and
+  complete events of the calls the batch did perform reach the caller
+  before the error. If the abort stops a held call, its start now has a
+  matching completion that says the call was not performed.
 - **`MemoryCheckpointer` returns the latest save when two saves share a
   timestamp.** `load` returned the earlier checkpoint, `list_checkpoints`
   and `list` put it first, and `max_checkpoints_per_thread=1` deleted the

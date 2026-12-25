@@ -32,6 +32,7 @@ from locus.agent.run_context import (
     RunContext,
 )
 from locus.agent.runtime_loop import (
+    ABORTED_CALL_ERROR,
     UNFINISHED_CALL_ERROR,
     AgentRuntimeMixin,
     _invocation_arguments,
@@ -56,6 +57,7 @@ from locus.memory.scoped import pinned_checkpointer
 from locus.models import get_model  # noqa: F401 — re-exported for test monkey-patches
 from locus.tools.decorator import Tool
 from locus.tools.executor import ToolExecutor
+from locus.tools.integrity import ToolCallIntegrityError
 from locus.tools.registry import ToolRegistry
 
 
@@ -81,11 +83,19 @@ _normalize_stop_reason = normalize_stop_reason
 class _PausedAgain(Exception):  # noqa: N818 - a signal to resume(), not an error
     """A call of a paused turn interrupted while ``resume`` was finishing the turn."""
 
-    def __init__(self, state: AgentState, result: ToolResult, payload: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        state: AgentState,
+        result: ToolResult,
+        payload: dict[str, Any],
+        called_with: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(result.tool_call_id)
         self.state = state
         self.result = result
         self.payload = payload
+        #: The arguments the tool was called with, for the hold's digest.
+        self.called_with = called_with
 
 
 @dataclass(frozen=True)
@@ -1135,32 +1145,76 @@ class Agent(AgentRuntimeMixin, BaseModel):
         if from_checkpoint is not None and rc.checkpoints is not None:
             rc.checkpoints.parent_checkpoint_id = from_checkpoint
         folded_events: list[LocusEvent] = []
+        next_pause: _PausedAgain | None = None
         try:
-            state = await self._fold_resume_response(
-                state, response, rc, perform_dangling, pending, folded_events
+            try:
+                state = await self._fold_resume_response(
+                    state, response, rc, perform_dangling, pending, folded_events
+                )
+            except _PausedAgain as paused:
+                # Keep the completed results, but don't park a new hold until
+                # we know that the batch can continue.
+                state = paused.state
+                next_pause = paused
+            except ApprovalPendingError:
+                if rc.integrity is not None:
+                    rc.integrity.raise_pending_abort()
+                raise
+            # Finish the siblings of a refused call before ending the run,
+            # but never ask the model for a new turn after an abort.
+            if rc.integrity is not None:
+                try:
+                    rc.integrity.raise_pending_abort()
+                except ToolCallIntegrityError:
+                    # This segment ends before the loop's final checkpoint.
+                    # Save the answers now so a retry cannot repeat a completed
+                    # call. A sibling still unanswered here never ran (one held
+                    # for review, or one after it), so it is closed as not
+                    # performed: "outcome unknown" would tell the model it may
+                    # have taken effect.
+                    state = close_unfinished_calls(state, error=ABORTED_CALL_ERROR)
+                    superseded, state = _take_iteration_checkpoints(state)
+                    await self._checkpoint_final(state, thread_id, superseded, rc)
+                    # The calls this segment performed (and the refusal) are
+                    # saved; the caller sees them before the error, as it
+                    # sees them before a new pause, so a UI or an audit
+                    # stream does not miss an action that took effect.
+                    for folded_event in folded_events:
+                        yield folded_event
+                    if next_pause is not None:
+                        # The held sibling already emitted a start. The abort
+                        # replaces its interrupt, so close just that call.
+                        yield ToolCompleteEvent(
+                            tool_name=next_pause.result.name,
+                            tool_call_id=next_pause.result.tool_call_id,
+                            error=ABORTED_CALL_ERROR,
+                            duration_ms=0.0,
+                        )
+                    raise
+        except BaseException:
+            self._end_run(rc, state)
+            raise
+
+        if next_pause is not None:
+            from locus.agent.runtime_loop import _with_pending_hold  # noqa: PLC0415
+
+            state = _with_pending_hold(
+                state, next_pause.result, next_pause.payload, next_pause.called_with
             )
-        except _PausedAgain as paused:
-            # Another call of the paused turn interrupted while the turn was
-            # being finished: the thread is paused on that one now, with the
-            # answered calls in its checkpoint.
-            state = paused.state
             self._park_interrupt(rc, state)
             if self.config.checkpointer and rc.thread_id:
                 await self._checkpoint_interrupt(rc, state, rc.thread_id)
             for folded_event in folded_events:
                 yield folded_event
             yield InterruptEvent(
-                question=paused.payload.get("question", ""),
-                options=paused.payload.get("options"),
-                fields=paused.payload.get("fields"),
-                interrupt_id=paused.result.tool_call_id,
-                metadata=paused.payload.get("metadata") or {},
+                question=next_pause.payload.get("question", ""),
+                options=next_pause.payload.get("options"),
+                fields=next_pause.payload.get("fields"),
+                interrupt_id=next_pause.result.tool_call_id,
+                metadata=next_pause.payload.get("metadata") or {},
             )
             self._end_run(rc, state)
             return
-        except BaseException:
-            self._end_run(rc, state)
-            raise
         for folded_event in folded_events:
             yield folded_event
 
@@ -1681,15 +1735,7 @@ class Agent(AgentRuntimeMixin, BaseModel):
                     continue
                 result, held_again = await self._perform_paused_call(state, rc, sibling, out_events)
                 if held_again is not None:
-                    from locus.agent.runtime_loop import _with_pending_hold  # noqa: PLC0415
-
-                    raise _PausedAgain(
-                        _with_pending_hold(
-                            state, result, held_again.payload, held_again.called_with
-                        ),
-                        result,
-                        held_again.payload,
-                    )
+                    raise _PausedAgain(state, result, held_again.payload, held_again.called_with)
                 state = state.with_message(Message.tool(result))
         else:
             # No call is waiting for this reply, so it joins the conversation
