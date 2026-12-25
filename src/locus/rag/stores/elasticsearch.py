@@ -33,6 +33,7 @@ from typing import Any
 
 from locus.core.loop_bound import loop_bound
 from locus.rag.stores._hybrid import blend_hybrid
+from locus.rag.stores._index_names import checked_index_name
 from locus.rag.stores.base import (
     BaseVectorStore,
     Document,
@@ -76,7 +77,8 @@ class ElasticsearchVectorStore(BaseVectorStore):
 
     Args:
         dimension: Embedding dimension; fixed in the index mapping.
-        index_name: Index to use. Defaults to ``"locus_vectors"``.
+        index_name: The one index to use. Defaults to ``"locus_vectors"``. A
+            wildcard, a comma-separated list or a reserved name is refused.
         distance_metric: ``cosine`` (default), ``l2``/``euclidean``, or
             ``dot_product`` — mapped to the ``dense_vector`` ``similarity``.
         hosts: Node URLs, e.g. ``["http://localhost:9200"]``. Mutually
@@ -113,7 +115,8 @@ class ElasticsearchVectorStore(BaseVectorStore):
                 f"choose one of {sorted(_SIMILARITY_MAP)}"
             )
         self._dimension = dimension
-        self._index = index_name
+        # One index: a wildcard, a list or a reserved name is refused.
+        self._index = checked_index_name(index_name)
         self._distance_metric = distance_metric
         self._similarity = _SIMILARITY_MAP[distance_metric]
         self._hosts = hosts

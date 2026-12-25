@@ -24,11 +24,12 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, PrivateAttr
+from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
 from locus.core.loop_bound import loop_bound
 from locus.models._masking import MaskedReprModel
 from locus.rag.stores._hybrid import blend_hybrid
+from locus.rag.stores._index_names import checked_index_name
 from locus.rag.stores._transport import tls_by_default, warn_cleartext_credentials
 from locus.rag.stores.base import (
     BaseVectorStore,
@@ -119,6 +120,12 @@ class OpenSearchVectorConfig(MaskedReprModel):
     # k-NN settings
     ef_construction: int = Field(default=256, description="HNSW ef_construction")
     m: int = Field(default=16, description="HNSW M parameter")
+
+    @field_validator("index_name")
+    @classmethod
+    def _names_one_index(cls, value: str) -> str:
+        """The store works on one index: no wildcard, list or reserved name."""
+        return checked_index_name(value)
 
 
 class OpenSearchVectorStore(BaseModel, BaseVectorStore):
