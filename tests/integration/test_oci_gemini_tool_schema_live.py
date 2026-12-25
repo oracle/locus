@@ -31,7 +31,8 @@ roughly a cent on Gemini 2.5 Flash.
 
 Usage::
 
-    OCI_PROFILE=API_FREE_TIER OCI_REGION=us-chicago-1 RUN_LIVE_OCI=1 \\
+    OCI_PROFILE=DEFAULT OCI_COMPARTMENT=ocid1.compartment.oc1..<id> \\
+      OCI_REGION=us-chicago-1 RUN_LIVE_OCI=1 \\
       .venv/bin/python -m pytest \\
       tests/integration/test_oci_gemini_tool_schema_live.py -v
 """
@@ -55,17 +56,16 @@ pytestmark = pytest.mark.skipif(
 def _build_gemini_model():
     """Build an OCI Gemini chat model via the V1 transport.
 
-    Mirrors the auth pattern used by ``test_deepagent_token_budget_live``
-    so a single ``OCI_PROFILE`` env var covers both suites."""
+    The profile comes from ``OCI_PROFILE`` and the compartment from
+    ``OCI_COMPARTMENT`` (or ``OCI_TENANCY``). With no compartment set the
+    test skips."""
     from locus.models import get_model
 
-    profile = os.environ.get("OCI_PROFILE", "API_FREE_TIER")
+    profile = os.environ.get("OCI_PROFILE", "DEFAULT")
     region = os.environ.get("OCI_REGION", "us-chicago-1")
-    compartment = os.environ.get("OCI_COMPARTMENT") or os.environ.get(
-        "OCI_TENANCY",
-        # API_FREE_TIER tenancy default; harmless for any GenAI-enabled tenancy.
-        "ocid1.tenancy.oc1..aaaaaaaaqlhpnytg33ztkwrdpq62p5yxx5gn5ltmkah23m7qebwjzc7x3lcq",
-    )
+    compartment = os.environ.get("OCI_COMPARTMENT") or os.environ.get("OCI_TENANCY")
+    if not compartment:
+        pytest.skip("Set OCI_COMPARTMENT (or OCI_TENANCY) to a compartment with OCI GenAI.")
     return get_model(
         "oci:google.gemini-2.5-flash",
         profile=profile,

@@ -696,7 +696,7 @@ html {
   letter-spacing: -0.035em;
   text-transform: lowercase;
 }
-/* The product's full name (PR Legal, 2026-11-05), small under the wordmark. */
+/* The product's full name, small under the wordmark. */
 .locus-brand__legal {
   margin-top: 0.2rem;
   font: 500 0.525rem/1.2 var(--locus-sans);

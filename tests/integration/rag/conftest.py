@@ -95,7 +95,7 @@ def get_oracle_adb_config():
     """Get Oracle ADB configuration from environment.
 
     Required:
-    - ADB_DSN: TNS alias (e.g. ``deepresearch_low``).
+    - ADB_DSN: TNS alias (e.g. ``mydb_low``).
     - ADB_PASSWORD: ADMIN (or configured user) password.
     - ADB_WALLET_LOCATION: directory holding ``tnsnames.ora`` + ``cwallet.sso``.
 

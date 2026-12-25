@@ -1,7 +1,5 @@
 # ObservationPack: purpose, design and status
 
-Handover notes for whoever picks this up next. Last updated 2026-10-03, after PR #100 merged.
-
 ## Why we are building it
 
 A locus-code benchmark run (14 real tasks, DeepSeek V4 Pro) passes the most
@@ -112,15 +110,7 @@ a named agent such as a subagent. Per-session counters are also available from
 
 ## Status
 
-### Done and merged into `harness/integration-all`
-
-- **locus-sdk PR #99:** the mechanism, cache batching, compaction
-  integration, and ledger rows. Merge commit `535b755`.
-- **locus-code PR #23:** on by default, ablation switch, result record.
-  Merge commit `94b96b8`.
-- Both full suites passed in the VM before the merge.
-
-### Also merged: whole outputs past the cap, and subagents (PR #100, merge `a9aedf0`)
+### Whole outputs past the cap, and subagents
 
 **1. Nothing lost to the per-result cap.**
 
@@ -152,29 +142,14 @@ a named agent such as a subagent. Per-session counters are also available from
   parent-run context (`enter_parent_run(observation_pack=...)`), and
   `_build_child` in `src/locus/agent/subagent.py` picks them up.
 
-Both full suites passed in the VM before the merge. locus-code needed no
-change: its `task` tool builds subagents through the SDK, and the inline
-limit comes from the SDK config.
+locus-code needed no change: its `task` tool builds subagents through the
+SDK, and the inline limit comes from the SDK config.
 
-### Not started (deliberately)
+### Not started
 
 - **A real benchmark ablation.** Run the 14 tasks with
   `LOCUS_CODE_OBSERVATION_PACK=1` and with `=0`, then compare input tokens,
-  cache hits, cost and pass rate. This needs paid model calls, so it waits for
-  a go-ahead.
+  cache hits, cost and pass rate.
 - **Tuning.** Adjust `min_batch_bytes`, `cache_read_cost` /
   `cache_write_cost`, `horizon_requests` and `max_inline_chars` once those
   benchmark logs exist. The ledger rows and `stats()` give the numbers needed.
-
-## Working rules for these repos
-
-- Base branches on `origin/harness/integration-all`. Never edit, commit or
-  switch branches in the shared checkouts under `/home/fede/Projects/oracle/<repo>`.
-  Create worktrees under `/home/fede/Projects/oracle/.worktrees/` with
-  **absolute** paths.
-- Commit as `oracle <328004975+oracle@users.noreply.github.com>` with
-  `-s` (DCO). No AI attribution anywhere.
-- Run `gh` as `GH_TOKEN=$(gh auth token -u oracle) gh ...`. No paid model
-  calls.
-- Locally, run only the touched tests, with at most 2 workers. Full suites run
-  in the VM.
