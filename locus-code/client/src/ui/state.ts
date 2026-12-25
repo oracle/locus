@@ -96,7 +96,19 @@ export function withOpenField(ui: QuestionUi, request: QuestionRequest): Questio
   return { ...ui, selected: 0, other: editorFromText(ui.otherText) };
 }
 
+/** The keyboard is on the subagents under the input, not on the prompt. */
+export interface AgentsUi {
+  /** The call id of the subagent the pointer is on. */
+  selected: string;
+  /** Its calls are shown in place of the transcript's last rows. */
+  open: boolean;
+  /** Rows the open view is scrolled back from its newest call. */
+  scroll: number;
+}
+
 export interface UiState {
+  /** Set while the subagents under the input have the keyboard. */
+  agents?: AgentsUi | null;
   editor: EditorState;
   shellMode: boolean;
   history: HistoryCursor;

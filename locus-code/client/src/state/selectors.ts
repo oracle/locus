@@ -182,6 +182,27 @@ export function lastAssistantText(state: AppState): string | null {
   return null;
 }
 
+/** A subagent's call: a `task`, or any call that makes calls of its own. */
+export function isAgent(tool: ToolItem): boolean {
+  return tool.tool === "task" || tool.children.length > 0;
+}
+
+/** The subagents at work now, in the order they were started. */
+export function runningAgents(state: AppState): ToolItem[] {
+  return state.items.filter(
+    (item): item is ToolItem =>
+      item.type === "tool" &&
+      !item.settled &&
+      (item.status === "pending" || item.status === "in_progress") &&
+      isAgent(item),
+  );
+}
+
+/** What a subagent is doing: the call of its own that runs, else the last one it made. */
+export function agentStep(agent: ToolItem): ToolItem | null {
+  return runningTool(agent.children) ?? agent.children[agent.children.length - 1] ?? null;
+}
+
 export function countTools(tool: ToolItem): number {
   return tool.children.reduce((sum, child) => sum + 1 + countTools(child), 0);
 }
