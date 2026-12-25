@@ -31,7 +31,10 @@ export interface RenderContext {
 
 export const EXPAND_HINT = "(ctrl+o to expand)";
 
-export const RESULT_PREFIX: Line = [{ text: `  ${glyphs.result}  `, style: S.dim }];
+/** Read when a row is drawn: the mark is chosen at start-up, after this module is loaded. */
+export function resultPrefix(): Line {
+  return [{ text: `  ${glyphs.result}  `, style: S.dim }];
+}
 
 export const RESULT_INDENT: Line = [{ text: "     " }];
 

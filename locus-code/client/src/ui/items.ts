@@ -38,7 +38,7 @@ import { renderBanner } from "./banner";
 import {
   EXPAND_HINT,
   RESULT_INDENT,
-  RESULT_PREFIX,
+  resultPrefix,
   RESULT_WIDTH,
   type RenderContext,
 } from "./itemParts";
@@ -204,7 +204,7 @@ function renderInfo(item: InfoItem, ctx: RenderContext): Line[] {
     if (body.length > 0) body.push(BLANK);
     body.push(...wrapText(sanitize(item.text), room));
   }
-  return [...out, ...prefixLines(body, RESULT_PREFIX, RESULT_INDENT)];
+  return [...out, ...prefixLines(body, resultPrefix(), RESULT_INDENT)];
 }
 
 function renderRule(label: string, ctx: RenderContext): Line[] {
@@ -248,7 +248,7 @@ export function renderBlockBody(block: Block, state: AppState, ctx: RenderContex
         [{ text: `${glyphs.bullet} ` }, { text: "Plan", style: S.bold }],
         ...prefixLines(
           planLines(item.entries, Math.max(10, ctx.width - RESULT_WIDTH)),
-          RESULT_PREFIX,
+          resultPrefix(),
           RESULT_INDENT,
         ),
       ];

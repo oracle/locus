@@ -62,10 +62,62 @@ export function detectBackground(
   return "dark";
 }
 
+/**
+ * The marks no common font is sure to have, each with the one that stands in
+ * for it where no installed font draws it.
+ */
+export const RARE_GLYPHS = {
+  result: ["⎿", "└"],
+  modeOn: ["⏵", "►"],
+  modePaused: ["⏸", "‖"],
+} as const;
+
+export type RareGlyph = keyof typeof RARE_GLYPHS;
+
+interface Glyphs {
+  /** Under a call or a command: the row its result is on. */
+  result: string;
+  /** Repeated once per step a permission mode goes past asking. */
+  modeOn: string;
+  /** The mode in which nothing is changed. */
+  modePaused: string;
+}
+
+const rare: Glyphs = {
+  result: RARE_GLYPHS.result[0],
+  modeOn: RARE_GLYPHS.modeOn[0],
+  modePaused: RARE_GLYPHS.modePaused[0],
+};
+
+/**
+ * Which of the rare marks to draw. `LOCUS_CODE_GLYPHS=common` takes the
+ * stand-in of each, `full` the mark itself; otherwise `drawn` says, mark by
+ * mark, whether this machine can draw it, and no answer keeps the mark.
+ */
+export function fitGlyphs(
+  env: Record<string, string | undefined> = process.env,
+  drawn: (glyph: string) => boolean | null = () => null,
+): void {
+  const forced = env["LOCUS_CODE_GLYPHS"]?.toLowerCase();
+  for (const name of Object.keys(RARE_GLYPHS) as RareGlyph[]) {
+    const [mark, standIn] = RARE_GLYPHS[name];
+    const missing = forced === "common" || (forced !== "full" && drawn(mark) === false);
+    rare[name] = missing ? standIn : mark;
+  }
+}
+
 export const glyphs = {
   bullet: "●",
   bulletHollow: "○",
-  result: "⎿",
+  get result(): string {
+    return rare.result;
+  },
+  get modeOn(): string {
+    return rare.modeOn;
+  },
+  get modePaused(): string {
+    return rare.modePaused;
+  },
   prompt: ">",
   shellPrompt: "!",
   thinking: "∴",
@@ -81,7 +133,7 @@ export const glyphs = {
   checkOff: "◯",
   rule: "─",
   bar: "│",
-} as const;
+};
 
 export const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
 

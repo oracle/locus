@@ -29,7 +29,7 @@ import type { ToolContent, ToolItem } from "../state/types";
 import {
   EXPAND_HINT,
   RESULT_INDENT,
-  RESULT_PREFIX,
+  resultPrefix,
   RESULT_WIDTH,
   type RenderContext,
 } from "./itemParts";
@@ -272,5 +272,5 @@ export function renderToolLines(
     ? prefixLines(wrapLine(title, Math.max(10, width - 2)), [], [{ text: "  " }])
     : [truncateLine(title, width)];
   const body = toolBody(tool, Math.max(10, width - RESULT_WIDTH), ctx, cwd);
-  return [...head, ...prefixLines(body, RESULT_PREFIX, RESULT_INDENT)];
+  return [...head, ...prefixLines(body, resultPrefix(), RESULT_INDENT)];
 }

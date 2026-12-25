@@ -9,7 +9,7 @@
 
 import { formatCost, formatElapsed, formatTokens, modelShortName } from "../render/format";
 import { type Line, type Segment, lineWidth, textWidth, truncateLine } from "../render/text";
-import { S, SPINNER_FRAMES } from "../render/theme";
+import { glyphs, S, SPINNER_FRAMES } from "../render/theme";
 import {
   activity,
   contextPercent,
@@ -23,19 +23,27 @@ import type { FrameContext } from "./widgets";
 
 const IDLE_VERBS = ["Working", "Reasoning", "Checking", "Planning"];
 
-const MODE_INDICATORS: Record<string, string> = {
-  "accept-edits": "⏵⏵ accept edits on",
-  plan: "⏸ plan mode on",
-  auto: "⏵⏵⏵ auto mode on",
-  bypass: "⏵⏵⏵⏵ bypass permissions on",
+/** How many steps past asking a mode goes, and what it is called; none is the paused mode. */
+const MODE_INDICATORS: Record<string, [steps: number, name: string]> = {
+  "accept-edits": [2, "accept edits on"],
+  plan: [0, "plan mode on"],
+  auto: [3, "auto mode on"],
+  bypass: [4, "bypass permissions on"],
 };
+
+function modeIndicator(modeId: string): string {
+  const known = MODE_INDICATORS[modeId];
+  if (!known) return `${modeId} mode on`;
+  const [steps, name] = known;
+  return `${steps ? glyphs.modeOn.repeat(steps) : glyphs.modePaused} ${name}`;
+}
 
 export function statusRow(app: AppState, ui: UiState, width: number, now: number): Line {
   const left: Segment[] = [{ text: "  " }];
   if (ui.hint && ui.hint.until > now) {
     left.push({ text: ui.hint.text, style: S.warning });
   } else if (app.session.modeId !== "default" && app.session.id !== null) {
-    const label = MODE_INDICATORS[app.session.modeId] ?? `${app.session.modeId} mode on`;
+    const label = modeIndicator(app.session.modeId);
     // The mode in which nothing asks is shown as a warning for as long as it is on.
     const style =
       app.session.modeId === "plan" ? S.info : app.session.modeId === "bypass" ? S.error : S.accent;
