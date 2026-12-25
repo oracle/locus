@@ -100,6 +100,19 @@ policy.
 
 ### Fixed
 
+- **Automatic mode in Locus Code holds fewer steps of ordinary work.** The
+  policy its check reads counted only the project folder as the place of
+  work, so tests run in a worktree beside it, a check in a temporary folder
+  or a build of a neighbouring checkout were put to the person as "beyond
+  what you asked for". It now names where an agent works (the project,
+  another checkout or worktree, a scratch folder), short programs the agent
+  writes to edit a file or try the code, `git pull`, `git worktree add` and
+  looking at a page on the machine as ordinary work, and says that a step is
+  judged by what it does and not by whether it was named. What reaches
+  beyond is spelled out as before, with opening a pull request, commenting
+  on the hosting service, signing in and submitting a form for the person
+  added to it.
+
 - **`ls` names the directories it does not open.** At the depth asked for, a
   directory was left out of the listing instead of being named, so `ls` with
   `depth=1` over a workspace holding only directories answered `(empty)`, and
