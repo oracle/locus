@@ -47,7 +47,7 @@ from locus.core import media
 from locus.tools.decorator import Tool, tool
 
 from locus_code.engine import onpath, pictures
-from locus_code.engine.winpaths import on_windows, program_name
+from locus_code.engine.winpaths import odd_name, on_windows, program_name
 
 NAME = "zoom_image"
 
@@ -348,8 +348,42 @@ def zoomed(
     return data, size, box
 
 
+def in_project(path: str, project: Path) -> Path:
+    """The file ``path`` leads to, when ``zoom_image`` may read a picture from it.
+
+    The rule of the other read tools. A path is followed through its links,
+    and what it leads to has to lie in the project: a link in the project
+    that leads out of it counts as out. Where the sign-ins are stored is
+    never read, also by a project that holds that folder.
+
+    Raises:
+        ZoomError: The path may not be read. The message goes after the path
+            as the model wrote it.
+    """
+    named = Path(path).expanduser()
+    if on_windows():
+        odd = odd_name(str(named if named.is_absolute() else project / named))
+        if odd:
+            raise ZoomError(f"is {odd}: name the file itself")
+    try:
+        root = project.resolve()
+        target = (named if named.is_absolute() else root / named).resolve()
+    except (OSError, RuntimeError, ValueError):
+        raise ZoomError("is not a path a picture can be read from") from None
+    if target != root and root not in target.parents:
+        raise ZoomError(
+            f"is outside the project folder ({root}): zoom_image reads the pictures inside it"
+        )
+    # Asked here and not at import: the gate's modules read this one.
+    from locus_code.engine.permissions import signins
+
+    if signins.which(target) is not None:
+        raise ZoomError("is where the person's sign-ins are stored, and is not read")
+    return target
+
+
 def make_tool(cwd: Callable[[], Path], sees: Callable[[], bool], how: str) -> Tool:
-    """The ``zoom_image`` tool. ``cwd`` is the folder a relative path is read against."""
+    """The ``zoom_image`` tool. ``cwd`` is the project: the folder a path is read against."""
 
     async def zoom_image(
         path: str, left: float = 0.0, top: float = 0.0, right: float = 1.0, bottom: float = 1.0
@@ -363,7 +397,7 @@ def make_tool(cwd: Callable[[], Path], sees: Callable[[], bool], how: str) -> To
         is left 0, top 0, right 0.5, bottom 0.5.
 
         Args:
-            path: The picture file: PNG, JPEG, GIF or WebP.
+            path: The picture file, inside the project: PNG, JPEG, GIF or WebP.
             left: Where the region starts, from the left edge (0 to 1).
             top: Where the region starts, from the top edge (0 to 1).
             right: Where the region ends, from the left edge (0 to 1).
@@ -382,9 +416,10 @@ def make_tool(cwd: Callable[[], Path], sees: Callable[[], bool], how: str) -> To
             return "Error: name the picture file."
         if not pictures.is_picture_file(str(path)):
             return f"Error: {path} is not a PNG, JPEG, GIF or WebP file."
-        found = Path(path).expanduser()
-        if not found.is_absolute():
-            found = cwd() / found
+        try:
+            found = in_project(str(path), cwd())
+        except ZoomError as exc:
+            return f"Error: {path} {exc}."
         if not found.is_file():
             return f"Error: there is no file at {path}."
         try:
