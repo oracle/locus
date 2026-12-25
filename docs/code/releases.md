@@ -13,6 +13,26 @@ line again.
 [Update, pin, uninstall](install.md#update-pin-uninstall) says how to stay on
 one version.
 
+## 1.3.1
+
+Released 25 December 2026.
+
+**A prompt that does not flash.** While the agent worked, every row under
+the transcript was erased and written again some thirty times a second. In
+a terminal that shows a frame in pieces, as one inside tmux does, the prompt
+flashed. Only the rows that changed are written now.
+
+**A call in every opened subagent.** In a short window, an opened subagent
+scrolled to the middle showed two counts and no call. One row now counts
+the calls before and after, the other holds the call, and Up and Down walk
+every call.
+
+**Built on `locus-sdk` 6.13.1.** A run that stopped after an approved tool
+call ran, and before its next checkpoint, is picked up without running the
+call again. `locus upgrade` and the install line bring the SDK with them.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v1.3.1)
+
 ## 1.3.0
 
 Released 25 December 2026.
