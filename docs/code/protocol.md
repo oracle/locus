@@ -101,9 +101,10 @@ level, and a change where the administrator set the level, are answered with
 `-32602`.
 
 `suggestions` is the model that guesses the person's next message
-(`_locus/suggestion`), or `off`, the value until the person chooses one. The
-choice is kept for later sessions. Its `description` says what choosing a
-model costs; a client shows it with the list. A model that cannot be used, and a change
+(`_locus/suggestion`), or `off`. Until the person chooses, it is a small
+model of the session's provider, or `off` where that provider has none. The
+choice is kept for later sessions, `off` included. Its `description` says
+what a guess costs; a client shows it with the list. A model that cannot be used, and a change
 where a settings file sets `promptSuggestions`, are answered with `-32602`.
 
 Around the response to `session/new`, `session/load` or `session/resume` the
@@ -317,7 +318,7 @@ The status object:
  "administrator": null, "effort": "medium",
  "autoCheck": "on, oci:meta.llama-3.3-70b-instruct · 12 looked at, 1 held, 0.14 s each",
  "answerCheck": "on, oci:meta.llama-3.3-70b-instruct · 9 checked, 1 flagged, 1.4 s each · says so under the answer",
- "promptSuggestions": "on, oci:openai.gpt-4.1-mini · 7 guessed, 6 shown, 3 used · 11,240 of 100,000 tokens",
+ "promptSuggestions": "on, oci:meta.llama-3.3-70b-instruct · 7 guessed, 6 shown, 3 used · 2,540 of 100,000 tokens",
  "examples": ["review my changes to src/auth/login.py", "explain how src/session.py works"],
  "signedIn": [{"name": "openai", "label": "OpenAI", "source": "stored",
                "detail": "key ending 1a2b"}]}
@@ -425,9 +426,15 @@ the new `cwd`, `branch` and `worktree`.
 `_locus/suggestion` is a guess at the person's next message. It comes after
 the `session/prompt` response of a turn the person typed that ended on the
 agent's answer. Only an engine attached to an interactive client sends it,
-and only once the person has chosen the model that guesses (the
-`suggestions` option). None is sent in plan mode, or after a turn that
-failed, was stopped, or was started by a wake.
+by the model of the `suggestions` option, and none while that option is
+`off`. None is sent in plan mode, or after a turn that failed, was stopped,
+or was started by a wake.
+
+Where the person has not chosen the model, the first such turn sends a
+`notice` in its place: which model will guess, what a guess costs and how to
+turn the guesses off. That model is asked nothing in that turn, and the
+guesses start with the turn after. The notice is sent once and kept for
+later sessions.
 
 The client shows the guess in the empty prompt in place of an example, puts
 it into the prompt on Tab or the right arrow, never sends it by itself, and

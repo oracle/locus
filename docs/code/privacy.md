@@ -15,6 +15,7 @@ session reaches the network for the following, and for nothing else.
 | The conversation, with what the tools returned | the model provider the session is signed in to, and the provider of a model you name for a feature or a subagent | every model call |
 | A key you enter, to check it | the provider it is for, or the address you gave for an endpoint of your own | once, when you sign in with a key |
 | A call and what you typed, for [the check on automatic mode](auto-mode.md) | the same provider | in `auto` mode |
+| Your last four messages, the agent's answers to them and the names of its tool calls, for [the suggested next message](suggestions.md) | the same provider: a small model of it, or the model you chose with `/suggest` | after each of your turns, once Locus Code has said that it will; `/suggest off` or `"promptSuggestions": false` turns it off |
 | A web search, a fetched page or a page the browser opens | the provider's search, or the page's host | when the agent uses `web_search`, `web_fetch` or the browser |
 | A request for the documentation index and its pages | `locusagents.ai`, or the mirror the `docs` setting names | at most once a day; a query is searched on the machine and not sent |
 | What a tool of an MCP server is called with | the servers you configured | when the agent calls one |
