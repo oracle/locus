@@ -423,6 +423,7 @@ class Session:
     _remembered = suggestions._remembered
     _suggest_later = suggestions._suggest_later
     _suggest_now = suggestions._suggest_now
+    _tell_suggesting = suggestions._tell_suggesting
     _unsuggest = suggestions._unsuggest
     _take_message = suggestions._take_message
     suggestion = suggestions.suggestion

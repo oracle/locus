@@ -21,6 +21,16 @@ policy.
 
 ### Changed
 
+- **Locus Code suggests your next message without a model being chosen
+  first.** A small model of the provider the session is signed in to
+  guesses, the one the check on automatic mode uses; it was off until
+  `/suggest` chose a model. With the first guess you are told which model
+  it is, what a guess costs and how to turn the guesses off, once.
+  `/suggest off` is kept for later sessions, `/suggest <provider:model>`
+  chooses another model, and `"promptSuggestions": false` in a settings
+  file still turns them off for everyone it covers. A provider with no
+  small model on the list guesses nothing until a model is chosen.
+
 - **The Oracle Cloud examples of the SDK pages name models on Oracle's
   public list.** The example model of the guides, concept pages and use
   cases is `oci:openai.gpt-oss-120b`, and the Cohere example is
