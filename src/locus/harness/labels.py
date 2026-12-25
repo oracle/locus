@@ -27,8 +27,8 @@ local gate and the gateway's gate see the same thing for the same call:
 
 A shell line gets more than its kind. :func:`classify_command` reads it
 with :func:`locus.control.shell.parse_command` — the programs it actually
-runs, behind ``sudo``, ``env``, ``xargs``, ``sh -c`` and inside ``$(...)`` —
-and tags what it finds: ``exec:destructive``, ``exec:vcs-push``,
+runs, behind ``sudo``, ``env``, ``flock``, ``xargs``, ``sh -c`` and inside
+``$(...)`` — and tags what it finds: ``exec:destructive``, ``exec:vcs-push``,
 ``exec:network``, ``exec:check`` and the rest of :data:`EXEC_TAGS`. A line
 the parser cannot read is ``workspace.exec`` with ``exec:unparsed``: it fails
 closed, as an unknown, never as a read.
@@ -37,7 +37,9 @@ closed, as an unknown, never as a read.
 on the read-only list by its exact name, and is given only options known to
 leave it reading (:data:`READS_ANY_ARGUMENTS`, :data:`READER_RULES`). A
 program by another name, an option that is not listed and a line the parser
-is not sure about are all ``workspace.exec``.
+is not sure about are all ``workspace.exec``. So is a program with a rule
+that is given a word the shell rewrites first (a variable, a file-name
+pattern, a brace group): the rule cannot vouch for words it has not seen.
 
 The labels say what a call starts. They do not confine it: a program that
 was let through as a command can do anything the workspace lets it do, and
@@ -193,8 +195,8 @@ def never(command: str) -> str | None:
     """Why ``command`` should never run unattended, or ``None``.
 
     Judged by what the line runs: every simple command on it, including the
-    ones behind ``sudo``, ``env``, ``xargs``, ``find -exec``, ``sh -c`` and
-    inside ``$(...)``. A line that cannot be parsed is matched against the
+    ones behind ``sudo``, ``env``, ``flock``, ``xargs``, ``find -exec``,
+    ``sh -c`` and inside ``$(...)``. A line that cannot be parsed is matched against the
     :data:`NEVER` patterns instead — over-matching there is the safe error.
     """
     if FORK_BOMB.search(command):
