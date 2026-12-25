@@ -120,8 +120,8 @@ describe("a command in the approval dialog", () => {
   });
 
   it("shows a character of no width", () => {
-    const text = command("echo se\u200bcond \u2066third\u2069 fo\u00adurth\ufeff");
-    expect(text).toContain("echo se‹U+200B›cond ‹U+2066›third‹U+2069› fo‹U+00AD›urth‹U+FEFF›");
+    const text = command("echo se\u200bcond \u2066third\u2069 four\u00adteen\ufeff");
+    expect(text).toContain("echo se‹U+200B›cond ‹U+2066›third‹U+2069› four‹U+00AD›teen‹U+FEFF›");
     expect(text).not.toMatch(DRAWS_NOTHING);
   });
 

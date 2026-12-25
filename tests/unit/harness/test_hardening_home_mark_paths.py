@@ -97,6 +97,6 @@ def test_a_pattern_that_compiles_still_searches() -> None:
     backend = StateBackend()
     backend.write("/a.txt", "hello")
 
-    found = json.loads(_grep(backend, pattern="hel+o", path="/"))
+    found = json.loads(_grep(backend, pattern="h.l+o", path="/"))
 
     assert [match["path"] for match in found] == ["/a.txt"]
