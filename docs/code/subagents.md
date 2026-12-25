@@ -100,7 +100,7 @@ through `list_agents`, and picks one when it starts a subagent.
 | In the foreground | the agent waits for the report and goes on with it |
 | In the background | the agent goes on with other work; the report arrives when the subagent is done |
 | Several at once | the agent starts them in one step, and they work at the same time |
-| In a worktree of its own | a subagent that changes files while other work goes on gets its own checkout and branch |
+| In a worktree of its own | a subagent that changes files while other work goes on gets its own checkout and branch. Making it is asked for like a command |
 | Continued | the agent sends a finished subagent a follow-up, and it goes on with its conversation intact |
 
 - `/tasks` lists what runs in the background. `/tasks stop <id>` ends one

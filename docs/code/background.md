@@ -14,7 +14,7 @@ the agent again when it arrives.
 |---|---|
 | A subagent in the background | the agent starts it and goes on; its report arrives when it is done |
 | A message to a subagent | `/tasks tell <id> <message>`, or the agent's own `task_send`. A subagent that is working reads it with its next step; one that has finished starts again with it |
-| A subagent in a worktree of its own | the agent asks for it when a subagent changes files while other work goes on in the same project (see [a subagent in a worktree of its own](worktrees.md#a-subagent-in-a-worktree-of-its-own)) |
+| A subagent in a worktree of its own | the agent asks for it when a subagent changes files while other work goes on in the same project, and making the worktree is asked of you like a command (see [a subagent in a worktree of its own](worktrees.md#a-subagent-in-a-worktree-of-its-own)) |
 | A command in the background | started with `bash`, read with `bash_output`, awaited with `wait_shell` until it exits or prints a line that matters |
 | What is running | `/tasks` lists background subagents and commands. `/tasks stop <id>` ends one subagent; `/tasks stop`, with no id or with `all`, ends every running subagent. A background command is ended by the agent, with `kill_shell`: ask it to |
 

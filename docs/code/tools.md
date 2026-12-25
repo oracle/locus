@@ -169,9 +169,9 @@ message. `/model` marks the models that see pictures with `vision`.
 
 A model is shown a picture scaled to fit, and small print is lost on the
 way. With `zoom_image` the agent looks closer: it names a region of a
-picture file and is sent that region at its full size. The tool is offered
-where ImageMagick is installed. On macOS it is offered without ImageMagick
-too.
+picture file and is sent that region at its full size. Your `Read` rules
+hold for that file. The tool is offered where ImageMagick is installed. On
+macOS it is offered without ImageMagick too.
 
 A model that does not see pictures is not sent one, and Locus Code says so.
 Switching to such a model takes the pictures sent earlier out of the

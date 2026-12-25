@@ -25,6 +25,8 @@ An editor that takes an agent by its command line is given these:
   stored, the settings and the environment.
 - A call that needs approval is put to the editor, which shows it in its
   own dialog. The modes, the rules and the audit log are the same.
+- What the editor is sent to show is whole: a character a screen would hide
+  in a command or an argument arrives as a visible mark.
 - The engine expects a pipe on both sides, as an editor gives it, and ends
   when its input closes.
 

@@ -89,3 +89,8 @@ error of the hook.
 A hook's `"allow"` does not override your rules. A `deny` or `ask` rule
 still holds, and so does the list of commands that never run. A hook's
 `"deny"` holds in every mode, bypass included.
+
+A command line that holds a character a terminal does not show as written
+is refused whatever a hook says. A hook's `"allow"` does not answer the
+question before text is typed into a command that runs outside the sandbox
+either: that one is yours.

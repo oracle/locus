@@ -100,6 +100,8 @@ from the environment `locus` is started in:
 |---|---|---|
 | `Needs approval` in a run with `-p` | a run without the interface cannot ask, so a call that would be asked for is refused | choose `--mode accept-edits` or `--mode auto`, or add `allow` rules |
 | A call is refused in every mode | a `deny` rule matches it, or it is on the list of commands that never run unattended | the refusal names the rule. Remove the rule if it is yours and wrong |
+| A command is refused for characters a terminal does not show | the line holds a carriage return, an escape character or another character that is not drawn as written | nothing: the agent writes the command again without it |
+| `Not a prompt to loop`, or a scheduled prompt that `was not run` | the prompt is a command the engine answers itself, such as `/workflow` or `/worktree`: those are yours to run | run the command yourself, or schedule the request in words. See [Loops and schedules](schedules.md#what-can-be-scheduled) |
 | A command fails inside the sandbox | it needs the network, or a folder outside the project | allow the host or the folder in the `sandbox` settings, or list the command under `excluded`. See [Sandbox for shell commands](sandbox.md) |
 | On Windows, `No command was run` and a note about Git Bash | `"shell": "bash"` is set and Git for Windows is not installed | install [Git for Windows](https://gitforwindows.org), or set `"shell": "powershell"`. See [The shell commands run in](permissions.md#the-shell-commands-run-in) |
 | `No command was run` and a note about PowerShell | `"shell": "powershell"` is set and no PowerShell is on the `PATH` | install PowerShell, or set `LOCUS_CODE_POWERSHELL` to the full path of `pwsh` |

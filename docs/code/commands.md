@@ -91,11 +91,15 @@ names. A few depend on where the session runs:
 | `/goal` | goals are not turned off with `"goal": false` |
 | `/loop` | the interface can start a turn for the agent, and `"wake"` is not turned off |
 
-A scheduled prompt can run a command, as in `/loop 1h /workflow nightly-check`.
-The commands that need a person there are refused in a scheduled prompt:
-`/artifacts`, `/effort`, `/export`, `/fork`, `/goal`, `/login`, `/logout`,
-`/loop`, `/mcp`, `/memory`, `/rename`, `/rewind`, `/sandbox`, `/suggest`,
-`/tasks` and `/trust`.
+A scheduled prompt can run a command that is itself a prompt, as in
+`/loop 1h /review`. A command of your own and a skill are prompts too.
+
+The commands the engine answers itself are yours to run. `/loop` does not
+start on one, and a scheduled prompt that names one is not run:
+`/artifacts`, `/compact`, `/effort`, `/export`, `/fork`, `/goal`, `/login`,
+`/logout`, `/loop`, `/mcp`, `/memory`, `/rename`, `/rewind`, `/sandbox`,
+`/skills`, `/suggest`, `/tasks`, `/team`, `/trust`, `/workflow` and
+`/worktree`.
 
 The interface answers these itself, so they work only when typed in it:
 `/audit`, `/clear`, `/new`, `/copy`, `/cost`, `/exit`, `/quit`, `/help`,

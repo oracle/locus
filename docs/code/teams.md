@@ -95,4 +95,8 @@ result = "\n\n".join(reports) or "No file differs from the branch."
   folder is trusted with `/trust`.
 - It may run for an hour unless `"programs": {"workflowTimeout": 900}` says
   otherwise. Where `run_code` is not offered, workflows are not either.
-- A scheduled prompt can name one: `/loop 1h /workflow nightly-check`.
+- Where a workflow is asked for, the dialog shows the file that would run.
+  A file that changed after you saw it is not run.
+- `/workflow` and `/team` are yours to run: a loop or a schedule does not
+  start on one. A scheduled prompt asks for a workflow in words, as in
+  `/loop 1h run the nightly-check workflow`.

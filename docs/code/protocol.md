@@ -132,6 +132,11 @@ runs the call without a question. `plan` mode is the exception to both: a
 file change or a command that is not read-only is refused there whatever the
 rules say.
 
+Some calls are put to the person whatever the mode says: a change to a file
+that decides what is run later asks in `accept-edits` and `auto`, and a
+command line too long to read asks in `bypass` as well.
+[Permissions](permissions.md#modes) lists them.
+
 ## A turn
 
 `session/prompt` carries `prompt`: content blocks in the order typed.
@@ -255,6 +260,13 @@ When a call needs a decision the engine sends the request
   session. It is absent where that option adds no rule.
 - For a file change, `allow_always` accepts edits for the rest of the
   session, and `content` holds the `diff` entries of what would be written.
+- For a saved workflow, the text in `content` is the file that would run,
+  under its path and its arguments.
+- `title`, `rawInput` and the text in `content` are sent for a person to
+  read. A character a terminal would not draw as written, such as a carriage
+  return or an escape character, is sent as a visible mark, so a client
+  shows all of what would run. The same holds for `title` and `rawInput` of
+  a `tool_call`. The call runs with its arguments as they are.
 
 The client answers `{"outcome": {"outcome": "selected", "optionId": "..."}}`,
 or `{"outcome": {"outcome": "cancelled"}}`.
@@ -263,7 +275,8 @@ or `{"outcome": {"outcome": "cancelled"}}`.
   is given as the reason. The turn continues.
 - A rejection without feedback, or `cancelled`, ends the turn with
   `stopReason: "cancelled"`.
-- `allow_always` is absent when a rule in the settings says `ask`.
+- `allow_always` is absent when a rule in the settings says `ask`, and on a
+  call that is asked for every time.
 - The engine asks one question at a time.
 - `session/cancel` while a request is pending withdraws it: the client
   answers `cancelled` and closes the prompt.
