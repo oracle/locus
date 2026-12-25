@@ -2,34 +2,37 @@
 <!--
   The OCI tools: describe_oci discovers, use_oci executes. Drawn from src/locus/tools/oci.py;
   line numbers as of this commit.
-    DISCOVER, describe_oci (oci.py:500-643), each argument zooms one level further:
-    no args                  _list_service_modules: pkgutil.iter_modules(oci.__path__) (:474-479, :563-570)
-    + service                importlib.import_module(f"oci.{service}"), the *Client classes (:572-590, :482-489)
+    DISCOVER, describe_oci (oci.py:725-870), each argument zooms one level further:
+    no args                  _list_service_modules: pkgutil.iter_modules(oci.__path__) (:699-704, :789-796)
+    + service                importlib.import_module(f"oci.{service}"), the *Client classes (:798-816, :707-714)
     + client                 inspect.getmembers(client_cls, isfunction) split by _is_read_only into
-                             read_only_operations and mutating_operations (:592-612, :492-497)
-    + operation              signature, read_only, summary and the parameter list parsed from the SDK
-                             docstring's ":param type name: (required)" lines (:614-643, :449-471)
+                             read_only_operations and mutating_operations (:826-838, :717-722)
+    + operation              signature, http_method, read_only, summary and the parameter list parsed from
+                             the SDK docstring's ":param type name: (required)" lines (:850-870, :674-696)
     Nothing is fetched: describe_oci reads the installed oci package. An unknown service, client or
-    operation returns status error with the available names or suggestions (:574-581, :593-598, :615-622).
-    EXECUTE, use_oci (oci.py:232-430)
-    model -> gate            compartment_id merged into parameters (:345-347); _is_read_only (prefix list
-                             :60-72, :85-86) or _mutations_enabled (allow_mutations or
-                             LOCUS_USE_OCI_ALLOW_MUTATIONS, :89-92); otherwise status error, before oci is
-                             imported or any credential is read (:349-361).
-    gate -> credentials      _load_oci, _resolve_client_class, _build_config_and_signer: api_key (config file),
-                             security_token (SecurityTokenSigner), instance_principal, resource_principal,
-                             oke_workload_identity (:142-201)
-    credentials -> client    client_cls(config=config, signer=signer) (:368-371)
-    client -> operation      getattr(instance, operation)(**parameters) (:373-386); unknown name -> suggestions
-    operation -> _serialize  response.data through attribute_map to the wire names (:387, :204-229)
+    operation returns status error with the available names or suggestions (:800-807, :819-824, :841-848).
+    EXECUTE, use_oci (oci.py:491-587) through _call_oci (:396-483), under what the developer bound (_Binding, :205-233)
+    model -> gate            compartment_id merged into parameters (:411-413); the client class and the
+                             operation are resolved (:416-418), then _Binding.refusal (:227-233) admits a call
+                             when the developer bound allow_mutations or LOCUS_USE_OCI_ALLOW_MUTATIONS is set
+                             (:199-202), when allow_operations names it, or when _read_refusal (:167-191) finds
+                             a read by the HTTP verb the SDK declares: GET and HEAD, plus the POST queries of
+                             _POST_READ_OPERATIONS, minus a read that can return secret material. Otherwise
+                             status error, before any credential is read (:420-428).
+    gate -> credentials      _build_config_and_signer with the bound profile and auth type, else the
+                             environment's (:214-225, :306-365): api_key (config file), security_token
+                             (SecurityTokenSigner), instance_principal, resource_principal, oke_workload_identity
+    credentials -> client    client_cls(config=config, signer=signer) (:434-437)
+    client -> operation      getattr(instance, operation)(**parameters) (:439); unknown name -> suggestions (:291-303)
+    operation -> _serialize  response.data through attribute_map to the wire names (:440, :368-393)
     -> result                status ok, service, client, operation, region, data, http_status,
-                             opc_request_id, label (:395-409). Any exception -> status error with its text
-                             and parameters_sent (:411-430).
+                             opc_request_id, label (:448-462). Any exception -> status error with its text
+                             and parameters_sent (:464-483).
   Styled by the .tl-dia classes in docs/stylesheets/locus.css; see docs/diagrams/README.md.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 512" role="img" aria-labelledby="title desc">
   <title id="title">The OCI tools: describe_oci discovers, use_oci executes</title>
-  <desc id="desc">Two lanes. Discover: describe_oci reads the installed OCI Python SDK and zooms in one argument at a time. With no arguments it lists every service module under oci.*; with a service it lists that service's client classes; with a client it lists every operation, split into read-only and mutating; with an operation it returns the parameter schema, each parameter's name, type and whether it is required, parsed from the SDK docstring. The model asks with describe_oci and reads the JSON answer. Execute: the model calls use_oci with a service, client, operation and parameters. The read-only gate comes first: an operation whose name starts with a read prefix such as list_ or get_ is allowed, and so is any operation when allow_mutations is true or LOCUS_USE_OCI_ALLOW_MUTATIONS is set; anything else is denied as mutating and returned as a status error result without any call to OCI. An allowed call loads credentials from the profile, region and auth_type, builds the SDK client oci.service.Client with that config and signer, and runs the operation with the parameters against the live OCI API. The response goes through _serialize, which maps the SDK model's attributes to their wire names, and comes back as a result dict with status ok, data and the opc_request_id, which the model reads as JSON.</desc>
+  <desc id="desc">Two lanes. Discover: describe_oci reads the installed OCI Python SDK and zooms in one argument at a time. With no arguments it lists every service module under oci.*; with a service it lists that service's client classes; with a client it lists every operation, split into read-only and mutating; with an operation it returns the parameter schema, each parameter's name, type and whether it is required, parsed from the SDK docstring. The model asks with describe_oci and reads the JSON answer. Execute: the model calls use_oci with a service, client, operation and parameters. The read-only gate comes first. It decides by the HTTP verb the SDK declares for the operation: GET and HEAD operations are allowed, and so is a short list of queries the services take as POST, but not a read that can return secret material. The developer who builds the tool with create_use_oci_tool can admit named operations or every operation, and LOCUS_USE_OCI_ALLOW_MUTATIONS set in the process admits every operation; a tool call cannot. Anything else is denied and returned as a status error result without any call to OCI. An allowed call loads credentials from the profile and auth_type the developer bound, or the ones the process environment names, with the region of the call, builds the SDK client oci.service.Client with that config and signer, and runs the operation with the parameters against the live OCI API. The response goes through _serialize, which maps the SDK model's attributes to their wire names, and comes back as a result dict with status ok, data and the opc_request_id, which the model reads as JSON.</desc>
   <defs>
     <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
