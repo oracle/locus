@@ -8,6 +8,50 @@ policy.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A hook cannot hold a call it changed without re-signing.** A
+  before-hook that changed a call's arguments in place without `resign()`
+  and held it for a person put the changed arguments in the checkpoint;
+  `resume` signs a paused call afresh, so after an approval the change ran
+  unrefused, under `tool_call_integrity="abort"` as well. Such a call is now
+  refused as a live call is: the model reads the integrity refusal, the
+  audit trail records it, and in `"abort"` mode the run ends with
+  `ToolCallIntegrityError`. Nobody is asked to approve it. A change the hook
+  re-signs is held as before. The same now holds for the calls of a paused
+  turn that `resume` performs after the answered one: a hook that changes
+  such a call without re-signing cannot hold it, and its hooks work on a deep
+  copy of the arguments, so a nested value changed in place no longer
+  reaches the checkpoint.
+- **A hook and a gate can review the same call in turn.** After the
+  reviewer approved the hook, the checkpoint still asked for that decision
+  when the gate had taken over. Resuming with an empty response now uses
+  the gate's decision without declining the hook a second time, with or
+  without `perform_dangling`. The interrupts guide shows the sequence.
+- **The tool-effect ledger records calls performed on resume.** With
+  the ledger enabled, a call completed while answering a pause and the
+  remaining calls of its turn now record their results before the final
+  checkpoint clears the ledger.
+- **An integrity abort keeps the results of its batch.** With
+  `tool_call_integrity="abort"`, the run raised `ToolCallIntegrityError`
+  before the batch's results were added to the state, so the final
+  checkpoint held the calls without results. `continue_turn` answered a
+  call that had finished as having an unknown outcome, and
+  `resume(perform_dangling=True)` ran it again. The checkpoint now holds
+  every result of the batch, and a call the abort kept from running is
+  answered as not performed. The same holds when the abort ends a resumed
+  run: the refused call and every call after it are answered in the
+  checkpoint.
+- **An integrity abort on resume ends the current batch.** With
+  `tool_call_integrity="abort"`, the caller now gets `ToolCallIntegrityError`
+  after sibling calls and before another model reply. A text reply could
+  end the run without raising the error. A call of that batch the abort
+  kept from running, such as one held for review, is answered as not
+  performed rather than as having an unknown outcome. The start and
+  complete events of the calls the batch did perform reach the caller
+  before the error. If the abort stops a held call, its start now has a
+  matching completion that says the call was not performed.
+
 ## [6.13.0] - 2026-12-25
 
 ### Added

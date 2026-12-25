@@ -81,7 +81,7 @@ from locus.models.base import ModelResponse
 from locus.observability.mechanisms import LEAKED_TOOL_CALLS, record_mechanism
 from locus.tools.context import _progress_sink
 from locus.tools.executor import ConcurrentExecutor, ToolContextFactory, ToolExecutor
-from locus.tools.integrity import signer_for
+from locus.tools.integrity import ToolCallIntegrityError, signer_for
 from locus.tools.registry import ToolRegistry
 
 
@@ -500,13 +500,22 @@ HOOK_HOLD_KEY = "_locus_hook_hold"
 HOOK_HOLD_APPROVALS: frozenset[str] = frozenset({"approve", "approved", "yes", "y"})
 
 
-def _hook_hold(tool_call_id: str, name: str, event: Any) -> ToolResult | None:
+def _hook_hold(
+    tool_call_id: str, name: str, event: Any, *, integrity: Any = None
+) -> ToolResult | None:
     """The pause for a call a before-hook held, as a tool result.
 
     ``None`` when no hook held it. The result carries the hold as a typed
     :class:`~locus.control.holds.PauseRequest`, so the loop's pause path
     treats it like a tool that pauses the turn, whatever tool was called. Its
     text is the interrupt marker, for anything that reads the result as text.
+
+    ``None`` as well when ``integrity`` would refuse the call: a hook changed
+    its arguments without re-signing. The hold, and the refusal it stands for
+    (``event.cancel``), are dropped so the call goes on to the executor, which
+    refuses it as it refuses a live call. Holding it instead would put the
+    changed arguments in the checkpoint, where a resume signs them afresh and
+    the change runs unrefused once someone approves.
     """
     from locus.control.holds import PAUSE_KEY, PauseRequest  # noqa: PLC0415
 
@@ -514,6 +523,18 @@ def _hook_hold(tool_call_id: str, name: str, event: Any) -> ToolResult | None:
     payload = payload_of() if callable(payload_of) else None
     if payload is None:
         return None
+    if integrity is not None:
+        try:
+            integrity.verify(
+                ToolCall(id=tool_call_id, name=name, arguments=_invocation_arguments(event))
+            )
+        except ToolCallIntegrityError:
+            # ``hold_payload`` is not None, so ``cancel`` is the hold's own
+            # refusal, not a hook's cancel (that one outranks the hold).
+            object.__setattr__(event, "interrupt", None)
+            object.__setattr__(event, "cancel", False)
+            object.__setattr__(event, "_hold_cancel", None)
+            return None
     request = PauseRequest(
         question=payload.get("question", ""),
         options=payload.get("options"),
@@ -581,15 +602,40 @@ UNFINISHED_CALL_ERROR = (
 )
 
 
-def close_unfinished_calls(state: AgentState) -> AgentState:
+#: The answer to a call of a resumed batch that an integrity abort ended
+#: before it ran: a sibling held for review, or one after it.
+ABORTED_CALL_ERROR = (
+    "This call was not performed: the run ended with a ToolCallIntegrityError "
+    "before it ran, and nobody was asked to review it."
+)
+
+
+def answered_call_ids(state: AgentState) -> set[str]:
+    """IDs of the calls answered after the last assistant message with calls.
+
+    Only results that follow that message count: a provider or a test double
+    may reuse a call ID from an earlier turn (``call_<tool>``), and counting
+    the earlier turn's result would take the new call for answered.
+    """
+    answered: set[str] = set()
+    for msg in reversed(state.messages):
+        if msg.role == Role.ASSISTANT and msg.tool_calls:
+            break
+        if msg.role == Role.TOOL and msg.tool_call_id:
+            answered.add(msg.tool_call_id)
+    return answered
+
+
+def close_unfinished_calls(state: AgentState, error: str = UNFINISHED_CALL_ERROR) -> AgentState:
     """Answer the last assistant message's calls that have no result yet.
 
     A provider rejects an assistant tool call with no result after it, and
     re-running the call could repeat a side effect the stopped attempt
     already performed. The error result keeps the conversation valid and
-    tells the model what is known: nothing about the outcome.
+    tells the model what is known: nothing about the outcome, unless the
+    caller knows more and passes it as ``error``.
     """
-    answered = {m.tool_call_id for m in state.messages if m.role == Role.TOOL and m.tool_call_id}
+    answered = answered_call_ids(state)
     for msg in reversed(state.messages):
         if msg.role == Role.ASSISTANT and msg.tool_calls:
             for tc in msg.tool_calls:
@@ -600,7 +646,7 @@ def close_unfinished_calls(state: AgentState) -> AgentState:
                                 tool_call_id=tc.id,
                                 name=tc.name,
                                 content="",
-                                error=UNFINISHED_CALL_ERROR,
+                                error=error,
                             )
                         )
                     )
@@ -1637,7 +1683,9 @@ class AgentRuntimeMixin:
                     # after it in the turn are not started either; ``resume``
                     # runs them once this one is answered, so an action the
                     # model ordered after the held one never gets ahead of it.
-                    held = _hook_hold(tool_call.id, tool_call.name, tool_event)
+                    held = _hook_hold(
+                        tool_call.id, tool_call.name, tool_event, integrity=rc.integrity
+                    )
                     if held is not None:
                         slots.append(
                             {
@@ -1878,11 +1926,6 @@ class AgentRuntimeMixin:
                             if slot["result"] is None:
                                 slot["kind"] = "unrun"
 
-                # ``tool_call_integrity="abort"``: a refused call ends the run
-                # once its siblings have finished.
-                if rc.integrity is not None:
-                    rc.integrity.raise_pending_abort()
-
                 # Phase 3 — per-result fold, in tool_call order.
                 paused_on: tuple[ToolResult, dict[str, Any]] | None = None
                 paused_arguments: dict[str, Any] | None = None
@@ -2096,6 +2139,20 @@ class AgentRuntimeMixin:
                 # Add tool results to messages
                 for result in tool_results:
                     state = state.with_message(Message.tool(result))
+
+                # ``tool_call_integrity="abort"``: a refused call ends the run
+                # once its siblings have finished, and only once their results
+                # are in the state, so the final checkpoint holds them. Raised
+                # before the fold, the checkpoint kept the batch unanswered: a
+                # resume ran the finished calls again and the refused one with
+                # them. A call the abort kept from running (held for review,
+                # or after a pause) is answered as not performed.
+                if rc.integrity is not None:
+                    try:
+                        rc.integrity.raise_pending_abort()
+                    except ToolCallIntegrityError:
+                        state = close_unfinished_calls(state, error=ABORTED_CALL_ERROR)
+                        raise
 
                 if paused_on is not None:
                     held_result, interrupt_data = paused_on
@@ -2525,7 +2582,7 @@ class AgentRuntimeMixin:
                     # as the first-pass loop does. The calls before it in the
                     # turn are already in ``state``; the ones after it wait
                     # for the resume.
-                    held = _hook_hold(tc.id, tc.name, tool_event)
+                    held = _hook_hold(tc.id, tc.name, tool_event, integrity=rc.integrity)
                     if held is not None:
                         held_payload = self._pause_of(held) or {}
                         state = _with_pending_hold(state, held, held_payload)
@@ -2639,8 +2696,17 @@ class AgentRuntimeMixin:
                             duration_ms=(sources.monotonic() - start_time) * 1000,
                         )
 
+                    # Same rule as the run loop's abort: the refused call's
+                    # result goes into the state before the run ends, and the
+                    # calls after it are answered as not performed, so the
+                    # final checkpoint leaves nothing for a resume to run.
                     if rc.integrity is not None:
-                        rc.integrity.raise_pending_abort()
+                        try:
+                            rc.integrity.raise_pending_abort()
+                        except ToolCallIntegrityError:
+                            state = state.with_message(Message.tool(result))
+                            state = close_unfinished_calls(state, error=ABORTED_CALL_ERROR)
+                            raise
 
                     # Interrupt marker from a marker-returning tool (``ask_user``)
                     # on the RESUME path. The first-pass loop catches this at its

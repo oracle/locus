@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import copy
 import logging
 import threading
 from collections.abc import AsyncGenerator, AsyncIterator
@@ -17,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, Field, PrivateAttr
 
 from locus.agent.config import AgentConfig, GroundingConfig, ReflexionConfig
-from locus.agent.durability import DurabilityMode
+from locus.agent.durability import DurabilityMode, retry_ledger
 from locus.agent.result import (
     STOP_REASONS,
     AgentResult,
@@ -32,6 +33,7 @@ from locus.agent.run_context import (
     RunContext,
 )
 from locus.agent.runtime_loop import (
+    ABORTED_CALL_ERROR,
     UNFINISHED_CALL_ERROR,
     AgentRuntimeMixin,
     _invocation_arguments,
@@ -56,6 +58,7 @@ from locus.memory.scoped import pinned_checkpointer
 from locus.models import get_model  # noqa: F401 — re-exported for test monkey-patches
 from locus.tools.decorator import Tool
 from locus.tools.executor import ToolExecutor
+from locus.tools.integrity import ToolCallIntegrityError
 from locus.tools.registry import ToolRegistry
 
 
@@ -73,6 +76,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+
+# The hook has already been answered for this specific gate request.
+_HOOK_APPROVED_FOR = "_locus_hook_approved_for"
+
 #: Kept under their old names for code that imported them from here.
 _VALID_STOP_REASONS: frozenset[str] = frozenset(STOP_REASONS)
 _normalize_stop_reason = normalize_stop_reason
@@ -81,11 +88,19 @@ _normalize_stop_reason = normalize_stop_reason
 class _PausedAgain(Exception):  # noqa: N818 - a signal to resume(), not an error
     """A call of a paused turn interrupted while ``resume`` was finishing the turn."""
 
-    def __init__(self, state: AgentState, result: ToolResult, payload: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        state: AgentState,
+        result: ToolResult,
+        payload: dict[str, Any],
+        called_with: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(result.tool_call_id)
         self.state = state
         self.result = result
         self.payload = payload
+        #: The arguments the tool was called with, for the hold's digest.
+        self.called_with = called_with
 
 
 @dataclass(frozen=True)
@@ -1017,7 +1032,8 @@ class Agent(AgentRuntimeMixin, BaseModel):
         Raises:
             ApprovalPendingError: ``perform_dangling=True`` and the held call
                 interrupted again — its approval has not been decided yet. The
-                thread stays paused and nothing is folded or checkpointed.
+                thread stays paused. A new gate behind an approved hook is
+                checkpointed so a later resume waits on the gate alone.
             RuntimeError: Nothing to resume (no paused run for the thread and
                 no checkpoint), or ``thread_id`` omitted while several runs
                 are paused.
@@ -1135,32 +1151,76 @@ class Agent(AgentRuntimeMixin, BaseModel):
         if from_checkpoint is not None and rc.checkpoints is not None:
             rc.checkpoints.parent_checkpoint_id = from_checkpoint
         folded_events: list[LocusEvent] = []
+        next_pause: _PausedAgain | None = None
         try:
-            state = await self._fold_resume_response(
-                state, response, rc, perform_dangling, pending, folded_events
+            try:
+                state = await self._fold_resume_response(
+                    state, response, rc, perform_dangling, pending, folded_events
+                )
+            except _PausedAgain as paused:
+                # Keep the completed results, but don't park a new hold until
+                # we know that the batch can continue.
+                state = paused.state
+                next_pause = paused
+            except ApprovalPendingError:
+                if rc.integrity is not None:
+                    rc.integrity.raise_pending_abort()
+                raise
+            # Finish the siblings of a refused call before ending the run,
+            # but never ask the model for a new turn after an abort.
+            if rc.integrity is not None:
+                try:
+                    rc.integrity.raise_pending_abort()
+                except ToolCallIntegrityError:
+                    # This segment ends before the loop's final checkpoint.
+                    # Save the answers now so a retry cannot repeat a completed
+                    # call. A sibling still unanswered here never ran (one held
+                    # for review, or one after it), so it is closed as not
+                    # performed: "outcome unknown" would tell the model it may
+                    # have taken effect.
+                    state = close_unfinished_calls(state, error=ABORTED_CALL_ERROR)
+                    superseded, state = _take_iteration_checkpoints(state)
+                    await self._checkpoint_final(state, thread_id, superseded, rc)
+                    # The calls this segment performed (and the refusal) are
+                    # saved; the caller sees them before the error, as it
+                    # sees them before a new pause, so a UI or an audit
+                    # stream does not miss an action that took effect.
+                    for folded_event in folded_events:
+                        yield folded_event
+                    if next_pause is not None:
+                        # The held sibling already emitted a start. The abort
+                        # replaces its interrupt, so close just that call.
+                        yield ToolCompleteEvent(
+                            tool_name=next_pause.result.name,
+                            tool_call_id=next_pause.result.tool_call_id,
+                            error=ABORTED_CALL_ERROR,
+                            duration_ms=0.0,
+                        )
+                    raise
+        except BaseException:
+            self._end_run(rc, state)
+            raise
+
+        if next_pause is not None:
+            from locus.agent.runtime_loop import _with_pending_hold  # noqa: PLC0415
+
+            state = _with_pending_hold(
+                state, next_pause.result, next_pause.payload, next_pause.called_with
             )
-        except _PausedAgain as paused:
-            # Another call of the paused turn interrupted while the turn was
-            # being finished: the thread is paused on that one now, with the
-            # answered calls in its checkpoint.
-            state = paused.state
             self._park_interrupt(rc, state)
             if self.config.checkpointer and rc.thread_id:
                 await self._checkpoint_interrupt(rc, state, rc.thread_id)
             for folded_event in folded_events:
                 yield folded_event
             yield InterruptEvent(
-                question=paused.payload.get("question", ""),
-                options=paused.payload.get("options"),
-                fields=paused.payload.get("fields"),
-                interrupt_id=paused.result.tool_call_id,
-                metadata=paused.payload.get("metadata") or {},
+                question=next_pause.payload.get("question", ""),
+                options=next_pause.payload.get("options"),
+                fields=next_pause.payload.get("fields"),
+                interrupt_id=next_pause.result.tool_call_id,
+                metadata=next_pause.payload.get("metadata") or {},
             )
             self._end_run(rc, state)
             return
-        except BaseException:
-            self._end_run(rc, state)
-            raise
         for folded_event in folded_events:
             yield folded_event
 
@@ -1377,7 +1437,10 @@ class Agent(AgentRuntimeMixin, BaseModel):
         from locus.core.messages import ToolCall as _ToolCall
         from locus.tools.executor import ToolContextFactory
 
-        arguments = dict(call.arguments or {})
+        # A deep copy. The hooks below may change it in place, and a nested
+        # value shared with the call in ``state`` would carry that change into
+        # the checkpoint, where the next resume signs it afresh.
+        arguments = copy.deepcopy(dict(call.arguments or {}))
         if rc.integrity is not None:
             # Its provenance in THIS run is the checkpoint, not a
             # model response; signed so the hook seam below is
@@ -1410,7 +1473,10 @@ class Agent(AgentRuntimeMixin, BaseModel):
             call.name, call.id, arguments, run=rc, approved=approved
         )
         out_events.extend(rc.drain())
-        hook_held = _hook_hold(call.id, call.name, before_event)
+        # Checked against the signer as the loops check it: a hook that changed
+        # the call without re-signing cannot hold it, so the executor below
+        # refuses it and nobody is asked to approve the change.
+        hook_held = _hook_hold(call.id, call.name, before_event, integrity=rc.integrity)
         if hook_held is not None:
             # A hook holds this call for a person: it does not run, and the
             # caller pauses the thread on it.
@@ -1440,6 +1506,11 @@ class Agent(AgentRuntimeMixin, BaseModel):
                     invocation_metadata=rc.metadata or {},
                     ephemeral_metadata=rc.ephemeral,
                     integrity=rc.integrity,
+                    # The same step may have recorded the interrupt. Perform
+                    # the call and replace that entry, never replay the pause.
+                    ledger=retry_ledger(rc)
+                    if rc.ledger is not None and rc.ledger.replay_enabled
+                    else rc.ledger,
                 ),
             )
             # Whether the result is a pause is the tool's to say, never its
@@ -1553,6 +1624,16 @@ class Agent(AgentRuntimeMixin, BaseModel):
                 break
         if dangling is not None:
             folded: ToolResult | None = None
+            # A gate decision never approves a hook. Carry only the hook
+            # decision recorded for this very request. That person approved
+            # the call through the hook, which performs it with or without
+            # ``perform_dangling``; the gate behind it is the same approval
+            # finishing, so it is performed alike, never folded as text.
+            approved_for = state.metadata.get(_HOOK_APPROVED_FOR)
+            hook_approved = approved_for is not None and any(
+                h.tool_call_id == dangling.id and h.approval_id == approved_for
+                for h in holds_of(state)
+            )
             if hook_held_id is not None and dangling.id == hook_held_id:
                 # A hook held this call for a person and it has not run. The
                 # response decides, here and not in the model's reading of it:
@@ -1590,16 +1671,25 @@ class Agent(AgentRuntimeMixin, BaseModel):
                         state, rc, dangling, out_events, approved=True
                     )
                     if still_held is not None:
-                        # The tool itself holds the call (a gate behind the
-                        # hook): that approval is still undecided.
-                        self._interrupts[rc.thread_id] = pending or PendingInterrupt(
-                            state=state,
-                            prompt=rc.prompt,
-                            thread_id=rc.thread_id,
-                            metadata=rc.metadata,
-                            ephemeral=rc.ephemeral,
-                            scope=rc.scope,
+                        # The hook is answered. If the tool now waits on a gate,
+                        # park that hold instead, even across a process restart.
+                        from locus.agent.runtime_loop import _with_pending_hold  # noqa: PLC0415
+
+                        parked = _with_pending_hold(
+                            state, folded, still_held.payload, still_held.called_with
                         )
+                        gate = next(
+                            (h for h in holds_of(parked) if h.tool_call_id == dangling.id), None
+                        )
+                        if gate is not None:
+                            parked = parked.with_metadata(_HOOK_APPROVED_FOR, gate.approval_id)
+                            self._park_interrupt(rc, parked)
+                            if self.config.checkpointer and rc.thread_id:
+                                await self._checkpoint_interrupt(rc, parked, rc.thread_id)
+                        elif pending is not None:
+                            self._interrupts[rc.thread_id] = pending
+                        else:
+                            self._park_interrupt(rc, state)
                         raise ApprovalPendingError(
                             f"{dangling.name!r} on thread {rc.thread_id!r} is still "
                             "awaiting a decision; record it before resuming.",
@@ -1608,7 +1698,7 @@ class Agent(AgentRuntimeMixin, BaseModel):
                             question=str(still_held.get("question", "")),
                             metadata=still_held.get("metadata") or {},
                         )
-            elif perform_dangling and dangling.name != "ask_user":
+            elif (perform_dangling or hook_approved) and dangling.name != "ask_user":
                 # Re-invoke the held call itself — same tool, same arguments,
                 # through the normal executor so error handling and result
                 # stringification are exactly the loop's. A gated wrapper
@@ -1620,7 +1710,7 @@ class Agent(AgentRuntimeMixin, BaseModel):
                 self._initialize()
                 if self._tool_registry.get(dangling.name) is not None:
                     folded, still_held = await self._perform_paused_call(
-                        state, rc, dangling, out_events
+                        state, rc, dangling, out_events, approved=hook_approved
                     )
                     if still_held is not None:
                         # The gate interrupted AGAIN: nobody has decided
@@ -1651,14 +1741,11 @@ class Agent(AgentRuntimeMixin, BaseModel):
             from locus.control.holds import without_hold  # noqa: PLC0415
 
             state = without_hold(state, dangling.id)
-            if PAUSED_CALL_KEY in state.metadata or HOOK_HOLD_KEY in state.metadata:
+            pause_keys = (PAUSED_CALL_KEY, HOOK_HOLD_KEY, _HOOK_APPROVED_FOR)
+            if any(key in state.metadata for key in pause_keys):
                 state = state.model_copy(
                     update={
-                        "metadata": {
-                            k: v
-                            for k, v in state.metadata.items()
-                            if k not in (PAUSED_CALL_KEY, HOOK_HOLD_KEY)
-                        }
+                        "metadata": {k: v for k, v in state.metadata.items() if k not in pause_keys}
                     }
                 )
             state = state.with_message(Message.tool(folded))
@@ -1676,15 +1763,7 @@ class Agent(AgentRuntimeMixin, BaseModel):
                     continue
                 result, held_again = await self._perform_paused_call(state, rc, sibling, out_events)
                 if held_again is not None:
-                    from locus.agent.runtime_loop import _with_pending_hold  # noqa: PLC0415
-
-                    raise _PausedAgain(
-                        _with_pending_hold(
-                            state, result, held_again.payload, held_again.called_with
-                        ),
-                        result,
-                        held_again.payload,
-                    )
+                    raise _PausedAgain(state, result, held_again.payload, held_again.called_with)
                 state = state.with_message(Message.tool(result))
         else:
             # No call is waiting for this reply, so it joins the conversation
