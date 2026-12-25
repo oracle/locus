@@ -66,5 +66,10 @@ classes, operations and parameter schemas. Both need the `oci` extra. See
 the [OCI tools concept page](../concepts/oci-tools.md) and the
 [OCI tools notebook](../notebooks/notebook_36_oci_tools.md).
 
+`create_use_oci_tool` builds a `use_oci` tool with the profile, the auth
+type and the operations it may run bound by the developer. None of them is
+an argument of the tool, so a tool call cannot set or change them.
+
 ::: locus.tools.oci.use_oci
+::: locus.tools.oci.create_use_oci_tool
 ::: locus.tools.oci.describe_oci
