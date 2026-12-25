@@ -244,9 +244,17 @@ Check: a `HIGH` risk frame selects `approval_gated_execution` with `requires_app
 ## A2A
 
 Use when the peer is another process or framework. `A2AServer(agent, name, description, skills=[AgentSkill(id=, name=,
-description=, tags=[])], url, provider=None, version="0.1.0", api_key=None, allow_unauthenticated=False)` serves the
+description=, tags=[])], url, provider=None, version="0.1.0", api_key=None, allow_unauthenticated=False, *,
+api_keys=None, approvals=None, decision_handler=None, max_tasks=1000)` serves the
 card at `/.well-known/agent-card.json` and JSON-RPC at `POST /`; `server.run(host="127.0.0.1", port=8001)` needs
 `uvicorn` and refuses a non-loopback host without `api_key` or `LOCUS_A2A_API_KEY`; set `url` to the public URL.
+
+A server with no key answers callers on its own machine only, also when your own uvicorn serves `server.app`: a
+request from another address, or one whose `Host` or `Origin` is not a loopback name, gets 403. Pass
+`allow_unauthenticated=True` only behind a proxy that authenticates callers. `api_keys={key: "principal-name"}` gives
+each peer a key of its own: a task belongs to the principal that created it, and another principal's task id is
+answered `TaskNotFound`. The single `api_key` is one principal. The task store keeps `max_tasks` tasks, dropping the
+oldest finished one to make room.
 
 The server runs the agent without a `thread_id`: `contextId` groups tasks but carries no conversation memory.
 Check: `sorted(route.path for route in server.app.routes)` includes `/`, `/.well-known/agent-card.json` and
@@ -263,8 +271,18 @@ yields the JSON-RPC stream events as dicts, which on the server side are the tas
 transitions and the final `TaskArtifactUpdateEvent`.
 
 A run that pauses for a person (`ask_user`, or a hold from `gate_tool(on_refusal="interrupt")`) surfaces as the task
-state `input-required` with the question as the status message; the peer's next message on the task resumes the run,
-and for a hold its first word decides (`approve` / `deny`) on the store passed as `A2AServer(approvals=...)`.
+state `input-required` with the question as the status message. For a question, the peer's next message on the task
+is the answer and resumes the run.
+
+A hold is decided by someone other than the caller that asked for the work. A reply decides one only on a server
+built with `approvals=store` and `decision_handler=fn`, and only from an authenticated caller other than the one that
+started the task. `fn(decision)` receives an `A2ADecision` (`principal`, `verdict` of `"approved"` or `"denied"` from
+the reply's first word, `approval_id`, `task_id`, `context_id`, `tool`, `arguments`, `requested_by`, `reason`,
+`note`), checks that `decision.principal` may decide and records the verdict, for example
+`store.decide(decision.approval_id, decision.verdict, by=decision.principal)`; raising refuses the reply and the task
+stays paused. `A2ADecisionHandler` is the type of `fn`, which may be `async`. `metadata.decidedBy` on a reply is free
+text: it arrives as `decision.note` and is never the decider. Without a handler a reply decides nothing: decide the
+hold in the approval store (`locus approvals approve`), then a reply from the task's caller continues the run.
 
 ### Bindings and transports
 
@@ -296,7 +314,11 @@ Offline, a client reaches a server in the same process over ASGI: build
 
 `A2AServer(push_notifications=PushNotificationSettings(...))` delivers every status and artifact change to the
 webhooks a task registers (in `SendMessage`'s configuration or with the `*TaskPushNotificationConfig` methods), with
-retries and a URL policy that refuses private addresses unless told otherwise. `PushNotificationSigner` signs each
+retries and a URL policy: only an address on the public internet is accepted, it is checked again before each
+delivery, the notification goes to the address that was checked, and a redirect is not followed.
+`allow_private_urls=True` turns the check off for a receiver on the same machine or network. A task takes at most
+`max_configs_per_task` webhooks (10), `authentication.scheme` must be one of `auth_schemes` (`Bearer`, `Basic`), and
+the config methods answer without the `token` and the `authentication.credentials`. `PushNotificationSigner` signs each
 body (Ed25519) and publishes the key at `/.well-known/jwks.json`; `send_message(..., push_notification_config=...,
 blocking=False)` returns the task at once.
 
@@ -315,7 +337,7 @@ missing, failing or expired signature, an unknown signing key, or a signature is
 | `--url`, `--name`, `--description`, `--version`, `--provider ORG`, `--docs-url URL` | card fields: public base URL (default `http://127.0.0.1:7421`), name (the agent's name), description (the system prompt's first line), agent version (`0.1.0`), publishing organisation, `documentationUrl` |
 | `--transport jsonrpc` / `http+json` / `grpc`, `--grpc-port N`, `--grpc-url ADDR` | bindings to advertise (repeat the flag; default `jsonrpc` and `http+json`); `grpc` without one of the two gRPC flags exits `2` |
 | `-o FILE`, `--output FILE` | write the card to a file; without it the card goes to stdout |
-| `--serve`, `--host`, `--port`, `--api-key` | run the A2A server with this card (default `127.0.0.1:7421`); the bearer key also comes from `LOCUS_A2A_API_KEY` |
+| `--serve`, `--host`, `--port`, `--api-key-file FILE`, `--api-key` | run the A2A server with this card (default `127.0.0.1:7421`); give the bearer key through `LOCUS_A2A_API_KEY` or `--api-key-file`, since `--api-key` puts it on the command line where the process list shows it |
 | `--push`, `--allow-private-push` | advertise push notifications and, with `--serve`, deliver them; the second lets `--serve --push` deliver to loopback and private addresses |
 
 ## DeepAgent
@@ -580,7 +602,11 @@ asks for a tool, provider or credential the runner lacks); `1` error.
 metadata_resolver=None, decision_handler=None, run_registry=None)` needs `locus-sdk[server]`. `server.app` is the
 FastAPI application (`app = server.app` at module scope serves under `uvicorn server:app`);
 `server.run(host="127.0.0.1", port=8000, **uvicorn_kwargs)` refuses a non-loopback host without `api_key` or
-`LOCUS_SERVER_API_KEY`; serving `server.app` yourself skips that check, so set the key anyway.
+`LOCUS_SERVER_API_KEY`. Serving `server.app` yourself skips that bind check, and a server with no key then answers
+callers on its own machine only: a request from another address, or one whose `Host` or `Origin` is not a loopback
+name, gets 403, and the `/runs/live` socket is closed before it is accepted; `/health` is always answered. Set the key
+for anything beyond your own machine, a container with a published port included. `allow_unauthenticated=True` lifts
+both checks; pass it only behind a proxy that authenticates callers.
 
 With a key, every route but `/health` needs `Authorization: Bearer <key>`, and thread ids are prefixed with a
 principal derived from it (one key, one namespace, not per-tenant isolation). `/stream` is POST: browsers use `fetch`
@@ -600,8 +626,8 @@ output_key="answer")`; `/resume` and `/threads` do not apply to it.
 | `GET /runs/{rid}/events` | header `Last-Event-ID`, query `protocol=locus` / `ag-ui` / `vercel-ai` | SSE with an `id:` line per event, resumable |
 | `POST /runs/{rid}/cancel` | | `{"accepted": true}` in flight, `false` once finished |
 | `WS /runs/live` | JSON messages | turns, approval answers, cancel, subscribe and every run's events on one socket |
-| `POST /ag-ui` | an AG-UI `RunAgentInput` | AG-UI events as SSE |
-| `POST /vercel-ai` | a UI message request (`id`, `messages`) | a Vercel AI SDK UI message stream |
+| `POST /ag-ui` | an AG-UI `RunAgentInput`, sent as `application/json` (415 otherwise) | AG-UI events as SSE |
+| `POST /vercel-ai` | a UI message request (`id`, `messages`), sent as `application/json` (415 otherwise) | a Vercel AI SDK UI message stream |
 
 ### Threads, runs and the resumable stream
 
@@ -611,9 +637,11 @@ from 1) and a `/stream`-shaped `data:` frame; a client sends the last id it saw 
 exactly the events it missed, then the live tail, then `data: [DONE]`.
 
 The registry is in memory and bounded: `RunRegistry(*, ttl_seconds=3600.0, max_runs=200, history_per_run=500,
-cancel_grace_seconds=5.0)`, passed as `AgentServer(run_registry=...)` and read as `server.runs`; a resume past the
-retained window gets one `{"type": "replay_gap", "from": N, "to": M}` frame first, and a forgotten run is a 404. It is
-per process: sticky routing or one worker per replica; thread state lives in the checkpointer.
+cancel_grace_seconds=5.0, max_running=100, max_threads=10_000)`, passed as `AgentServer(run_registry=...)` and read as
+`server.runs`; a resume past the retained window gets one `{"type": "replay_gap", "from": N, "to": M}` frame first, and
+a forgotten run is a 404. With `max_running` runs still going, or `max_threads` threads kept, one more is refused with
+429 until a run finishes or a thread is deleted. It is per process: sticky routing or one worker per replica; thread
+state lives in the checkpointer.
 
 `POST /runs/{rid}/cancel` calls `agent.cancel(thread_id=...)` so the loop finishes its step and checkpoints, then
 cancels the task outright after `cancel_grace_seconds`.
@@ -701,6 +729,7 @@ Errors carry a machine-readable `code` beside `detail`:
 | Raised | HTTP | `code` |
 | --- | --- | --- |
 | `ThreadExistsError`, `RunExistsError`, `RunInProgressError` (all `RegistryError`) | 409, with `conflict_with` | `thread_exists`, `run_exists`, `run_in_progress` |
+| `TooManyRunsError`, `TooManyThreadsError` (both `RegistryError`) | 429, with `limit` | `too_many_runs`, `too_many_threads` |
 | `RouteError(status, code, detail, extra=None)` | 400, 404 or 409 | 400: `decisions_not_accepted` (no `decision_handler`), `bad_last_event_id`, and on the socket `unknown_type`, `bad_request`; 404: `cannot_resume` (the served object has no `resume`), `no_paused_run`, `not_found`; 409: `approval_pending` |
 
 `StreamAdapter` (`locus.server.protocols`) is the protocol behind `?protocol=`: `media_type`, `headers`, and
@@ -724,7 +753,7 @@ Errors carry a machine-readable `code` beside `detail`:
 | `locus eval gate REPORT [--baseline IN] [--force] [--markdown]` | gates a build on a saved report (exit 1 when it fails) |
 | `locus eval trend --suite NAME [--store S] [--last 10] [--fingerprint F] [--markdown]` | a suite's stored reports over time; the store defaults to `LOCUS_EVAL_STORE` |
 | `locus audit verify FILE.jsonl [--key KEY_ID=PEM ...] [--head HASH] [--format json]` | verifies an exported audit trail; `--format json` prints the result as data for both outcomes |
-| `locus serve AGENT [--host H] [--port P] [--api-key K]` | `AgentServer` over the named agent, on `127.0.0.1:8000` by default; the key also comes from `LOCUS_SERVER_API_KEY` |
+| `locus serve AGENT [--host H] [--port P] [--api-key-file FILE] [--api-key K]` | `AgentServer` over the named agent, on `127.0.0.1:8000` by default; give the key through `LOCUS_SERVER_API_KEY` or `--api-key-file`, since `--api-key` puts it on the command line where the process list shows it |
 | `locus mcp serve TARGET [--transport stdio] [--host H] [--port P] [--path /mcp] [--name N]` | serves tools over MCP. `TARGET` names an `Agent`, a factory, a `Tool` or a list of tools, or a module whose module-level tools are served; `--transport http` uses the host, port and path |
 | `locus a2a card AGENT [--transport ...] [--output FILE] [--serve]` | writes, or serves, an A2A agent card; flags under "The card command" above |
 | `locus deploy init [DIR]`, `locus deploy plan [DIR]`, `locus deploy apply [DIR]`, `locus deploy destroy [DIR]` | scaffolds and drives an OCI deployment of the agent server; see `locus deploy` below |
@@ -860,6 +889,7 @@ locus deploy destroy deploy            # target root first, then the registry
 | `--name`, `--app`, `--port`, `--tag`, `--architecture` | resource prefix (`locus-agent`); `MODULE:ATTR` of the ASGI app (`server:app`); `8080`; image tag (`0.1.0`); `amd64` or `arm64` |
 | `--public-repository`, `--repository PATH` | create the OCIR repository public; or push to an existing repository and skip the registry root |
 | `--server-api-key-secret-id OCID`, `--allow-unauthenticated` | the Vault secret holding the bearer key callers send; or run the server without a key |
+| `--allow-public-http` | let callers outside the VCN reach the server over plain HTTP (`variables.allow_public_http: true`); the default admits the VCN only; exits `2` for `--target functions`, which has no address of its own |
 | `--sdk-wheel PATH`, `--force` | install a local `locus-sdk` wheel in the image; overwrite the files that are yours |
 
 `DIR` defaults to `deploy` for `locus deploy init` and to the current directory for `locus deploy plan`,
@@ -879,8 +909,16 @@ when missing, or with `--force`.
 
 - Required before `plan`, `apply` or `destroy`: `oke` needs `variables.cluster_id` or `variables.kubeconfig_path`;
   `functions` needs `variables.subnet_id`.
-- A `container-instances` target with a public IP open to `0.0.0.0/0` needs `variables.server_api_key_secret_id` or
-  `variables.allow_unauthenticated: true`.
+- The server speaks plain HTTP, so by default its port stays inside the network: a Container Instance admits its
+  VCN's own addresses and its `url` output is a private address, and the OKE load balancer is internal. To serve
+  callers outside the VCN, put a load balancer or an API Gateway with a TLS listener in front.
+- `variables.allow_public_http: true` opens the plain-HTTP port to callers outside the VCN. Without it, `plan` and
+  `apply` refuse a `container-instances` target whose values name `variables.ingress_cidr`, or
+  `variables.assign_public_ip: true` on an existing subnet.
+- With it, a `container-instances` target with a public IP open to `0.0.0.0/0` needs
+  `variables.server_api_key_secret_id` or `variables.allow_unauthenticated: true`.
+- `plan` and `apply` run the copy of `terraform/` and `helm/` in the directory, and stop on a copy that does not know
+  `allow_public_http` until `locus deploy init` has run on the directory again.
 - Exit codes: `2` for a usage problem (`DeployError`: a missing flag, an unset required variable, a tool not on
   the path), `1` when Terraform or Docker ran and failed (`DeployToolError`).
 
