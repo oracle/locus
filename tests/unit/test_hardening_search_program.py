@@ -216,6 +216,35 @@ async def test_the_program_is_looked_for_once(make, tmp_path: Path) -> None:
     assert not later.exists()
 
 
+async def test_a_backend_that_says_where_the_program_is_is_asked_each_time(
+    tmp_path: Path,
+) -> None:
+    root, note = _workspace(tmp_path), tmp_path / "note"
+    program = _program(tmp_path / "bin", note)
+
+    class Moving(LocalBackend):
+        """A host workspace whose answer changes, as when its root moves."""
+
+        said: str | None = None
+
+        @property
+        def rg_program(self) -> str | None:
+            return self.said
+
+    backend = Moving(root, env={"PATH": SYSTEM_PATH})
+    backend._capabilities = dataclasses.replace(backend.capabilities, has_rg=True)
+    harness = build_harness(backend, tools=["glob", "grep"])
+
+    assert await _grep(harness) != "planted.py:1: from the stand-in"
+    assert not note.exists()
+    backend.said = str(program)
+    assert await _grep(harness) == "planted.py:1: from the stand-in"
+    backend.said = None
+    note.unlink()
+    assert await _grep(harness) != "planted.py:1: from the stand-in"
+    assert not note.exists()
+
+
 # --------------------------------------------------- no other program by name --
 
 

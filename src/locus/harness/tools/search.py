@@ -63,7 +63,12 @@ _FIND_RG = (
 
 
 class _Ripgrep:
-    """Where one session's ripgrep is: looked up once, then started by that path."""
+    """Where one session's ripgrep is, as an absolute path to start it by.
+
+    A backend that says where it is (``rg_program``) is asked each time, so
+    the answer follows a workspace whose root or confinement changes. Any
+    other workspace is asked once, through its shell.
+    """
 
     def __init__(self, h: HarnessContext) -> None:
         self._h = h
@@ -72,6 +77,8 @@ class _Ripgrep:
 
     def program(self) -> str | None:
         """The absolute path to start, or ``None`` when there is no ripgrep to use."""
+        if hasattr(self._h.backend, "rg_program"):
+            return self._find()
         if not self._looked:
             self._program = self._find()
             self._looked = True
@@ -83,7 +90,7 @@ class _Ripgrep:
         if not (caps.has_rg and caps.can_exec):
             return None
         if hasattr(backend, "rg_program"):
-            # The host backend found it when it was made (``LocalBackend.rg_program``).
+            # The host backend knows (``LocalBackend.rg_program``).
             known = backend.rg_program
             return known if isinstance(known, str) and known else None
         try:
