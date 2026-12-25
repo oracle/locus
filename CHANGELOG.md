@@ -8,6 +8,8 @@ policy.
 
 ## [Unreleased]
 
+## [6.13.0] - 2026-12-25
+
 ### Added
 
 - **`TelemetryHook(record_messages=True)` records the run's prompt and final
