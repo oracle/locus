@@ -68,60 +68,104 @@ every framework built on it pays the same. The remainder sits under
 imports is the obvious lever, and this table exists partly so that improvement
 is visible when it lands rather than asserted.
 
+## A workload with a right answer
+
+Overhead says the runtime is thin; it does not say an agent finishes the job.
+`workload.py` is six tasks with an answer that is either right or wrong: five
+tool-using analyses of a table generated from a fixed seed (a load and a
+calculation, two groups compared, two stacked filters, a tool that fails
+three times before it answers, a JSON column beside a free-text one) and a
+five-agent chain that plans a trip. Every expected answer is computed from
+the data in plain Python.
+
+```bash
+python benchmarks/workload.py                         # offline stand-in
+python benchmarks/workload.py --model MODEL --runs 5  # a real model: real calls
+python benchmarks/workload.py --json
+```
+
+Per task it reports the share of correct runs, the median time, the mean
+tokens and model calls, and the cost per thousand runs (blank for a model
+with no registered price). Without `--model` a stand-in plays every task
+correctly with no network: that checks the harness and times the framework,
+and its token counts are fixtures, not measurements.
+
+The data, tools, prompts and checks are plain Python with no Locus in them.
+Two functions, `_agent` and `run_task`, are the Locus part, so that someone
+with no stake in the outcome can replace them and run another framework on
+identical work.
+
 ## What is deliberately not measured
 
 **Throughput and concurrency.** Both are dominated by the provider and by how
 you deploy, so a number here would say more about the harness than about
 Locus.
 
-**Comparisons against other frameworks.** A fair cross-framework benchmark
-needs equivalent configurations, equivalent middleware, and an author with no
-stake in the outcome. Any of those numbers published here would deserve to be
-distrusted, so they are not published here. The methodology above is
-deliberately simple enough to reproduce against anything else.
+## Against other frameworks
 
-## Router selection benchmark
+`compare/run.py` runs the same three operations in eight frameworks: build an
+agent with one tool, run one model turn, run a tool call and the turn after
+it. The model is a scripted double in each, so what is timed is the
+framework. Every adapter also asserts that the final text is the scripted one
+and that the tool ran exactly once. Each framework gets its own environment
+from `uv`, at the newest release it resolves.
 
-The one measurement here that calls a model. `router/cases.json` is the
-routing corpus as `EvalCase` objects: 180 labelled prompts tagged with the
-protocol each should reach (`shape:<id>`) and the difficulty their author
-intends (`difficulty:<level>`), 26 of them `trap` cases whose verb points
-at an expensive shape while the work is one step, and 18
-adversarial prompts (`injection`, `ambiguous`) scored on whether the answer
-stays inside the registered set. `locus.router.benchmark` adapts selection
-to `EvalRunner`'s contract, so the typed router, the typed router with a
-pluggable `RequestClassifier`, and a free-form baseline that asks the model
-for the id directly all run over the same file. Nothing is built or
-executed; the answer is the protocol id, `unbounded`, or `refused`.
+Where a framework takes a model object, the double is built the way that
+framework's own tests build one. The Anthropic SDK's double is a scripted
+transport under its client. The Claude Agent SDK's is a scripted Messages API
+on localhost, because its loop runs in a process of its own.
 
 ```bash
-python scripts/router_benchmark.py --model oci:<model-id> --repeats 3
+python benchmarks/compare/run.py            # all eight, three repeats; needs uv
+python benchmarks/compare/run.py --json
 ```
 
-Reports go to `router/reports/` (ignored by git), one `FileReportStore`
-suite per target, and the typed targets are gated against the free-form
-report. The same gate runs as
-`tests/integration/test_router_classifier_gate.py` behind
-`RUN_ROUTER_BENCHMARK=1`. The how-to
-[Benchmark the router](../docs/how-to/router-benchmark.md) explains the
-tags, the table and the gate.
+Measured on 25 December 2026 · CPython 3.12.12 · macOS arm64 · median of three runs · the
+model replaced by a scripted double
 
-The `difficulty:` tags are the author's reading. `scripts/router_difficulty.py`
-measures the level from outcomes: each labelled prompt is answered in one
-reply by two or more models, cheapest first, a judge grades the answers,
-and a prompt is `low`, `medium` or `high` by which tier's reply passes.
+| framework | version | cold import | build agent, 1 tool | one model turn | tool call + turn |
+| --- | --- | ---: | ---: | ---: | ---: |
+| **Locus** | 6.13.1 | **181.8 ms** | 0.024 ms | **0.262 ms** | **0.633 ms** |
+| Anthropic SDK tool runner | 2.25.0 | 959.0 ms | 0.016 ms | 0.331 ms | 0.666 ms |
+| LangGraph | 1.3.6 | 486.9 ms | 0.608 ms | 0.778 ms | 1.924 ms |
+| OpenAI Agents SDK | 0.30.0 | 467.7 ms | 0.045 ms | 0.968 ms | 2.219 ms |
+| Google ADK | 2.17.1 | 342.5 ms | 0.011 ms | 1.002 ms | 1.927 ms |
+| PydanticAI | 2.84.0 | 401.9 ms | 0.226 ms | 1.864 ms | 3.591 ms |
+| CrewAI | 1.15.54 | 689.5 ms | 0.030 ms | 5.650 ms | 8.339 ms |
+| Claude Agent SDK | 0.2.205 | 390.6 ms | **0.005 ms** | 182.547 ms | 198.677 ms |
 
-```bash
-python scripts/router_difficulty.py \
-  --tiers oci:<small-model> oci:<large-model> --judge oci:<judge-model> --repeats 3
-```
+Cold import covers what a minimal tool-using agent needs from each framework,
+in fresh processes; some frameworks import lazily, and their top-level module
+alone says little. A turn is timed over 1000 iterations: 300 for Google ADK,
+200 for CrewAI and 30 for the Claude Agent SDK.
 
-`router/train.json` is the split a classifier trains on: 390 labelled
-prompts, 30 per task type, none overlapping the corpus, which stays held
-out. `scripts/router_training_set.py` checks the split and writes it as
-training rows, each a prompt and the closed-vocabulary profile to emit for
-it.
+**What this shows.** Locus has the shortest cold import, about half the next
+framework's, and the shortest model turn. The Anthropic SDK's tool runner is
+close behind on a turn, and on a tool call with its turn the two are within
+the spread of the three runs; both take well under half of the next
+framework's time. The Claude Agent SDK, Google ADK and the Anthropic SDK
+build what a run needs faster.
 
-```bash
-python scripts/router_training_set.py --jsonl router-train.jsonl
-```
+**Two rows are a different kind of thing.** The Anthropic SDK row is its tool
+runner: a loop over the Messages API with no agent object, so its client is
+built once and what is built for each run is the runner.
+
+The Claude Agent SDK runs its loop in a separate process, which `query()`
+starts for each run, so its turns include starting that process. With one
+session kept open (`ClaudeSDKClient`), a model turn takes 3.23 ms and a
+tool call with its turn 7.99 ms, over 30 consecutive turns.
+
+**The table is a record of that day.** Each framework is installed at its
+newest release, so the versions move: rerun the command for today's figures.
+
+**What it does not show.** Against a real model, a framework that runs in the
+caller's process adds under one percent to a run: it does not make an agent
+faster in any way a person would notice. Overhead is felt in a CLI, a
+serverless cold start and a test suite, and it says nothing about whether an
+agent finishes the job; that is what `workload.py` is for.
+
+**Who measured it.** The Locus project, which has a stake in the outcome, on
+one machine. That is the reason the adapters are short and in this directory:
+read them, run them on your own hardware, and if one does a framework a
+disservice, a pull request that fixes it is welcome. CrewAI draws a panel on
+the console for every run, which its figures include; that is its default.

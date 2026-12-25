@@ -8,6 +8,17 @@ policy.
 
 ## [Unreleased]
 
+### Added
+
+- **A benchmark of framework overhead, with its date.**
+  `benchmarks/compare/run.py` runs the same three operations in eight agent
+  frameworks, each in its own environment with the model replaced by a
+  scripted double, and each adapter asserts its run. The use-case page
+  "Benchmark an AI agent framework" and the README carry the table with the
+  day it was measured, the versions and the machine.
+  `benchmarks/workload.py` is a workload with a right answer: six tasks over
+  generated data, scored on correctness, time, tokens and cost.
+
 ### Fixed
 
 - **The prompt of Locus Code no longer flashes while the agent works.** Each

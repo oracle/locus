@@ -112,6 +112,10 @@ infrastructure, alter access, contact a third party, or create another durable
 effect. A read-only summarizer may need grounding and evaluation without an
 admission gate.
 
+What the runtime itself costs per turn is measured next to seven other
+frameworks, with the date and the versions, in
+[Benchmark an AI agent framework](use-cases/benchmark-agent-frameworks.md#compare-frameworks).
+
 Start with the [first agent](how-to/quickstart.md), then run the
 [first controlled action](how-to/first-controlled-action.md). Before
 production, read [policy authoring](concepts/policy-authoring.md),

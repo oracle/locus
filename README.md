@@ -347,6 +347,33 @@ assert agent.audit_trail.verify()  # the hash chain is intact
 
 ---
 
+## A thin runtime, measured
+
+With the model replaced by a scripted double, what is left is the framework.
+The same three operations in eight frameworks, each in its own environment:
+
+| framework | version | cold import | one model turn | tool call + turn |
+| --- | --- | ---: | ---: | ---: |
+| **Locus** | 6.13.1 | **182 ms** | **0.26 ms** | **0.63 ms** |
+| Anthropic SDK tool runner | 2.25.0 | 959 ms | 0.33 ms | 0.67 ms |
+| LangGraph | 1.3.6 | 487 ms | 0.78 ms | 1.92 ms |
+| OpenAI Agents SDK | 0.30.0 | 468 ms | 0.97 ms | 2.22 ms |
+| Google ADK | 2.17.1 | 342 ms | 1.00 ms | 1.93 ms |
+| PydanticAI | 2.84.0 | 402 ms | 1.86 ms | 3.59 ms |
+| CrewAI | 1.15.54 | 690 ms | 5.65 ms | 8.34 ms |
+| Claude Agent SDK | 0.2.205 | 391 ms | 183 ms | 199 ms |
+
+Measured on 25 December 2026: CPython 3.12.12, macOS arm64, the median of three runs.
+The Claude Agent SDK runs its loop in a separate process that each run
+starts; with a session kept open, a model turn takes 3.23 ms.
+
+Measured by this project, so check it: `python benchmarks/compare/run.py`
+reruns all eight on the newest release of each. The method and what the
+table does not show are in
+[`benchmarks/`](https://github.com/oracle/locus/blob/main/benchmarks/README.md#against-other-frameworks).
+
+---
+
 ## Notebooks
 
 Runnable examples in [`examples/`](https://github.com/oracle/locus/tree/main/examples), numbered in
