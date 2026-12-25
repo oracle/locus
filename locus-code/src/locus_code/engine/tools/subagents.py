@@ -76,15 +76,35 @@ def subagent_specs(
     setting that reaches outside the workspace is ``model``: it decides which
     provider receives the code. In a folder that is not trusted it is left
     out, the subagent runs on the session's model, and ``withheld`` says so.
+
+    A name is the other thing a file sets. In a folder that is not trusted a
+    project's file takes no name that is in use: ``explore`` stays the
+    built-in type and the person's own ``reviewer`` stays theirs, because
+    the agent that asks for one by name was told what that one may do.
     """
     specs: dict[str, AgentSpec] = {EXPLORE.name: EXPLORE, GENERAL.name: GENERAL}
     project_dir = cwd / ".locus" / "agents"
     sources = [d for d in agent_dirs(cwd) if d.is_dir()]
     if sources:
+
+        def on_error(path: Path, exc: Exception) -> None:
+            problems.append(f"{path}: {exc}")
+
+        shadowing = 0
         try:
-            loaded = load_agent_specs(
-                sources, on_error=lambda path, exc: problems.append(f"{path}: {exc}")
-            )
+            if trusted:
+                loaded = load_agent_specs(sources, on_error=on_error)
+            else:
+                # The person's own first, then the project's under the names still free.
+                own = [folder for folder in sources if folder != project_dir]
+                theirs = [folder for folder in sources if folder == project_dir]
+                loaded = load_agent_specs(own, on_error=on_error)
+                taken = set(specs) | set(loaded)
+                for name, spec in load_agent_specs(theirs, on_error=on_error).items():
+                    if name in taken:
+                        shadowing += 1
+                    else:
+                        loaded[name] = spec
         except Exception as exc:
             problems.append(f"subagents: {exc}")
             loaded = {}
@@ -111,8 +131,15 @@ def subagent_specs(
                     )
                     costly += 1
             specs[spec.name] = spec
-        for count, what in ((held, "model"), (costly, "effort level")):
-            note = f".locus/agents: the {what} of {count} subagent(s)"
+        notes = [
+            (held, f".locus/agents: the model of {held} subagent(s)"),
+            (costly, f".locus/agents: the effort level of {costly} subagent(s)"),
+            (
+                shadowing,
+                f".locus/agents: {shadowing} subagent(s) named like a built-in one or one of yours",
+            ),
+        ]
+        for count, note in notes:
             if count and withheld is not None and note not in withheld:
                 withheld.append(note)
     return list(specs.values())

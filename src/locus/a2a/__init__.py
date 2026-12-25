@@ -27,6 +27,7 @@ AgentCard, AgentSkill, Message, TextPart, Task`` directly. The
 public API for cross-framework interoperability.
 """
 
+from locus.a2a.access import A2ADecision, A2ADecisionHandler
 from locus.a2a.card import card_from_agent, write_card
 from locus.a2a.protocol import (
     A2AClient,
@@ -129,6 +130,8 @@ __all__ = [
     # Server / client.
     "A2AClient",
     "A2AClientError",
+    "A2ADecision",
+    "A2ADecisionHandler",
     "A2AServer",
     "A2ATransportUnavailableError",
     # Push notifications.

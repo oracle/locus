@@ -55,6 +55,11 @@ FINISHED_STATUSES: frozenset[str] = frozenset({"completed", "interrupted", "canc
 #: Payload ``type`` of the frame that stands in for evicted events.
 REPLAY_GAP = "replay_gap"
 
+#: Runs that have not finished a registry accepts at a time, by default.
+DEFAULT_MAX_RUNNING = 100
+#: Threads a registry keeps at a time, by default.
+DEFAULT_MAX_THREADS = 10_000
+
 
 class RegistryError(Exception):
     """A request the registry cannot honour; ``code`` is the wire-level reason."""
@@ -78,6 +83,18 @@ class RunInProgressError(RegistryError):
     """A run was requested on a thread that already has one in flight."""
 
     code = "run_in_progress"
+
+
+class TooManyRunsError(RegistryError):
+    """The registry already has ``max_running`` runs that have not finished."""
+
+    code = "too_many_runs"
+
+
+class TooManyThreadsError(RegistryError):
+    """The registry already keeps ``max_threads`` threads."""
+
+    code = "too_many_threads"
 
 
 def _iso(ts: float | None) -> str | None:
@@ -171,6 +188,13 @@ class RunRegistry:
     Args:
         ttl_seconds: How long a finished run and an idle thread are kept.
         max_runs: Finished runs kept before the oldest is forgotten.
+        max_running: Runs that have not finished accepted at a time
+            (:data:`DEFAULT_MAX_RUNNING`). One more is refused with
+            :class:`TooManyRunsError` until a run finishes: every run is an
+            agent at work, so the number a caller can start is bounded.
+        max_threads: Threads kept at a time (:data:`DEFAULT_MAX_THREADS`).
+            One more is refused with :class:`TooManyThreadsError` until a
+            thread is dropped or expires.
         history_per_run: Events retained per run for ``Last-Event-ID`` replay.
         cancel_grace_seconds: After a cooperative cancel (``agent.cancel``),
             how long to wait for the run to stop on its own before its task
@@ -186,6 +210,8 @@ class RunRegistry:
         history_per_run: int = 500,
         cancel_grace_seconds: float = 5.0,
         clock: Callable[[], float] = time.time,
+        max_running: int = DEFAULT_MAX_RUNNING,
+        max_threads: int = DEFAULT_MAX_THREADS,
     ) -> None:
         if ttl_seconds <= 0:
             raise ValueError("ttl_seconds must be positive")
@@ -193,8 +219,14 @@ class RunRegistry:
             raise ValueError("max_runs must be at least 1")
         if history_per_run < 1:
             raise ValueError("history_per_run must be at least 1")
+        if max_running < 1:
+            raise ValueError("max_running must be at least 1")
+        if max_threads < 1:
+            raise ValueError("max_threads must be at least 1")
         self.ttl_seconds = ttl_seconds
         self.max_runs = max_runs
+        self.max_running = max_running
+        self.max_threads = max_threads
         self.history_per_run = history_per_run
         self.cancel_grace_seconds = cancel_grace_seconds
         self._clock = clock
@@ -216,12 +248,18 @@ class RunRegistry:
         thread_id: str | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> ThreadRecord:
-        """Register a thread; raises :class:`ThreadExistsError` for a known id."""
+        """Register a thread.
+
+        Raises :class:`ThreadExistsError` for a known id and
+        :class:`TooManyThreadsError` when ``max_threads`` are already kept.
+        """
         self._sweep()
         tid = thread_id or uuid.uuid4().hex
         key = (principal, tid)
         if key in self._threads:
             raise ThreadExistsError(tid)
+        if len(self._threads) >= self.max_threads:
+            raise TooManyThreadsError(f"{self.max_threads} threads are already kept")
         now = self._clock()
         record = ThreadRecord(
             thread_id=tid,
@@ -270,7 +308,8 @@ class RunRegistry:
         """Register a run on ``thread_id`` (created on first use).
 
         Raises :class:`RunInProgressError` when the thread already has a run that
-        has not finished, and :class:`RunExistsError` when ``run_id`` is taken.
+        has not finished, :class:`RunExistsError` when ``run_id`` is taken, and
+        :class:`TooManyRunsError` when ``max_running`` runs are still going.
         """
         thread = self.ensure_thread(principal, thread_id)
         for existing_id in thread.run_ids:
@@ -280,6 +319,9 @@ class RunRegistry:
         rid = run_id or uuid.uuid4().hex
         if rid in self._runs:
             raise RunExistsError(rid)
+        unfinished = sum(1 for run in self._runs.values() if not run.finished)
+        if unfinished >= self.max_running:
+            raise TooManyRunsError(f"{unfinished} runs have not finished yet")
         now = self._clock()
         record = RunRecord(
             run_id=rid, thread_id=thread_id, principal=principal, kind=kind, created_at=now
@@ -507,6 +549,8 @@ class RunRegistry:
 
 
 __all__ = [
+    "DEFAULT_MAX_RUNNING",
+    "DEFAULT_MAX_THREADS",
     "FINISHED_STATUSES",
     "REPLAY_GAP",
     "RegistryError",
@@ -518,5 +562,7 @@ __all__ = [
     "RunStatus",
     "ThreadExistsError",
     "ThreadRecord",
+    "TooManyRunsError",
+    "TooManyThreadsError",
     "sanitized_error_payload",
 ]

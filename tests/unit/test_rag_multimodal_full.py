@@ -109,7 +109,13 @@ def _stub_pypdf2(monkeypatch: pytest.MonkeyPatch, *, pages: list[str] | None = N
 
 def _stub_pdf2image(monkeypatch: pytest.MonkeyPatch, *, page_count: int = 2) -> None:
     fake = types.ModuleType("pdf2image")
-    fake.convert_from_bytes = lambda b: [MagicMock(name=f"page_{i}") for i in range(page_count)]  # type: ignore[attr-defined]
+
+    def convert_from_bytes(data: bytes, first_page: int = 1, last_page: int | None = None) -> list:
+        # The processor asks for a page range, as it does of the real library.
+        last = min(last_page or page_count, page_count)
+        return [MagicMock(name=f"page_{i}") for i in range(first_page, last + 1)]
+
+    fake.convert_from_bytes = convert_from_bytes  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "pdf2image", fake)
 
 

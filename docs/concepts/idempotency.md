@@ -248,10 +248,13 @@ with a fresh run id.
 | `idempotent=True` | The same, and the developer may prefer a re-run: `Agent(rerun_idempotent_on_replay=True)` runs an idempotent tool again on replay (which the annotation declares safe) and refreshes the record with the new result, for tools whose output should be current rather than the one the crashed run saw. Tools not marked idempotent are always served from the ledger. |
 
 A hook's `retry` on `AfterToolCallEvent` runs the call again regardless — a
-retry must run — and its result replaces the record. A tool that returns the
-interrupt marker (`ask_user`, a gated tool holding a call) is recorded like any
-other, so a replay after a crash at that point pauses again, on the same
-hold.
+retry must run — and its result replaces the record.
+
+A tool that pauses the run (`ask_user`, a gated tool holding a call, an MCP
+tool whose server asked a question) is recorded like any other, so a replay
+after a crash at that point pauses again, on the same hold. A tool of your
+own that pauses with `pause_request(...)` pauses again on replay when it is
+also declared with `allow_pause`.
 
 ```python
 agent = Agent(

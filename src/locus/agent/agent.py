@@ -11,6 +11,7 @@ import contextlib
 import logging
 import threading
 from collections.abc import AsyncGenerator, AsyncIterator
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field, PrivateAttr
@@ -63,6 +64,7 @@ if TYPE_CHECKING:
 
     from locus.agent.hook_orchestrator import HookOrchestrator
     from locus.agent.subagent import SubagentResult
+    from locus.control.holds import PendingHold
     from locus.memory.conversation import ConversationManager
     from locus.memory.ledger import LedgerManifest
     from locus.reasoning.grounding import GroundingEvaluator
@@ -86,19 +88,19 @@ class _PausedAgain(Exception):  # noqa: N818 - a signal to resume(), not an erro
         self.payload = payload
 
 
-def _interrupt_payload(content: str | None) -> dict[str, Any] | None:
-    """The interrupt marker a tool returned, or ``None`` for a real result."""
-    if not content or '"__interrupt__": true' not in content:
-        return None
-    import json  # noqa: PLC0415
+@dataclass(frozen=True)
+class _HeldCall:
+    """A paused turn's call that interrupted again when ``resume`` ran it."""
 
-    try:
-        data = json.loads(content)
-    except ValueError:
-        return None
-    if isinstance(data, dict) and data.get("__interrupt__"):
-        return data
-    return None
+    #: The pause it asks for: the question, its options and metadata.
+    payload: dict[str, Any]
+    #: The arguments the tool was called with, after the hooks; ``None`` when a
+    #: hook held the call before it ran.
+    called_with: dict[str, Any] | None = None
+
+    def get(self, key: str, default: Any = None) -> Any:
+        """A field of the pause, as callers read it off the payload."""
+        return self.payload.get(key, default)
 
 
 #: Kept under its old name for code that imported it from here.
@@ -791,6 +793,21 @@ class Agent(AgentRuntimeMixin, BaseModel):
         """
         return list(self._interrupts)
 
+    def pending_holds(self, thread_id: str | None = None) -> list[PendingHold]:
+        """The approval holds the run paused on ``thread_id`` waits on.
+
+        Read from the paused run this process holds in memory: what the
+        runtime recorded when a gated call paused the turn (the approval, the
+        tool, a digest of the arguments it was called with). A caller that
+        records a verdict takes the approval id from here, and checks the
+        record with :func:`locus.control.holds.verify_hold_record`. Empty when
+        the thread is not paused here or waits on a question, not an approval.
+        """
+        from locus.control.holds import holds_of  # noqa: PLC0415
+
+        pending = self._interrupts.get(thread_id)
+        return holds_of(pending.state) if pending is not None else []
+
     async def run_subagent(
         self,
         prompt: str,
@@ -1345,7 +1362,7 @@ class Agent(AgentRuntimeMixin, BaseModel):
         out_events: list[LocusEvent],
         *,
         approved: bool = False,
-    ) -> tuple[ToolResult, dict[str, Any] | None]:
+    ) -> tuple[ToolResult, _HeldCall | None]:
         """Run one call a paused turn left without a result, as the loop would have.
 
         Same tool, same arguments, through the normal executor and the hook
@@ -1397,7 +1414,7 @@ class Agent(AgentRuntimeMixin, BaseModel):
         if hook_held is not None:
             # A hook holds this call for a person: it does not run, and the
             # caller pauses the thread on it.
-            return hook_held, _interrupt_payload(hook_held.content) or {}
+            return hook_held, _HeldCall(self._pause_of(hook_held) or {})
         if before_event.cancel:
             cancel_msg = (
                 before_event.cancel if isinstance(before_event.cancel, str) else "Cancelled by hook"
@@ -1411,14 +1428,9 @@ class Agent(AgentRuntimeMixin, BaseModel):
             )
         else:
             arguments = before_event.arguments
+            invoke_arguments = _invocation_arguments(before_event)
             [invoked] = await self._executor.execute(
-                [
-                    _ToolCall(
-                        id=call.id,
-                        name=call.name,
-                        arguments=_invocation_arguments(before_event),
-                    )
-                ],
+                [_ToolCall(id=call.id, name=call.name, arguments=invoke_arguments)],
                 self._tool_registry,
                 ToolContextFactory(
                     run_id=state.run_id,
@@ -1430,12 +1442,16 @@ class Agent(AgentRuntimeMixin, BaseModel):
                     integrity=rc.integrity,
                 ),
             )
-            still_held = _interrupt_payload(invoked.content)
+            # Whether the result is a pause is the tool's to say, never its
+            # text's: a result that only reads like the marker is folded.
+            still_held = self._pause_of(
+                invoked.model_copy(update={"tool_call_id": call.id, "name": call.name})
+            )
             if still_held is not None:
                 # The gate interrupted: nobody has decided this call yet. The
                 # caller keeps the thread paused on it; nothing is folded.
                 held = invoked.model_copy(update={"tool_call_id": call.id, "name": call.name})
-                return held, still_held
+                return held, _HeldCall(still_held, invoke_arguments)
             # Keep the structured result: the approved call is the
             # one a UI most needs to render (the confirmed booking).
             folded = invoked.model_copy(update={"tool_call_id": call.id, "name": call.name})
@@ -1663,11 +1679,18 @@ class Agent(AgentRuntimeMixin, BaseModel):
                     from locus.agent.runtime_loop import _with_pending_hold  # noqa: PLC0415
 
                     raise _PausedAgain(
-                        _with_pending_hold(state, result, held_again), result, held_again
+                        _with_pending_hold(
+                            state, result, held_again.payload, held_again.called_with
+                        ),
+                        result,
+                        held_again.payload,
                     )
                 state = state.with_message(Message.tool(result))
         else:
-            state = state.with_message(Message.system(f"[User Response] {response}"))
+            # No call is waiting for this reply, so it joins the conversation
+            # on its own, as what it is: text from the person. The system
+            # role is the operator's and is never given to a caller's text.
+            state = state.with_message(Message.user(f"[User Response] {response}"))
 
         return state
 

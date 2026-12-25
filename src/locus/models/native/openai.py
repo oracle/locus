@@ -28,6 +28,7 @@ from locus.core.media import (
 )
 from locus.core.messages import Message, Role, ToolCall
 from locus.models._extras import missing_extra
+from locus.models._openai_environment import account_headers
 from locus.models.base import ModelConfig, ModelResponse
 
 
@@ -782,7 +783,15 @@ class OpenAIModel(BaseModel):
                 api_key=self.config.api_key,
                 base_url=self.config.base_url,
                 organization=self.config.organization,
-                default_headers=self.config.default_headers,
+                # The organization, project and headers the client reads from
+                # the OpenAI environment stay with the OpenAI account's own
+                # endpoint; a compatible endpoint gets what the config names.
+                default_headers=account_headers(
+                    openai,
+                    self.config.base_url,
+                    organization=self.config.organization,
+                    headers=self.config.default_headers,
+                ),
                 max_retries=self.config.max_retries,
                 timeout=self.config.request_timeout,
                 http_client=own_loop_http_client(openai, **http_kwargs),

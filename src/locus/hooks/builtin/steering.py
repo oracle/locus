@@ -135,11 +135,14 @@ class SteeringHook(HookProvider):
         model: LLM for steering decisions (can be smaller/cheaper than main model).
         policy: Natural language policy the agent must follow. **Advisory** —
             enforced by the judge model, and subject to the failure above.
-        evaluate_tools: If True, evaluate tool calls before execution.
+        evaluate_tools: If True, the judge evaluates tool calls before
+            execution. False switches the judge off for tool calls; the tools
+            in ``interrupt_tools`` are held either way.
         evaluate_responses: If True, evaluate model responses after generation.
         interrupt_tools: Tools that always require human approval. **Structural**
             — a set-membership check that never consults the judge, so unlike
-            ``policy`` it cannot fail open. Prefer it whenever the rule can be
+            ``policy`` it cannot fail open, and it holds with
+            ``evaluate_tools=False`` too. Prefer it whenever the rule can be
             expressed as "this named tool, always".
         on_interrupt: What an interrupt does. ``"pause"`` (the default) holds
             the call and pauses the run for a person. ``"cancel"`` skips the
@@ -240,8 +243,11 @@ class SteeringHook(HookProvider):
         }
 
     async def on_before_tool_call(self, event: Any) -> None:
-        """Evaluate tool call before execution."""
-        if not self._evaluate_tools:
+        """Hold a tool that always needs a person, then let the judge look at the rest."""
+        # ``evaluate_tools`` switches the judge off. It does not switch off
+        # the tools named in ``interrupt_tools``: those wait for a person
+        # whether or not anything else is judged.
+        if not self._evaluate_tools and event.tool_name not in self._interrupt_tools:
             return
 
         # A person approved this call after it was held: it is not judged or

@@ -36,7 +36,12 @@ import { fileURLToPath } from "node:url";
 const NAME = "locus";
 const MIN_NODE = 22;
 const MIN_PYTHON = [3, 11];
-/** The module of the wheel that is the `locus` command. */
+/**
+ * The module of the wheel that is the `locus` command. Python is started with
+ * `-P` wherever this file starts it: it then does not look for modules in the
+ * current folder. That folder is a project, and a file in it named like a
+ * module must not be run in its place.
+ */
 const ENTRY = "locus_code.command";
 /** A set-up that another process began this long ago is taken to be dead. */
 const STALE_LOCK_MS = 15 * 60 * 1000;
@@ -227,11 +232,12 @@ function setUp(folder, wheel, stamp) {
       run(uv, ["venv", "--quiet", "--python", request, venv]).status === 0 &&
       (install(BUILT_ONLY, QUIET) || install([]));
   } else if (python) {
-    const pip = ["-m", "pip", "install", "--quiet", "--disable-pip-version-check"];
+    const pip = ["-P", "-m", "pip", "install", "--quiet", "--disable-pip-version-check"];
     const install = (more, options) =>
       run(pythonOf(folder), [...pip, ...more, wheel], options).status === 0;
     made =
-      run(python, ["-m", "venv", venv]).status === 0 && (install(BUILT_ONLY, QUIET) || install([]));
+      run(python, ["-P", "-m", "venv", venv]).status === 0 &&
+      (install(BUILT_ONLY, QUIET) || install([]));
   } else {
     rmSync(folder, { recursive: true, force: true });
     throw new SetUpError(
@@ -315,7 +321,7 @@ function main() {
     if (error instanceof SetUpError) fail(error.message, error.code);
     throw error;
   }
-  const child = spawn(python, ["-m", ENTRY, ...process.argv.slice(2)], {
+  const child = spawn(python, ["-P", "-m", ENTRY, ...process.argv.slice(2)], {
     stdio: "inherit",
     env: { ...process.env, LOCUS_CODE_NODE: process.env.LOCUS_CODE_NODE || process.execPath },
   });

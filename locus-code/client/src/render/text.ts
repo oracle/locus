@@ -98,6 +98,9 @@ export const CR_MARK = "␍";
  * command: the last write of each line stays, as with a progress bar. "mark"
  * is for the content of a file, where nothing was overwritten: the line stays
  * whole and the carriage return shows as a visible mark.
+ *
+ * This is for text that is only read. What a person is asked to approve goes
+ * through `reveal`, which removes nothing.
  */
 export function sanitize(text: string, carriageReturn: "overwrite" | "mark" = "overwrite"): string {
   let out = text.replace(ANSI_PATTERN, "");
@@ -120,6 +123,69 @@ export function sanitize(text: string, carriageReturn: "overwrite" | "mark" = "o
   }
   out = out.replace(CONTROL_PATTERN, "");
   return expandTabs(out);
+}
+
+// What `reveal` shows as a mark. The control characters a terminal obeys: C0
+// other than tab and newline, DEL and C1. And the characters that draw
+// nothing themselves: the line and paragraph separators, zero-width
+// characters, joiners, selectors, tags, and the marks that turn the direction
+// of the text around them.
+const HIDDEN_PATTERN =
+  // eslint-disable-next-line no-control-regex
+  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\p{Default_Ignorable_Code_Point}\p{Bidi_Control}]/gu;
+
+// One pictograph of an emoji, with a skin tone or a presentation selector.
+const PICTOGRAPH = String.raw`\p{Extended_Pictographic}(?:[\u{1f3fb}-\u{1f3ff}]|\ufe0e|\ufe0f)?`;
+// An emoji of several code points: pictographs held together by zero-width
+// joiners, or a keycap. Its joiners and selectors belong to a picture that is
+// drawn, so they hide nothing.
+const EMOJI_PATTERN = new RegExp(
+  String.raw`^(?:${PICTOGRAPH}(?:\u200d${PICTOGRAPH})*|[0-9#*]\ufe0f\u20e3)$`,
+  "u",
+);
+
+/** True for one character that `reveal` shows as a mark: it is obeyed, or draws nothing. */
+export function isHidden(character: string): boolean {
+  return character.search(HIDDEN_PATTERN) !== -1;
+}
+
+/**
+ * What stands for a character that is not printed as it is: its control
+ * picture (`␛`, `␍`) where Unicode has one, its code point (`‹U+202E›`)
+ * otherwise.
+ */
+function hiddenMark(character: string): string {
+  const code = character.codePointAt(0) ?? 0;
+  if (code < 0x20) return String.fromCodePoint(0x2400 + code);
+  if (code === 0x7f) return "\u2421";
+  return `‹U+${code.toString(16).toUpperCase().padStart(4, "0")}›`;
+}
+
+/**
+ * Makes text that a person is asked to approve safe to print without taking
+ * anything out of it: a command, an address, a path, the arguments of a tool,
+ * the lines of a file change. What is drawn is what the engine holds.
+ *
+ * Every character a terminal would obey, and every character that draws
+ * nothing or reorders what is drawn, is replaced by a visible mark: an escape
+ * character, a carriage return, a zero-width space, a direction mark. The
+ * text of an escape sequence stays, after the mark of its escape character.
+ * An emoji is drawn as it is. Newlines are kept and tabs become spaces.
+ *
+ * `lineEnds` says what ends a line. "lf" (the default) is a command, where
+ * a shell takes every carriage return as a character: each one is shown.
+ * "crlf" is the content of a file, where a carriage return before a newline
+ * or at the very end belongs to the line end: CRLF reads as a newline, and
+ * only a carriage return inside a line is shown.
+ */
+export function reveal(text: string, lineEnds: "lf" | "crlf" = "lf"): string {
+  let out = text;
+  if (lineEnds === "crlf") out = out.replace(/\r\n/g, "\n").replace(/\r$/, "");
+  if (out.search(HIDDEN_PATTERN) === -1) return expandTabs(out);
+  let shown = "";
+  for (const cluster of graphemes(out))
+    shown += EMOJI_PATTERN.test(cluster) ? cluster : cluster.replace(HIDDEN_PATTERN, hiddenMark);
+  return expandTabs(shown);
 }
 
 /** Cuts text to `width` cells, ending with an ellipsis when it was cut. */

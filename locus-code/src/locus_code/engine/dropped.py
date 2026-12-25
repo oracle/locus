@@ -44,9 +44,20 @@ LISTED = 12
 _UNSAFE = re.compile(r"[^A-Za-z0-9_.-]+")
 
 
+#: What every key of a dropped result starts with. It has the layout of a
+#: result key (run, step, tool, then the call), which is the only layout the
+#: result store looks up.
+KEY_PREFIX = "locus:result:dropped:0:drop_tool_result:"
+
+#: The last part of the key of a call whose id leaves nothing to name it by.
+_NAMELESS = "call"
+
+
 def key_for(call_id: str) -> str:
     """The key a dropped result is kept under, for ``fetch_tool_result``."""
-    return "dropped-" + _UNSAFE.sub("-", call_id)[:120]
+    safe = _UNSAFE.sub("-", call_id)[:120]
+    # A part made of dots alone is not one the result store reads as a name.
+    return KEY_PREFIX + (safe if safe.strip(".") else _NAMELESS)
 
 
 @dataclass(frozen=True)

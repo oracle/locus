@@ -342,6 +342,18 @@ checkpoint id and fork origin, and the `metadata` you pass to `save()`.
 Keep secrets out of that metadata. Key material is never logged, never
 in an exception message and never in a `repr`.
 
+**What is not authenticated.** The cipher's check covers the state, the
+thread id, the checkpoint id and the `iteration`, nothing else. The
+write time, the expiry time, the `size`, the parent checkpoint id, the
+fork origin and the `metadata` are stored as the backend wrote them.
+Whoever can write to the store can change them, or remove a checkpoint,
+without the key and without a failed decryption.
+
+Encryption keeps the state private and in its place. Who may write to
+the store is still for the store's own access control to decide: give
+write access to the bucket, table, keyspace or folder only to the
+processes that save checkpoints.
+
 ### Per-user and per-app scoping
 
 `CheckpointScope(app_id=…, user_id=…)` names the application and the
@@ -372,9 +384,23 @@ The runtime resolves the run's scope once, when the run starts, and every checkp
 
 From another scope, or from no scope, the same `thread_id` is a miss, not a leak; `fork` keeps the fork in the scope.
 
-`cp.list_threads()` lists one scope at a time: the checkpointer's own
-(or the run's) by default, `scope=` for another, and the unscoped
-threads for a checkpointer with none. `expire()` sweeps every scope.
+The calls that name no thread answer for one scope at a time too:
+`cp.list_threads()`, `cp.search()`, `cp.query_by_metadata()` and
+`cp.list_with_metadata()` cover the checkpointer's own scope (or the
+run's) by default, `scope=` for another, and the unscoped threads for a
+checkpointer with none. The SQL backends and OpenSearch filter in the
+store, so `limit` counts the scope's rows.
+
+`cp.vacuum()` under a scope removes that scope's checkpoints only. On a
+checkpointer with no scope, called outside any scope, it stays the
+maintenance sweep of the whole store (`OCIBucketBackend` sweeps the
+unscoped threads); `scope=CheckpointScope()` sweeps the unscoped threads
+only. `expire()` sweeps every scope.
+
+A backend of your own whose search, query or listing takes no `scope`
+parameter has its rows filtered by their `thread_id`. Under a non-empty
+scope, rows without one, and a `vacuum` that takes no `scope`, are
+refused with `NotImplementedError` rather than answered across scopes.
 
 ## Picking a backend
 
@@ -453,6 +479,11 @@ One directory per `thread_id` — one per case — with a JSON file per
 checkpoint.
 Zero dependencies; the on-disk case files are grep-able when you need to
 inspect a thread's saved state by hand.
+
+The store's directory and each thread's are created for their owner
+alone (mode `0700`), and each checkpoint file `0600`. A directory that
+already exists keeps the mode it has; tighten an older store with
+`chmod -R go-rwx`. On Windows the files inherit the folder's access list.
 
 ### Production: `S3Backend`
 
@@ -541,6 +572,17 @@ Through the `*_checkpointer()` factories above, that key is `<thread_id>:<checkp
 
 These are **storage backends**, not native checkpointers, so go through the `postgresql_checkpointer` / `mysql_checkpointer` factories (which wrap the backend in a `StorageBackendAdapter`) — see the [Postgres block above](#postgres-postgresql_checkpointer) for the call. `mysql_checkpointer` mirrors the same shape on the official MySQL Connector/Python asyncio driver.
 
+### Thread and checkpoint ids
+
+Where an id becomes a directory, an object key or a URL path, it is
+checked before anything is read or written, and a refused id raises
+`ValueError`:
+
+- An empty thread id or checkpoint id is refused by `FileCheckpointer`, `S3Backend`, `OCIBucketBackend` and `HTTPCheckpointer`.
+- `S3Backend` and `OCIBucketBackend` refuse a `/` in a checkpoint id. A thread id may hold one: `team` and `team/a` are two threads, and deleting or listing one leaves the other alone.
+- `HTTPCheckpointer` refuses an id with a `.` or `..` path part; every other character is percent-encoded into one path segment.
+- `FileCheckpointer` percent-encodes every character outside letters, digits, `-` and `_`, so no id leaves the store's directory.
+
 ## Two checkpointer shapes — how to wire them
 
 The SDK has **two** kinds of checkpointer implementations and you need
@@ -609,7 +651,7 @@ if caps.list_threads:
 
 | Capability | What it adds |
 |---|---|
-| `search` | Full-text search across all stored checkpoints. |
+| `search` | Full-text search across the stored checkpoints of one scope. |
 | `metadata_query` | Query by metadata fields (tags, agent_id, etc). |
 | `vacuum` | Delete checkpoints older than a threshold. |
 | `branching` | Copy / fork a thread (useful for what-if experiments). |

@@ -18,10 +18,10 @@ single-threaded) but cheap to guarantee.
 from __future__ import annotations
 
 import fnmatch
-import re
 import threading
 from datetime import UTC, datetime
 
+from locus.core.json_schema import bounded_pattern, bounded_search
 from locus.deepagent.backends.protocol import (
     BackendError,
     FileInfo,
@@ -185,7 +185,7 @@ class StateBackend:
         recursive: bool = True,
     ) -> list[Match]:
         path = _normalize(path)
-        regex = re.compile(pattern)
+        regex = bounded_pattern(pattern)
         with self._lock:
             files = dict(self._files)
         prefix = path if path.endswith("/") else path + "/"
@@ -201,7 +201,7 @@ class StateBackend:
                 if "/" in rel:
                     continue
             for i, line in enumerate(content.splitlines(), start=1):
-                if regex.search(line):
+                if bounded_search(regex, line):
                     out.append(Match(path=fp, line=i, text=line))
         out.sort(key=lambda m: (m.path, m.line))
         return out

@@ -213,7 +213,12 @@ def fake_weaviate(monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
         clients.append(_FakeClient("local", store, **kwargs))
         return clients[-1]
 
+    def connect_to_custom(**kwargs: Any) -> _FakeClient:
+        clients.append(_FakeClient("custom", store, **kwargs))
+        return clients[-1]
+
     module.clients = clients  # type: ignore[attr-defined]
+    module.connect_to_custom = connect_to_custom  # type: ignore[attr-defined]
     module.connect_to_embedded = connect_to_embedded  # type: ignore[attr-defined]
     module.connect_to_weaviate_cloud = connect_to_weaviate_cloud  # type: ignore[attr-defined]
     module.connect_to_local = connect_to_local  # type: ignore[attr-defined]
@@ -317,10 +322,22 @@ def test_missing_weaviate_names_the_extra(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_connects_to_local_cloud_or_embedded(fake_weaviate: types.ModuleType) -> None:
-    local = _store(host="db.internal", port=8081, grpc_port=50052, api_key="k")._get_client()
+    # Another machine: TLS on both ports unless ``secure=False`` is passed.
+    remote = _store(host="db.internal", port=8081, grpc_port=50052, api_key="k")._get_client()
+    assert remote.kind == "custom"
+    assert remote.kwargs == {
+        "http_host": "db.internal",
+        "http_port": 8081,
+        "http_secure": True,
+        "grpc_host": "db.internal",
+        "grpc_port": 50052,
+        "grpc_secure": True,
+        "auth_credentials": ("api_key", "k"),
+    }
+    local = _store(host="127.0.0.1", port=8081, grpc_port=50052, api_key="k")._get_client()
     assert local.kind == "local"
     assert local.kwargs == {
-        "host": "db.internal",
+        "host": "127.0.0.1",
         "port": 8081,
         "grpc_port": 50052,
         "auth_credentials": ("api_key", "k"),

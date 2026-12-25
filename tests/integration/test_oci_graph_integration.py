@@ -2,7 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""Integration tests for StateGraph with OCI GenAI (Luigi) API.
+"""Integration tests for StateGraph with the OCI GenAI API.
 
 These tests require:
 1. Valid OCI credentials in ~/.oci/config (DEFAULT profile)

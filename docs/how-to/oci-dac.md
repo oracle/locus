@@ -42,11 +42,11 @@ get_model("oci:ocid1.generativeaiendpoint....")
   → SDK chat() routes to your DAC.
 ```
 
-## Confirmed working — Qwen on a London DAC
+## Example — Qwen on a DAC
 
-Live-tested against a `uk-london-1` DAC endpoint running Qwen
-(Alibaba Cloud) on 2026-05-01. End-to-end results from the live run
-(see [`examples/notebook_35_oci_dac.py`](https://github.com/oracle/locus/blob/main/examples/notebook_35_oci_dac.py)):
+Output of
+[`examples/notebook_35_oci_dac.py`](https://github.com/oracle/locus/blob/main/examples/notebook_35_oci_dac.py)
+against a DAC endpoint running Qwen:
 
 ```text
 === Part 3: complete() against the DAC ===
@@ -59,7 +59,7 @@ Streaming reply (chunks shown inline):
   1, 2, 3, 4, 5
 ```
 
-What's proven by the run:
+What the output shows:
 
 - **Routing** — `oci:ocid1.generativeaiendpoint....` resolved to
   `OCIModel`, not `OCIChatCompletionsModel`.
@@ -69,8 +69,7 @@ What's proven by the run:
   the fallback path.
 - **Token accounting** — `usage` populated correctly (17 / 18 tokens).
 
-What's still model-specific (Qwen on this DAC, with the deployment as
-provisioned by Luigi's tenancy):
+What depends on the model and on how the DAC is deployed (Qwen here):
 
 - Tool calls come back as `<tool_call>{...}</tool_call>` text blocks
   inside `message.content`, not as structured `tool_calls` array

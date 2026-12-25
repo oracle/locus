@@ -10,21 +10,26 @@ from typing import TYPE_CHECKING
 
 from locus.harness import KIND_EXEC, KIND_NETWORK, KIND_READ, KIND_WRITE
 
+from locus_code.engine import render
 from locus_code.engine.permissions.base import (
     ACTS_AS_THE_PERSON,
     AUTO_MODE,
     DISCARDS_WORK,
+    HIDES_TEXT,
     KIND_MEDIA,
+    KIND_NOTE,
     KIND_SERVER,
     NAMES_SIGN_INS,
     OWN_TOOLS,
+    RUNS_LATER,
     RUNS_OUTSIDE,
     UNCONFINED_PROGRAM,
     Decision,
     Pending,
     _rule_text,
 )
-from locus_code.engine.permissions.shell import _read
+from locus_code.engine.permissions.rulesets import _strictest
+from locus_code.engine.permissions.shell import _read, line_of
 from locus_code.engine.views import (
     BYPASS,
 )
@@ -39,9 +44,17 @@ def decide(self: PermissionGate, call: Pending) -> Decision:
     if "exec:never" in call.tags:
         why = ", ".join(call.reasons) or "it is on the never-run list"
         return Decision("deny", f"this command is never run ({why})", by="floor")
-    command = str(call.arguments.get("command", ""))
-    reading = _read(command, self.language) if call.tool == "bash" else None
-    match = self._match(self._views, call) if reading is None else self._bash_limit(reading)
+    line = line_of(call)
+    reading = None if line is None else _read(line, self.language)
+    if reading is None:
+        match = self._match(self._views, call)
+    elif call.tool == "bash":
+        match = self._bash_limit(reading)
+    else:
+        # Text typed into a background command: a deny or ask rule for the
+        # tool itself, and the rules for commands read against the text. The
+        # strictest holds. An allow rule is weighed with the rest of the line.
+        match = _strictest((self._match(self._views, call), self._bash_limit(reading)))
     if match is not None and match.outcome == "deny":
         return Decision("deny", "a permission rule denies it", _rule_text(match), by="rule")
     if call.tool in OWN_TOOLS:
@@ -49,8 +62,31 @@ def decide(self: PermissionGate, call: Pending) -> Decision:
     unsafe = self._unsafe_target(call)
     if unsafe is not None:
         return unsafe
+    hidden = ", ".join(render.hidden_characters(line or "")) if HIDES_TEXT in call.tags else ""
+    if hidden and call.tool == "bash":
+        # What the person is shown of the line could be less than what the
+        # shell is given. A shell can produce any character from an escape,
+        # so the line is refused in every mode and written again without it.
+        return Decision(
+            "deny",
+            f"the command holds characters a terminal does not show as written ({hidden})",
+            by="guard",
+            say=(
+                "Refused: the command holds characters a terminal does not show as written "
+                f"({hidden}), so a person could not read all of what would run. Nothing was "
+                "run. Write the command without them: end each line with a plain newline, "
+                "and where a program needs such a character let the shell produce it, for "
+                "example with printf '\\r'."
+            ),
+        )
     if self.mode == "plan" and call.kind in (KIND_WRITE, KIND_EXEC, KIND_MEDIA):
         return Decision("deny", "plan mode is on", by="plan")
+    if RUNS_OUTSIDE in call.tags and call.tool == "write_stdin":
+        # The command was let out by the person, for what it was then. What
+        # is typed into it now is theirs to allow as well, each time.
+        return Decision(
+            "ask", "it is typed into a command that runs outside the sandbox", by="guard"
+        )
     if RUNS_OUTSIDE in call.tags:
         # No mode, rule or hook answers for the person here, the bypass
         # mode included: the sandbox is what makes not asking safe.
@@ -72,9 +108,17 @@ def decide(self: PermissionGate, call: Pending) -> Decision:
         # the person's to allow, and only theirs: no mode, rule or hook
         # answers for them, and what it prints is scrubbed all the same.
         return Decision("ask", "it names where your sign-ins are stored", by="guard")
+    if hidden:
+        # Text typed into a background command cannot be written another
+        # way, so it is the person's to allow, with the characters named.
+        return Decision(
+            "ask",
+            f"the text holds characters a terminal does not show as written ({hidden})",
+            by="guard",
+        )
     if match is not None and match.outcome == "ask":
         return Decision("ask", "a permission rule asks for it", _rule_text(match), by="rule")
-    hooked = self._hooked.get(self._hook_key(call.tool, call.arguments))
+    hooked = call.hooked or self._hooked.get(self._hook_key(call.tool, call.arguments))
     if hooked is not None:
         # A hook is the person's own program speaking: its "ask" is a rule
         # to ask, and its "allow" is their answer given in advance.
@@ -103,6 +147,12 @@ def decide(self: PermissionGate, call: Pending) -> Decision:
         return self._mode_default(call)
     if DISCARDS_WORK in call.tags:
         return Decision("ask", "it throws away work that is kept nowhere else", by="guard")
+    if RUNS_LATER in call.tags:
+        what = self._runs_later(call)
+        named = f" ({what})" if what else ""
+        return Decision(
+            "ask", f"it changes a file that decides what is run later{named}", by="guard"
+        )
     if UNCONFINED_PROGRAM in call.tags:
         return Decision(
             "ask", "it is a program that runs outside a sandbox, like a command", by="guard"
@@ -113,6 +163,10 @@ def decide(self: PermissionGate, call: Pending) -> Decision:
 def _mode_default(self: PermissionGate, call: Pending) -> Decision:
     if call.kind == KIND_READ:
         return Decision("allow", "reads run")
+    if call.kind == KIND_NOTE and self.mode != BYPASS:
+        # Automatic mode does not answer here: the note would be read by
+        # sessions in other projects, long after this one.
+        return Decision("ask", "keeps a note that every later session reads, in every project")
     if self.mode == "auto":
         return Decision("allow", AUTO_MODE)
     if self.mode == BYPASS:

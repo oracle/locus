@@ -31,7 +31,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, unquote, urlencode, urlsplit
 
 import httpx
 
@@ -56,6 +56,11 @@ MCP_PROTOCOL_VERSION = "2025-06-18"
 
 #: Seconds one connector or MCP request may take.
 DEFAULT_TIMEOUT = 60.0
+
+#: The path segments an HTTP client resolves away before it sends a request
+#: (RFC 3986, section 5.2.4). A path holding one reaches the host as another
+#: path than the one written, so none is allowed in a connector's request.
+_RELATIVE_SEGMENTS = frozenset({".", ".."})
 
 
 class ConnectorError(Exception):
@@ -96,17 +101,28 @@ def api_request(
 ) -> ApiRequest:
     """The request one call of ``operation`` makes, from its arguments.
 
+    The path it returns is the path sent: a path with a ``.`` or ``..``
+    segment is refused, because an HTTP client resolves those away and the
+    host would see a different request than the one computed here.
+
     Raises:
-        ConnectorError: a path argument is missing, or an argument has
-            nowhere to go (``body="none"`` and it is neither in the path nor
-            the query).
+        ConnectorError: a path argument is missing or is ``.`` or ``..``, the
+            operation's path or the connector's base URL holds such a
+            segment, or an argument has nowhere to go (``body="none"`` and it
+            is neither in the path nor the query).
     """
     args = dict(arguments)
     path = operation.path
     for name in operation.path_params:
         if name not in args:
             raise ConnectorError(f"{operation.method} {operation.path}: argument {name!r} missing")
-        path = path.replace("{" + name + "}", quote(_scalar(args.pop(name)), safe=""))
+        written = _scalar(args.pop(name))
+        if written in _RELATIVE_SEGMENTS:
+            raise ConnectorError(
+                f"{operation.method} {operation.path}: argument {name!r} is {written!r}, "
+                "a relative path segment, not a value"
+            )
+        path = path.replace("{" + name + "}", quote(written, safe=""))
     query = tuple(
         (name, _scalar(args.pop(name)))
         for name in operation.query
@@ -124,6 +140,11 @@ def api_request(
         )
     base = urlsplit(connector.base_url)
     full_path = base.path.rstrip("/") + path
+    if not _RELATIVE_SEGMENTS.isdisjoint(full_path.split("/")):
+        raise ConnectorError(
+            f"{operation.method} {full_path}: the path holds a relative segment "
+            "('.' or '..'), so the request sent would not be this one"
+        )
     url = f"{base.scheme}://{base.netloc}{full_path}"
     return ApiRequest(
         method=operation.method,
@@ -146,6 +167,15 @@ def _credential_headers(
     return {header: f"{prefix}{placeholder}"}
 
 
+def _same_path(outgoing: httpx.Request, request: ApiRequest) -> bool:
+    """Whether ``outgoing`` goes to the path ``request`` names.
+
+    Both sides are compared decoded, so a character the client escapes
+    differently is not a difference; a segment it dropped or resolved is.
+    """
+    return outgoing.url.path == unquote(request.path)
+
+
 async def call_api(
     connector: ApiConnector,
     operation: ApiOperation,
@@ -161,9 +191,14 @@ async def call_api(
     The credential's placeholder is read from ``environ`` (the process's own
     environment when omitted).
 
+    The request is sent only when its path on the wire is the path
+    :func:`api_request` computed: the decision token was given for that
+    request and no other.
+
     Raises:
-        ConnectorError: no decision token, a bad argument, an unreachable host,
-            or a non-2xx answer (its status and the start of its body).
+        ConnectorError: no decision token, a bad argument, a path the HTTP
+            client would rewrite, an unreachable host, or a non-2xx answer
+            (its status and the start of its body).
     """
     if not decision_token:
         raise ConnectorError("this call has no decision from the gateway, so it is not made")
@@ -181,14 +216,20 @@ async def call_api(
     if request.body is not None:
         headers["content-type"] = "application/json"
     async with httpx.AsyncClient(timeout=request_timeout, transport=transport) as http:
-        try:
-            response = await http.request(
-                request.method,
-                request.url,
-                params=list(request.query) or None,
-                content=request.body,
-                headers=headers,
+        outgoing = http.build_request(
+            request.method,
+            request.url,
+            params=list(request.query) or None,
+            content=request.body,
+            headers=headers,
+        )
+        if not _same_path(outgoing, request):
+            raise ConnectorError(
+                f"{request.method} {request.host}{request.path}: the HTTP client would send "
+                "another path, which is not the request the gateway admitted; it is not sent"
             )
+        try:
+            response = await http.send(outgoing)
         except httpx.TransportError as exc:
             raise ConnectorError(f"{request.method} {request.host}: {type(exc).__name__}") from None
     if response.status_code >= 300:  # noqa: PLR2004 — HTTP status classes

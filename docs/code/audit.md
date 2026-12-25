@@ -21,7 +21,7 @@ session's folder under `~/.locus/sessions`.
 | Field | Meaning |
 |---|---|
 | `seq`, `ts` | the record's number in the file, and when it was written |
-| `payload.action`, `payload.asset` | the tool, and what it acted on: a path, a command line, a URL |
+| `payload.action`, `payload.asset` | the tool, and what it acted on: a path, the files a patch names, a command line, a URL. For a command that a scheduled prompt named and that was not run, the command and the prompt |
 | `payload.outcome` | `allow`, `require_human` for a call that was asked for, or `deny` |
 | `payload.approved_by` | `user`, on a call you said yes to |
 | `payload.context.mode` | the permission mode at that moment |

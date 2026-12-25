@@ -135,11 +135,20 @@ finally:
 ```
 
 The model writes files, runs `python -m pytest` and reads the output, all
-inside the sandbox. The policy above holds every `workspace.exec` for a
-person; `workspace.read` and `workspace.write` calls go through. Drop `wrap`
-only when the sandbox itself is the boundary you want, as in a throwaway
-run; `build_harness` warns when a host shell is left ungated, and says
-nothing here, because the sandbox is isolated.
+inside the sandbox.
+
+The policy above holds every call labelled `workspace.exec` for a person:
+a shell line that is not shown to only read, and a file change inside a
+`.git` folder. Calls labelled `workspace.read` and `workspace.write` go
+through. [The single-gate rule](../harness.md#what-counts-as-a-read) says
+how a line gets its label.
+
+The labels decide what a person is asked about. What a command can reach
+once it runs is limited by the sandbox, not by the policy.
+
+Drop `wrap` only when the sandbox itself is the boundary you want, as in a
+throwaway run; `build_harness` warns when a host shell is left ungated, and
+says nothing here, because the sandbox is isolated.
 
 ## How the service shapes the backend
 

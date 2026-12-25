@@ -45,9 +45,24 @@ FILE_TOOLS = frozenset({"edit", "multi_edit", "write", "apply_patch", "notebook_
 READ_TOOLS = frozenset({"read", "ls", "glob", "grep"})
 
 
+#: Tools outside the harness that read the file a path names, so a ``Read(...)``
+#: rule holds for them. Unlike the harness's file tools they read a leading
+#: ``~`` as the person's home folder, and the gate weighs the path that way.
+PATH_READERS = frozenset({"zoom_image", "lsp"})
+
+
+#: The tools that carry a command line, and the argument that holds it. What
+#: ``write_stdin`` writes is typed into whatever reads the input of a background
+#: command, and that may be a shell: the gate reads the text as it reads a line
+#: given to ``bash``.
+LINE_TOOLS: Mapping[str, str] = {"bash": "command", "write_stdin": "text"}
+
+
 #: Tools that act only on what the agent itself keeps or started: its task
 #: list, the output of its own commands, stopping one of them. They never ask.
-OWN_TOOLS = frozenset({"todo_write", "todo_read", "bash_output", "kill_shell", "fetch_tool_result"})
+OWN_TOOLS = frozenset(
+    {"todo_write", "todo_read", "bash_output", "wait_shell", "kill_shell", "fetch_tool_result"}
+)
 
 
 #: Commands with subcommands: "don't ask again" covers the subcommand
@@ -71,6 +86,27 @@ _NO_PREFIX_PROGRAMS = frozenset(
         "powershell", "pwsh", "find", "awk", "sed", "tee", "source", ".",
     }
 )  # fmt: skip
+
+
+#: Subcommands that run what follows them: ``uv run pytest``, ``npm exec tsc``,
+#: ``bun x cowsay``. "Don't ask again" names the word after such a subcommand,
+#: which says what runs. The subcommand alone would cover every program.
+_RUNS_WHAT_FOLLOWS = frozenset({"run", "exec", "x", "dlx", "eval", "shell", "debug"})
+
+
+#: Programs whose ``run`` or ``exec`` is followed by the place a command runs
+#: in (a container, a pod, an environment, a toolchain) and then the command.
+#: "Don't ask again" covers the exact line only.
+_RUNS_ELSEWHERE = frozenset({"docker", "kubectl", "conda", "rustup"})
+
+
+#: Programs whose first word is the tool to run: ``npx tsc``.
+_RUNS_ITS_ARGUMENT = frozenset({"npx"})
+
+
+#: Programs whose words are targets of the project's own build file: ``make
+#: run`` names a target called ``run``, not a program to run.
+_NAMES_TARGETS = frozenset({"make", "just", "gradle", "mvn"})
 
 
 def runs_anything(program: str) -> bool:
@@ -112,7 +148,24 @@ RUNS_OUTSIDE = "exec:unsandboxed"
 NAMES_SIGN_INS = "names-sign-ins"
 
 
-_EVERY_TIME = frozenset({DISCARDS_WORK, UNCONFINED_PROGRAM, RUNS_OUTSIDE, NAMES_SIGN_INS})
+#: A command line, or text typed into a background command, that holds a
+#: character a terminal does not draw as written (a carriage return, an escape
+#: character): what a person is shown of it could be less than what runs. A
+#: command is refused, since a shell can produce the character from an escape.
+#: Typed text has no such way, so it is the person's to allow, each time.
+HIDES_TEXT = "hides-text"
+
+
+#: A file tool's change to a file that decides what is run later: a git hook
+#: or git's configuration, a project's settings. It takes effect when nobody is
+#: looking, so no mode answers for the person: they are asked, unless a rule
+#: of theirs already answers.
+RUNS_LATER = "decides-what-runs"
+
+
+_EVERY_TIME = frozenset(
+    {DISCARDS_WORK, UNCONFINED_PROGRAM, RUNS_OUTSIDE, NAMES_SIGN_INS, HIDES_TEXT, RUNS_LATER}
+)
 
 
 #: The kind of a call that starts a language server in the project: a program
@@ -124,6 +177,12 @@ KIND_SERVER = "server.start"
 #: A picture, a clip of speech or a video made by a media model: it is billed
 #: to the person's account, and what it is made from is sent to the provider.
 KIND_MEDIA = "media.generate"
+
+
+#: A note kept for the person and not for one project: it is listed at the
+#: start of every later session, wherever that session is. The person is asked
+#: in every mode but the one that takes the questions away.
+KIND_NOTE = "memory.user"
 
 
 PLAN_REFUSAL = (
@@ -161,6 +220,10 @@ class Pending:
     asset: str = ""
     #: Why the SDK flagged the command, when it did.
     reasons: tuple[str, ...] = ()
+    #: What a ``PreToolUse`` hook said about this call, and why: ``allow`` or
+    #: ``ask``. Found under the arguments the hook saw, before the engine
+    #: settled them, so the answer follows the call.
+    hooked: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -191,6 +254,9 @@ class CallRecord:
     #: How long the call waited before it ran, for the person's answer or for the look
     #: automatic mode takes. It is not part of how long the call took.
     waited_ms: float = 0.0
+    #: What the person was shown the call would run, when that is not in its
+    #: arguments: the file of a saved workflow. The tool runs that and nothing else.
+    shown: str | None = None
 
 
 def _rule_text(match: Any) -> str:

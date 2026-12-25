@@ -43,14 +43,14 @@ CTX: dict[str, Any] = {
 @pytest.mark.parametrize(
     ("condition", "expected"),
     [
-        # observai's authored shape: a bare word on the right of `contains` is a literal
+        # the authored shape: a bare word on the right of `contains` is a literal
         ("selected_branch_ids contains tx_locking", True),
         ("selected_branch_ids contains rac_cache_fusion", False),
         ("selected_branch_ids contains 'single_block_io'", True),
         ("summary contains 'exhausted'", True),
         ("labels contains tier", True),
         ("error_count contains 1", False),  # not a container
-        # comparisons, as observai's evaluator has them
+        # comparisons
         ("scope == 'CLUSTER-WIDE'", True),
         ("scope != 'CLUSTER-WIDE'", False),
         ("scope equals CLUSTER-WIDE", True),

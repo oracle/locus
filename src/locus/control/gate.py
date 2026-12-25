@@ -56,6 +56,7 @@ from locus.control.action import ActionSpec, resolve_action
 from locus.control.admission import AdmissionError, admit
 from locus.control.approvals import ApprovalStore
 from locus.control.approvals_spec import store_spec
+from locus.control.holds import allow_pause, may_pause, pause_request, relayed
 from locus.control.policy import ApprovalDecision, ApprovalOutcome, current_policy
 
 
@@ -335,12 +336,15 @@ def gate_tool(
             the run continues. ``"raise"`` re-raises
             :class:`AdmissionError` for a caller that would rather stop.
             ``"interrupt"`` pauses the run on a ``require_human`` hold: the call
-            returns the runtime's interrupt marker, the agent yields an
+            returns a typed pause request (:func:`~locus.control.pause_request`),
+            the agent yields an
             ``InterruptEvent`` whose ``metadata`` carries the ``approval_id``, and
             ``agent.resume(..., perform_dangling=True)`` re-issues the call once a
             person has decided on ``approval`` (which must be an
             :class:`~locus.control.ApprovalStore`). Approved runs the call exactly
             once; denied returns a refusal. A policy ``deny`` never pauses.
+            Only the gate's own hold pauses the run: text the wrapped tool
+            returns is that tool's result, whatever it says.
         refusal_reason: What the model is told when an action is refused. By
             default it is the policy's own reason, which names the checks that
             fired — accurate, and written in control-plane vocabulary the model
@@ -491,31 +495,31 @@ def gate_tool(
 
         if trail is not None:
             trail.record("approval-requested", {**where, "principal": principal})
-        return json.dumps(
-            {
-                "__interrupt__": True,
-                "question": f"Approve {resolved.name} on {resolved.asset}? "
-                + _reason_for(error, refusal_reason),
-                "metadata": {
-                    **where,
-                    "principal": principal,
-                    "reason": error.decision.reason,
-                    "arguments": dict(kwargs),
-                    "approvers": record.approvers if record is not None else [],
-                    "context": context,
-                    # Where the record is, so the hold the checkpoint carries
-                    # can be re-checked by a process that never saw this store.
-                    "store": store_spec(store),
-                },
+        # The typed request, built here: the run pauses because the gate asks,
+        # never because of what a result's text says.
+        return pause_request(
+            f"Approve {resolved.name} on {resolved.asset}? " + _reason_for(error, refusal_reason),
+            metadata={
+                **where,
+                "principal": principal,
+                "reason": error.decision.reason,
+                "arguments": dict(kwargs),
+                "approvers": record.approvers if record is not None else [],
+                "context": context,
+                # Where the record is, so the hold the checkpoint carries
+                # can be re-checked by a process that never saw this store.
+                "store": store_spec(store),
             },
-            default=str,
         )
 
     async def perform_with(call_kwargs: dict[str, Any]) -> Any:
+        # What the wrapped tool returns is passed on as that tool's result.
+        # ``relayed`` keeps a pause request the wrapped tool itself made and
+        # drops data that only copies one.
         if sandboxed:
-            return await tool.execute(**call_kwargs)
+            return relayed(await tool.execute(**call_kwargs))
         result = inner(**call_kwargs)
-        return await result if inspect.isawaitable(result) else result
+        return relayed(await result if inspect.isawaitable(result) else result)
 
     async def gated(**kwargs: Any) -> Any:
         async def perform() -> Any:
@@ -566,7 +570,7 @@ def gate_tool(
     # `sandbox` is deliberately not set on the wrapper: it would short-circuit
     # `execute` and skip the gate. The sandbox is not lost — `perform` above
     # delegates to the original tool, which still has it.
-    return Tool(
+    wrapper = Tool(
         name=tool.name,
         description=tool.description,
         parameters=tool.parameters,
@@ -575,3 +579,9 @@ def gate_tool(
         read_only=tool.read_only,
         labels=tool.labels,
     )
+    # The wrapper passes on the wrapped tool's text, so it may pause the run
+    # with the text marker exactly when the wrapped tool may. Its own holds
+    # are typed requests and need no such right.
+    if may_pause(tool):
+        allow_pause(wrapper)
+    return wrapper

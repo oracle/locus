@@ -27,8 +27,8 @@ Example:
   pytest tests/integration/test_oci_dac_live.py -v
 
 The OCIDs are intentionally read from env vars rather than checked
-into the repo (CLAUDE.md privacy rule). Each test asserts the smallest
-useful invariant for the layer under test, so the tests stay
+into the repo. Each test asserts the smallest useful invariant for
+the layer under test, so the tests stay
 informative regardless of which model is wired behind the DAC
 (qwen, llama, etc.).
 """
@@ -66,7 +66,7 @@ def dac_model() -> object:
     # get_serving_mode() recognises the prefix and returns
     # DedicatedServingMode(endpoint_id=...).
     # Detect auth type from environment — default to API_KEY but honour
-    # security_token profiles (e.g. BOAT-OC1) so the fixture works without
+    # security_token profiles so the fixture works without
     # requiring a separate API-key profile just for DAC tests.
     auth_type_str = os.environ.get("OCI_AUTH_TYPE", "api_key").lower()
     auth_type = (

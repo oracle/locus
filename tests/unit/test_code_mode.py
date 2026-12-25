@@ -187,7 +187,12 @@ class TestAgentWiring:
             async def complete(self, messages: Any, **kwargs: Any) -> Any:
                 raise AssertionError  # pragma: no cover
 
-        assert "run_code" in Agent(model=_Stub(), tools=[lookup_price], code_mode=True).tools
+        # Code mode says where the program runs; here, on this machine by name
+        # (tests/unit/test_hardening_code_mode.py covers the refusal without it).
+        with_code_mode = Agent(
+            model=_Stub(), tools=[lookup_price], code_mode=True, code_mode_runs_on_host=True
+        )
+        assert "run_code" in with_code_mode.tools
         assert "run_code" not in Agent(model=_Stub(), tools=[lookup_price]).tools
 
 

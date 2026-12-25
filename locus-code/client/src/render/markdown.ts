@@ -14,10 +14,12 @@ import {
   BLANK,
   compact,
   hardWrapLine,
+  isHidden,
   lineWidth,
   mergeStyle,
   padLine,
   prefixLines,
+  reveal,
   sanitize,
   textWidth,
   wrapLine,
@@ -394,6 +396,30 @@ export function tokenize(source: string): Token[] {
       },
     ];
   }
+}
+
+// A numeric character reference, in every spelling that is read as one here.
+const CHARACTER_REFERENCE = /&#(?:[xX]([0-9a-fA-F]+)|([0-9]+));/g;
+
+/**
+ * `reveal` for Markdown that a person is asked to approve, such as a plan:
+ * the source to give to `renderMarkdown`, with nothing taken out of it.
+ *
+ * Markdown reads `&#13;` as the character it names. A reference to a
+ * character that `reveal` would mark is replaced by that mark, so that it
+ * shows the same whichever way the character was written.
+ */
+export function revealMarkdown(source: string): string {
+  return reveal(source, "crlf").replace(
+    CHARACTER_REFERENCE,
+    (whole: string, hex: string | undefined, decimal: string | undefined) => {
+      const code =
+        hex === undefined ? Number.parseInt(decimal ?? "", 10) : Number.parseInt(hex, 16);
+      if (Number.isNaN(code) || code > 0x10ffff) return whole;
+      const character = String.fromCodePoint(code);
+      return isHidden(character) ? reveal(character) : whole;
+    },
+  );
 }
 
 /**

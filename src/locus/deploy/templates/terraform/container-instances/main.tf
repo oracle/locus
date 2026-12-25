@@ -1,6 +1,11 @@
 # OCI Container Instances: the simplest way to run the agent server on OCI.
-# One container, one public or private IP, no cluster to operate. The
-# container authenticates to OCI services with its resource principal.
+# One container, no cluster to operate. The container authenticates to OCI
+# services with its resource principal.
+#
+# The server speaks plain HTTP. By default its port admits callers inside the
+# VCN only; serving callers outside it over plain HTTP is one explicit
+# variable, allow_public_http. To serve the internet, keep the default and put
+# a load balancer or an API Gateway with a TLS listener in front.
 
 terraform {
   required_version = ">= 1.9"
@@ -45,14 +50,26 @@ locals {
   dns_label  = substr(replace(lower(var.name), "/[^a-z0-9]/", ""), 0, 15)
   registry   = regex("^([^/]+)/", var.image)[0]
   ad_name    = data.oci_identity_availability_domains.this.availability_domains[var.availability_domain_index].name
+
+  # Who may reach the agent port, in the network this root creates: the VCN,
+  # unless allow_public_http opens it (to ingress_cidr, or to everyone).
+  ingress_cidr = var.allow_public_http ? coalesce(var.ingress_cidr, "0.0.0.0/0") : var.vcn_cidr
+  # The created network has no NAT gateway, so the instance keeps a public IP
+  # for its own outbound calls there; on an existing subnet it gets one only
+  # with allow_public_http.
+  assign_public_ip = coalesce(var.assign_public_ip, var.create_network || var.allow_public_http)
+  # Whether callers outside the VCN can reach the port at all.
+  public_http = var.allow_public_http && local.assign_public_ip
 }
 
 # ─── network (optional) ───────────────────────────────────────────────
 # With create_network = true the root owns a VCN with one public subnet and an
 # internet gateway, so a first deployment needs nothing in place: the instance
-# pulls its image and reaches OCI services over its public IP. Production
-# deployments usually set create_network = false and subnet_id to a subnet the
-# network team owns, private, with a NAT gateway and a service gateway.
+# pulls its image and reaches OCI services over its public IP. Nothing comes
+# in over that address unless allow_public_http is true: the security list
+# admits the agent port from the VCN alone. Production deployments usually set
+# create_network = false and subnet_id to a subnet the network team owns,
+# private, with a NAT gateway and a service gateway.
 
 resource "oci_core_vcn" "this" {
   count          = var.create_network ? 1 : 0
@@ -94,7 +111,7 @@ resource "oci_core_security_list" "public" {
   }
 
   ingress_security_rules {
-    source   = var.ingress_cidr
+    source   = local.ingress_cidr
     protocol = "6"
     tcp_options {
       min = var.port
@@ -133,7 +150,7 @@ resource "oci_container_instances_container_instance" "this" {
   vnics {
     subnet_id             = local.subnet_id
     display_name          = "${var.name}-vnic"
-    is_public_ip_assigned = var.assign_public_ip
+    is_public_ip_assigned = local.assign_public_ip
   }
 
   containers {
@@ -176,7 +193,7 @@ output "container_instance_id" {
 
 output "public_ip" {
   value       = data.oci_core_vnic.primary.public_ip_address
-  description = "Public IP of the agent server, when assign_public_ip is true."
+  description = "Public IP of the instance, when it has one. The agent port answers on it only with allow_public_http."
 }
 
 output "private_ip" {
@@ -184,8 +201,8 @@ output "private_ip" {
 }
 
 output "url" {
-  value       = "http://${coalesce(data.oci_core_vnic.primary.public_ip_address, data.oci_core_vnic.primary.private_ip_address)}:${var.port}"
-  description = "Base URL of the agent server; /health, /invoke, /stream live under it."
+  value       = "http://${local.public_http ? coalesce(data.oci_core_vnic.primary.public_ip_address, data.oci_core_vnic.primary.private_ip_address) : data.oci_core_vnic.primary.private_ip_address}:${var.port}"
+  description = "Base URL of the agent server; /health, /invoke, /stream live under it. The private address, reachable from inside the VCN, unless allow_public_http is true."
 }
 
 output "resource_principal_rule" {

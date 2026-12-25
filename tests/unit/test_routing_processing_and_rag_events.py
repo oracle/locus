@@ -23,6 +23,7 @@ import pytest
 
 from locus.a2a import A2AClient, A2AClientError, A2AServer, Message, TaskState, TextPart
 from locus.agent import Agent
+from locus.control.holds import allow_pause
 from locus.core.command import Command
 from locus.core.events import ThinkEvent
 from locus.core.messages import Role
@@ -219,6 +220,7 @@ class TestGraphNodeRouted:
 PROCESSING = "a2a.task.processing"
 
 
+@allow_pause
 @tool
 def ask_region(question: str) -> str:
     """Pause the run for a person: the interrupt marker any tool may return."""

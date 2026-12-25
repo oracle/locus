@@ -90,7 +90,14 @@ variable "port" {
 variable "service_type" {
   type        = string
   default     = "LoadBalancer"
-  description = "LoadBalancer creates an OCI load balancer; ClusterIP for an ingress controller in front."
+  description = "LoadBalancer creates an OCI load balancer, internal to the VCN unless allow_public_http is true; ClusterIP for an ingress controller in front."
+}
+
+variable "allow_public_http" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Give the load balancer a public address. The Service forwards plain HTTP, so the bearer key and every request then cross the internet unencrypted. False keeps the load balancer internal: serve other callers through an ingress or a gateway that terminates TLS."
 }
 
 variable "load_balancer_min_mbps" {

@@ -27,6 +27,7 @@ from locus_code.engine import workflows as workflows_mod
 from locus_code.engine.permissions import (
     UNCONFINED_PROGRAM,
 )
+from locus_code.engine.permissions.base import CURRENT_CALL
 
 if TYPE_CHECKING:
     from locus_code.engine.session.core import Session
@@ -87,8 +88,25 @@ def _workflow_tool(self: Session, reach: list[Any]) -> Tool:
         python=str(self.sandbox.python) if self.sandbox is not None else None,
         timeout=workflows_mod.timeout_of(self.settings.programs),
     )
+
+    def shows(arguments: dict[str, Any]) -> str | None:
+        """The workflow a call names, as the person is shown it; ``None`` for a list."""
+        found, _ = self._workflows()
+        workflow = found.get(str(arguments.get("name") or "").strip())
+        if workflow is None:
+            return None
+        try:
+            return workflow.shown(str(arguments.get("args") or ""))
+        except (OSError, ValueError):
+            return None  # the tool says what is wrong with the file
+
+    def approved() -> str | None:
+        """What the person was shown for the call that is running, if they were asked."""
+        call_id = CURRENT_CALL.get()
+        return self.gate.record(call_id).shown if call_id else None
+
     made = tools_mod.extend(
-        workflows_mod.make_tool(find=self._workflows, runner=runner),
+        workflows_mod.make_tool(find=self._workflows, runner=runner, approved=approved),
         (tools_mod.EXPLAINED,),
     )
     return self.gate.guard(
@@ -96,6 +114,7 @@ def _workflow_tool(self: Session, reach: list[Any]) -> Tool:
         kind=KIND_READ if confined else KIND_EXEC,
         asset=lambda arguments: f"the saved workflow {arguments.get('name') or ''}".strip(),
         tags=frozenset() if confined else frozenset({UNCONFINED_PROGRAM}),
+        shows=shows,
     )
 
 

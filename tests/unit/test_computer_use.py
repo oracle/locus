@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import json
+import socket
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -52,6 +53,20 @@ from locus.tools.computer import (
 
 
 PNG = b"\x89PNG\r\n\x1a\nfake-screenshot"
+
+
+@pytest.fixture(autouse=True)
+def _made_up_hosts_resolve(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Answer every name lookup with one public address, with no network.
+
+    The session's address guard resolves a name before the page may go there,
+    and the hosts in these tests are made up.
+    """
+
+    def lookup(host: str, port: Any, *args: Any, **kwargs: Any) -> list[Any]:
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
 
 
 # ---------------------------------------------------------------------------

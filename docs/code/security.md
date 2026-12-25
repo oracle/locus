@@ -12,7 +12,7 @@ by layer, and says plainly what each layer does not do.
 
 | Layer | What it does | Page |
 |---|---|---|
-| Asking first | in the `default` mode a file change shows its diff and a command its line, and nothing changes without your answer | [Permission modes](permission-modes.md) |
+| Asking first | in the `default` mode a file change shows its diff and a command its line, and nothing changes without your answer. What you approve is shown whole, with a character a terminal would hide drawn as a visible mark | [Permission modes](permission-modes.md) |
 | The never-run list | a short list of destructive commands is refused in every mode, and no rule allows them | [Commands that never run](permissions.md#commands-that-never-run) |
 | The project folder | the file tools work inside the project folder only | [Where the file tools reach](permissions.md#where-the-file-tools-reach) |
 | Rules | `deny`, `ask` and `allow` rules decide ahead of time, and `deny` wins | [Permission rules](permission-rules.md) |
@@ -53,9 +53,15 @@ A project's own settings are only partly in force until the folder is trusted.
   model, shell, provider settings, hooks, MCP servers, environment variables,
   language servers, and its `sandbox`, `autoMode`, `answerCheck`, `browser`,
   `webSearch`, `docs` and other feature settings.
+- Also held back: a command, a subagent type or a skill of the project's
+  that is named like a built-in one or one of yours. The one you know stays
+  until `/trust`.
 - `/trust` covers the repository the folder is in, from its top folder down.
   Outside a repository it covers the folder and every folder below it.
 - `LOCUS_CODE_TRUST=1` trusts the folder for one run without recording it.
+- A session that [moves into a worktree](worktrees.md#moving-a-session-that-is-already-running)
+  keeps the settings it had. From the settings files there it takes the
+  `deny` and `ask` rules only.
 
 The interface, and an editor, say what is held back when a session starts. A
 run with `-p` does not.

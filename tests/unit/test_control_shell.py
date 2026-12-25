@@ -195,4 +195,9 @@ def test_a_backslash_newline_joins_lines() -> None:
 
 
 def test_an_escaped_backtick_inside_a_substitution() -> None:
-    assert "date" in _programs("echo `date \\` x`")
+    # The shell removes the backslash before it runs the inner text, so a pair
+    # of escaped backticks is a substitution inside the substitution.
+    assert "date" in _programs("echo `echo \\`date\\``")
+    # One escaped backtick leaves the inner text unbalanced: not parsed,
+    # rather than a guess at what it runs.
+    assert not parse_command("echo `date \\` x`").parsed

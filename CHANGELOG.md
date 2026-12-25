@@ -97,6 +97,70 @@ policy.
   dark whatever the operating system asks for. The toggle in the header
   switches to light and back, and a choice of light made earlier is kept. A
   phone's browser bar takes the colour of the page in either scheme.
+- **`locus deploy` is private unless told otherwise.** A Container Instances
+  deployment admits its own VCN only, its `url` output is the private address,
+  and the OKE load balancer is internal. Open it on purpose with
+  `allow_public_http` (Terraform), `service.allowPublicHttp` (chart) or `locus
+  deploy init --allow-public-http`. `plan` and `apply` refuse a values file
+  that carries `ingress_cidr`, or `assign_public_ip: true` on an existing
+  subnet, without that opt-in, and refuse a deployment directory made before
+  it until `init` is run again. `destroy` still runs.
+- **A server started without an API key answers callers on the same machine
+  only.** `locus serve`, the A2A server and the image built from the
+  repository's Dockerfile return 403 to any other caller until a key is set.
+  `locus serve` and `locus a2a card --serve` take `--api-key-file`.
+- **`code_mode=True` says where the code runs.** Pass
+  `code_mode_sandbox=<provider>` to run it in a sandbox, or
+  `code_mode_runs_on_host=True` to run it on the host on purpose. The option
+  by itself is refused.
+- **`use_oci` is built with `create_use_oci_tool(...)`.** The profile, the
+  auth type and what may change (`allow_mutations`, `allow_operations`) are
+  set by the application when the tool is made, not by the model in a call.
+  Whether an operation reads is decided by its HTTP verb.
+- **An A2A server that takes approvals needs `decision_handler=` and named
+  keys.** `api_keys={key: principal}` gives each caller a principal. A task
+  belongs to the principal that made it, other callers get `TaskNotFound`, and
+  a decision is taken from an authenticated caller other than the task's
+  creator.
+- **A tool that pauses the run says so in its type.** A pause comes from a
+  tool that returns `pause_request(...)` or is declared with `allow_pause`,
+  from `ask_user`, or from the SDK's own approval tools. Text that merely
+  looks like the pause marker, in any other tool's result, is text.
+- **OpenSearch, Weaviate and Chroma stores use TLS for a remote host.** A host
+  on this machine, or one written `http://`, stays plain. Chroma's server mode
+  takes `ssl=`, self-hosted Weaviate takes `secure=`, and a credential that
+  would travel without TLS raises one `LocusWarning` per host.
+- **`BrowserSession` opens public addresses by default.** Pass
+  `block_private=False` for local and internal pages. `browser_click` refuses
+  a control that submits a form: `browser_submit` does that.
+- **Checkpointer searches answer for one scope.** `search`,
+  `query_by_metadata`, `list_with_metadata` and `vacuum` take `scope=` and
+  stay inside it. A backend that cannot confine a query raises
+  `NotImplementedError` under a non-empty scope.
+- **`ToolResultStore.load` returns `None` for a key that is not of the store's
+  own layout,** and takes `run_id=`. Keys from `put()` end in a random
+  segment.
+- **The markers around retrieved and remembered text carry a random suffix per
+  call:** `<retrieved_document_…>`, `<memory-context-…>`,
+  `<knowledge-context-…>`. A system prompt that quotes a fixed tag should be
+  reworded, or pass `fence=`.
+- **`OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` and `OPENAI_CUSTOM_HEADERS` reach
+  OpenAI only.** An endpoint named with `base_url=`, a compatible provider and
+  the OCI transport no longer receive them; pass `organization=` or
+  `default_headers=` to send them on purpose.
+- **Every harness workspace refuses a path that starts with `~`.** No
+  workspace expands it to a home folder, and the file tools say so.
+  `safe_resolve` refuses it too.
+- **Locus Code's command sandbox closes more places, so some commands now run
+  outside it.** `git init`, `git clone`, `git submodule add` and adding or
+  removing a worktree inside the project ask to run outside the sandbox on
+  macOS. On Linux adding a worktree under `.locus/worktrees` does too. A tool
+  that needs a sign-in file inside the sandbox is excluded from it or given
+  `allowRead`.
+- **Locus Code finds its helper programs outside the project.** A language
+  server, ripgrep or OCI CLI installed only inside the project, such as in a
+  virtual environment or `node_modules`, is reported and not started. The
+  settings can spell out a language server's full path.
 
 ### Fixed
 
@@ -152,6 +216,121 @@ policy.
   where two quick saves can read the same time, `test_load_latest_checkpoint`
   and `test_list_checkpoints` failed. The latest save now wins a tie
   (#715).
+
+### Security
+
+The entries under "Changed" that name a default or a signature belong to
+this work too: they are listed there because they need a change on your
+side.
+
+- **Shell lines are read strictly before they count as a read.** A command is
+  a read only under its bare, exact-case name with options the reader knows. A
+  line it cannot parse is labelled `exec:unparsed`, a write into a `.git`
+  folder is an exec (`exec:vcs-control`), and wrappers are read through to the
+  command they start. Allow rules match strictly; deny and ask rules match
+  generously.
+- **The search tools start ripgrep by an absolute path found outside the
+  workspace,** and no helper program by name. `ls`, `glob` and `grep` leave
+  out entries that resolve outside the root.
+- **Patterns from a model are bounded.** A pattern over 1,000 characters is
+  refused, and a line is matched on its first 20,000 characters.
+- **`web_fetch` connects to the address it checked.** One deadline bounds the
+  whole fetch, the body is capped (`max_body_bytes`), and `check_redirect`
+  lets an application weigh each redirect before it is followed.
+- **A2A push notifications go to globally routable addresses only,**
+  re-checked and pinned at delivery, with no redirects followed, at most ten
+  webhooks per task, and Bearer or Basic credentials. Responses that describe
+  a push configuration leave its token out.
+- **Servers bound what they hold.** `max_tasks=1000` on the A2A server and
+  `RunRegistry(max_running=100, max_threads=10_000)`, answered with 429.
+  Routes that read a raw body require a JSON content type.
+- **Hooks reach subagents.** A deep agent's `task()` subagents inherit the
+  parent's hooks (`SubAgentDef(inherit_hooks=False)` opts out), a redacting
+  `GuardrailsHook` rewrites a tool's result too, and `SteeringHook` takes
+  `interrupt_tools`. A command that runs past its time ends with every process
+  it started.
+- **Checkpoint and memory stores validate ids and keep files private.** Empty
+  or path-like thread and checkpoint ids raise `ValueError`, object store
+  operations match a thread exactly, OCI listings follow every page, and
+  `FileCheckpointer` writes folders `0700` and files `0600`.
+- **`ObservationPack` keeps its archive in a folder of the current user's
+  own** (`locus-observation-pack-<uid>`, `0700`), follows no link inside it,
+  and serves an object only when its recorded hash matches.
+- **`OracleAgentMemoryManager` keeps threads apart by user and agent,** and
+  `OracleStore.search_by_embedding` applies `metadata_filter`.
+- **RAG filters match whole values.** Chroma, OpenSearch, Elasticsearch, Redis
+  and MongoDB stores refuse filter values and index names that could widen a
+  query, `load_directory` skips files that resolve outside the folder
+  (`follow_symlinks=True` restores them), and PDF OCR reads at most 100 pages
+  and 100 MiB by default.
+- **`repr()` and `str()` of model, store and checkpointer configurations mask
+  credentials,** and addresses print without `user:password@` or a query
+  string.
+- **The runner's API connector refuses `.` and `..` path segments,** and the
+  runner's state can live outside the workspace (`LOCUS_RUNNER_STATE`,
+  `run_box(state_dir=)`).
+- **The encryption page says what is and is not covered.** Checkpoint
+  encryption protects the state; write time, expiry, size, lineage and
+  metadata are neither encrypted nor authenticated.
+- **Locus Code: characters a terminal does not show as written are shown.**
+  The approval dialog and the transcript draw control, zero-width and
+  direction characters as marks, with nothing taken out. A `bash` line that
+  holds one is refused in every mode, and text typed into a background command
+  that holds one is asked about.
+- **Locus Code: fewer shell lines count as reads.** A command handed a
+  variable outside the everyday ones, a program whose arguments decide what it
+  does handed an unquoted pattern, a version question to a tool that loads the
+  project first, and input fed with `<` are asked about. Quoting a pattern
+  keeps the read: `find . -name '*.py'`.
+- **Locus Code: text typed into a background command is weighed like a command
+  line:** the never-run list and the `Bash(...)` rules hold for it.
+- **Locus Code: files that decide what runs later are asked about each time.**
+  A change through a file tool to anything in a `.git` folder, a
+  `.locus/settings.json`, or the hooks folder asks in the default,
+  accept-edits and auto modes.
+- **Locus Code: more tools go through the gate:** `task`, `remember`,
+  `wait_shell` and `skill_file`. `Read(...)` rules hold for the file
+  `zoom_image` or `lsp` is pointed at, and both read inside the project only.
+- **Locus Code: "Don't ask again" offers the exact line for a program that
+  runs anything,** such as `uv run` or `npm exec` with no tool named.
+- **Locus Code: a scheduled prompt runs no command the engine answers
+  itself,** and a session that moves into a worktree keeps its settings and
+  takes only deny and ask rules from the new folder.
+- **Locus Code: `web_fetch` follows a redirect only on the site the gate
+  weighed.** The answer names where another site's redirect leads.
+- **Locus Code: helper programs are started by a full path found outside the
+  project:** git, node, ripgrep, npm, pipx, the OCI CLI, ImageMagick and
+  language servers. One found only inside the project is reported and not
+  started. Every launcher starts Python with `-P`.
+- **Locus Code: before a folder is trusted, less of it is read.** Example
+  prompts come from the branch name only, a project's command, subagent type
+  or skill takes no name already in use, and an instruction file that links
+  out of the project is not read.
+- **Locus Code: the key variable of every provider that can be connected is
+  withheld** from the agent's commands and from language servers, and scrubbed
+  from output.
+- **Locus Code: `zoom_image` hands a picture program only what its content
+  says is a PNG, JPEG, GIF or WebP.**
+- **Locus Code: the installers fetch from `https` addresses only** when they
+  fall back from curl, asking for each address by itself.
+- **Locus Code: the command sandbox closes more.** Many more places a tool
+  keeps a sign-in are unreadable inside it, and the settings page lists them.
+  On macOS a confined command writes no terminal but its own, changes no
+  preference, and starts neither `ps` nor `top`. In a git folder only git's
+  own store is written. On Linux the sandbox starts `bwrap` by a full path
+  that a command cannot write, and hides the folder of system services as a
+  whole. A temp folder there with more than a few hundred places to hide is
+  given to the command empty, with the project and the `allowWrite` folders
+  in it. No folder is made or removed under `.locus/worktrees` from inside,
+  and a `gitdir` file that appears in a git folder during a command is
+  removed when it ends. The sandbox's proxy writes the `Host` header from
+  the address it checked.
+- **The release workflow publishes only from a release or a version tag,**
+  after the import check. CI unpacks its secret scanner against a checksum,
+  pins the scanner and the build backend to one version, names service images
+  by digest, and judges a pull request by the base branch's copy of the script
+  that decides which checks run.
+- **The lock takes an `e2b` release that no longer depends on `wcmatch`.**
 
 ## [6.12.0] - 2026-12-23
 

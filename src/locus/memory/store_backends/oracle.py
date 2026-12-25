@@ -27,8 +27,9 @@ for storage::
 
     ("memory", "user-42") -> "memory/user-42"
 
-``list_namespaces`` reverses the join. ``prefix`` matching uses
-``LIKE :prefix || '%'`` for fast index scans.
+``list_namespaces`` reverses the join. ``prefix`` matching uses ``LIKE`` on
+the prefix followed by ``%`` for fast index scans; ``%`` and ``_`` inside the
+prefix are escaped, so they match only themselves.
 
 Uses ``python-oracledb`` in thin mode (no Oracle Client required). The
 ``oracledb`` dependency is imported lazily inside ``_get_pool`` so the
@@ -41,6 +42,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
@@ -49,6 +51,9 @@ from pydantic import BaseModel, SecretStr
 from locus._oracle_ddl import provisioning_lock, run_ddl
 from locus._oracle_pool_cache import get_pool, safe_acquire
 from locus.memory.backends._oracle_config import connect_params
+from locus.memory.backends._redact import (
+    oracle_dsn_without_credentials as _dsn_without_credentials,
+)
 from locus.memory.store import (
     BaseStore,
     SemanticSearchResult,
@@ -119,6 +124,55 @@ def _parse_namespace(flat: str) -> tuple[str, ...]:
 
 
 # ---------------------------------------------------------------------------
+# LIKE patterns, metadata filters
+# ---------------------------------------------------------------------------
+
+_LIKE_ESCAPE = "\\"
+
+
+def _escape_like(text: str) -> str:
+    """Escape ``text`` so a ``LIKE ... ESCAPE '\\'`` pattern matches it literally.
+
+    ``%`` and ``_`` are wildcards in a ``LIKE`` pattern. In a namespace they
+    are ordinary characters, so they are escaped, and so is the escape
+    character itself.
+    """
+    return (
+        text.replace(_LIKE_ESCAPE, _LIKE_ESCAPE * 2)
+        .replace("%", _LIKE_ESCAPE + "%")
+        .replace("_", _LIKE_ESCAPE + "_")
+    )
+
+
+# Where ``put`` and ``put_with_embedding`` keep an item's metadata: under the
+# ``_meta`` member of the JSON ``value`` column (``{"value": ..., "_meta": {...}}``).
+_METADATA_JSON = "JSON_QUERY(value, '$.\"_meta\"' RETURNING CLOB)"
+
+
+def _metadata_filter_sql(metadata_filter: dict[str, Any] | None, params: dict[str, Any]) -> str:
+    """Compile ``metadata_filter`` into a predicate over an item's metadata.
+
+    Returns the empty string for no filter. Otherwise the predicate is
+    parenthesised, ready to be AND-ed into a WHERE clause, and every value of
+    the filter is added to ``params`` as a bind. A field name must be a plain
+    identifier and an unknown operator is refused; field names are the only
+    part of the filter that appears in the statement.
+
+    The grammar is the one ``OracleVectorStore`` accepts (equality, ``$in``,
+    ``$and`` and so on) and the compiler is the same. It is imported here,
+    when a filter is given, so loading this module does not load the RAG
+    package.
+    """
+    if not metadata_filter:
+        return ""
+    from locus.rag.stores._oracle_filter import compile_metadata_filter  # noqa: PLC0415
+
+    return compile_metadata_filter(
+        metadata_filter, params, metadata_column=_METADATA_JSON, prefix="mf"
+    )
+
+
+# ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
 
@@ -179,6 +233,19 @@ class OracleStoreConfig(BaseModel):
             )
         if self.dimension is not None and self.dimension < 1:
             raise ValueError(f"dimension must be a positive int, got {self.dimension}")
+
+    def __repr_args__(self) -> Iterator[tuple[str | None, Any]]:
+        """The fields ``repr`` and ``str`` show, with credentials left out of the DSN.
+
+        The passwords are ``SecretStr`` and already masked. A DSN can carry a
+        password too (``user/password@connect_string``), so it is shown
+        without that part. The ``dsn`` field itself keeps the full value.
+        """
+        for name, value in super().__repr_args__():
+            if name == "dsn" and isinstance(value, str):
+                yield name, _dsn_without_credentials(value)
+            else:
+                yield name, value
 
 
 # ---------------------------------------------------------------------------
@@ -631,9 +698,14 @@ class OracleStore(BaseStore):
             # the prefix followed by the separator. Plain ``LIKE prefix||'%'``
             # would also match ``("memorial", ...)`` when prefix is
             # ``("memo",)`` — which is rarely what callers want.
-            where = "WHERE namespace = :pfx OR namespace LIKE :pfx_sep "
+            #
+            # ``%`` and ``_`` inside the prefix are part of the name, not
+            # wildcards, so they are escaped: a prefix lists its own
+            # namespaces and no others. Oracle has no default escape
+            # character, so the statement names it.
+            where = "WHERE namespace = :pfx OR namespace LIKE :pfx_sep ESCAPE '\\' "
             params["pfx"] = prefix_flat
-            params["pfx_sep"] = prefix_flat + _NS_SEP + "%"
+            params["pfx_sep"] = _escape_like(prefix_flat + _NS_SEP) + "%"
 
         async with safe_acquire(self, pool) as conn, conn.cursor() as cursor:
             await cursor.execute(
@@ -696,14 +768,40 @@ class OracleStore(BaseStore):
         threshold: float | None = None,
         metadata_filter: dict[str, Any] | None = None,
     ) -> list[SemanticSearchResult]:
+        """Rank the items of ``namespace`` by vector distance to ``query_embedding``.
+
+        ``metadata_filter`` narrows the search to items whose metadata (the
+        ``metadata=`` given to :meth:`put_with_embedding`) matches it, and is
+        applied in the statement, before the row limit. A plain value means
+        equality (``{"tenant": "acme"}``); the operators ``$eq``, ``$ne``,
+        ``$gt``, ``$gte``, ``$lt``, ``$lte``, ``$in``, ``$nin``, ``$and``,
+        ``$or`` and ``$not`` are accepted as in ``OracleVectorStore``. An item
+        stored without metadata matches no field condition.
+
+        Raises:
+            ValueError: A filter field name is not a plain identifier, or an
+                operator is unknown.
+            TypeError: The filter, or a nested expression, is not a dict.
+        """
         if self.config.dimension is None:
             return await super().search_by_embedding(
                 namespace, query_embedding, limit, threshold, metadata_filter
             )
 
+        ns_flat = _flatten_namespace(namespace)
+        params: dict[str, Any] = {
+            "namespace": ns_flat,
+            "q": self._vector_to_string(query_embedding),
+            "lim": limit,
+        }
+        # Compiled before anything is sent, so a malformed filter fails here.
+        where = "namespace = :namespace AND embedding IS NOT NULL"
+        filter_sql = _metadata_filter_sql(metadata_filter, params)
+        if filter_sql:
+            where += f" AND {filter_sql}"
+
         await self._ensure_table()
         pool = await self._get_pool()
-        ns_flat = _flatten_namespace(namespace)
 
         metric = self.config.distance_metric.upper()
         distance_expr = f"VECTOR_DISTANCE(embedding, TO_VECTOR(:q), {metric})"
@@ -713,14 +811,10 @@ class OracleStore(BaseStore):
                 f"SELECT namespace, key, value, updated_at, "
                 f"       {distance_expr} AS distance_ "
                 f"FROM {self._full_table_name} "
-                f"WHERE namespace = :namespace AND embedding IS NOT NULL "
+                f"WHERE {where} "
                 f"ORDER BY distance_ ASC "
                 f"FETCH FIRST :lim ROWS ONLY",
-                {
-                    "namespace": ns_flat,
-                    "q": self._vector_to_string(query_embedding),
-                    "lim": limit,
-                },
+                params,
             )
             rows = await cursor.fetchall()
 
@@ -772,7 +866,9 @@ class OracleStore(BaseStore):
     def __repr__(self) -> str:
         cfg = self.config
         if cfg.dsn:
-            return f"OracleStore(dsn={cfg.dsn!r}, table={cfg.table_name!r})"
+            # A DSN may carry ``user/password@``; that part is never shown.
+            shown_dsn = _dsn_without_credentials(cfg.dsn)
+            return f"OracleStore(dsn={shown_dsn!r}, table={cfg.table_name!r})"
         if cfg.host:
             return (
                 f"OracleStore(host={cfg.host!r}, service={cfg.service_name!r}, "

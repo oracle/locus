@@ -86,6 +86,14 @@ def add_deploy_command(commands: Any) -> None:
         help="run the server without a bearer key (variables.allow_unauthenticated: true)",
     )
     initialise.add_argument(
+        "--allow-public-http",
+        action="store_true",
+        help=(
+            "let callers outside the VCN reach the server over plain HTTP, the bearer key "
+            "unencrypted (variables.allow_public_http: true); the default admits the VCN only"
+        ),
+    )
+    initialise.add_argument(
         "--sdk-wheel",
         metavar="PATH",
         help="a locus-sdk wheel to install in the image before requirements.txt (copied to app/wheels/)",
@@ -148,13 +156,20 @@ def _init(args: argparse.Namespace) -> int:
         raise DeployError(
             f"{' and '.join(missing)} required (or OCI_COMPARTMENT_ID / OCI_REGION in the environment)"
         )
-    from locus.deploy import _DEFAULT_VARIABLES
+    from locus.deploy import _DEFAULT_VARIABLES, _PUBLIC_HTTP_TARGETS, _PUBLIC_HTTP_VARIABLE
 
     variables = dict(_DEFAULT_VARIABLES[args.target])
     if args.server_api_key_secret_id:
         variables["server_api_key_secret_id"] = args.server_api_key_secret_id
     if args.allow_unauthenticated:
         variables["allow_unauthenticated"] = True
+    if args.allow_public_http:
+        if args.target not in _PUBLIC_HTTP_TARGETS:
+            raise DeployError(
+                f"--allow-public-http has no meaning for the {args.target} target: the root "
+                "gives the server no address of its own"
+            )
+        variables[_PUBLIC_HTTP_VARIABLE] = True
     values = DeployValues(
         target=args.target,
         compartment_id=args.compartment_id,

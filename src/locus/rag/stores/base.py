@@ -309,3 +309,37 @@ def supports_hybrid_search(store: object) -> bool:
     if not callable(getattr(store, "hybrid_search", None)):
         return False
     return bool(getattr(store, "hybrid_search_available", True))
+
+
+#: The value types a ``metadata_filter`` may compare: one plain value per key.
+FilterValue = str | int | float | bool
+
+
+def equality_filter_items(
+    metadata_filter: dict[str, Any] | None,
+) -> list[tuple[str, FilterValue]]:
+    """Check an equality ``metadata_filter`` and return its ``(key, value)`` pairs.
+
+    ``metadata_filter`` means the same thing on every store: each key must
+    equal its value. Several backends read a mapping or a list in a value
+    position as a query operator, so a store that forwards the filter as it
+    arrived would let whoever supplies a value widen the match. Stores call
+    this first and build their own equality clause from the pairs.
+
+    Raises:
+        TypeError: A key is not a string, or a value is not a ``str``,
+            ``int``, ``float`` or ``bool``.
+    """
+    if not metadata_filter:
+        return []
+    items: list[tuple[str, FilterValue]] = []
+    for key, value in metadata_filter.items():
+        if not isinstance(key, str):
+            raise TypeError(f"metadata_filter keys must be strings, got {type(key).__name__}")
+        if not isinstance(value, str | int | float | bool):
+            raise TypeError(
+                f"metadata_filter[{key!r}] must be a str, int, float or bool, "
+                f"got {type(value).__name__}; a filter is an equality match"
+            )
+        items.append((key, value))
+    return items

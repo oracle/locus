@@ -24,6 +24,7 @@ import {
 } from "./engine";
 import { fileHistory } from "./input/history";
 import { createPictureSource } from "./input/pictures";
+import { sanitize } from "./render/text";
 import { Suspender } from "./suspend";
 import { restoreTerminal, safeJson, silenceConsole } from "./terminal";
 import { App } from "./ui/App";
@@ -36,6 +37,27 @@ const SHUTDOWN_LIMIT_MS = 5000;
 
 function describeExit(code: number | null, signal: string | null): string {
   return signal ? `signal ${signal}` : `exit code ${code ?? "unknown"}`;
+}
+
+/**
+ * What the client prints when it gives up: why, the last lines the engine
+ * wrote to standard error, and where the debug log is.
+ *
+ * The reason can quote the engine, and the engine's lines can hold what a
+ * command or a file put there. They are printed on the terminal the person
+ * returns to, which obeys escape sequences, so both are made safe to print
+ * the way everything drawn on the screen is.
+ */
+export function fatalReport(
+  message: string,
+  engineOutput: string,
+  logPath: string | null,
+): string[] {
+  const lines = [`${NAME}: ${sanitize(message)}`];
+  const output = sanitize(engineOutput);
+  if (output) lines.push("", "Engine output:", ...output.split("\n").map((line) => `  ${line}`));
+  if (logPath) lines.push("", `Debug log: ${logPath}`);
+  return lines;
 }
 
 export class Client {
@@ -119,7 +141,9 @@ export class Client {
     await this.closeScreen();
     restoreTerminal();
     for (const line of lines) process.stderr.write(`${line}\n`);
-    for (const line of await this.controller.shutdown()) process.stderr.write(`${line}\n`);
+    // What the engine says as the session ends is its text, not the client's.
+    for (const line of await this.controller.shutdown())
+      process.stderr.write(`${sanitize(line)}\n`);
     try {
       this.connection.close();
     } catch {
@@ -156,10 +180,7 @@ export class Client {
 
   /** A failure the screen cannot recover from: leave and say why. */
   private fatal(message: string): void {
-    const tail = this.engine.stderrTail();
-    const lines = [`${NAME}: ${message}`];
-    if (tail) lines.push("", "Engine output:", ...tail.split("\n").map((line) => `  ${line}`));
-    if (this.log) lines.push("", `Debug log: ${this.log.path}`);
+    const lines = fatalReport(message, this.engine.stderrTail(), this.log?.path ?? null);
     void this.leave(1, lines);
   }
 

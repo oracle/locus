@@ -20,10 +20,10 @@ Two distinct flavours are covered:
 
 Run with::
 
-    ADB_DSN=deepresearch_low \\
+    ADB_DSN=mydb_low \\
     ADB_PASSWORD=<pw> \\
-    ADB_WALLET_LOCATION=~/.oci/wallets/deepresearch \\
-    OCI_PROFILE=API_FREE_TIER \\
+    ADB_WALLET_LOCATION=~/.oci/wallets/mydb \\
+    OCI_PROFILE=DEFAULT \\
     OCI_AUTH_TYPE=api_key \\
     OCI_COMPARTMENT=ocid1.tenancy.oc1..xxx \\
     OCI_ENDPOINT=https://inference.generativeai.us-chicago-1.oci.oraclecloud.com \\

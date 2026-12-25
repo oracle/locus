@@ -1,5 +1,7 @@
+# One version of the build backend: the wheel a release publishes is built by
+# the backend this file names, not by whichever was newest that day.
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [project]

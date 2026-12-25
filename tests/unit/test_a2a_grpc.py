@@ -190,7 +190,7 @@ class TestGrpcBinding:
         "served", [{"push_notifications": PushNotificationSettings()}], indirect=True
     )
     async def test_push_config_methods_over_grpc(self, served: tuple[A2AServer, str]) -> None:
-        _, target = served
+        server, target = served
         client = A2AClient(f"grpc://{target}", binding="grpc")
         try:
             task = await client.send_message(_message("hi"))
@@ -199,7 +199,14 @@ class TestGrpcBinding:
             )
             assert stored.taskId == task.id
             assert stored.id == "c1"
-            assert (await client.get_push_notification_config(task.id, "c1")).token == "t"  # noqa: S105
+            # No answer carries the webhook's token back; delivery uses the stored one.
+            assert stored.token is None
+            fetched = await client.get_push_notification_config(task.id, "c1")
+            assert fetched.url == "https://8.8.8.8/x"
+            assert fetched.token is None
+            kept = server.push_notifications.get(task.id, "c1")  # type: ignore[union-attr]
+            assert kept is not None
+            assert kept.token == "t"  # noqa: S105
             assert [c.id for c in await client.list_push_notification_configs(task.id)] == ["c1"]
             await client.delete_push_notification_config(task.id, "c1")
             assert await client.list_push_notification_configs(task.id) == []

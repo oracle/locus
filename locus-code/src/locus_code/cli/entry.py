@@ -345,7 +345,8 @@ def _interactive(
     if worktree is not None:
         # The client runs this once the session and the engine are closed: a
         # worktree nothing was changed in is removed, another is reported.
-        finish = [sys.executable, "-m", "locus_code", "worktree", "finish", str(worktree)]
+        # With -P, like every start of this package: see engine_command.
+        finish = [sys.executable, "-P", "-m", "locus_code", "worktree", "finish", str(worktree)]
         command += ["--at-exit", shlex.join(finish)]
     if prompt:
         command += ["--", prompt]

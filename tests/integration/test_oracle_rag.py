@@ -31,9 +31,7 @@ def has_oracle_available() -> bool:
     """
     if not os.environ.get("ORACLE_PASSWORD"):
         return False
-    wallet_path = Path(
-        os.environ.get("ORACLE_WALLET", str(Path.home() / ".oci/wallets/deepresearch"))
-    )
+    wallet_path = Path(os.environ.get("ORACLE_WALLET", str(Path.home() / ".oci/wallets/mydb")))
     return wallet_path.exists() and (wallet_path / "tnsnames.ora").exists()
 
 
@@ -71,10 +69,10 @@ def get_embedder():
 
 
 # Oracle ADB credentials (configurable via environment)
-ORACLE_DSN = os.environ.get("ORACLE_DSN", "deepresearch_low")
+ORACLE_DSN = os.environ.get("ORACLE_DSN", "mydb_low")
 ORACLE_USER = os.environ.get("ORACLE_USER", "ADMIN")
 ORACLE_PASSWORD = os.environ.get("ORACLE_PASSWORD", "")
-ORACLE_WALLET = os.environ.get("ORACLE_WALLET", str(Path.home() / ".oci/wallets/deepresearch"))
+ORACLE_WALLET = os.environ.get("ORACLE_WALLET", str(Path.home() / ".oci/wallets/mydb"))
 ORACLE_WALLET_PASSWORD = os.environ.get("ORACLE_WALLET_PASSWORD", "")
 
 

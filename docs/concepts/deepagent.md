@@ -166,6 +166,12 @@ The parent calls the child via a `task()` tool. The child runs as a
 stateless one-shot; only its final answer appears in the parent's
 context, not the full subagent trajectory.
 
+The child runs under the hooks of the agent that called `task()`. A hook
+that refuses a tool for the parent refuses it for the child too, so
+handing work to a subagent does not step around a policy. Set
+`SubAgentDef(inherit_hooks=False)` for a subagent that is meant to run
+outside the parent's hooks.
+
 ### Memory files
 
 ```python

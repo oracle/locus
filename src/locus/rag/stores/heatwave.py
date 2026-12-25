@@ -50,8 +50,9 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, TypeVar
 from urllib.parse import parse_qsl, unquote, urlparse
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import Field, SecretStr
 
+from locus.models._masking import MaskedReprModel
 from locus.rag.stores._hybrid import blend_hybrid
 from locus.rag.stores.base import (
     BaseVectorStore,
@@ -200,11 +201,12 @@ def build_filter_sql(
     return " AND ".join(clauses), params
 
 
-class HeatWaveVectorConfig(BaseModel):
+class HeatWaveVectorConfig(MaskedReprModel):
     """Configuration for :class:`HeatWaveVectorStore`.
 
     Unknown keys are rejected so a misspelled option fails loudly instead of
-    being absorbed.
+    being absorbed. ``repr()`` and ``str()`` print ``dsn`` without its
+    ``user:password@`` part and mask a credential passed in ``connect_args``.
     """
 
     model_config = {"extra": "forbid"}

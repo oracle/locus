@@ -188,6 +188,10 @@ class DatabaseApprovals:
     :class:`~locus.control.approvals.InMemoryApprovals`.
     """
 
+    #: Give new records an id with a random part, so it cannot be computed
+    #: from the call (see :mod:`locus.control.approvals`).
+    random_ids: bool = False
+
     def __init__(
         self,
         authority: ApprovalAuthority
@@ -250,6 +254,7 @@ class DatabaseApprovals:
                     reason=reason,
                     labels=labels,
                     context=context,
+                    random_id=self.random_ids,
                 )
                 if await txn.insert(record):
                     return record.approval_id

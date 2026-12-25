@@ -35,9 +35,15 @@ flagged with a pending safety check carries ``computer-safety-check``::
 
 OpenAI's safety checks: a call that arrives with pending checks is refused
 unless ``on_safety_check="proceed"``; set that only when the call is gated as
-above, since running it acknowledges the checks to OpenAI. After every action
-that can navigate, the page is checked against the session's
-``allowed_domains``. Needs Playwright (``pip install "locus-sdk[browser]"``).
+above, since running it acknowledges the checks to OpenAI.
+
+The session's rules on where the page may be (its ``allowed_domains`` and its
+address guard) hold here too. A move to a refused address is stopped before
+the request is sent; the page's address is checked again before and after
+every action that is not a plain look, and before every screenshot, so nothing
+is typed into, and no picture is returned of, a page that is somewhere
+refused. Needs Playwright
+(``pip install "locus-sdk[browser]"``).
 """
 
 from __future__ import annotations
@@ -299,8 +305,7 @@ class _Screen:
             if set_viewport is not None:
                 await set_viewport({"width": self.width, "height": self.height})
             if self.start_url is not None:
-                await page.goto(self.start_url)
-                await self.session.ensure_allowed()
+                await self.session.open(self.start_url)
             self._ready = True
         return page
 
@@ -326,7 +331,24 @@ class _Screen:
         await page.mouse.move(x, y)
         self.cursor = (x, y)
 
-    async def perform(self, kind: str, step: dict[str, Any]) -> str:  # noqa: C901, PLR0911, PLR0912
+    async def perform(self, kind: str, step: dict[str, Any]) -> str:
+        """Do one action, checking where the page is before and after it.
+
+        Typing a line break, holding a key or turning the wheel can move the
+        page as surely as a click, and a page can move by itself between two
+        calls. So every action that is not a plain look runs between two
+        checks: it never lands on a page that is somewhere refused, and the
+        next step of a batch never follows one that left.
+        """
+        if kind in READ_ACTIONS:
+            return await self._do(kind, step)
+        await self.page()
+        await self.session.ensure_allowed()
+        done = await self._do(kind, step)
+        await self.session.ensure_allowed()
+        return done
+
+    async def _do(self, kind: str, step: dict[str, Any]) -> str:  # noqa: C901, PLR0911, PLR0912
         page = await self.page()
         mouse, keyboard = page.mouse, page.keyboard
 
@@ -442,6 +464,9 @@ class _Screen:
 
     async def report(self, done: str) -> str:
         page = await self.page()
+        # A page can move by itself between two calls, or while an action
+        # waits. Its picture is only taken where the page is allowed to be.
+        await self.session.ensure_allowed()
         png = await page.screenshot(type="png")
         summary = f"{done}; " if done else ""
         return f"{summary}the page is at {page.url}" + encode_image(png)

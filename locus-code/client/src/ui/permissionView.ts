@@ -7,14 +7,14 @@
  * answers.
  */
 
-import { renderMarkdown } from "../render/markdown";
+import { renderMarkdown, revealMarkdown } from "../render/markdown";
 import {
   BLANK,
   type Line,
   type Segment,
   hardWrapLine,
   lineText,
-  sanitize,
+  reveal,
   truncate,
   truncateLine,
   wrapText,
@@ -40,7 +40,7 @@ const WARNING: Style = { fg: colors.warning };
 
 function dialogTitle(request: PermissionRequest): string {
   if (request.kind === "switch_mode" || request.tool === "exit_plan_mode")
-    return sanitize(request.title) || "Ready to code?";
+    return reveal(request.title) || "Ready to code?";
   if (request.kind === "execute") return "Bash command";
   if (request.kind === "edit") {
     const diffs = request.content.filter((entry) => entry.type === "diff");
@@ -54,7 +54,19 @@ function dialogTitle(request: PermissionRequest): string {
   return "Tool use";
 }
 
-function prettyInput(value: unknown, room: number, maxLines: number): Line[] {
+/**
+ * Text of a request that has no view of its own, every character and every
+ * line of it: a line wider than the dialog wraps, as a command does, so that
+ * nothing a person approves is out of sight behind a cut.
+ */
+function wholeText(text: string, room: number, lineEnds: "lf" | "crlf" = "lf"): Line[] {
+  return reveal(text, lineEnds)
+    .split("\n")
+    .flatMap((ln) => hardWrapLine([{ text: ln, style: S.dim }], room));
+}
+
+/** The arguments of a call: as they are when they are one text, as indented JSON otherwise. */
+function prettyInput(value: unknown, room: number): Line[] {
   if (value === undefined || value === null) return [];
   let text: string;
   try {
@@ -63,13 +75,7 @@ function prettyInput(value: unknown, room: number, maxLines: number): Line[] {
     // eslint-disable-next-line @typescript-eslint/no-base-to-string -- a value JSON cannot hold: any text will do
     text = String(value);
   }
-  const lines = sanitize(text).split("\n");
-  const shown = lines
-    .slice(0, maxLines)
-    .map((ln) => [{ text: truncate(ln, room), style: S.dim }] as Line);
-  if (lines.length > maxLines)
-    shown.push([{ text: `… +${lines.length - maxLines} lines`, style: S.dim }]);
-  return shown;
+  return wholeText(text, room);
 }
 
 function permissionBody(
@@ -86,11 +92,11 @@ function permissionBody(
   ) as Record<string, unknown>;
 
   if (request.kind === "switch_mode" || request.tool === "exit_plan_mode") {
-    body.push(...renderMarkdown(texts.join("\n\n"), room));
+    body.push(...renderMarkdown(revealMarkdown(texts.join("\n\n")), room));
   } else if (request.kind === "execute") {
     const command =
       typeof input["command"] === "string" ? input["command"] : texts.join("\n") || request.title;
-    for (const ln of sanitize(command).split("\n"))
+    for (const ln of reveal(command).split("\n"))
       body.push(
         ...hardWrapLine([{ text: ln, style: S.code }], Math.max(8, room - 2)).map((row) => [
           { text: "  " },
@@ -105,7 +111,7 @@ function permissionBody(
         : "";
     if (said)
       body.push(
-        ...wrapText(sanitize(said), Math.max(8, room - 2), S.dim).map((row) => [
+        ...wrapText(reveal(said), Math.max(8, room - 2), S.dim).map((row) => [
           { text: "  " },
           ...row,
         ]),
@@ -115,16 +121,17 @@ function permissionBody(
   } else if (request.kind === "fetch") {
     const url = typeof input["url"] === "string" ? input["url"] : texts.join("\n") || request.title;
     body.push(
-      ...hardWrapLine([{ text: sanitize(url), style: S.code }], Math.max(8, room - 2)).map(
-        (row) => [{ text: "  " }, ...row],
-      ),
+      ...hardWrapLine([{ text: reveal(url), style: S.code }], Math.max(8, room - 2)).map((row) => [
+        { text: "  " },
+        ...row,
+      ]),
     );
   } else {
-    if (request.title) body.push(...wrapText(sanitize(request.title), room, S.bold));
-    if (texts.length > 0)
-      body.push(...renderToolContent(request.content, request.kind, room, ctx, cwd, true));
-    else
-      body.push(...prettyInput(request.rawInput, room, ctx.detail ? Number.MAX_SAFE_INTEGER : 12));
+    if (request.title) body.push(...wrapText(reveal(request.title), room, S.bold));
+    // What the engine sent to show for the call; without it, the arguments.
+    const sent = texts.map((text) => text.replace(/\n+$/, "")).filter((text) => text !== "");
+    for (const text of sent) body.push(...wholeText(text, room, "crlf"));
+    if (sent.length === 0) body.push(...prettyInput(request.rawInput, room));
   }
   return body;
 }
@@ -185,7 +192,7 @@ function windowBody(
 
 /** The engine's reason, when it says more than the title; two rows at most. */
 function reasonLines(request: PermissionRequest, room: number): Line[] {
-  const reason = request.reason ? sanitize(request.reason).replace(/\s+/g, " ").trim() : "";
+  const reason = request.reason ? reveal(request.reason).replace(/\s+/g, " ").trim() : "";
   if (reason === "" || restatesTitle(reason)) return [];
   const rows = wrapText(reason, room, S.dim);
   if (rows.length <= 2) return rows;
@@ -224,7 +231,7 @@ function compactPermission(
   if (headline) what.push({ text: `  ${headline}`, style: S.dim });
   const selected = request.options[ui.selected];
   const entry = selected
-    ? { label: sanitize(selected.name), index: ui.selected, total: request.options.length }
+    ? { label: reveal(selected.name), index: ui.selected, total: request.options.length }
     : null;
   return compactDialog(
     what,
@@ -304,7 +311,7 @@ export function permissionView(
 ): Widget {
   const width = ctx.width;
   const room = Math.max(10, width - 4);
-  const labels = request.options.map((option) => [{ text: sanitize(option.name) }] as Segment[]);
+  const labels = request.options.map((option) => [{ text: reveal(option.name) }] as Segment[]);
   const full = fullBody(request, room, ctx, app.cwd);
   const field = ui.feedback ? textField(ui.feedback, room - 5, "› ") : null;
 

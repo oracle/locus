@@ -6,7 +6,7 @@
 
 Gated the same way as the other Oracle integration tests: ``ORACLE_PASSWORD``
 in the environment and a wallet on disk (``ORACLE_WALLET``, default
-``~/.oci/wallets/deepresearch``), with ``ORACLE_DSN`` / ``ORACLE_USER``
+``~/.oci/wallets/mydb``), with ``ORACLE_DSN`` / ``ORACLE_USER``
 overriding the defaults. Skips cleanly otherwise.
 
 The tables are immutable, so nothing is dropped: every run writes under a
@@ -30,14 +30,14 @@ pytestmark = [pytest.mark.integration]
 def _oracle_available() -> bool:
     if not os.environ.get("ORACLE_PASSWORD"):
         return False
-    wallet = Path(os.environ.get("ORACLE_WALLET", str(Path.home() / ".oci/wallets/deepresearch")))
+    wallet = Path(os.environ.get("ORACLE_WALLET", str(Path.home() / ".oci/wallets/mydb")))
     return wallet.exists() and (wallet / "tnsnames.ora").exists()
 
 
-ORACLE_DSN = os.environ.get("ORACLE_DSN", "deepresearch_low")
+ORACLE_DSN = os.environ.get("ORACLE_DSN", "mydb_low")
 ORACLE_USER = os.environ.get("ORACLE_USER", "ADMIN")
 ORACLE_PASSWORD = os.environ.get("ORACLE_PASSWORD", "")
-ORACLE_WALLET = os.environ.get("ORACLE_WALLET", str(Path.home() / ".oci/wallets/deepresearch"))
+ORACLE_WALLET = os.environ.get("ORACLE_WALLET", str(Path.home() / ".oci/wallets/mydb"))
 ORACLE_WALLET_PASSWORD = os.environ.get("ORACLE_WALLET_PASSWORD", "")
 RETENTION_DAYS = int(os.environ.get("LOCUS_AUDIT_IT_RETENTION_DAYS", "16"))
 

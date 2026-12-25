@@ -1026,16 +1026,23 @@ async def test_a_resume_while_still_pending_parks_again(world: World, tmp_path: 
     assert result["waiting"]["approval_id"] == "ap-1"
 
 
-def test_parked_file_is_read_defensively(tmp_path: Path) -> None:
-    from locus.runner import main as runner_main
-
-    assert runner_main._read_parked(tmp_path) == {}
-    path = tmp_path / ".locus" / "parked.json"
-    path.parent.mkdir()
-    path.write_text("not json")
-    assert runner_main._read_parked(tmp_path) == {}
-    path.write_text("[1]")
-    assert runner_main._read_parked(tmp_path) == {}
+@pytest.mark.parametrize("content", ["not json", "[1]", '{"call_id": 7}'])
+async def test_the_parked_file_is_written_and_never_read_back(
+    world: World, tmp_path: Path, content: str
+) -> None:
+    # What a parked run waits for is left in the box for whoever inspects it. A resume
+    # takes the held call from the run's checkpoint, so whatever the file says by then
+    # (the workspace is the agent's to write) changes nothing.
+    world.admit["bash"] = {"outcome": "require_human", "approval_id": "ap-1", "reason": "exec"}
+    first = ScriptedModel([tool_call("bash", call_id="c1", command="true"), text("x")])
+    await run_box(_env(), workspace=tmp_path, transport=world.transport, model=first)
+    (tmp_path / ".locus" / "parked.json").write_text(content)
+    world.next_ops = [{"op": "resume", "resume": {"approval_id": "ap-1", "decision": "approve"}}]
+    second = ScriptedModel([text("all done")])
+    await run_box(_env(), workspace=tmp_path, transport=world.transport, model=second)
+    assert world.results()[-1]["status"] == "done"
+    resumed = world.bodies("/v1/admit")[-1]
+    assert (resumed["call_id"], resumed["approval_id"]) == ("c1", "ap-1")
 
 
 async def test_a_stream_that_ends_without_an_answer_is_an_error(

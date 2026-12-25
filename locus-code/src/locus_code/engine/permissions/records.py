@@ -8,6 +8,7 @@ the session.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -103,6 +104,11 @@ def hook_decision(
     """A ``PreToolUse`` hook answered ``allow`` or ``ask`` for an upcoming call."""
     if decision in ("allow", "ask"):
         self._hooked[self._hook_key(tool, arguments)] = (decision, reason)
+
+
+def started_outside(self: PermissionGate, handles: Iterable[str]) -> None:
+    """Background commands were started outside the sandbox, with the person's yes."""
+    self._outside.update(handles)
 
 
 def allow_for_session(self: PermissionGate, rule: str) -> None:

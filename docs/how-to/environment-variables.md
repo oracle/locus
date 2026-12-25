@@ -101,11 +101,11 @@ environment. Everything else in the table above is an argument there.
 
 | Variable | Read by |
 |---|---|
-| `LOCUS_OCI_PROFILE`, then `OCI_PROFILE` | The `oci:` model factory, for every transport |
+| `LOCUS_OCI_PROFILE`, then `OCI_PROFILE` | The `oci:` model factory, for every transport; `use_oci`, when the tool was built with no `profile` |
 | `LOCUS_OCI_REGION`, then `OCI_REGION` | The `oci:` model factory, for every transport, and `OCIEmbeddings` |
 | `LOCUS_OCI_COMPARTMENT` | `OCIChatCompletionsModel` only; all three OCI model classes read `OCI_COMPARTMENT` and `OCI_COMPARTMENT_ID` |
 | `OCI_AUTH_TYPE` | `OCIModel`, `OCICohereReranker` and `OracleAgentMemoryManager` |
-| `LOCUS_OCI_AUTH_TYPE` | The `locus deploy` entrypoint and the server it scaffolds, and `DecisionsAPIDecider.on_oci()` |
+| `LOCUS_OCI_AUTH_TYPE` | The `locus deploy` entrypoint and the server it scaffolds, `DecisionsAPIDecider.on_oci()`, and `use_oci`, when the tool was built with no `auth_type` |
 
 `LOCUS_OCI_ENDPOINT`, `LOCUS_OCI_TRANSPORT`, `LOCUS_MODEL_PROVIDER`,
 `LOCUS_MODEL_ID` and the `OCI_DAC_*` variables are read only by the harness.
@@ -227,7 +227,7 @@ Notebooks 66 and 67. See [the gateway how-to](litellm-gateway.md).
 
 | Variable | Used by |
 |---|---|
-| `LOCUS_USE_OCI_ALLOW_MUTATIONS` | `use_oci` write opt-in — notebook 36; unset, the tool refuses mutating calls |
+| `LOCUS_USE_OCI_ALLOW_MUTATIONS` | `use_oci` write opt-in for the whole process — notebook 36; unset, the tool runs read operations only, plus what `create_use_oci_tool` was told to admit |
 | `SCANNER_API_KEY` | Vulnerability-scanner adapter — notebook 80 |
 | `DATAMAP_URL` | Data-map adapter — notebook 80 |
 | `DATAMAP_API_KEY` | Data-map adapter — notebook 80 |

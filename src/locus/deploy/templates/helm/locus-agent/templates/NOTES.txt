@@ -2,6 +2,17 @@
 
 Service address:
   kubectl -n {{ .Release.Namespace }} get svc {{ include "locus-agent.fullname" . }}
+{{- if eq .Values.service.type "LoadBalancer" }}
+{{- if eq (toString .Values.service.allowPublicHttp) "true" }}
+
+The load balancer is public and forwards plain HTTP (service.allowPublicHttp):
+the bearer key and every request cross the internet unencrypted.
+{{- else }}
+
+The load balancer is internal: the address answers inside the VCN. To serve
+outside callers, put an ingress or a gateway that terminates TLS in front.
+{{- end }}
+{{- end }}
 
 Health, then one request:
   curl -sf http://<address>/health

@@ -81,7 +81,7 @@ def site() -> Iterator[str]:
 
 @pytest.mark.asyncio
 async def test_click_type_and_screenshot_in_chromium(site: str) -> None:
-    async with BrowserSession(allowed_domains=["127.0.0.1"]) as session:
+    async with BrowserSession(allowed_domains=["127.0.0.1"], block_private=False) as session:
         computer = computer_tool(session, display_width=800, display_height=600, start_url=site)
 
         first = await computer.execute(action="screenshot")

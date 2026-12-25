@@ -28,9 +28,9 @@ counts as.
 | `apply_patch` | applies a patch that can add, update and delete files; given to models that write patches well | a file change |
 | `notebook_edit` | replaces, inserts or deletes a cell of a Jupyter notebook | a file change |
 
-Where ripgrep (`rg`) is installed, `glob` and `grep` leave out the files that
-`.gitignore` names. Without it they search every file outside folders such as
-`.git`, `node_modules` and `.venv`.
+Where ripgrep (`rg`) is installed outside the project, `glob` and `grep`
+leave out the files that `.gitignore` names. Without it they search every
+file outside folders such as `.git`, `node_modules` and `.venv`.
 
 ## Shell
 
@@ -38,8 +38,8 @@ Where ripgrep (`rg`) is installed, `glob` and `grep` leave out the files that
 |---|---|---|
 | `bash` | runs a command line in the project folder, in the foreground or the background | a command; a read-only command such as `ls` or `git status` runs without a question |
 | `bash_output` | reads what a background command has printed so far | a read |
-| `wait_shell` | waits until a background command exits or prints a line that matters | a read |
-| `write_stdin` | types into a background command that is waiting for input | nothing to decide: the command was decided when it started |
+| `wait_shell` | waits until a background command exits or prints a line that matters | a read: it never asks. A `deny` rule that names it refuses it |
+| `write_stdin` | types into a background command that is waiting for input | a command, never a read-only one. The text is read as a command line, so the never-run list and your `Bash` rules hold for it. "Don't ask again" is not offered. See [Asked each time](working.md#asked-each-time) |
 | `kill_shell` | ends a background command | nothing to decide |
 
 ## Planning and questions
@@ -55,13 +55,13 @@ Where ripgrep (`rg`) is installed, `glob` and `grep` leave out the files that
 
 | Tool | What it does | Counts as |
 |---|---|---|
-| `task` | hands a piece of work to a [subagent](subagents.md), waited for or in the background | what the subagent then does is decided call by call |
+| `task` | hands a piece of work to a [subagent](subagents.md), waited for or in the background | a read; what the subagent then does is decided call by call. Giving the subagent [a worktree of its own](worktrees.md#a-subagent-in-a-worktree-of-its-own) is a command, asked for before the worktree is made, like `enter_worktree` |
 | `list_agents` | lists the subagent types | a read |
 | `task_output` | reads what a background subagent reported | a read |
 | `task_send` | sends a subagent a message | nothing to decide |
 | `task_stop` | ends a background subagent | nothing to decide |
 | `team` | puts a [saved team](teams.md) to work | a read; the members' calls are decided one by one |
-| `run_workflow` | runs a [saved workflow](teams.md) | a read: it starts without a question, inside the sandbox for programs, and each call it makes is decided like any other. Offered with `"programs": {"unconfined": true}` on a machine with no sandbox, it is asked for, also in `auto` |
+| `run_workflow` | runs a [saved workflow](teams.md) | a read: it starts without a question, inside the sandbox for programs, and each call it makes is decided like any other. Offered with `"programs": {"unconfined": true}` on a machine with no sandbox, it is asked for, also in `auto`. Where it is asked for, the dialog shows the file that would run, and a file that changed after you saw it is not run |
 | `run_code` | runs a [program that calls tools](tools.md#programs-that-call-tools) | a read: it starts without a question, inside the sandbox for programs, and each call it makes is decided like any other. Offered with `"programs": {"unconfined": true}` on a machine with no sandbox, each program is asked for with its code shown, also in `auto` |
 | `enter_worktree`, `exit_worktree` | moves the session into a [git worktree](worktrees.md#moving-a-session-that-is-already-running) and back | making a worktree is a command; removing one that holds work is asked every time |
 
@@ -91,9 +91,9 @@ See [Loops and scheduled prompts](schedules.md).
 | Tool | What it does | Counts as |
 |---|---|---|
 | `skills` | loads the instructions of a [skill](skills.md) | a read |
-| `skill_file` | reads, lists and searches the files that come with a skill | a read |
+| `skill_file` | reads, lists and searches the files that come with a skill | a read; a `deny` or `ask` rule that names it holds |
 | `recall` | reads a [note kept between sessions](memory.md#notes-between-sessions) in full | a read |
-| `remember` | saves a note | nothing to decide; a note that reads like a credential is refused |
+| `remember` | saves a note | a note about the project is kept without a question. A note [kept for every project](memory.md#notes-between-sessions) is asked for, with the note shown, in every mode but bypass, unless a rule allows it. A note that reads like a credential is refused |
 | `forget` | deletes a note | nothing to decide |
 
 ## What a session produced
@@ -110,7 +110,7 @@ See [What a session produced](sessions.md#what-a-session-produced).
 
 | Tool | What it does | Counts as |
 |---|---|---|
-| `lsp` | asks a language server for a definition, references, symbols or diagnostics | a read; starting a server asks first, except in the `auto` and bypass modes |
+| `lsp` | asks a language server for a definition, references, symbols or diagnostics | a read; starting a server asks first, except in the `auto` and bypass modes. Your `Read` rules hold for the file it is pointed at. It reads only files inside the project, never where the sign-ins are stored |
 | `advisor` | puts a question to a second model | a read |
 
 See [Code intelligence](tools.md#code-intelligence) and
@@ -128,7 +128,7 @@ See [Code intelligence](tools.md#code-intelligence) and
 
 | Tool | What it does | Counts as |
 |---|---|---|
-| `zoom_image` | sends the model a region of a picture at full size | a read |
+| `zoom_image` | sends the model a region of a picture at full size | a read; your `Read` rules hold for the picture it is pointed at. It reads only a picture inside the project, never where the sign-ins are stored: a PNG, JPEG, GIF or WebP by its content |
 | `generate_image`, `generate_speech`, `generate_video` | has a media model make a picture, a clip of speech or a video | billed to your account: asked for in the `default` and `accept-edits` modes, and refused in `plan`. See [Pictures, speech and video made for you](tools.md#pictures-speech-and-video-made-for-you) |
 
 ## MCP servers
@@ -154,20 +154,21 @@ Most tools are in every session. These depend on where the session runs:
 | `run_code`, `run_workflow` | programs are not turned off with `"programs": false`, and the machine has a sandbox for them or `"programs": {"unconfined": true}` is set |
 | `web_search` | the session's provider can search, or `webSearch.model` names a model that can |
 | the `browser_` tools | a browser is set up; see [Browser](tools.md#browser) |
-| `lsp` | a language server for one of its languages is installed |
+| `lsp` | a language server for one of its languages is installed outside the project, or the settings spell out its path |
 | `advisor` | `advisor.model` names a model |
 | `remember`, `recall`, `forget` | notes are not turned off with `"memory": false` |
-| `zoom_image` | the model can see pictures, and the machine has a program that cuts them |
+| `zoom_image` | the model can see pictures, and the machine has a program that cuts them, installed outside the project |
 | `list_mcp_resources`, `read_mcp_resource` | a connected server publishes resources |
 
 ## Naming a tool
 
 - In a [permission rule](permission-rules.md), file and shell tools are
-  written with their rule names: `Bash(npm test)` for `bash`, `Read(.env)`
-  for `read`, `ls`, `glob` and `grep`, `Edit(infra/**)` for every tool that
-  changes a file, `Write(docs/**)` for `write` alone, `WebFetch` and
-  `WebSearch`. Any other tool is named as on this page, and an MCP tool in
-  full: `mcp__notes__shout`.
+  written with their rule names: `Bash(npm test)` for `bash` and for the
+  text `write_stdin` types, `Read(.env)` for `read`, `ls`, `glob`, `grep`
+  and the file `zoom_image` or `lsp` is pointed at, `Edit(infra/**)` for every
+  tool that changes a file, `Write(docs/**)` for `write` alone, `WebFetch`
+  and `WebSearch`. Any other tool is named as on this page, and an MCP tool
+  in full: `mcp__notes__shout`.
 - In a [hook matcher](hooks.md#where-hooks-are-set), use the names on this
   page: `write|edit|multi_edit|apply_patch|notebook_edit` for every tool that
   changes a file.

@@ -30,10 +30,14 @@ would want to see first.
   mode, and what it prints goes to the model. The check sees a call that
   copies or sends such a file, not one that prints it. Keep these files from
   commands with [the sandbox](sandbox.md).
+- **What is still asked of you.** A change to a file that decides what is
+  run later (a git hook, git's configuration, a project's settings file), a
+  note kept for every project, and a command line too long to read are put
+  to you in `auto` as well.
 - **A line with several steps** is read step by step and as a whole, and is
   held when both readings say a step was not asked for.
 - **With nobody to ask**, as in a run with `-p`, a held call is refused and
-  the agent is told why.
+  the agent is told why. So is a call that is still asked of you.
 
 ## The model that looks
 

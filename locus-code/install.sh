@@ -81,8 +81,38 @@ fetch() {
     [ "${3:-}" = shown ] && [ -t 2 ] && bar=-#
     curl -fL "$bar" -S --proto '=https,file' --proto-redir '=https' --retry 2 -o "$2" "$1"
   else
-    wget -q -O "$2" "$1"
+    fetch_with_wget "$1" "$2"
   fi
+}
+
+# wget has no option that keeps to https the addresses a server sends it on
+# to, as --proto-redir does for curl. So it is told to follow nothing, and
+# each next address is checked here before it is asked for.
+fetch_with_wget() {
+  next=$1
+  hops=0
+  while [ "$hops" -le 10 ]; do
+    case "$next" in
+      https://*) ;;
+      *)
+        [ "$hops" -eq 0 ] ||
+          printf 'install: the download was sent on to an address that is not https, and that one was not fetched.\n' >&2
+        return 1
+        ;;
+    esac
+    said=$(LC_ALL=C wget -nv -S --max-redirect=0 -O "$2" "$next" 2>&1) && return 0
+    # The last "Location:" among the headers of the answer, when it has one.
+    sent=$(printf '%s\n' "$said" | tr -d '\r' |
+      awk 'tolower($1) == "location:" { to = $2 } END { print to }')
+    case "$sent" in
+      '') return 1 ;;
+      //*) next="https:$sent" ;;
+      /*) host=${next#https://}; next="https://${host%%/*}$sent" ;;
+      *) next=$sent ;;
+    esac
+    hops=$((hops + 1))
+  done
+  return 1
 }
 
 # A path the way a person reads it: under the home folder it starts with "~".
@@ -140,6 +170,10 @@ main() {
   esac
   has tar || fail "this needs tar"
   has curl || has wget || fail "this needs curl or wget"
+  # Without curl, only a wget that can be told to follow nothing by itself.
+  has curl || wget --help 2>&1 | grep -q -e '--max-redirect' ||
+    fail "the wget here cannot be held to https addresses, and there is no curl.
+  Install curl and run this again. Nothing was installed."
   has sha256sum || has shasum || has openssl ||
     fail "nothing here computes a SHA-256 checksum (sha256sum, shasum or openssl),
   so the download could not be checked. Nothing was installed."

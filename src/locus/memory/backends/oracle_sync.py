@@ -30,6 +30,7 @@ from locus.memory.backends.oracle_versioned import OracleCheckpointSaver
 
 
 if TYPE_CHECKING:
+    from locus.memory.scope import CheckpointScope
     from locus.memory.time_travel import CheckpointInfo
 
 
@@ -110,18 +111,22 @@ class OracleSyncBackend:
         key: str,
         value: Any,
         limit: int = 100,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
-        return run_sync(self._async.query_by_metadata(key, value, limit=limit))
+        return run_sync(self._async.query_by_metadata(key, value, limit=limit, scope=scope))
 
     def search(
         self,
         query: str,
         limit: int = 10,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
-        return run_sync(self._async.search(query, limit=limit))
+        return run_sync(self._async.search(query, limit=limit, scope=scope))
 
-    def vacuum(self, older_than_days: int = 30) -> int:
-        return run_sync(self._async.vacuum(older_than_days=older_than_days))
+    def vacuum(self, older_than_days: int = 30, *, scope: CheckpointScope | None = None) -> int:
+        return run_sync(self._async.vacuum(older_than_days=older_than_days, scope=scope))
 
     def index_add(self, thread_id: str, entry: dict[str, Any]) -> None:
         return run_sync(self._async.index_add(thread_id, entry))

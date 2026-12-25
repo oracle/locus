@@ -18,6 +18,11 @@ class _Indices:
     async def exists(self, *, index: str) -> bool:
         return True
 
+    async def get_mapping(self, *, index: str) -> dict[str, Any]:
+        # The store reads the mapping to pick the exact field for a filter key.
+        metadata = {"properties": {"topic": {"type": "keyword"}}}
+        return {index: {"mappings": {"properties": {"metadata": metadata}}}}
+
 
 class _FakeOpenSearch:
     def __init__(self, responses: list[dict[str, Any]]) -> None:

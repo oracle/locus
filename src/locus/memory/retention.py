@@ -223,8 +223,15 @@ class RetainedCheckpointer(BaseCheckpointer):
     async def exists(self, thread_id: str, checkpoint_id: str | None = None) -> bool:
         return await self.inner.exists(thread_id, checkpoint_id)
 
-    async def vacuum(self, older_than_days: int = 30) -> int:
-        return await self.inner.vacuum(older_than_days)
+    async def vacuum(
+        self, older_than_days: int = 30, *, scope: CheckpointScope | None = None
+    ) -> int:
+        """``inner``'s vacuum; under ``scope`` it is confined as a scoped view confines it."""
+        if scope is None:
+            return await self.inner.vacuum(older_than_days)
+        from locus.memory.scoped import ScopedCheckpointer  # noqa: PLC0415
+
+        return await ScopedCheckpointer(self.inner, scope).vacuum(older_than_days)
 
     async def expire(self) -> int:
         return await self.inner.expire()

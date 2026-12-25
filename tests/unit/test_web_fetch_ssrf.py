@@ -2,7 +2,7 @@
 # Licensed under the Universal Permissive License v1.0 as shown at
 # https://oss.oracle.com/licenses/upl/
 
-"""Unit: the web_fetch SSRF guard (DESIGN-appsec-threat-model.md A3).
+"""Unit: the web_fetch SSRF guard.
 
 ``web_fetch`` runs in the credential-holding harness, not the sandbox — so a
 model-emitted URL pointing at 169.254.169.254 or an internal host must be

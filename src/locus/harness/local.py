@@ -32,8 +32,6 @@ import fnmatch
 import hashlib
 import itertools
 import os
-import re
-import shutil
 import signal
 import subprocess
 import threading
@@ -45,7 +43,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from locus.core.errors import ValidationError
-from locus.deepagent.backends.protocol import BackendError, FileInfo, Match
+from locus.core.json_schema import bounded_pattern, bounded_search
+from locus.deepagent.backends.protocol import BackendError, FileInfo, Match, resolves_inside
 from locus.harness.backend import (
     MAX_LINE_CHARS,
     MAX_READ_BYTES,
@@ -92,6 +91,33 @@ HASH_LIMIT = 32 * 1024 * 1024
 #: A grep walk skips files larger than this: the ceiling is for the generated
 #: and the vendored, not for logs.
 GREP_MAX_FILE_BYTES = MAX_READ_BYTES * 50
+
+
+def _program_outside(name: str, search_path: str, root: Path) -> str | None:
+    """The absolute path of program ``name`` on ``search_path``, from outside ``root``.
+
+    The tools that only read start this program without asking, so it must
+    not be one that a file written into the workspace can replace. Only the
+    folders given as absolute paths are searched: a relative one means a
+    folder of the workspace, whichever folder a command happens to run in.
+    A program is passed over when it, the folder it is in, or the file it
+    links to lies inside ``root``; the search goes on to the next folder.
+    ``root`` is given already resolved.
+    """
+    suffixes = [""]
+    if os.name == "nt":
+        suffixes = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep)
+    for folder in search_path.split(os.pathsep):
+        if not folder or not Path(folder).is_absolute():
+            continue
+        for suffix in suffixes:
+            program = Path(folder) / f"{name}{suffix}"
+            if not program.is_file() or not os.access(program, os.X_OK):
+                continue
+            if resolves_inside(root, program.parent) or resolves_inside(root, program):
+                break
+            return str(program)
+    return None
 
 
 def glob_match(rel: str, name: str, pattern: str) -> bool:
@@ -298,10 +324,16 @@ class LocalBackend(SandboxMixin, WorkspaceTextMixin):
         self._shells: dict[str, Shell] = {}
         self._lock = threading.Lock()
         self._ids = itertools.count(1)
+        # Found once, here, on the PATH a command gets, and started by this
+        # path from then on: a later change to the workspace or to the PATH
+        # does not change which program a search runs.
+        self._rg_program = _program_outside(
+            "rg", self._environment(None).get("PATH", os.defpath), self._root
+        )
         self._capabilities = BackendCapabilities(
             isolated=isolated,
             label=label,
-            has_rg=shutil.which("rg") is not None,
+            has_rg=self._rg_program is not None,
             root=str(self._root),
         )
         self._finalizer = weakref.finalize(self, _kill_all, self._shells)
@@ -309,6 +341,21 @@ class LocalBackend(SandboxMixin, WorkspaceTextMixin):
     @property
     def capabilities(self) -> BackendCapabilities:
         return self._capabilities
+
+    @property
+    def rg_program(self) -> str | None:
+        """The ripgrep the search tools start, as an absolute path, or ``None``.
+
+        It lies outside the workspace root. ``None`` when the ``PATH``
+        commands get has no ripgrep, or only one inside the workspace; the
+        search tools then walk the files themselves.
+        """
+        return self._rg_program
+
+    def _environment(self, env: Mapping[str, str] | None) -> dict[str, str]:
+        """The environment a command starts with: the base, the backend's, the call's."""
+        base = os.environ if self._base_env is None else self._base_env
+        return {**base, **self._env, **(env or {})}
 
     def _stop(self) -> None:
         """Kill every command still running."""
@@ -422,16 +469,35 @@ class LocalBackend(SandboxMixin, WorkspaceTextMixin):
             modified_at=datetime.fromtimestamp(st.st_mtime, UTC),
         )
 
+    def _inside(self, entry: Path) -> bool:
+        """Whether a walked entry resolves inside the root.
+
+        A link placed in the workspace can point anywhere. Reading one by
+        name is refused by :meth:`_path`; a walk leaves it out, so a search
+        does not return its contents and a listing does not return its size.
+        """
+        return resolves_inside(self._root, entry)
+
     def _walk(self, top: Path, depth: int | None) -> list[Path]:
-        """Every entry under ``top``, never descending into :data:`SKIP_DIRS`."""
+        """Every entry under ``top`` that resolves inside the root.
+
+        Never descends into :data:`SKIP_DIRS`. Each directory is resolved
+        before it is listed or entered. A file in a directory that passed can
+        leave the root only by being a link, so only links are resolved.
+        """
         out: list[Path] = []
         base = len(top.parts)
         for dirpath, dirnames, filenames in os.walk(top):
             here = Path(dirpath)
             level = len(here.parts) - base
-            dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+            dirnames[:] = sorted(
+                d for d in dirnames if d not in SKIP_DIRS and self._inside(here / d)
+            )
             out.extend(here / d for d in dirnames)
-            out.extend(here / n for n in sorted(filenames))
+            for name in sorted(filenames):
+                entry = here / name
+                if not entry.is_symlink() or self._inside(entry):
+                    out.append(entry)
             if depth is not None and level + 1 >= depth:
                 dirnames[:] = []
         return out
@@ -448,7 +514,7 @@ class LocalBackend(SandboxMixin, WorkspaceTextMixin):
         if recursive:
             entries = self._walk(target, depth)
         else:
-            entries = sorted(target.iterdir())
+            entries = sorted(p for p in target.iterdir() if self._inside(p))
         infos = [self._info(p) for p in entries]
         return sorted((i for i in infos if i is not None), key=lambda i: i.path)
 
@@ -484,7 +550,9 @@ class LocalBackend(SandboxMixin, WorkspaceTextMixin):
         glob_filter: str = "*",
         limit: int | None = None,
     ) -> list[Match]:
-        rx = re.compile(pattern)
+        # The pattern is a model's: its length and the length of each line
+        # it is run against are limited (:func:`bounded_search`).
+        rx = bounded_pattern(pattern)
         top = self._path(path)
         if top.is_file():
             targets = [top]
@@ -502,7 +570,7 @@ class LocalBackend(SandboxMixin, WorkspaceTextMixin):
                 with f.open("rb") as fh:
                     for i, raw in enumerate(fh, 1):
                         line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
-                        if rx.search(line):
+                        if bounded_search(rx, line):
                             hits.append(Match(path=str(f), line=i, text=line))
                             if limit is not None and len(hits) >= limit:
                                 return hits
@@ -523,13 +591,11 @@ class LocalBackend(SandboxMixin, WorkspaceTextMixin):
         on_output: Callable[[bytes], None] | None = None,
     ) -> Shell:
         workdir = self._path(cwd) if cwd else self._root
-        base = os.environ if self._base_env is None else self._base_env
-        merged = {**base, **self._env, **(env or {})}
         proc = subprocess.Popen(  # noqa: S602 - the tool is "run a command"; the caller gated it
             command,
             shell=True,
             cwd=workdir,
-            env=merged,
+            env=self._environment(env),
             # A command nobody will type into gets no stdin: a child that
             # inherits one either swallows input meant for someone else or
             # blocks on a read nobody will satisfy.

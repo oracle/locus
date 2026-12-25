@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from locus.harness import KIND_NETWORK
 from locus.tools import tool
@@ -20,6 +21,42 @@ from locus_code.engine.websearch import SearchError, WebSearch
 if TYPE_CHECKING:
     from locus.tools.decorator import Tool
 
+#: The HTTP status codes that send a client to another address.
+_REDIRECT_FIRST = 300
+_REDIRECT_LAST = 399
+
+
+#: What the model is told when a page sends the fetch to another site.
+NOT_FOLLOWED = (
+    "\n\n[A redirect to another site is not followed. To read that page, call web_fetch "
+    "with its address.]"
+)
+
+
+def site_of(url: str) -> str:
+    """The host ``url`` names, in the one spelling two addresses are compared in."""
+    try:
+        host = urlsplit(url).hostname
+    except ValueError:
+        return ""
+    return (host or "").rstrip(".").lower()
+
+
+def stays_on_the_site_of(url: str) -> Callable[[str], bool]:
+    """Whether a redirect of the fetch of ``url`` may be followed.
+
+    The gate weighed one address: the one the call names. Its rules are kept
+    per site, so a redirect is followed only while it stays on that site. One
+    that leaves is not requested: the answer names where it leads, and reading
+    that page is a call of its own, weighed by the gate like any other.
+    """
+    asked = site_of(url)
+
+    def stays(target: str) -> bool:
+        return bool(asked) and site_of(target) == asked
+
+    return stays
+
 
 def make_web_fetch(gate: PermissionGate) -> Tool:
     """The ``web_fetch`` tool: one page as text, through the gate."""
@@ -31,7 +68,8 @@ def make_web_fetch(gate: PermissionGate) -> Tool:
         returned as plain text and cut when it is long. It is fetched without
         a sign-in, and addresses on a private network are refused: a page
         behind a sign-in or on an internal site is for browser_open, when
-        that tool is offered.
+        that tool is offered. A redirect to another site is not followed: the
+        answer names where it leads.
 
         Args:
             url: The page's full address, starting with https://.
@@ -40,13 +78,15 @@ def make_web_fetch(gate: PermissionGate) -> Tool:
 
         try:
             page = await HTTPXWebFetcher(timeout_seconds=20, block_private=True).fetch(
-                url, max_chars=FETCH_CHARS
+                url, max_chars=FETCH_CHARS, check_redirect=stays_on_the_site_of(url)
             )
         except Exception as exc:
             return f"Error: could not fetch {url}: {exc}"
         head = f"{page.title}\n{page.url} (HTTP {page.status})\n\n" if page.title else ""
         cut = "\n\n[the page is longer; this is its beginning]" if page.truncated else ""
-        return f"{head}{page.text}{cut}"
+        # A fetch that ends on a redirect ended at one that was not followed.
+        left = NOT_FOLLOWED if _REDIRECT_FIRST <= page.status <= _REDIRECT_LAST else ""
+        return f"{head}{page.text}{cut}{left}"
 
     made = tool(name="web_fetch", read_only=True)(web_fetch)
     return gate.guard(

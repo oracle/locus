@@ -20,7 +20,10 @@ They are stored in ``credentials.json`` in the Locus Code home folder, a file
 only its owner can read. What is in it is used to build a model and for
 nothing else: a key is not passed to the commands the agent runs, the agent's
 file tools are refused on the file, and a key that turns up in what a tool
-returns is taken out before the model or the transcript sees it.
+returns is taken out before the model or the transcript sees it. The same
+holds for a key in the environment, whichever provider's it is
+(:func:`key_variables`): the engine reads it, and the commands and language
+servers it starts do not get the variable.
 
 A key in the environment (``ANTHROPIC_API_KEY`` and the like) keeps working
 and, where both are present, is the one used: it was set for this shell. The
@@ -667,12 +670,24 @@ def status(settings: Settings | None = None) -> list[Signed]:
 # ----------------------------------------------------------------- secrets --
 
 
+def key_variables() -> frozenset[str]:
+    """Every environment variable a provider's key is read from.
+
+    The key variable of each provider that can be connected, with the ones a
+    local server takes when it is given a key, and the token Anthropic's own
+    tools set. One list serves both promises made above: a command the agent
+    runs is started without these variables, and their values are taken out
+    of what a tool returns.
+    """
+    names = {spec.key_env for spec in providers() if spec.key_env}
+    names.add("ANTHROPIC_AUTH_TOKEN")
+    return frozenset(names)
+
+
 def secrets() -> list[str]:
     """Every provider key this process knows, longest first."""
     found = {c.api_key for c in load().values() if len(c.api_key) >= _SECRET_MIN}
-    names = {spec.key_env for spec in providers() if spec.key_env and spec.needs_key}
-    names.add("ANTHROPIC_AUTH_TOKEN")
-    for name in names:
+    for name in key_variables():
         value = os.environ.get(name, "")
         if len(value) >= _SECRET_MIN:
             found.add(value)

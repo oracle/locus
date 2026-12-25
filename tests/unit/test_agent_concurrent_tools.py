@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 
 from locus.agent import Agent
+from locus.control.holds import allow_pause
 from locus.core.messages import Message, ToolCall
 from locus.core.termination import MaxIterations
 from locus.hooks.provider import (
@@ -569,6 +570,7 @@ class _SiblingBodyCount:
     all_siblings_started: asyncio.Event | None = None
 
 
+@allow_pause
 @tool(name="interrupting")
 async def interrupting_tool() -> str:
     """Returns the ``__interrupt__`` marker once both siblings are in flight."""

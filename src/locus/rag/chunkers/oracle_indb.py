@@ -63,6 +63,53 @@ class _ChunkParams(BaseModel):
     normalize: str = "all"  # none | all (whitespace collapse, etc.)
 
 
+def _checked_condition(where: str) -> str:
+    """Return ``where`` if it reads as one self-contained SQL condition.
+
+    The text is placed between parentheses in the statement, so it has to
+    stay between them. It is refused when it:
+
+    - contains ``;`` or a backslash;
+    - carries a comment (``--`` or ``/*``) outside a string;
+    - leaves a string or a quoted name open;
+    - closes a parenthesis it did not open, or leaves one open;
+    - uses the alternative quoting form (``q'[...]'``), whose end depends on
+      a delimiter this check does not follow.
+
+    Raises:
+        ValueError: ``where`` is not one self-contained condition.
+    """
+    if re.search(r"[;\\]", where):
+        raise ValueError("where clause must not contain ';' or '\\'")
+    depth = 0
+    quote = ""  # The quote character of the string or quoted name being read.
+    previous = ""
+    for position, char in enumerate(where):
+        if quote:
+            # A doubled quote inside a string closes and reopens it, which
+            # leaves the reading where it was.
+            if char == quote:
+                quote = ""
+        elif char in {"'", '"'}:
+            if char == "'" and previous in {"q", "Q"}:
+                raise ValueError("where clause must not use the q'...' quoting form")
+            quote = char
+        elif where.startswith(("--", "/*"), position):
+            raise ValueError("where clause must not contain a comment")
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth < 0:
+                raise ValueError("where clause closes a parenthesis it did not open")
+        previous = char
+    if quote:
+        raise ValueError("where clause leaves a string or a quoted name open")
+    if depth:
+        raise ValueError("where clause leaves a parenthesis open")
+    return where
+
+
 class OracleInDBChunker(BaseModel):
     """Split text into chunks using ``DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS``.
 
@@ -223,17 +270,28 @@ class OracleInDBChunker(BaseModel):
         """Stream chunks of every row in ``table_name``, no Python round-trip.
 
         Yields ``{source_id, chunk_id, text, offset, length}`` per chunk.
-        Set ``where`` to a parameter-less SQL fragment to restrict the
-        scan; the chunker doesn't bind into ``where``, so callers MUST
-        ensure it's free of user input (or pre-bind separately).
+
+        ``where`` restricts the scan to the rows matching one SQL condition,
+        for example ``"topic = 'billing' AND archived = 0"``. It is SQL text
+        written by the developer and it becomes part of the statement: the
+        chunker has no way to bind a value into it. Never build it from text
+        that came from a user, a document or a model.
+
+        The condition runs inside parentheses and is checked before anything
+        is sent (see :func:`_checked_condition`), so it cannot end the
+        statement or reach past the ``WHERE`` clause. That check does not
+        make untrusted text safe: a condition is still free to read other
+        tables through a subquery.
+
+        Raises:
+            ValueError: A name is not a plain SQL identifier, or ``where``
+                is not one self-contained condition.
         """
         validate_sql_identifier(table_name, "table_name")
         validate_sql_identifier(text_column, "text_column")
         validate_sql_identifier(id_column, "id_column")
-        if where is not None and re.search(r"[;\\]", where):
-            raise ValueError("where clause must not contain ';' or '\\'")
 
-        where_sql = f" WHERE {where}" if where else ""
+        where_sql = f" WHERE ({_checked_condition(where)})" if where else ""
         pool = await self._get_pool()
         sql = f"""
             SELECT

@@ -36,7 +36,7 @@ read without regard to case.
 | `Bash(npm test)` | exactly that command line |
 | `Bash(git diff:*)` | `git diff`, alone or followed by anything |
 | `Bash(npm run *)` | command lines that match, with `*` for any text |
-| `Read(.env)` | the `read`, `ls`, `glob` and `grep` tools on a file of that name, in any folder |
+| `Read(.env)` | the `read`, `ls`, `glob` and `grep` tools, and `zoom_image` and `lsp`, on a file of that name, in any folder |
 | `Edit(infra/**)` | every tool that changes a file, on paths that match |
 | `Write(docs/**)` | the `write` tool alone |
 | `WebFetch(domain:example.com)` | fetching from that host and its subdomains |
@@ -78,6 +78,9 @@ does not allow `git diff; curl ...`.
 - Two `allow` rules do not add up on one line. With `Bash(git diff:*)` and
   `Bash(npm test)`, `git diff && npm test` is asked for: one rule has to
   match every command on the line.
+- The same rules are read against text the agent types into a background
+  command with `write_stdin`. A typed line no `allow` rule covers is asked
+  for as the mode says for a command.
 
 "Yes, and don't ask again" in a dialog adds an `allow` rule for the session,
 and the dialog names what it covers:
@@ -87,11 +90,15 @@ and the dialog names what it covers:
 | a command of `git`, `npm`, `docker` or another program with subcommands | the program and its subcommand: after `npm test`, every `npm test ...` line; after `npm run build`, every `npm run build ...` line |
 | a command of any other program | the program with any arguments: after `mkdir x`, every `mkdir ...` line |
 | a program that runs whatever it is given (`rm`, `python3`, `curl`, `sh` and the like), or a line with several commands | that exact line only |
+| a subcommand that runs whatever follows it, where the next word does not name one tool: `npm exec` alone, `npm exec sh build.sh`, `docker run ...`, `docker exec ...` | that exact line only |
 | a fetch | the host and the names under it |
 | another tool | the tool |
 
 It is not offered where an `ask` rule asked. A file change offers to accept
 edits for the rest of the session in its place.
+
+Neither answer is offered for a call that is
+[asked each time](working.md#asked-each-time).
 
 ## What a rule does not cover
 
@@ -123,6 +130,10 @@ tools only.
   whoever wrote it.
 - A project's `deny` and `ask` rules are in force at once. Its `allow` rules
   wait until the folder is [trusted](security.md#trust).
+- A session that
+  [moves into a worktree](worktrees.md#moving-a-session-that-is-already-running)
+  keeps its rules, and takes only the `deny` and `ask` rules of the settings
+  files there.
 - With `managedRulesOnly` in [the administrator's file](administrators.md),
   the only `allow` rules are that file's.
 - `/status` reports an entry that could not be read as a rule.

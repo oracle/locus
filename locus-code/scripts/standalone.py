@@ -118,6 +118,9 @@ TOP_WINDOWS = "locus-code"
 #: The deepest module of what is installed today lies at 148.
 LONGEST_WINDOWS = 160
 
+# Python is started with -P in both launchers: it then does not look for
+# modules in the folder the command is started in. That folder is a project,
+# and a file in it named like a module must not be run in its place.
 LAUNCHER = """#!/bin/sh
 # Locus Code, with a Python and a Node.js of its own beside this file.
 SELF="$0"
@@ -133,7 +136,7 @@ if [ -z "${LOCUS_CODE_NODE:-}" ]; then
   LOCUS_CODE_NODE="$HERE/node/bin/node"
   export LOCUS_CODE_NODE
 fi
-exec "$HERE/python/bin/python3" -m locus_code.command "$@"
+exec "$HERE/python/bin/python3" -P -m locus_code.command "$@"
 """
 
 # The same for Windows. A ``.cmd`` and not a ``.ps1``: Windows PowerShell does
@@ -145,7 +148,7 @@ rem Locus Code, with a Python and a Node.js of its own beside this file.
 setlocal
 for %%I in ("%~dp0..") do set "LOCUS_CODE_ROOT=%%~fI"
 if not defined LOCUS_CODE_NODE set "LOCUS_CODE_NODE=%LOCUS_CODE_ROOT%\\node\\node.exe"
-"%LOCUS_CODE_ROOT%\\python\\python.exe" -m locus_code.command %*
+"%LOCUS_CODE_ROOT%\\python\\python.exe" -P -m locus_code.command %*
 exit /b %ERRORLEVEL%
 """
 
@@ -339,7 +342,7 @@ def sdk_version() -> str:
 def check_sdk(python: Path, expected: str) -> None:
     """The Python of the download imports the Locus SDK at ``expected``; :class:`Stop` when not."""
     done = subprocess.run(
-        [str(python), "-c", "import locus; print(locus.__version__)"],
+        [str(python), "-P", "-c", "import locus; print(locus.__version__)"],
         check=False,
         capture_output=True,
         text=True,
@@ -418,7 +421,7 @@ def drop_unused_library(python: Path) -> None:
     for library in libraries:
         library.rename(aside / library.name)
     done = subprocess.run(
-        [str(python / "bin" / "python3"), "-c", "import ctypes, hashlib, sqlite3, ssl, zlib"],
+        [str(python / "bin" / "python3"), "-P", "-c", "import ctypes, hashlib, sqlite3, ssl, zlib"],
         check=False,
         capture_output=True,
         timeout=120,
@@ -463,13 +466,14 @@ def warm(python: Path) -> None:
     """
     with tempfile.TemporaryDirectory(prefix="locus-code-warm-") as home:
         env = quiet_env(home)
-        command = [str(python), "-m", "locus_code.command"]
+        # Started as the launcher starts it.
+        command = [str(python), "-P", "-m", "locus_code.command"]
         lines = [
             [*command, "--version"],
             [*command, "doctor"],
             [*command, "--help"],
             [*command, "-p", "-m", "demo:coder", "hello"],
-            *([str(python), "-c", f"import {name}"] for name in WARMED.split(", ")),
+            *([str(python), "-P", "-c", f"import {name}"] for name in WARMED.split(", ")),
         ]
         for line in lines:
             subprocess.run(line, env=env, cwd=home, check=False, capture_output=True, timeout=300)
@@ -502,7 +506,7 @@ def seal(python: Path, home: Path) -> None:
     be compiled again at the first start.
     """
     done = subprocess.run(
-        [str(python), "-c", SEAL, str(home)],
+        [str(python), "-P", "-c", SEAL, str(home)],
         check=False,
         capture_output=True,
         text=True,
@@ -552,7 +556,7 @@ def oci_loads(python: Path, kept: set[str]) -> None:
     names = ", ".join(repr(f"oci.{name}") for name in sorted(kept))
     program = f"import importlib\nfor name in ['oci', {names}]:\n importlib.import_module(name)\n"
     done = subprocess.run(
-        [str(python), "-c", program],
+        [str(python), "-P", "-c", program],
         check=False,
         capture_output=True,
         text=True,

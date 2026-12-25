@@ -33,6 +33,8 @@ import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
+from locus.control.holds import pause_of
+
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterable
@@ -233,7 +235,10 @@ class RealtimeSession:
                 outcome = ToolRan(name, arguments, output)
             else:
                 output = result if isinstance(result, str) else json.dumps(result, default=str)
-                held = _held(output)
+                # Held when the tool itself asks for a pause (a gate's typed
+                # request, a tool declared to pause). Text that only reads
+                # like one is the tool's output, spoken back as it is.
+                held = pause_of(result, tool)
                 if held is not None:
                     metadata = held.get("metadata", {}) or {}
                     question = str(held.get("question", "This action needs approval."))
@@ -254,16 +259,6 @@ class RealtimeSession:
         )
         await self.connection.send({"type": "response.create"})
         return outcome
-
-
-def _held(output: str) -> dict[str, Any] | None:
-    try:
-        payload = json.loads(output)
-    except ValueError:
-        return None
-    if isinstance(payload, dict) and payload.get("__interrupt__") is True:
-        return payload
-    return None
 
 
 @contextlib.asynccontextmanager

@@ -31,6 +31,7 @@ from locus.harness.backend import WorkspaceBackend
 from locus.harness.evidence import ExecRecord
 from locus.harness.ledger import ReadLedger
 from locus.tools.output import ToolOutput
+from locus.tools.path_safety import starts_with_home_mark
 from locus.tools.result_storage import ToolResultStore
 from locus.tools.text_edit import EditOutcome
 
@@ -175,7 +176,17 @@ def refusal(message: str) -> ToolOutput:
 
 
 def outside(path: str, root: str) -> ToolOutput:
-    """The refusal for a path that resolves outside the workspace."""
+    """The refusal for a path the workspace does not take.
+
+    That is a path that resolves outside the workspace, or one that starts
+    with ``~``, which no workspace expands to a home folder.
+    """
+    if isinstance(path, str) and starts_with_home_mark(path):
+        return refusal(
+            f"path starts with '~', which is not expanded to a home folder here: "
+            f"give it relative to the workspace ({root}), or as an absolute path "
+            f"inside it: {path}"
+        )
     return refusal(f"path escapes the workspace ({root}): {path}")
 
 

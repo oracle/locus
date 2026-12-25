@@ -13,7 +13,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from locus.tools.decorator import tool
-from locus.tools.oci import describe_oci, use_oci
+from locus.tools.oci import create_use_oci_tool, describe_oci, use_oci
 
 
 @tool(idempotent=True)
@@ -55,4 +55,4 @@ def get_today_date() -> dict:
     }
 
 
-__all__ = ["describe_oci", "get_today_date", "use_oci"]
+__all__ = ["create_use_oci_tool", "describe_oci", "get_today_date", "use_oci"]

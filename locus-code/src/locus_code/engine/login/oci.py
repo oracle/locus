@@ -9,11 +9,10 @@ from __future__ import annotations
 import asyncio
 import configparser
 import os
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from locus_code.engine import connections
+from locus_code.engine import connections, onpath
 from locus_code.engine.connections import (
     API_OCI,
     Connection,
@@ -65,8 +64,12 @@ def oci_profiles() -> list[OciProfile]:
 async def _run(command: list[str], seconds: float) -> tuple[int, str]:
     """Run a program apart from this terminal. ``(exit code, last line it wrote)``."""
     # Started by the path it was found at: Windows adds ``.exe`` to a bare name
-    # and nothing else, so an ``oci.cmd`` is found and still not started.
-    program = shutil.which(command[0]) or command[0]
+    # and nothing else, so an ``oci.cmd`` is found and still not started. And
+    # found outside the folder this was started in: a sign-in is not handed to
+    # a program a project brought along.
+    program = onpath.find(command[0])
+    if program is None:
+        return 127, onpath.missing(command[0])
     try:
         proc = await asyncio.create_subprocess_exec(
             program,
@@ -226,7 +229,7 @@ async def _region_and_compartment(
 
 async def _signed_profile(prompter: Prompter) -> OciProfile | Outcome:
     """The Oracle Cloud profile the models use, with a session that is valid now."""
-    has_cli = shutil.which("oci") is not None
+    has_cli = onpath.find("oci") is not None
     profiles = oci_profiles()
     if not profiles and not has_cli:
         return Outcome(

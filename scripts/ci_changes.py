@@ -33,6 +33,12 @@ It answers in the ``name=value`` lines a workflow step appends to
 ``--all`` answers ``true`` to all three, for a run that has no change to
 read: a manual run, or a push to a branch that did not exist before.
 
+A job this script says is not needed is skipped, and a skipped job counts as
+passed. So for a pull request the workflows run the base branch's copy of
+this file (``git show <base>:scripts/ci_changes.py``), not the pull
+request's: a change here takes effect once it is merged, and the pull request
+that makes it runs everything, because ``SHARED`` names this file.
+
 The paths below are also the ``paths`` of ``locus-code.yml``;
 ``tests/docs/test_ci_changes.py`` keeps the two in step.
 """

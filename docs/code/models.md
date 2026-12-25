@@ -168,9 +168,12 @@ A Claude session caches its prompt: each step pays in full only for what it
 added to the conversation. `"providers": {"anthropic": {"prompt_cache": false}}`
 turns that off.
 
-The model credentials the engine reads from the environment
-(`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`) are not passed
-to the commands the agent runs. `env` in the settings passes one on purpose.
+The model credentials the engine reads from the environment are not passed
+to the commands the agent runs or to a language server: `ANTHROPIC_API_KEY`,
+`ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` and the key variable of every other
+provider that can be connected. The value of each is replaced where it
+turns up in what a tool returns. `env` in the settings passes one on
+purpose.
 
 The same values can live in the settings, with a list of models for the
 `/model` menu:

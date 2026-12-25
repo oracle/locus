@@ -11,6 +11,10 @@
 #   docker run -p 8080:8080 -e OPENAI_API_KEY=sk-... -e LOCUS_SERVER_API_KEY=secret \
 #     locus-agent:latest
 #
+# LOCUS_SERVER_API_KEY is required to use the server from outside the container.
+# An AgentServer with no key answers callers on its own machine only, so every
+# request that arrives through the published port is refused with 403.
+#
 # The image is built around `locus.server.AgentServer`. Replace
 # `app:server.app` in the CMD with the import path of your own AgentServer.
 
@@ -69,4 +73,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health').read()"]
 
 # Replace `app:server.app` with the import path of your own AgentServer instance.
+# The server listens on every interface of the container; it is the bearer key
+# (LOCUS_SERVER_API_KEY) that decides who is served. With no key only callers
+# inside the container are, which is enough for the health check above.
 CMD ["uvicorn", "app:server.app", "--host", "0.0.0.0", "--port", "8080"]

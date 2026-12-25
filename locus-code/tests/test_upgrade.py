@@ -17,6 +17,8 @@ def _home(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCUS_CODE_HOME", str(tmp_path / "home"))
     monkeypatch.delenv("LOCUS_NO_UPDATE_CHECK", raising=False)
     monkeypatch.delenv("CI", raising=False)
+    # No test here starts npm or pipx: a machine without them plans the same.
+    monkeypatch.setattr(upgrade, "_program", lambda name: f"/opt/tools/{name}")
 
 
 def test_only_locus_code_tags_count() -> None:

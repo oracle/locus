@@ -10,6 +10,7 @@ import asyncio
 import inspect
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from locus.control import (
@@ -100,12 +101,17 @@ def guard(
     kind: str | Callable[[dict[str, Any]], str],
     asset: Callable[[dict[str, Any]], str],
     tags: frozenset[str] | Callable[[dict[str, Any]], frozenset[str]] = frozenset(),
+    shows: Callable[[dict[str, Any]], str | None] | None = None,
 ) -> Tool:
     """Gate a tool that is not the harness's: a fetch, an MCP tool.
 
     ``kind`` and ``tags`` may depend on the call: a tool that starts
     something the first time and only reads afterwards is two kinds of call.
+    ``shows`` is for a tool whose arguments only name what runs: it gives
+    the text a person is shown when they are asked about a call.
     """
+    if shows is not None:
+        self._shows[tool.name] = shows
 
     def describe(arguments: dict[str, Any]) -> Pending:
         return Pending(
@@ -126,6 +132,11 @@ def _gated(self: PermissionGate, tool: Tool, describe: Callable[[dict[str, Any]]
     habit_names, settle = _HABITS.get(tool.name, ((), None))
 
     async def gated(**kwargs: Any) -> Any:
+        # A hook answered for the arguments the call arrived with. Its word
+        # is looked up under those, before the names accepted out of habit
+        # are settled and an edit is given the line endings of its file.
+        sent = {k: v for k, v in kwargs.items() if k not in context_names}
+        hooked = self._hooked.get(self._hook_key(tool.name, sent))
         if settle is not None:
             settle(kwargs)
         context = next((kwargs[n] for n in context_names if kwargs.get(n) is not None), None)
@@ -151,7 +162,10 @@ def _gated(self: PermissionGate, tool: Tool, describe: Callable[[dict[str, Any]]
             finally:
                 CURRENT_CALL.reset(token)
 
-        result = _explained(tool.name, await self._call(describe(arguments), call_id, perform))
+        call = describe(arguments)
+        if hooked is not None:
+            call = replace(call, hooked=hooked)
+        result = _explained(tool.name, await self._call(call, call_id, perform))
         # A provider key is not for the model or the transcript, however
         # it got into what a tool returned. Nor is a sign-in to an MCP server.
         result = mcpfiles.scrub(connections.scrub(result))

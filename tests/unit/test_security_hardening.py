@@ -220,10 +220,15 @@ class TestHTTPCheckpointerPathEncoding:
 
         from locus.core.state import AgentState
 
-        await cp.save(AgentState(), thread_id="../admin/evil")
-        # The dangerous segments must be percent-encoded before reaching httpx.
-        assert "../admin" not in captured["url"]
-        assert "..%2Fadmin%2Fevil" in captured["url"]
+        # A ".." part survives any URL encoding, so such an id is not sent at all.
+        with pytest.raises(ValueError, match="thread id"):
+            await cp.save(AgentState(), thread_id="../admin/evil")
+        assert captured == {}
+
+        await cp.save(AgentState(), thread_id="admin/evil?all=1")
+        # The separators must be percent-encoded before reaching httpx.
+        assert "admin/evil" not in captured["url"]
+        assert "admin%2Fevil%3Fall%3D1" in captured["url"]
 
 
 # ---------------------------------------------------------------------------
@@ -299,8 +304,11 @@ class TestRAGSpotlight:
 
         r = RAGRetriever.__new__(RAGRetriever)  # skip __init__
         text = await RAGRetriever.retrieve_text(r, query="q")
-        assert "<retrieved_document>" in text
-        assert "</retrieved_document>" in text
+        # The marker name ends in a random suffix chosen for the call, and the
+        # closing marker carries the same suffix.
+        opening = re.match(r"<(retrieved_document_[0-9a-f]{16})>\n", text)
+        assert opening is not None
+        assert text.endswith(f"\n</{opening.group(1)}>")
 
     def test_rag_tool_descriptions_warn_about_untrusted_content(self):
         """The shipped tool descriptions tell the LLM to treat retrieved text as data."""

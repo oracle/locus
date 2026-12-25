@@ -88,6 +88,7 @@ from locus.memory.backends._oracle_config import (
 from locus.memory.backends._oracle_config import (
     validate_sql_identifier as _validate_sql_identifier,
 )
+from locus.memory.backends._redact import oracle_dsn_without_credentials
 from locus.memory.time_travel import (
     CheckpointInfo,
     checkpoint_size,
@@ -860,9 +861,9 @@ class OracleCheckpointSaver(BaseModel):
 
     def __repr__(self) -> str:
         if self.config.dsn:
-            return (
-                f"OracleCheckpointSaver(dsn={self.config.dsn!r}, table_name={self._table_prefix!r})"
-            )
+            # A DSN may carry ``user/password@``; that part is never shown.
+            shown_dsn = oracle_dsn_without_credentials(self.config.dsn)
+            return f"OracleCheckpointSaver(dsn={shown_dsn!r}, table_name={self._table_prefix!r})"
         if self.config.host:
             return (
                 f"OracleCheckpointSaver(host={self.config.host!r}, "

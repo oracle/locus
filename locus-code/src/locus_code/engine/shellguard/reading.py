@@ -9,6 +9,7 @@ found.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 #: Longer than this, a line is not read: parsing cost grows faster than the
@@ -91,6 +92,74 @@ _SPECIAL_IN_DOUBLE = re.compile(r'["\\$`]')
 _PLACEHOLDER = "\x00substitution\x00"
 
 
+#: Variables whose value may be shown: none of them holds a secret. The first
+#: rows are set on every system, the last ones by Windows.
+DULL_VARIABLES = frozenset(
+    {
+        "?", "#", "PWD", "OLDPWD", "HOME", "USER", "LOGNAME", "SHELL", "PATH", "LANG", "TERM",
+        "TMPDIR", "TEMP", "TMP", "USERPROFILE", "USERNAME", "COMPUTERNAME", "HOMEDRIVE",
+        "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMFILES", "PROGRAMDATA", "SYSTEMROOT",
+        "SYSTEMDRIVE", "WINDIR", "OS", "PATHEXT", "COMSPEC", "PROCESSOR_ARCHITECTURE",
+    }
+)  # fmt: skip
+
+
+class Unsettled(str):
+    """A word the shell rewrites before a program is handed it.
+
+    A scan marks a word this way when it reads a variable, or holds a
+    file-name pattern or a brace group outside quotes. What the program
+    receives is then not the text on the line: one word may arrive as none or
+    as several, and any of them may begin with a dash. A check that reads an
+    argument as text cannot vouch for such a word.
+
+    A leading ``~`` is not marked: the shell makes one path of it.
+    """
+
+    __slots__ = ("variables",)
+
+    #: The variables the word reads, by name, where the scan knows them.
+    variables: tuple[str, ...]
+
+    def __new__(cls, text: str, variables: Iterable[str] = ()) -> Unsettled:
+        word = super().__new__(cls, text)
+        word.variables = tuple(variables)
+        return word
+
+
+def settled(words: Iterable[str]) -> bool:
+    """Whether every word reaches its program as it is written."""
+    return not any(isinstance(word, Unsettled) for word in words)
+
+
+def shows_only_dull(words: Iterable[str]) -> bool:
+    """Whether every variable the words read is one whose value may be shown.
+
+    A command handed the value of any other variable may print it: as its
+    result, or in the message that says no such file exists. That puts a
+    secret into the conversation as surely as ``echo`` does.
+    """
+    return all(
+        name in DULL_VARIABLES
+        for word in words
+        if isinstance(word, Unsettled)
+        for name in word.variables
+    )
+
+
+#: Two separators and then a name: where a path on another machine begins.
+_OTHER_MACHINE = re.compile(r"[\\/]{2}[^\\/\s]")
+
+
+def names_another_machine(word: str) -> bool:
+    r"""Whether a word of a POSIX line names a path on another machine: ``//host/share``.
+
+    On Windows such a path is a share, and reading it signs this person in
+    to that machine. The path may stand after an ``=`` or after a comma.
+    """
+    return any(_OTHER_MACHINE.match(part) for part in re.split(r"[=,]", word))
+
+
 @dataclass(frozen=True)
 class Line:
     """What the scan can say about one command line."""
@@ -106,9 +175,11 @@ class Line:
     #: Each command found, as a line of its own: bare program name first.
     candidates: tuple[str, ...] = ()
     #: ``(program, arguments)`` of each command: what the read-only check reads.
+    #: An argument the shell rewrites first is an :class:`Unsettled`.
     programs: tuple[tuple[str, tuple[str, ...]], ...] = ()
     #: What the commands on the line are fed: the file each ``<`` reads from and
-    #: the text each ``<<<`` hands over, as written, quotes removed.
+    #: the text each ``<<<`` hands over, as written, quotes removed. One that
+    #: reads a variable is an :class:`Unsettled`.
     inputs: tuple[str, ...] = ()
 
     @property

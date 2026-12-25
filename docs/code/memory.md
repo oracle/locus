@@ -42,6 +42,11 @@ it has the last word:
 In a folder that is not in a git repository, the files of that folder are
 read. `/status` lists the instruction files of the session.
 
+A project's instruction file has to be a file of the project. One that is a
+link leading out of the project is not read. Your own file in `~/.locus` may
+be a link to wherever you keep it. No instruction file is read from where
+the sign-ins are stored.
+
 The files are read when a session starts, and again when the model is
 changed or the folder is trusted. After you edit one, start a new session to
 be sure; `locus --continue` keeps the conversation.
@@ -77,6 +82,10 @@ the list of its notes and reads one in full when the task touches it.
 - Notes about a project are kept per project, in `~/.locus/memory/<project>/`.
   Notes about you are in `~/.locus/memory/user/` and come along to every
   project.
+- A note about you is read by every later session, in every project. Before
+  the agent keeps one with `remember` you are asked, and shown the note, in
+  every mode but bypass, unless a rule of yours allows it. A note about the
+  project is kept without a question.
 - A note saved now is in the list from the next session on.
 - A note that reads like a credential is refused. `"memory": false` turns
   memory off.
@@ -105,6 +114,7 @@ The look costs one model call each time, counted in the session's cost.
 | An instruction is not followed | `/status` lists the file; the instruction is specific; the file is not over the size where it is cut |
 | An instruction added a moment ago is not followed | the session was started before the file was saved; start a new one |
 | A file in a subfolder is not read | the session was started above that folder: files are read from the top of the repository down to the folder the session works in |
+| A project's file that is a link is not read | the link leads out of the project; keep the file itself in the project |
 | You do not know what was saved | `/memory` shows every note and where it is |
 | A note is wrong | edit or delete the file, or ask the agent to forget it |
 | A note saved a moment ago is not in the list | the list is the one the session started with; the note is there from the next session on |

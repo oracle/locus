@@ -261,7 +261,7 @@ def test_the_arguments_and_the_exit_status_pass_through(machine: Machine, tmp_pa
     done = start(root, machine, "-p", "two words", "--model", "demo:coder", FAKE_STATUS="7")
 
     assert done.returncode == 7
-    assert "args=-m locus_code.command -p two words --model demo:coder" in done.stdout
+    assert "args=-P -m locus_code.command -p two words --model demo:coder" in done.stdout
     # The interface runs on the Node.js that ran the starter, whatever PATH holds.
     assert f"node={NODE}" in done.stdout or "node=/" in done.stdout
 
@@ -276,7 +276,7 @@ def test_the_npm_package_has_locus_code_under_its_own_name(
     done = start(root, machine, "-p", "two words", starter="locus-code.js", FAKE_STATUS="7")
 
     assert done.returncode == 7
-    assert "args=-m locus_code.command code -p two words" in done.stdout
+    assert "args=-P -m locus_code.command code -p two words" in done.stdout
 
 
 @needs_node
@@ -315,7 +315,7 @@ def test_an_engine_of_ones_own_is_used_as_it_is(machine: Machine, tmp_path: Path
     done = start(root, machine, "doctor", LOCUS_CODE_ENGINE=str(machine.python))
 
     assert done.returncode == 0
-    assert "args=-m locus_code.command doctor" in done.stdout
+    assert "args=-P -m locus_code.command doctor" in done.stdout
     assert machine.asked() == []
     assert not (machine.home / ".locus").exists()
 
@@ -351,7 +351,7 @@ def test_a_set_up_that_fails_leaves_nothing_behind_and_can_be_retried(
     retried = start(root, machine)
 
     assert retried.returncode == 0
-    assert "args=-m locus_code.command" in retried.stdout
+    assert "args=-P -m locus_code.command" in retried.stdout
 
 
 @needs_node
@@ -425,7 +425,7 @@ def test_the_installer_writes_a_locus_that_runs_the_module(machine: Machine, a_w
     assert machine.asked()[1].endswith(a_wheel.name)
     # It runs the module: the Locus SDK puts a script called locus in the environment too.
     assert "-m locus_code.command" in command.read_text(encoding="utf-8")
-    assert "args=-m locus_code.command --version" in done.stdout
+    assert "args=-P -m locus_code.command --version" in done.stdout
     assert "Node.js" not in done.stdout
     assert "is not on your PATH" in done.stdout
 
@@ -437,7 +437,7 @@ def test_the_installer_writes_a_locus_that_runs_the_module(machine: Machine, a_w
         check=False,
     )
     assert ran.returncode == 3
-    assert "args=-m locus_code.command -p hello there" in ran.stdout
+    assert "args=-P -m locus_code.command -p hello there" in ran.stdout
 
     # The same program under the name that is only its own: `locus code ...`.
     also = machine.tmp / "bin" / "locus-code"
@@ -450,7 +450,7 @@ def test_the_installer_writes_a_locus_that_runs_the_module(machine: Machine, a_w
         check=False,
     )
     assert ran.returncode == 3
-    assert "args=-m locus_code.command code -p hello there" in ran.stdout
+    assert "args=-P -m locus_code.command code -p hello there" in ran.stdout
 
 
 def test_the_installer_finds_the_wheel_that_lies_next_to_it(

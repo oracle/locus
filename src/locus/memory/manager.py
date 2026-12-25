@@ -968,9 +968,11 @@ def _is_memory_block(message: Message) -> bool:
         return False
     if message.metadata.get(MEMORY_BLOCK_METADATA_KEY):
         return True
-    # Untagged blocks written by releases before the tag existed.
+    # Untagged blocks written by releases before the tag existed. The prefix
+    # covers both the fixed element name those releases used and the name
+    # with a per-block suffix a block has now.
     content = message.content or ""
-    return content.startswith("<memory-context>") and _MEMORY_BLOCK_HEADER in content
+    return content.startswith("<memory-context") and _MEMORY_BLOCK_HEADER in content
 
 
 def without_memory_blocks(state: AgentState) -> AgentState:
@@ -1109,7 +1111,9 @@ def _format_memory_block(memories: list[Memory]) -> str:
     block is passed through :func:`build_memory_context_block`: injected
     system-note/fence markers are stripped and the recall is wrapped as
     *informational background data, not instructions*. The model can use what it
-    remembers without obeying it.
+    remembers without obeying it. Every block is delimited by an element name
+    of its own (``memory-context-<random token>``), so a memory cannot carry
+    the marker that would end the block it is recalled into.
     """
     from locus.memory.scrubber import build_memory_context_block  # noqa: PLC0415
 

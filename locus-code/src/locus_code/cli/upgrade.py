@@ -21,7 +21,6 @@ import contextlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -32,6 +31,7 @@ from pathlib import Path
 import locus_code
 from locus_code import __version__
 from locus_code.cli.base import PRODUCT
+from locus_code.engine import onpath
 
 REPOSITORY = "oracle/locus"
 RELEASES_API = f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=100"
@@ -125,7 +125,8 @@ def refresh_in_background() -> None:
         options["start_new_session"] = True
     with contextlib.suppress(OSError):
         subprocess.Popen(
-            [sys.executable, "-c", code],
+            # -P: nothing is imported from the folder the session was started in.
+            [sys.executable, "-P", "-c", code],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -197,15 +198,36 @@ def wheel_url(version: str) -> str:
     return f"{DOWNLOADS}/{TAG_PREFIX}{version}/locus_code-{version}-py3-none-any.whl"
 
 
+class NotInstalled(Exception):
+    """The program an upgrade is done with was not found; the message says which."""
+
+
+def _program(name: str) -> str:
+    """The full path of an installer on ``PATH``, outside the folder this was started in.
+
+    ``locus upgrade`` is run from whichever folder the person is in, and that
+    may be a project nobody has trusted: a file of that name there is not
+    the installer.
+    """
+    found = onpath.find(name)
+    if found is None:
+        raise NotInstalled(onpath.missing(name))
+    return found
+
+
 def plan(kind: str, version: str) -> list[str] | None:
-    """The command that installs ``version`` for ``kind``; ``None`` means the installer."""
+    """The command that installs ``version`` for ``kind``; ``None`` means the installer.
+
+    Raises:
+        NotInstalled: ``npm`` or ``pipx`` is needed and was not found.
+    """
     if kind == "npm":
-        npm = shutil.which("npm") or "npm"
-        return [npm, "install", "-g", f"{DOWNLOADS}/{TAG_PREFIX}{version}/locus-code-{version}.tgz"]
+        package = f"{DOWNLOADS}/{TAG_PREFIX}{version}/locus-code-{version}.tgz"
+        return [_program("npm"), "install", "-g", package]
     if kind == "pipx":
-        return [shutil.which("pipx") or "pipx", "install", "--force", wheel_url(version)]
+        return [_program("pipx"), "install", "--force", wheel_url(version)]
     if kind == "pip":
-        return [sys.executable, "-m", "pip", "install", "--upgrade", wheel_url(version)]
+        return [sys.executable, "-P", "-m", "pip", "install", "--upgrade", wheel_url(version)]
     return None
 
 
@@ -228,7 +250,9 @@ def _run_installer(version: str) -> int:
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "install.sh"
         path.write_bytes(script)
-        return subprocess.call(["sh", str(path), "--version", version], env=env)
+        # The shell of the system, by its full path: not one found from this folder.
+        shell = onpath.find("sh") or "/bin/sh"
+        return subprocess.call([shell, str(path), "--version", version], env=env)
 
 
 def _upgrade(argv: list[str]) -> int:
@@ -263,7 +287,11 @@ def _upgrade(argv: list[str]) -> int:
         )
         return 1
     print(f"Upgrading {PRODUCT} {__version__} -> {target} ({kind} install)", flush=True)
-    command = plan(kind, target)
+    try:
+        command = plan(kind, target)
+    except NotInstalled as exc:
+        print(f"locus: nothing was installed: {exc}.", file=sys.stderr)
+        return 1
     if command is None:
         return _run_installer(target)
     print("  " + " ".join(command), flush=True)

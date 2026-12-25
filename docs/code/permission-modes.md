@@ -14,7 +14,7 @@ about choosing one.
 | Mode | Shown as | Use it for |
 |---|---|---|
 | `default` | Ask before changes | everyday work: reads run, and every file change and command is yours to approve |
-| `accept-edits` | Accept edits | a change you have agreed on: file changes run, and commands still ask |
+| `accept-edits` | Accept edits | a change you have agreed on: file changes run, and commands still ask. A change to [a file that decides what is run later](#accept-edits) still asks |
 | `plan` | Plan | a large change: the agent only reads, then presents a plan you approve |
 | `auto` | Auto | work you do not watch: everything runs after [a second look](auto-mode.md) |
 | `bypass` | | a machine that is itself confined, such as a container: [nothing is asked](#bypass-permissions) |
@@ -73,6 +73,12 @@ The plan arrives in a dialog with three answers:
 File changes run without a question, each one shown as it is made.
 Commands still ask, except the read-only ones.
 
+One kind of file change still asks: a change to a file that decides what is
+run later. That is a git hook, git's configuration or a project's settings
+file. It is asked for every time, in `auto` mode as well, unless a rule of
+yours allows it. Plan mode refuses it like any file change. See
+[Asked each time](working.md#asked-each-time).
+
 A file change in the `default` mode offers to accept edits for the rest of
 the session, so the mode is one answer away when a change has started well.
 [Going back](rewind.md) undoes what the file tools changed.
@@ -102,7 +108,14 @@ project's files cannot turn it on.
   `LOCUS_CODE_IN_SANDBOX=1` says the whole run is confined. On Windows an
   administrator account is not told apart.
 - Still in force: the never-run list, your `deny` and `ask` rules, your
-  hooks, the refusal of the stored sign-ins to the file tools, the question
-  before a command that names them, the question before acting in your own
-  signed-in browser, and the question before a command leaves the sandbox.
+  hooks, and the refusal of the stored sign-ins to the file tools.
+- Still refused: a command line that holds a character a terminal does not
+  show as written, such as a carriage return.
+- Still asked, about a command: one that names the stored sign-ins, one that
+  leaves the sandbox, and one too long to read.
+- Still asked, about text typed into a background command: text for a
+  command that runs outside the sandbox, and text that holds a character a
+  terminal does not show as written.
+- Still asked: acting in your own signed-in browser.
+- In a run with nobody to ask, what is still asked is refused.
 - The agent cannot switch to this mode itself.

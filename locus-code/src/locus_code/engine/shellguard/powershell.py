@@ -35,7 +35,14 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 
 from locus_code.engine.shellguard.harmless import harmless as _posix_harmless
-from locus_code.engine.shellguard.reading import MAX_COMMANDS, MAX_LINE, UNREAD_LANGUAGE, Line
+from locus_code.engine.shellguard.reading import (
+    DULL_VARIABLES,
+    MAX_COMMANDS,
+    MAX_LINE,
+    UNREAD_LANGUAGE,
+    Line,
+    Unsettled,
+)
 from locus_code.engine.shellguard.readonly import reads as _posix_reads
 from locus_code.engine.winpaths import on_windows
 
@@ -232,6 +239,9 @@ class _Scan:
     #: The pipelines of the line, each a list of commands, each a list of words.
     pipelines: list[list[list[str]]] = field(default_factory=lambda: [[[]]])
     word: str | None = None
+    #: Whether the word being read holds a variable, or a wildcard outside quotes:
+    #: a program of the system is handed something other than the text written.
+    unsettled: bool = False
     #: The commands that begin with a quoted string: a value written out, not a program.
     values: list[list[str]] = field(default_factory=list)
 
@@ -243,10 +253,16 @@ class _Scan:
     def add(self, text: str) -> None:
         self.word = (self.word or "") + text
 
+    def drop_word(self) -> None:
+        """Forget the word being read: it was not an argument."""
+        self.word = None
+        self.unsettled = False
+
     def end_word(self) -> None:
         if self.word is not None:
-            self.pipelines[-1][-1].append(self.word)
-            self.word = None
+            word = Unsettled(self.word) if self.unsettled else self.word
+            self.pipelines[-1][-1].append(word)
+        self.drop_word()
 
     def end_command(self) -> None:
         self.end_word()
@@ -276,6 +292,8 @@ def _quoted(source: str, at: int, scan: _Scan) -> int:
         fills = quote == '"' and char in "`$"
         if fills and (char == "`" or not _plain_variable(source, i)):
             scan.note("something PowerShell fills in inside a string")
+        if fills:
+            scan.unsettled = True
         text.append(char)
         i += 1
     scan.note("an unbalanced quote")
@@ -302,7 +320,7 @@ def _redirection(source: str, at: int, scan: _Scan) -> int:
     stream = scan.word or ""
     discards = _DISCARDS.match(source, at + 1)
     if stream in ("", "1", "2", "3", "4", "5", "6", "*") and discards is not None:
-        scan.word = None  # the stream number belongs to the redirection
+        scan.drop_word()  # the stream number belongs to the redirection
         return discards.end()
     scan.note("a redirection, which writes a file", bars=True)
     scan.end_word()
@@ -340,13 +358,17 @@ def _scan(source: str) -> _Scan:
         elif char in _OPAQUE_CHARACTERS and not (char in "#@" and scan.word):
             scan.note(_OPAQUE_CHARACTERS[char])
             scan.end_command()
-        elif char == "$" and not _plain_variable(source, i):
-            scan.note("a variable this check does not know the value of")
+        elif char == "$":
+            if not _plain_variable(source, i):
+                scan.note("a variable this check does not know the value of")
+            scan.unsettled = True
             scan.add(char)
         elif not " " < char < "\x7f":
             scan.note("a character outside plain ASCII, which PowerShell may read as a quote")
             scan.end_word()
         else:
+            if char in "*?":
+                scan.unsettled = True
             scan.add(char)
         i += 1
     scan.end_word()
@@ -427,16 +449,40 @@ def _reaches_out(arguments: Sequence[str]) -> bool:
 
 
 def _other_machine(argument: str) -> bool:
-    r"""Whether ``argument`` is a path that starts at another machine.
+    r"""Whether ``argument`` holds a path that starts at another machine.
 
     Windows reads ``/`` as ``\``, so the two leading separators may be mixed.
-    A parameter may carry the path after a colon (``-Path:\\host\share``), and
-    the path may name its provider first (``FileSystem::\\host\share``).
+    A parameter may carry the path after a colon (``-Path:\\host\share``), the
+    path may name its provider first (``FileSystem::\\host\share``), and an
+    argument may be a list of paths set apart by commas: each one is tested.
     """
     if argument.startswith("-") and ":" in argument:
         argument = argument.split(":", 1)[1]
-    path = argument.rsplit("::", 1)[-1]
-    return len(path) > 1 and path[0] in "\\/" and path[1] in "\\/"
+    for element in argument.split(","):
+        path = element.rsplit("::", 1)[-1]
+        if len(path) > 1 and path[0] in "\\/" and path[1] in "\\/":
+            return True
+    return False
+
+
+_ENVIRONMENT_VARIABLE = re.compile(r"\$env:([A-Za-z_][A-Za-z0-9_]*)", re.I)
+#: The drive that holds every environment variable, by its own name or its provider's.
+_ENVIRONMENT_DRIVE = re.compile(r"(?<![\w$])env:|environment::", re.I)
+
+
+def _shows_nothing_private(line: Line) -> bool:
+    """Whether the line reads no environment variable beyond the dull ones.
+
+    Nearly every command of PowerShell prints what it is handed, as its
+    result or in its error, so a variable that may hold a secret is asked
+    for wherever it stands on the line: the POSIX reading asks for ``echo``
+    of the same variable. The ``Env:`` drive lists them all, as ``env`` does.
+    The whole text is searched, quoted or not.
+    """
+    names = _ENVIRONMENT_VARIABLE.findall(line.source)
+    if any(name.upper() not in DULL_VARIABLES for name in names):
+        return False
+    return _ENVIRONMENT_DRIVE.search(_ENVIRONMENT_VARIABLE.sub("", line.source)) is None
 
 
 def reads(word: str, arguments: Sequence[str]) -> bool:
@@ -457,8 +503,14 @@ def reads(word: str, arguments: Sequence[str]) -> bool:
 
 
 def reads_only(line: Line) -> bool:
-    """Whether every command on a plain line only reads."""
-    if not line.plain:
+    """Whether every command on a plain line only reads.
+
+    A line on which no program was found is not vouched for: there is
+    nothing on it that the lists of reading commands speak for.
+    """
+    if not line.plain or not line.programs:
+        return False
+    if not _shows_nothing_private(line):
         return False
     return all(reads(word, arguments) for word, arguments in written(line))
 

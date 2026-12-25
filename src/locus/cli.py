@@ -107,7 +107,44 @@ def _preview(value: Any) -> str:
     return text if len(text) <= _PREVIEW else text[:_PREVIEW] + "..."
 
 
-async def _stream(events: AsyncIterator[Any], agent_spec: str, thread_id: str | None) -> int:
+def _held_approval(agent: Agent, thread_id: str | None, interrupt_id: str) -> str | None:
+    """The approval the paused call waits on, or ``None`` when there is none to show.
+
+    The id comes from the hold the runtime recorded for the paused call, not
+    from the text of the pause. When ``LOCUS_APPROVALS_STORE`` names the approval
+    store, the record is also checked against the held call (same tool, same
+    arguments, still pending); an id that fails the check is not printed, so
+    the person is never handed an id for some other call.
+    """
+    from locus.control import approval_store  # noqa: PLC0415
+    from locus.control.approvals_spec import SPEC_ENV  # noqa: PLC0415
+    from locus.control.holds import HoldMismatchError, verify_hold_record  # noqa: PLC0415
+
+    hold = next((h for h in agent.pending_holds(thread_id) if h.tool_call_id == interrupt_id), None)
+    if hold is None:
+        return None
+    spec = os.environ.get(SPEC_ENV)
+    if not spec:
+        return hold.approval_id
+    try:
+        store = approval_store(spec, None)
+    except ValueError as exc:
+        raise CLIError(str(exc)) from exc
+    try:
+        verify_hold_record(hold, store.get(hold.approval_id))
+    except HoldMismatchError as exc:
+        print(f"locus: approval not shown: {exc}", file=sys.stderr)
+        return None
+    finally:
+        close = getattr(store, "close", None)
+        if callable(close):
+            close()
+    return hold.approval_id
+
+
+async def _stream(
+    events: AsyncIterator[Any], agent_spec: str, thread_id: str | None, agent: Agent
+) -> int:
     from locus.core.events import (  # noqa: PLC0415
         InterruptEvent,
         TerminateEvent,
@@ -124,7 +161,7 @@ async def _stream(events: AsyncIterator[Any], agent_spec: str, thread_id: str | 
             print(f"<- {event.tool_name}: {outcome}")
         elif isinstance(event, InterruptEvent):
             print(f"paused: {event.question}")
-            approval_id = event.metadata.get("approval_id")
+            approval_id = _held_approval(agent, thread_id, event.interrupt_id)
             if approval_id:
                 print(f"  approval: {approval_id}")
             thread = f" --thread {thread_id}" if thread_id else ""
@@ -142,14 +179,14 @@ async def _stream(events: AsyncIterator[Any], agent_spec: str, thread_id: str | 
 def _cmd_run(args: argparse.Namespace) -> int:
     agent = load_agent(args.agent)
     return asyncio.run(
-        _stream(agent.run(args.prompt, thread_id=args.thread), args.agent, args.thread)
+        _stream(agent.run(args.prompt, thread_id=args.thread), args.agent, args.thread, agent)
     )
 
 
 def _cmd_resume(args: argparse.Namespace) -> int:
     agent = load_agent(args.agent)
     events = agent.resume(args.answer, thread_id=args.thread, perform_dangling=args.perform)
-    return asyncio.run(_stream(events, args.agent, args.thread))
+    return asyncio.run(_stream(events, args.agent, args.thread, agent))
 
 
 def _store(args: argparse.Namespace) -> Any:
@@ -343,11 +380,18 @@ def _update_notice(command: str | None) -> None:
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:
+    from locus.a2a.cli import key_from_arguments  # noqa: PLC0415
     from locus.server import AgentServer  # noqa: PLC0415
 
     agent = load_agent(args.agent)
     try:
-        AgentServer(agent=agent, api_key=args.api_key).run(host=args.host, port=args.port)
+        # No key here leaves the server to read LOCUS_SERVER_API_KEY itself.
+        api_key = key_from_arguments(args)
+    except ValueError as exc:
+        print(f"locus: error: {exc}", file=sys.stderr)
+        return 2
+    try:
+        AgentServer(agent=agent, api_key=api_key).run(host=args.host, port=args.port)
     except RuntimeError as exc:
         print(f"locus: {exc}", file=sys.stderr)
         return 1
@@ -638,7 +682,18 @@ def _parser() -> tuple[argparse.ArgumentParser, frozenset[str]]:
     serve.add_argument("agent")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
-    serve.add_argument("--api-key", help="bearer key; or set LOCUS_SERVER_API_KEY")
+    serve_key = serve.add_mutually_exclusive_group()
+    serve_key.add_argument(
+        "--api-key-file",
+        help="read the bearer key from this file; or set LOCUS_SERVER_API_KEY",
+    )
+    serve_key.add_argument(
+        "--api-key",
+        help=(
+            "the bearer key as an argument, which other users of this machine can "
+            "see; prefer LOCUS_SERVER_API_KEY or --api-key-file"
+        ),
+    )
     serve.set_defaults(handler=_cmd_serve)
 
     mcp = commands.add_parser("mcp", help="expose an agent or a tool module over MCP")

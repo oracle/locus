@@ -19,11 +19,21 @@ for "from the middle", and a region in the lower-left corner is not cut at
 all. So the picture is first given a margin on every side, and the region is
 cut from inside it, where neither happens. What comes back is checked to
 have the size that was asked for before it is sent.
+
+A file's name says nothing about what is in it, and a picture program that is
+left to find out decodes whatever it recognizes, which for ImageMagick
+includes formats that are scripts, text, or the address of something else. So
+a file is looked at first: unless its content starts as a PNG, a JPEG, a GIF
+or a WebP does, no program is started on it. The program is handed a copy
+under a name of the engine's own, ImageMagick is told which decoder to use,
+and it runs under a policy that leaves it those four decoders and nothing
+else.
 """
 
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import shutil
 import struct
@@ -36,7 +46,7 @@ from pathlib import Path
 from locus.core import media
 from locus.tools.decorator import Tool, tool
 
-from locus_code.engine import pictures
+from locus_code.engine import inproject, onpath, pictures
 from locus_code.engine.winpaths import on_windows, program_name
 
 NAME = "zoom_image"
@@ -48,6 +58,28 @@ MIN_SIDE = 8
 CUT_SECONDS = 30.0
 
 SIPS = "/usr/bin/sips"
+
+#: The decoder ImageMagick is told to use, by what the bytes of a file declare.
+DECODERS = {"image/png": "png", "image/jpeg": "jpeg", "image/gif": "gif", "image/webp": "webp"}
+#: How much of a file says what it is.
+_HEAD = 16
+#: A picture file larger than this is not copied for a program to cut.
+MAX_FILE_BYTES = 256_000_000
+NOT_A_PICTURE = "its content is not a PNG, JPEG, GIF or WebP picture"
+
+#: What ImageMagick may do while it cuts a picture: read and write the four
+#: kinds of picture, and nothing else. No other coder (the ones that are
+#: scripts, text or addresses among them), no program of its own to start, no
+#: list of files to read. A rule further down wins over one above it.
+POLICY = """<?xml version="1.0" encoding="UTF-8"?>
+<policymap>
+  <policy domain="delegate" rights="none" pattern="*"/>
+  <policy domain="filter" rights="none" pattern="*"/>
+  <policy domain="path" rights="none" pattern="@*"/>
+  <policy domain="coder" rights="none" pattern="*"/>
+  <policy domain="coder" rights="read|write" pattern="{PNG,PNG24,JPEG,JPG,GIF,WEBP}"/>
+</policymap>
+"""
 #: The margin a picture is given before ``sips`` cuts it, in pixels on each side.
 MARGIN = 16
 _SIZE = re.compile(r"pixel(Width|Height):\s*(\d+)")
@@ -57,11 +89,23 @@ class ZoomError(Exception):
     """The region could not be cut; the message says why."""
 
 
-def cutter() -> str | None:
-    """The program that cuts pictures on this machine: its path, or ``None``."""
+def _outside(project: str | os.PathLike[str] | None) -> list[str] | None:
+    """The folders a picture program is never taken from: the project's, when it is known."""
+    return None if project is None else onpath.project(project)
+
+
+def cutter(project: str | os.PathLike[str] | None = None) -> str | None:
+    """The program that cuts pictures on this machine: its full path, or ``None``.
+
+    Found on ``PATH`` outside ``project``, the folder the session works in.
+    Left out, that is the folder the engine was started in.
+    """
+    outside = _outside(project)
     # On Windows ``convert`` is the system's own tool for changing a disk's
     # file system, not ImageMagick's: only ``magick`` is taken there.
-    found = shutil.which("magick") or (None if on_windows() else shutil.which("convert"))
+    found = onpath.find("magick", outside=outside) or (
+        None if on_windows() else onpath.find("convert", outside=outside)
+    )
     if found:
         return found
     if sys.platform == "darwin" and Path(SIPS).is_file():
@@ -86,7 +130,17 @@ def png_size(data: bytes) -> tuple[int, int] | None:
     return width, height
 
 
-def _run(command: list[str]) -> str:
+def _run(command: list[str], *, policy: bool = False) -> str:
+    """What ``command`` prints. With ``policy``, ImageMagick runs under :data:`POLICY`."""
+    if not policy:
+        return _started(command, None)
+    # ImageMagick reads its policy from a folder named in the environment.
+    with tempfile.TemporaryDirectory(prefix="locus-code-zoom-policy-") as folder:
+        (Path(folder) / "policy.xml").write_text(POLICY, encoding="utf-8")
+        return _started(command, {**os.environ, "MAGICK_CONFIGURE_PATH": folder})
+
+
+def _started(command: list[str], env: dict[str, str] | None) -> str:
     try:
         done = subprocess.run(
             command,
@@ -97,6 +151,7 @@ def _run(command: list[str]) -> str:
             timeout=CUT_SECONDS,
             check=False,
             stdin=subprocess.DEVNULL,
+            env=env,
         )
     except subprocess.TimeoutExpired as exc:
         raise ZoomError(f"the picture took over {CUT_SECONDS:.0f} s to cut") from exc
@@ -108,18 +163,75 @@ def _run(command: list[str]) -> str:
     return done.stdout
 
 
+def declared(path: Path) -> str:
+    """The kind of picture the content of ``path`` declares, as a media type.
+
+    Raises:
+        ZoomError: The content does not start as one of the four kinds does.
+    """
+    try:
+        with path.open("rb") as file:
+            head = file.read(_HEAD)
+    except OSError as exc:
+        raise ZoomError("it could not be read") from exc
+    kind = pictures.kind_of(head)
+    if kind not in DECODERS:
+        raise ZoomError(NOT_A_PICTURE)
+    return kind
+
+
+def _first_frame(path: Path) -> str:
+    """``path`` as ImageMagick is handed it: the decoder named, and the first frame.
+
+    Without the decoder ImageMagick chooses one from what it finds in the
+    file. An animation is cut where it starts.
+    """
+    return f"{DECODERS[declared(path)]}:{path}[0]"
+
+
+def _copied(path: Path, folder: Path) -> Path:
+    """A copy of the picture ``path`` in ``folder``, under a name of the engine's own.
+
+    The programs are handed the copy. What they decode is then what was
+    looked at, also when the file changes meanwhile, and no part of the name
+    the file goes by is read by a program as anything but a name.
+
+    Raises:
+        ZoomError: The content is not one of the four kinds of picture, or
+            the file is over :data:`MAX_FILE_BYTES`.
+    """
+    try:
+        with path.open("rb") as file:
+            head = file.read(_HEAD)
+            kind = pictures.kind_of(head)
+            if kind not in DECODERS:
+                raise ZoomError(NOT_A_PICTURE)
+            if os.fstat(file.fileno()).st_size > MAX_FILE_BYTES:
+                raise ZoomError(f"the file is over {MAX_FILE_BYTES // 1_000_000} MB")
+            copy = folder / f"source.{DECODERS[kind]}"
+            with copy.open("wb") as out:
+                out.write(head)
+                shutil.copyfileobj(file, out)
+    except OSError as exc:
+        raise ZoomError("it could not be read") from exc
+    return copy
+
+
 def size_of(how: str, path: Path) -> tuple[int, int]:
     """The width and height of the picture in ``path``, in pixels."""
     if how == SIPS:
+        declared(path)
         found = dict(_SIZE.findall(_run([how, "-g", "pixelWidth", "-g", "pixelHeight", str(path)])))
         if "Width" not in found or "Height" not in found:
             raise ZoomError("its size could not be read")
         return int(found["Width"]), int(found["Height"])
-    identify = [how, "identify"] if _is_magick(how) else [shutil.which("identify") or ""]
-    if not identify[0]:
+    source = _first_frame(path)
+    # The ``identify`` that came with this ``convert``: the one in its folder.
+    beside = "" if _is_magick(how) else str(Path(how).with_name("identify"))
+    identify = [how, "identify"] if _is_magick(how) else [beside]
+    if beside and not Path(beside).is_file():
         raise ZoomError("ImageMagick's identify is not installed")
-    # The first frame: an animation is cut where it starts.
-    said = _run([*identify, "-format", "%w %h", f"{path}[0]"]).split()
+    said = _run([*identify, "-format", "%w %h", source], policy=True).split()
     if len(said) < 2 or not (said[0].isdigit() and said[1].isdigit()):
         raise ZoomError("its size could not be read")
     return int(said[0]), int(said[1])
@@ -134,6 +246,7 @@ def cut(
     """
     x, y, width, height = box
     if how == SIPS:
+        declared(path)
         wide, high = size
         padded = out.with_name("padded.png")
         # A margin all round: the region is then nowhere near an edge.
@@ -174,14 +287,15 @@ def cut(
     _run(
         [
             how,
-            f"{path}[0]",
+            _first_frame(path),
             "-crop",
             f"{width}x{height}+{x}+{y}",
             "+repage",
             "-resize",
             f"{MAX_SIDE}x{MAX_SIDE}>",
             f"png24:{out}",
-        ]
+        ],
+        policy=True,
     )
 
 
@@ -211,11 +325,12 @@ def zoomed(
     how: str, path: Path, left: float, top: float, right: float, bottom: float
 ) -> tuple[bytes, tuple[int, int], tuple[int, int, int, int]]:
     """The region as PNG bytes, with the picture's size and the box that was cut."""
-    size = size_of(how, path)
-    box = region(size, left, top, right, bottom)
     with tempfile.TemporaryDirectory(prefix="locus-code-zoom-") as folder:
+        source = _copied(path, Path(folder))
+        size = size_of(how, source)
+        box = region(size, left, top, right, bottom)
         out = Path(folder) / "region.png"
-        cut(how, path, box, out, size)
+        cut(how, source, box, out, size)
         try:
             data = out.read_bytes()
         except OSError as exc:
@@ -233,8 +348,25 @@ def zoomed(
     return data, size, box
 
 
+def in_project(path: str, project: Path) -> Path:
+    """The file ``path`` leads to, when ``zoom_image`` may read a picture from it.
+
+    The rule of the other read tools (:mod:`~locus_code.engine.inproject`):
+    inside the project once its links are followed, and never where the
+    sign-ins are stored.
+
+    Raises:
+        ZoomError: The path may not be read. The message goes after the path
+            as the model wrote it.
+    """
+    try:
+        return inproject.readable(path, project)
+    except inproject.NotReadable as exc:
+        raise ZoomError(str(exc)) from None
+
+
 def make_tool(cwd: Callable[[], Path], sees: Callable[[], bool], how: str) -> Tool:
-    """The ``zoom_image`` tool. ``cwd`` is the folder a relative path is read against."""
+    """The ``zoom_image`` tool. ``cwd`` is the project: the folder a path is read against."""
 
     async def zoom_image(
         path: str, left: float = 0.0, top: float = 0.0, right: float = 1.0, bottom: float = 1.0
@@ -248,7 +380,7 @@ def make_tool(cwd: Callable[[], Path], sees: Callable[[], bool], how: str) -> To
         is left 0, top 0, right 0.5, bottom 0.5.
 
         Args:
-            path: The picture file: PNG, JPEG, GIF or WebP.
+            path: The picture file, inside the project: PNG, JPEG, GIF or WebP.
             left: Where the region starts, from the left edge (0 to 1).
             top: Where the region starts, from the top edge (0 to 1).
             right: Where the region ends, from the left edge (0 to 1).
@@ -256,13 +388,21 @@ def make_tool(cwd: Callable[[], Path], sees: Callable[[], bool], how: str) -> To
         """
         if not sees():
             return "Error: the model in use cannot see pictures."
+        if how != SIPS and onpath.inside(how, onpath.project(cwd())):
+            # The session may work in another folder than the one the program
+            # was looked up from: it is weighed again against this one.
+            return (
+                "Error: the only program that cuts pictures on this machine lies inside "
+                "the project folder, and is not started from there."
+            )
         if not str(path or "").strip():
             return "Error: name the picture file."
         if not pictures.is_picture_file(str(path)):
             return f"Error: {path} is not a PNG, JPEG, GIF or WebP file."
-        found = Path(path).expanduser()
-        if not found.is_absolute():
-            found = cwd() / found
+        try:
+            found = in_project(str(path), cwd())
+        except ZoomError as exc:
+            return f"Error: {path} {exc}."
         if not found.is_file():
             return f"Error: there is no file at {path}."
         try:

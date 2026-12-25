@@ -5,7 +5,7 @@
 """Unit tests for RAG tools."""
 
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import ANY, AsyncMock, MagicMock
 
 import pytest
 
@@ -142,11 +142,13 @@ class TestCreateRagContextTool:
 
         result = await tool.execute(query="test query")
 
+        # ``fence`` is the per-call marker name the tool generated.
         mock_retriever.retrieve_text.assert_called_once_with(
             query="test query",
             limit=3,
             separator="\n\n---\n\n",
             spotlight=True,
+            fence=ANY,
         )
         assert "Relevant context" in result
         assert "Some relevant context" in result

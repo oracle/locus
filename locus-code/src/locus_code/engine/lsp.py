@@ -30,33 +30,20 @@ import contextlib
 import json
 import os
 import shutil
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from locus.tools import tool
 
+from locus_code.engine import inproject, onpath
+from locus_code.engine.lspservers import DEFAULT_SERVERS as DEFAULT_SERVERS
+from locus_code.engine.lspservers import ServerSpec as ServerSpec
+from locus_code.engine.lspservers import find_servers as find_servers
 from locus_code.engine.winpaths import uri_path
 
 if TYPE_CHECKING:
     from locus.tools.decorator import Tool
-
-    from locus_code.engine.settings import Settings
-
-#: The usual servers of each language, in order of preference.
-DEFAULT_SERVERS: dict[str, tuple[tuple[str, ...], ...]] = {
-    "python": (
-        ("pyright-langserver", "--stdio"),
-        ("basedpyright-langserver", "--stdio"),
-        ("pylsp",),
-        ("jedi-language-server",),
-    ),
-    "typescript": (("typescript-language-server", "--stdio"), ("vtsls", "--stdio")),
-    "go": (("gopls",),),
-    "rust": (("rust-analyzer",),),
-    "c": (("clangd",),),
-}
 
 SUFFIXES: dict[str, tuple[str, ...]] = {
     "python": (".py", ".pyi"),
@@ -106,36 +93,6 @@ class LspError(Exception):
     """A language server could not be started, or did not answer."""
 
 
-@dataclass(frozen=True)
-class ServerSpec:
-    """The server that serves one language."""
-
-    language: str
-    command: tuple[str, ...]
-
-
-def find_servers(
-    settings: Settings, which: Callable[[str], str | None] = shutil.which
-) -> dict[str, ServerSpec]:
-    """The language servers this machine has, by language."""
-    configured = settings.lsp
-    if configured.get("enabled") is False:
-        return {}
-    found: dict[str, ServerSpec] = {}
-    for language, candidates in DEFAULT_SERVERS.items():
-        chosen = configured.get(language)
-        if chosen is False:
-            continue
-        named = chosen.get("command") if isinstance(chosen, dict) else None
-        if isinstance(named, list) and named and all(isinstance(part, str) for part in named):
-            candidates = (tuple(named),)
-        for command in candidates:
-            if which(command[0]):
-                found[language] = ServerSpec(language, tuple(command))
-                break
-    return found
-
-
 def language_of(path: str) -> str | None:
     suffix = Path(path).suffix.lower()
     return next((lang for lang, suffixes in SUFFIXES.items() if suffix in suffixes), None)
@@ -166,9 +123,20 @@ class Client:
 
     async def start(self) -> None:
         # Started by the path it is found at: Windows adds ``.exe`` to a bare name
-        # and nothing else, and a server that npm installed is a ``.cmd``.
+        # and nothing else, and a server that npm installed is a ``.cmd``. And
+        # found outside the project: a server is a program run on the project,
+        # not one the project brings.
         named = self.spec.command[0]
-        program = shutil.which(named, path=self._env.get("PATH")) or named
+        if onpath.names_folder(named):
+            # The settings say which file: that one, as it is written.
+            program = shutil.which(named, path=self._env.get("PATH")) or named
+        else:
+            outside = onpath.project(self.root)
+            found = onpath.find(named, outside=outside, environ=self._env)
+            if found is None:
+                missing = onpath.missing(named, outside=outside, environ=self._env)
+                raise LspError(f"{named} could not be started: {missing}")
+            program = found
         try:
             self._proc = await asyncio.create_subprocess_exec(
                 program,
@@ -449,8 +417,14 @@ def _line_of(path: str, number: int, cache: dict[str, list[str]]) -> str:
     lines = cache.get(path)
     if lines is None:
         try:
-            lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
+            # A server names the file. No line is shown from where the sign-ins are.
+            held = inproject.holds_sign_ins(Path(path))
+            lines = (
+                []
+                if held
+                else Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+            )
+        except (OSError, ValueError):
             lines = []
         cache[path] = lines
     return lines[number].strip()[:160] if 0 <= number < len(lines) else ""
@@ -597,7 +571,11 @@ def make_tool(servers: Servers, cwd: Path) -> Tool:
             if not path:
                 return f"Error: give the path of a file, to tell which server to ask ({languages})."
             return f"Error: no language server serves {path} (there is one for: {languages})."
-        target = (cwd / path).resolve() if path else None
+        try:
+            # Read and handed to a server: a file of the project, as for the read tools.
+            target = inproject.readable(path, cwd) if path else None
+        except inproject.NotReadable as exc:
+            return f"Error: {path} {exc}."
         if target is not None and not target.is_file():
             return f"Error: {path} is not a file."
         if target is None and operation != "workspace_symbols":

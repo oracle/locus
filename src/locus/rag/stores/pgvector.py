@@ -19,6 +19,7 @@ from uuid import uuid4
 from pydantic import BaseModel, Field, SecretStr
 
 from locus.core.loop_bound import loop_bound_async
+from locus.models._masking import MaskedReprModel
 from locus.rag.stores.base import (
     BaseVectorStore,
     Document,
@@ -48,8 +49,11 @@ def _validate_sql_identifier(value: str, field_name: str) -> str:
     return value
 
 
-class PgVectorConfig(BaseModel):
-    """Configuration for PostgreSQL pgvector Store."""
+class PgVectorConfig(MaskedReprModel):
+    """Configuration for PostgreSQL pgvector Store.
+
+    ``repr()`` and ``str()`` print ``dsn`` without its ``user:password@`` part.
+    """
 
     # A typo'd or renamed keyword must raise, not vanish: a config that
     # silently ignores what it was handed once sent every declared DSN,
@@ -255,19 +259,26 @@ class PgVectorStore(BaseModel, BaseVectorStore):
                     "PgVectorStore requires 'asyncpg'. Install with: pip install asyncpg"
                 ) from e
 
-            dsn = self.pgvector_config.dsn
-            if dsn is None:
-                dsn = (
-                    f"postgresql://{self.pgvector_config.user}:"
-                    f"{self.pgvector_config.password.get_secret_value()}@"
-                    f"{self.pgvector_config.host}:{self.pgvector_config.port}/"
-                    f"{self.pgvector_config.database}"
+            cfg = self.pgvector_config
+            if cfg.dsn is not None:
+                return await asyncpg.create_pool(
+                    cfg.dsn,
+                    min_size=cfg.min_pool_size,
+                    max_size=cfg.max_pool_size,
                 )
-
+            # Each setting goes to the driver as its own argument. Assembling
+            # a URL from them would let a character such as ``@`` or ``/`` in
+            # a password change which host and credentials the URL names. An
+            # unset password is passed as ``None``, so the driver still falls
+            # back to ``PGPASSWORD`` and the password file as it did before.
             return await asyncpg.create_pool(
-                dsn,
-                min_size=self.pgvector_config.min_pool_size,
-                max_size=self.pgvector_config.max_pool_size,
+                host=cfg.host,
+                port=cfg.port,
+                database=cfg.database,
+                user=cfg.user,
+                password=cfg.password.get_secret_value() or None,
+                min_size=cfg.min_pool_size,
+                max_size=cfg.max_pool_size,
             )
 
         # Bound to the loop that opened it — see locus.core.loop_bound.

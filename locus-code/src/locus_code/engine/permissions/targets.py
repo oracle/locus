@@ -14,6 +14,7 @@ import os
 import re
 import stat
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -23,8 +24,15 @@ from locus.control import (
 
 from locus_code.engine import render
 from locus_code.engine import settings as settings_mod
-from locus_code.engine.permissions import signins
-from locus_code.engine.permissions.base import FILE_TOOLS, READ_TOOLS, Decision, Pending
+from locus_code.engine.permissions import later, signins
+from locus_code.engine.permissions.base import (
+    FILE_TOOLS,
+    PATH_READERS,
+    READ_TOOLS,
+    RUNS_LATER,
+    Decision,
+    Pending,
+)
 from locus_code.engine.permissions.rulesets import (
     _decides,
     _fold,
@@ -64,6 +72,17 @@ def _odd_file(mode: int) -> str:
     return "not a regular file"
 
 
+def _target(path: str, cwd: Path) -> Path:
+    """The file a tool acts on when it is given ``path``, before links are followed.
+
+    A file tool takes a path from the project folder and gives ``~`` no
+    meaning: ``~/notes`` is a folder named ``~`` there. The gate reads a path
+    the same way, so that the file it weighs is the file the tool opens.
+    """
+    target = Path(path)
+    return target if target.is_absolute() else cwd / target
+
+
 def _written(tool: str, arguments: Mapping[str, Any], cwd: Path) -> list[Path]:
     """The files a call to ``tool`` writes: what it must hold its turn for."""
     if tool not in FILE_TOOLS:
@@ -73,12 +92,23 @@ def _written(tool: str, arguments: Mapping[str, Any], cwd: Path) -> list[Path]:
         named = [path for _, path in _PATCH_FILE.findall(text)] + _PATCH_MOVE.findall(text)
     else:
         named = [str(arguments.get("path") or "")]
-    found = []
-    for name in named:
-        if name:
-            target = Path(name).expanduser()
-            found.append(target if target.is_absolute() else cwd / target)
-    return found
+    return [_target(name, cwd) for name in named if name]
+
+
+def _runs_later(self: PermissionGate, call: Pending) -> str | None:
+    """What a file tool's call would change that decides what is run later, if anything."""
+    for target in _written(call.tool, call.arguments, self.cwd):
+        found = later.decides_what_runs(target, self.cwd)
+        if found is not None:
+            return found
+    return None
+
+
+def _weighed_change(self: PermissionGate, call: Pending) -> Pending:
+    """A file tool's call, tagged when it changes a file that decides what is run later."""
+    if RUNS_LATER in call.tags or self._runs_later(call) is None:
+        return call
+    return replace(call, tags=call.tags | {RUNS_LATER})
 
 
 def _is_utf8(path: str) -> bool:
@@ -128,9 +158,7 @@ def _names(self: PermissionGate, path: str) -> tuple[list[str], list[str]]:
 
     The folded names are empty on a volume that tells ``A`` from ``a``.
     """
-    target = Path(path).expanduser()
-    if not target.is_absolute():
-        target = self.cwd / target
+    target = _target(path, self.cwd)
     names = [str(target)]
     # The file system follows a link before it applies the ``..`` after it.
     real = os.path.realpath(str(target))
@@ -180,6 +208,13 @@ def _match(self: PermissionGate, views: _Views, call: Pending) -> Any:
     tool, args = call.tool, call.arguments
     if tool in READ_TOOLS:
         return self._path_match(views.paths, "read", str(args.get("path") or "."))
+    if tool in PATH_READERS:
+        # A rule for the tool itself, and the rules for reading the file it
+        # is pointed at. A deny or an ask from either holds.
+        own = views.rules.match(tool)
+        named = str(args.get("path") or "")
+        read = self._path_match(views.paths, "read", os.path.expanduser(named)) if named else None
+        return _strictest((own, read)) or own or read
     if tool == "apply_patch":
         # A patch names several files; the strictest answer among them holds.
         paths = render.patch_paths(str(args.get("input", "")))
@@ -208,8 +243,10 @@ def _unsafe_target(self: PermissionGate, call: Pending) -> Decision | None:
     tool, args = call.tool, call.arguments
     targets: list[tuple[str, bool]]
     if tool == "apply_patch":
-        found = _PATCH_FILE.findall(str(args.get("input", "")))
-        targets = [(path, how != "Delete") for how, path in found]
+        text = str(args.get("input", ""))
+        targets = [(path, how != "Delete") for how, path in _PATCH_FILE.findall(text)]
+        # The place a file is moved to is written like a file the patch adds.
+        targets += [(path, True) for path in _PATCH_MOVE.findall(text)]
     elif tool in FILE_TOOLS:
         targets = [(str(args.get("path") or ""), True)]
     elif tool in ("read", "grep"):
@@ -219,8 +256,11 @@ def _unsafe_target(self: PermissionGate, call: Pending) -> Decision | None:
     for path, changes in targets:
         if not path:
             continue
-        target = Path(path).expanduser()
-        full = str(target if target.is_absolute() else self.cwd / target)
+        full = str(_target(path, self.cwd))
+        # What the tool opens: it resolves the path without asking that every
+        # folder on the way exists, so a step back out of a missing folder
+        # still leads somewhere.
+        opened = os.path.realpath(full)
         odd = odd_name(full) if on_windows() else None
         if odd:
             return Decision(
@@ -270,7 +310,7 @@ def _unsafe_target(self: PermissionGate, call: Pending) -> Decision | None:
                 ),
             )
         try:
-            mode = os.stat(full).st_mode
+            mode = os.stat(opened).st_mode
         except (OSError, ValueError):
             continue  # missing or out of reach: the tool says so itself
         if stat.S_ISDIR(mode):
@@ -287,7 +327,7 @@ def _unsafe_target(self: PermissionGate, call: Pending) -> Decision | None:
                     "or changed. Do not retry it with this tool."
                 ),
             )
-        if changes and not _is_utf8(full):
+        if changes and not _is_utf8(opened):
             return Decision(
                 "deny",
                 f"{path} is not UTF-8 text",

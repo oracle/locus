@@ -106,17 +106,20 @@ if [ -n "$UV" ]; then
   "$UV" pip install --quiet --only-binary :all: --python "$PREFIX/venv/bin/python" "$WHEEL" 2>/dev/null ||
     "$UV" pip install --quiet --python "$PREFIX/venv/bin/python" "$WHEEL"
 else
-  "$PYTHON" -m venv "$PREFIX/venv"
-  "$PREFIX/venv/bin/python" -m pip install --quiet --disable-pip-version-check --only-binary :all: "$WHEEL" 2>/dev/null ||
-    "$PREFIX/venv/bin/python" -m pip install --quiet --disable-pip-version-check "$WHEEL"
+  # -P: the folder this is run in is not searched for Python modules.
+  "$PYTHON" -P -m venv "$PREFIX/venv"
+  "$PREFIX/venv/bin/python" -P -m pip install --quiet --disable-pip-version-check --only-binary :all: "$WHEEL" 2>/dev/null ||
+    "$PREFIX/venv/bin/python" -P -m pip install --quiet --disable-pip-version-check "$WHEEL"
 fi
 
 # The command runs the module, not the `locus` script of the environment: the
-# Locus SDK installs a script of that name too.
+# Locus SDK installs a script of that name too. With -P, Python does not look
+# for modules in the folder the command is started in: that folder is a
+# project, and a file in it named like a module must not be run in its place.
 cat > "$COMMAND" <<LAUNCHER
 #!/bin/sh
 $MARK
-exec "$PREFIX/venv/bin/python" -m locus_code.command "\$@"
+exec "$PREFIX/venv/bin/python" -P -m locus_code.command "\$@"
 LAUNCHER
 chmod 755 "$COMMAND"
 
@@ -129,7 +132,7 @@ else
   cat > "$ALSO" <<LAUNCHER
 #!/bin/sh
 $MARK
-exec "$PREFIX/venv/bin/python" -m locus_code.command code "\$@"
+exec "$PREFIX/venv/bin/python" -P -m locus_code.command code "\$@"
 LAUNCHER
   chmod 755 "$ALSO"
 fi

@@ -23,7 +23,7 @@ import pytest
 
 from conftest import RecordingHost, say
 from locus_code import cli
-from locus_code.engine import connections, login, models, winacl
+from locus_code.engine import connections, login, models, onpath, winacl
 from locus_code.engine.connections import Connection
 from locus_code.engine.session import Session
 from locus_code.engine.settings import Settings
@@ -640,7 +640,7 @@ async def test_oracle_cloud_is_connected_with_a_profile_and_the_browser_sign_in(
         encoding="utf-8",
     )
     monkeypatch.setenv("OCI_CONFIG_FILE", str(config))
-    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/oci")
+    monkeypatch.setattr(onpath, "find", lambda name, **_: "/usr/bin/oci")
     opened: list[tuple[str, str]] = []
 
     async def expired(profile: str) -> bool:
@@ -679,7 +679,7 @@ async def test_oracle_cloud_is_connected_with_a_profile_and_the_browser_sign_in(
 
 
 async def test_oracle_cloud_says_what_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(shutil, "which", lambda name: None)
+    monkeypatch.setattr(onpath, "find", lambda name, **_: None)
 
     outcome = await login.login(Scripted(), provider="oci")
 

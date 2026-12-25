@@ -38,6 +38,11 @@ For the concepts, start with [DeepAgent](../concepts/deepagent.md).
 
 ## Subagents
 
+A subagent started by `task()` runs under the hooks of the agent that
+called it, so a hook that gates a tool for the parent gates it for the
+subagent too. `SubAgentDef(inherit_hooks=False)` turns that off for one
+subagent.
+
 ::: locus.deepagent.subagent.SubAgentDef
 ::: locus.deepagent.subagent.task_tool
 

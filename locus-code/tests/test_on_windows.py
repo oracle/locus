@@ -435,6 +435,10 @@ while True:
 
 
 async def test_a_language_server_installed_as_a_cmd_file_is_started(tmp_path: Path) -> None:
+    # npm's folder of installed programs is beside the project, not in it: a
+    # server found only inside the project is not started by its name.
+    project = tmp_path / "project"
+    project.mkdir()
     tools = tmp_path / "npm"
     tools.mkdir()
     (tools / "server.py").write_text(SERVER, encoding="utf-8")
@@ -444,7 +448,7 @@ async def test_a_language_server_installed_as_a_cmd_file_is_started(tmp_path: Pa
     )
     env = dict(os.environ, PATH=f"{tools}{os.pathsep}{os.environ['PATH']}")
     spec = lsp.ServerSpec("python", ("made-up-language-server", "--stdio"))
-    client = lsp.Client(spec, tmp_path, env)
+    client = lsp.Client(spec, project, env)
 
     await client.start()
 

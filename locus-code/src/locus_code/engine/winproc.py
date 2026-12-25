@@ -51,6 +51,8 @@ from typing import Any, Protocol
 
 from locus.harness.backend import ExecUnsupportedError
 
+from locus_code.engine import onpath
+
 #: A process started with these has no console window and is not in the console
 #: group of the client, so a Ctrl+C typed there is not sent to it.
 CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -101,15 +103,19 @@ def _is_file(path: str) -> bool:
 
 
 def _path_folders(environ: Mapping[str, str]) -> Iterator[str]:
-    """The folders on ``PATH`` that are named in full.
+    """The folders on ``PATH`` that are named in full and lie outside the project.
 
-    A folder named relative to the current directory is skipped: the current
-    directory is the project, and a project must not choose the shell.
+    A folder named relative to the current directory is skipped, and so is
+    one named in full that lies inside it: the current directory is the
+    project, and a project must not choose the shell.
     """
     for entry in environ.get("PATH", "").split(";"):
         folder = entry.strip().strip('"')
-        if folder and ntpath.isabs(folder) and ntpath.splitdrive(folder)[0]:
-            yield folder
+        if not (folder and ntpath.isabs(folder) and ntpath.splitdrive(folder)[0]):
+            continue
+        if onpath.inside(folder):
+            continue
+        yield folder
 
 
 def _opens_wsl(path: str, environ: Mapping[str, str]) -> bool:

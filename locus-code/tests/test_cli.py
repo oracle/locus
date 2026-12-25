@@ -801,7 +801,7 @@ def launch(monkeypatch: pytest.MonkeyPatch, project: Path, tmp_path: Path, *argv
 
 def engine_line(*options: str) -> str:
     """The engine's command line as one word: a path of Windows is quoted in it."""
-    return shlex.join([sys.executable, "-m", "locus_code.engine", *options])
+    return shlex.join([sys.executable, "-P", "-m", "locus_code.engine", *options])
 
 
 def test_the_interface_is_started_on_the_engine_of_this_install(
@@ -885,5 +885,5 @@ def test_a_worktree_of_the_interface_is_finished_when_the_client_closes(
     made = Path(given[given.index("--cwd") + 1])
     assert made.is_dir() and made.name == "try-it" and made != project.resolve()
     assert given[-2] == "--at-exit"
-    finish = [sys.executable, "-m", "locus_code", "worktree", "finish", str(made)]
+    finish = [sys.executable, "-P", "-m", "locus_code", "worktree", "finish", str(made)]
     assert given[-1] == shlex.join(finish)

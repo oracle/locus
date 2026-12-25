@@ -95,9 +95,12 @@ asyncio.run(main())
   sender.
 - **Approvals across the wire.** When a remote agent's tool call is held by
   its [admission gate](human-in-the-loop-agents.md), the task moves to
-  `input-required` with the details of the held action. The caller replies
-  `approve` or `deny` on the same task. Give the server the agent's approval
-  store and the decision is recorded there, with who made it.
+  `input-required` with the details of the held action. A second
+  authenticated caller replies `approve` or `deny` on the same task; the
+  caller that asked for the work cannot decide it. Give the server a key
+  per caller (`api_keys=`), the agent's approval store and a
+  `decision_handler`, which authorises the deciding caller and records the
+  decision under the name of its key.
 - **Interoperability.** The same server answers v1.0 clients and older ones,
   so you can upgrade one side at a time.
 

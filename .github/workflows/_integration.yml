@@ -16,9 +16,14 @@ jobs:
     name: integration (postgres + redis)
     runs-on: ubuntu-latest
 
+    # Both images are named by digest, so the tests start the image this file
+    # was written against until someone changes the line. To move one: pull
+    # the tag, read its digest (`docker buildx imagetools inspect <image>:<tag>`,
+    # the digest of the index, which covers every architecture) and write it
+    # after the `@`.
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
         env:
           POSTGRES_USER: locus
           POSTGRES_PASSWORD: locus
@@ -29,7 +34,7 @@ jobs:
           --health-cmd "pg_isready -U locus -d locus_test"
           --health-interval 5s --health-timeout 5s --health-retries 20
       redis:
-        image: redis:7
+        image: redis:7@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669
         ports:
           - 6379:6379
         options: >-

@@ -44,10 +44,20 @@ reduced to its bare name, so that deny and ask rules are tested against
 on the line after a here-document.
 
 A line longer than :data:`MAX_LINE` is not read at all.
+
+Whether a plain line only reads is asked of each command on it
+(:func:`reads`, :func:`harmless`, and :func:`reads_only` for the whole line).
+A command's arguments are read as the words the program will be handed, and
+the shell rewrites some words first: a variable becomes its value, a
+file-name pattern the files it matches, a brace group one word for each part.
+The scan marks such a word (:class:`Unsettled`). A program that only reads
+whatever it is handed (``ls``, ``cat``, ``grep``) takes them. A program whose
+arguments decide whether it reads (``find``, ``sort``, ``git``) is not
+vouched for with one: when the reader is not sure, the line asks.
 """
 
 from locus_code.engine.shellguard.harmless import _HARMLESS, _VERSIONED, harmless, reads_only
-from locus_code.engine.shellguard.reading import MAX_LINE, Line
+from locus_code.engine.shellguard.reading import MAX_LINE, Line, Unsettled
 from locus_code.engine.shellguard.readonly import reads
 from locus_code.engine.shellguard.scan import agrees, inspect
 
@@ -56,6 +66,7 @@ __all__ = [
     "_HARMLESS",
     "_VERSIONED",
     "Line",
+    "Unsettled",
     "agrees",
     "harmless",
     "inspect",

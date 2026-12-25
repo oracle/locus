@@ -17,6 +17,7 @@ import {
   type Segment,
   hardWrapLine,
   prefixLines,
+  reveal,
   sanitize,
   truncate,
   truncateLine,
@@ -48,8 +49,9 @@ function statusBullet(tool: ToolItem, ctx: RenderContext): Segment {
   return { text: ctx.color ? glyphs.bullet : glyphs.bulletHollow, style: S.dim };
 }
 
+/** The title of a call, which can be its command: every character of it shows. */
 function titleSegments(title: string): Segment[] {
-  const text = sanitize(title).replace(/\s*\n\s*/g, " ");
+  const text = reveal(title).replace(/\s*\n\s*/g, " ");
   const paren = text.indexOf("(");
   if (paren <= 0) return [{ text, style: S.bold }];
   return [{ text: text.slice(0, paren), style: S.bold }, { text: text.slice(paren) }];
@@ -166,7 +168,7 @@ export function describedCommand(tool: ToolItem): string | null {
 
 /** The command under its description: one row, and all of it in the detailed view. */
 function commandRows(command: string, room: number, ctx: RenderContext): Line[] {
-  const lines = sanitize(command).replace(/\n+$/, "").split("\n");
+  const lines = reveal(command).replace(/\n+$/, "").split("\n");
   const prompt: Segment = { text: "$ ", style: S.dim };
   if (ctx.detail) {
     const rows = lines.flatMap((ln) =>

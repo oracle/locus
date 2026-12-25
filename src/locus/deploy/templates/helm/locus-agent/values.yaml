@@ -31,9 +31,15 @@ serviceAccount:
   name: ''
   annotations: {}
 
+# The Service forwards plain HTTP. A LoadBalancer Service is therefore internal
+# to the VCN (the chart adds the OCI internal annotations and they win over
+# `annotations`) unless allowPublicHttp is true, which puts the bearer key and
+# every request on the internet unencrypted. To serve outside callers, keep it
+# false and put an ingress or a gateway that terminates TLS in front.
 service:
   type: LoadBalancer
   port: 80
+  allowPublicHttp: false
   annotations: {}
 
 resources:

@@ -15,11 +15,16 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field, SecretStr
 
+from locus.memory.backends._redact import repr_args_without_credentials
 from locus.memory.backends.checkpoint_index import index_key
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from asyncpg import Pool
+
+    from locus.memory.scope import CheckpointScope
 
 
 logger = logging.getLogger(__name__)
@@ -28,6 +33,20 @@ logger = logging.getLogger(__name__)
 _LIVE = "AND (expires_at IS NULL OR expires_at > now())"
 
 _SAFE_SQL_IDENTIFIER = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,62}$")
+
+
+def _scope_condition(scope: CheckpointScope | None, *, first: int) -> tuple[str, list[str]]:
+    """``AND ...`` that confines ``thread_id`` to ``scope``, and its values.
+
+    The values are bound from ``$first`` on. Nothing for ``None``: the
+    backend used on its own has no scope, and the statement is the one
+    it always sent. The checkpointer over it always passes one for a
+    query.
+    """
+    if scope is None:
+        return "", []
+    where, values = scope.sql_filter("thread_id", lambda n: f"${first + n}")
+    return f" AND {where}", values
 
 
 def _validate_sql_identifier(value: str, field_name: str) -> str:
@@ -67,6 +86,10 @@ class PostgreSQLConfig(BaseModel):
         """Validate SQL identifiers to prevent injection."""
         _validate_sql_identifier(self.table_name, "table_name")
         _validate_sql_identifier(self.schema_name, "schema_name")
+
+    def __repr_args__(self) -> Iterator[tuple[str | None, Any]]:
+        """What ``repr`` and ``str`` show: the DSN without the credentials written into it."""
+        return repr_args_without_credentials(super().__repr_args__(), {"dsn"})
 
 
 class PostgreSQLBackend(BaseModel):
@@ -492,26 +515,32 @@ class PostgreSQLBackend(BaseModel):
         key: str,
         value: Any,
         limit: int = 100,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
         """
         Query checkpoints by metadata field.
 
-        Uses PostgreSQL JSONB operators for efficient querying.
+        Uses PostgreSQL JSONB operators for efficient querying. With
+        ``scope`` only that scope's rows are matched (a condition on
+        ``thread_id``).
         """
         await self._ensure_table()
         pool = await self._get_pool()
+        scope_sql, scope_values = _scope_condition(scope, first=3)
 
         async with pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
                 SELECT thread_id, data, updated_at
                 FROM {self._full_table_name}
-                WHERE metadata @> $1::jsonb
+                WHERE metadata @> $1::jsonb{scope_sql}
                 ORDER BY updated_at DESC
                 LIMIT $2
                 """,
                 json.dumps({key: value}),
                 limit,
+                *scope_values,
             )
 
         return [
@@ -528,6 +557,8 @@ class PostgreSQLBackend(BaseModel):
         path: str,
         value: Any,
         limit: int = 100,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
         """
         Search checkpoints by data field using JSON path.
@@ -536,24 +567,27 @@ class PostgreSQLBackend(BaseModel):
             path: JSON path (e.g., "messages", "confidence")
             value: Value to match
             limit: Maximum results
+            scope: Search only this scope's rows; every row when ``None``
 
         Example:
             >>> results = await backend.search_data("agent_id", "agent-123")
         """
         await self._ensure_table()
         pool = await self._get_pool()
+        scope_sql, scope_values = _scope_condition(scope, first=3)
 
         async with pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
                 SELECT thread_id, data, updated_at
                 FROM {self._full_table_name}
-                WHERE data @> $1::jsonb
+                WHERE data @> $1::jsonb{scope_sql}
                 ORDER BY updated_at DESC
                 LIMIT $2
                 """,
                 json.dumps({path: value}),
                 limit,
+                *scope_values,
             )
 
         return [
@@ -578,26 +612,31 @@ class PostgreSQLBackend(BaseModel):
 
         return row["cnt"] if row else 0
 
-    async def vacuum(self, older_than_days: int = 30) -> int:
+    async def vacuum(
+        self, older_than_days: int = 30, *, scope: CheckpointScope | None = None
+    ) -> int:
         """
         Delete old checkpoints.
 
         Args:
             older_than_days: Delete checkpoints older than this
+            scope: Delete only this scope's rows; every row when ``None``
 
         Returns:
             Number of deleted rows
         """
         await self._ensure_table()
         pool = await self._get_pool()
+        scope_sql, scope_values = _scope_condition(scope, first=2)
 
         async with pool.acquire() as conn:
             result = await conn.execute(
                 f"""
                 DELETE FROM {self._full_table_name}
-                WHERE updated_at < NOW() - make_interval(days => $1)
+                WHERE updated_at < NOW() - make_interval(days => $1){scope_sql}
                 """,
                 older_than_days,
+                *scope_values,
             )
 
         # Parse "DELETE N"

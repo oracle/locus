@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 
 from locus.agent import Agent
+from locus.control.holds import allow_pause
 from locus.core import errors
 from locus.core.events import (
     InterruptEvent,
@@ -65,6 +66,7 @@ def notify(channel: str) -> str:
     return f"posted to {channel}"
 
 
+@allow_pause
 @tool
 def needs_more(table: str) -> str:
     """A tool that pauses the turn itself, as a gated tool or ``ask_user`` does."""

@@ -56,7 +56,8 @@ from locus_code.engine.permissions import (
     PermissionGate,
     rules_from_settings,
 )
-from locus_code.engine.session.common import _as_arguments, _harness_wrap
+from locus_code.engine.session.common import _as_arguments, _harness_wrap, _wait_shell
+from locus_code.engine.session.owntools import gated_notes, gated_task
 from locus_code.engine.workspace import (
     Workspace,
     command_environment,
@@ -214,27 +215,26 @@ def _add_subagents(
     # A background subagent outlives the turn that starts it. A run nobody
     # attends ends with its answer, so there every subagent is waited for.
     stays = bool(getattr(self._raw_host, "interactive", False))
-    toolset.append(
-        background.make_task(
-            waiting_task,
-            self.jobs if stays else None,
-            specs=wired,
-            pool=lambda: subagent_pool,
-            model=model,
-            resolve_model=self._child_model,
-            registry=self._task_registry,
-            max_iterations=tools_mod.SUBAGENT_STEPS,
-            default_type="general",
-            agent_kwargs=child_options,
-            worktrees=(
-                background.Isolation(
-                    make=self._isolated_make, end=self._isolated_end, again=self._isolated_again
-                )
-                if git_root(self.cwd) is not None
-                else None
-            ),
-        )
+    task = background.make_task(
+        waiting_task,
+        self.jobs if stays else None,
+        specs=wired,
+        pool=lambda: subagent_pool,
+        model=model,
+        resolve_model=self._child_model,
+        registry=self._task_registry,
+        max_iterations=tools_mod.SUBAGENT_STEPS,
+        default_type="general",
+        agent_kwargs=child_options,
+        worktrees=(
+            background.Isolation(
+                make=self._isolated_make, end=self._isolated_end, again=self._isolated_again
+            )
+            if git_root(self.cwd) is not None
+            else None
+        ),
     )
+    toolset.append(gated_task(self.gate, task))
     toolset.append(tools_mod.make_list_agents(specs))
     return specs, subagent_pool, stays
 
@@ -273,7 +273,7 @@ def _add_waiting(self: Session, toolset: list[Tool], stays: bool) -> None:
         toolset.extend(background.make_tools(self.jobs))
     if self.can_wake:
         toolset.extend(wake_mod.make_tools(self.waker, self._tell))
-    toolset.append(background.make_wait_shell(self.backend))
+    toolset.append(_wait_shell(self.gate, self.backend))
     if self._shell_watch is None or self._shell_watch.backend is not self.backend:
         self._shell_watch = background.ShellWatch(self.backend)
 
@@ -309,14 +309,26 @@ def _add_knowledge(self: Session, toolset: list[Tool]) -> list[str]:
     """Skills, the Locus documentation and web search. Returns what could not be loaded."""
     settings = self.settings
     problems: list[str] = []
-    self.skills = extras.load_skills(self.cwd, problems)
+    self.skills = extras.load_skills(
+        self.cwd, problems, trusted=settings.trusted, withheld=settings.withheld
+    )
     self._skills_seen = extras.skills_mark(self.cwd)
     self._uses_locus = knowledge.project_uses_locus(self.cwd)
     guide = next((s.path for s in self.skills if s.name == "locus" and s.path), None)
     if any(getattr(skill, "path", None) is not None for skill in self.skills):
         source = knowledge.source_root()
         mounts = {"locus": {"source": source}} if guide is not None and source else {}
-        toolset.append(tools_mod.make_skill_file(self.skills, mounts))
+        # A skill's files are read like any other: decided by the gate, with
+        # a stored key taken out of what comes back.
+        toolset.append(
+            self.gate.guard(
+                tools_mod.make_skill_file(self.skills, mounts),
+                kind=KIND_READ,
+                asset=lambda arguments: (
+                    f"{arguments.get('skill_name', '')}/{arguments.get('path') or ''}"
+                ),
+            )
+        )
     self.docs = knowledge.LocusDocs(
         base_url=str(settings.docs.get("url") or knowledge.DOCS_URL),
         online=settings.docs.get("online") is not False and not knowledge.offline(),
@@ -350,7 +362,7 @@ def _add_code_intelligence(self: Session, toolset: list[Tool]) -> lsp_mod.Server
     """The ``lsp`` tool, where a language server is installed."""
     settings = self.settings
     if not self._servers_found:
-        found = lsp_mod.find_servers(settings)
+        found = lsp_mod.find_servers(settings, project=self.cwd)
         if found:
             environment = {**command_environment(), **settings.env}
             self.servers = lsp_mod.Servers(self.cwd, found, environment)
@@ -401,7 +413,7 @@ def _add_memory(self: Session, toolset: list[Tool]) -> None:
         self.memory = memory_mod.Memory(project)
         self._memory_index = self.memory.index()
     if self.memory is not None:
-        toolset.extend(memory_mod.make_tools(self.memory))
+        toolset.extend(gated_notes(self.gate, memory_mod.make_tools(self.memory)))
 
 
 def _add_kept(self: Session, toolset: list[Tool], details: models.ModelInfo) -> None:
@@ -415,7 +427,7 @@ def _add_kept(self: Session, toolset: list[Tool], details: models.ModelInfo) -> 
             asset=lambda arguments: str(arguments.get("call_id") or "the conversation"),
         )
     )
-    cuts = zoom.cutter() if details.vision else None
+    cuts = zoom.cutter(self.cwd) if details.vision else None
     if cuts is not None:
         toolset.append(
             self.gate.guard(
@@ -484,7 +496,9 @@ def _system_prompt(
 ) -> str:
     """The instructions the agent is given, from the project and from what this session has."""
     self.instructions = load_instructions(self.cwd)
-    self.commands = commands_mod.load_commands(self.cwd)
+    self.commands = commands_mod.load_commands(
+        self.cwd, trusted=self.settings.trusted, withheld=self.settings.withheld
+    )
     top = git_root(self.cwd)
     self.worktree = worktree_mod.describe(self.cwd) if top is not None else None
     system = prompt_mod.system_prompt(

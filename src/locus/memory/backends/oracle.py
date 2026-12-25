@@ -23,6 +23,7 @@ from locus.memory.backends._oracle_config import (
     OracleConfig,
     connect_params,
 )
+from locus.memory.backends._redact import oracle_dsn_without_credentials
 from locus.memory.backends.checkpoint_index import index_key, newest_first
 
 
@@ -30,6 +31,21 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     import oracledb
+
+    from locus.memory.scope import CheckpointScope
+
+
+def _scope_condition(scope: CheckpointScope | None) -> tuple[str, dict[str, str]]:
+    """``AND ...`` that confines ``thread_id`` to ``scope``, and its named binds.
+
+    Nothing for ``None``: the backend used on its own has no scope, and
+    the statement is the one it always sent. The checkpointer over it
+    always passes one for a search or a query.
+    """
+    if scope is None:
+        return "", {}
+    where, values = scope.sql_filter("thread_id", lambda n: f":scope_{n}")
+    return f" AND {where}", {f"scope_{n}": value for n, value in enumerate(values)}
 
 
 #: How many times a first write of a thread's index retries after losing the
@@ -521,14 +537,18 @@ class OracleBackend(BaseModel):
         key: str,
         value: Any,
         limit: int = 100,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
         """
         Query checkpoints by metadata field.
 
-        Uses Oracle JSON path expressions.
+        Uses Oracle JSON path expressions. With ``scope`` only that
+        scope's rows are matched (a condition on ``thread_id``).
         """
         await self._ensure_table()
         pool = await self._get_pool()
+        scope_sql, scope_binds = _scope_condition(scope)
 
         async with safe_acquire(self, pool) as conn, conn.cursor() as cursor:
             # Validate key to prevent JSON path injection
@@ -539,11 +559,11 @@ class OracleBackend(BaseModel):
                 f"""
                     SELECT thread_id, data, updated_at
                     FROM {self._full_table_name}
-                    WHERE JSON_VALUE(metadata, '$.{key}') = :value
+                    WHERE JSON_VALUE(metadata, '$.{key}') = :value{scope_sql}
                     ORDER BY updated_at DESC
                     FETCH FIRST :limit ROWS ONLY
                     """,
-                {"value": str(value), "limit": limit},
+                {"value": str(value), "limit": limit, **scope_binds},
             )
             rows = await cursor.fetchall()
 
@@ -569,14 +589,18 @@ class OracleBackend(BaseModel):
         self,
         query: str,
         limit: int = 10,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
         """
         Search checkpoints by content.
 
         Uses Oracle JSON_TEXTCONTAINS for full-text search within JSON.
+        With ``scope`` only that scope's rows are searched.
         """
         await self._ensure_table()
         pool = await self._get_pool()
+        scope_sql, scope_binds = _scope_condition(scope)
 
         async with safe_acquire(self, pool) as conn, conn.cursor() as cursor:
             # Simple LIKE search on JSON content
@@ -585,11 +609,11 @@ class OracleBackend(BaseModel):
                 f"""
                     SELECT thread_id, data, updated_at
                     FROM {self._full_table_name}
-                    WHERE LOWER(data) LIKE LOWER(:query_pattern)
+                    WHERE LOWER(data) LIKE LOWER(:query_pattern){scope_sql}
                     ORDER BY updated_at DESC
                     FETCH FIRST :limit ROWS ONLY
                     """,
-                {"query_pattern": f"%{query}%", "limit": limit},
+                {"query_pattern": f"%{query}%", "limit": limit, **scope_binds},
             )
             rows = await cursor.fetchall()
 
@@ -611,27 +635,31 @@ class OracleBackend(BaseModel):
 
         return results
 
-    async def vacuum(self, older_than_days: int = 30) -> int:
+    async def vacuum(
+        self, older_than_days: int = 30, *, scope: CheckpointScope | None = None
+    ) -> int:
         """
         Delete old checkpoints.
 
         Args:
             older_than_days: Delete checkpoints older than this
+            scope: Delete only this scope's rows; every row when ``None``
 
         Returns:
             Number of deleted rows
         """
         await self._ensure_table()
         pool = await self._get_pool()
+        scope_sql, scope_binds = _scope_condition(scope)
 
         async with safe_acquire(self, pool) as conn, conn.cursor() as cursor:
             # Use NUMTODSINTERVAL for dynamic interval
             await cursor.execute(
                 f"""
                     DELETE FROM {self._full_table_name}
-                    WHERE updated_at < SYSTIMESTAMP - NUMTODSINTERVAL(:days, 'DAY')
+                    WHERE updated_at < SYSTIMESTAMP - NUMTODSINTERVAL(:days, 'DAY'){scope_sql}
                     """,
-                {"days": older_than_days},
+                {"days": older_than_days, **scope_binds},
             )
             deleted_count: int = cursor.rowcount
             await conn.commit()
@@ -781,7 +809,9 @@ class OracleBackend(BaseModel):
 
     def __repr__(self) -> str:
         if self.config.dsn:
-            return f"OracleBackend(dsn={self.config.dsn!r})"
+            # A DSN may carry ``user/password@``; that part is never shown.
+            shown_dsn = oracle_dsn_without_credentials(self.config.dsn)
+            return f"OracleBackend(dsn={shown_dsn!r})"
         if self.config.host:
             return f"OracleBackend(host={self.config.host!r}, service={self.config.service_name!r})"
         return "OracleBackend()"

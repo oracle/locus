@@ -726,9 +726,14 @@ def test_a_session_is_its_thread_or_its_run() -> None:
 
 
 def test_the_default_directory_is_under_tmp() -> None:
+    import os
     import tempfile
 
-    assert ObservationPack().directory == Path(tempfile.gettempdir()) / "locus-observation-pack"
+    # A folder of the user's own: where users share the temp folder, its name
+    # carries the user's id.
+    getuid = getattr(os, "getuid", None)
+    name = "locus-observation-pack" if getuid is None else f"locus-observation-pack-{getuid()}"
+    assert ObservationPack().directory == Path(tempfile.gettempdir()) / name
 
 
 async def test_a_summary_without_a_working_archive_lists_nothing(tmp_path: Path) -> None:
@@ -879,7 +884,9 @@ async def test_an_output_over_the_inline_limit_is_archived_whole_and_cut_at_a_po
     placeholder = swapped[3].content or ""
     assert f"id: {obs_id}" in placeholder
     assert f"original_bytes: {len(HUGE.encode())}" in placeholder
-    assert len(list((tmp_path / "t" / "observation-pack" / "objects").iterdir())) == 1
+    # One object, with its record beside it.
+    stored = sorted(p.name for p in (tmp_path / "t" / "observation-pack" / "objects").iterdir())
+    assert stored == [f"{obs_id}.json", f"{obs_id}.txt"]
     # Compaction's stub points at the original too.
     assert pack.archive_for("t").recall_id(message) == obs_id
 

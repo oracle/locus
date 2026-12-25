@@ -144,7 +144,10 @@ def examples(self: Session) -> list[str]:
     Read once for the folder the session works in, and again when it moves.
     """
     if self._examples is None or self._examples[0] != self.cwd:
-        self._examples = (self.cwd, suggest.examples(self.cwd))
+        self._examples = (
+            self.cwd,
+            suggest.examples(self.cwd, trusted=self.settings.trusted),
+        )
     return list(self._examples[1])
 
 

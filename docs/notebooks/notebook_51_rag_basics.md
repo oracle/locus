@@ -61,9 +61,11 @@ Step 3 replaces that hand-driven ingest with
 splitting only text longer than `chunk_size` (these notes are shorter, so
 each is stored as one chunk); `retrieve(query, limit=2)` returns a
 `RetrievalResult` with a score per document; and `retrieve_text()` runs
-the same search and returns the hits as one string, each wrapped in
-`<retrieved_document>` markers so a prompt can treat retrieved text as
-data rather than instructions:
+the same search and returns the hits as one string.
+
+Each hit is wrapped in `<retrieved_document_…>` markers, whose name ends
+in a random suffix chosen for the call, so a prompt can treat retrieved
+text as data rather than instructions:
 
 {{ locus_source examples/notebook_51_rag_basics.py::using_rag_retriever }}
 

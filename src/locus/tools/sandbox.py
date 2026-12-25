@@ -43,6 +43,7 @@ import tempfile
 import textwrap
 import time
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
@@ -50,10 +51,11 @@ from pydantic import BaseModel, Field
 
 from locus.hooks.provider import HookPriority, HookProvider
 from locus.observability.emit import EV_TOOL_SANDBOX_DENIED, emit
+from locus.tools.process_tree import end_process_tree, own_group
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Sequence
 
     from locus.control.policy import ControlPolicy
     from locus.hooks.provider import BeforeToolCallEvent
@@ -79,6 +81,10 @@ _DOCKER_WORKDIR = "/work"
 _PROGRAM_FILE = "_program.py"
 
 _STDERR_TAIL = 500
+
+# How long to wait for the output of a run that was just ended. A process that
+# left the run's group can still hold its pipes; the run is over either way.
+_DRAIN_SECONDS = 2.0
 
 
 class SandboxError(Exception):
@@ -144,6 +150,40 @@ class ToolSandbox(Protocol):
         """Run ``func(**args)`` defined in ``code``; return an object exposing
         ``ok`` / ``stdout`` / ``stderr`` / ``value`` / ``exit_code`` /
         ``timed_out`` / ``duration_ms``."""
+        ...  # pragma: no cover - protocol signature
+
+
+@dataclass(frozen=True)
+class SandboxedInterpreter:
+    """A confined Python interpreter, ready to start with its streams attached.
+
+    Attributes:
+        argv: The command to start. Its standard input and output are the
+            interpreter's own, so the caller can talk to the program while it
+            runs.
+        close: Ends and removes whatever ``argv`` started, when given. The
+            caller calls it once the program is over, however it ended.
+    """
+
+    argv: list[str]
+    close: Callable[[], None] | None = None
+
+
+@runtime_checkable
+class InterpreterSandbox(Protocol):
+    """A sandbox that can hold a Python interpreter open while the host talks to it.
+
+    :class:`ToolSandbox` runs a function to its end and hands back the
+    outcome. Code mode (:mod:`locus.tools.code_mode`) needs the other shape:
+    the program asks the host for a tool, waits for the answer and carries
+    on, so the host must hold the interpreter's standard streams for as long
+    as the program runs. A provider with this one method can host such a
+    program. :class:`DockerSandbox` has it; the subprocess tier does not,
+    because it is not a boundary.
+    """
+
+    def interpreter(self, args: Sequence[str]) -> SandboxedInterpreter:
+        """Prepare ``python *args`` inside the sandbox, without starting it."""
         ...  # pragma: no cover - protocol signature
 
 
@@ -399,6 +439,10 @@ class SubprocessSandbox:
 
     Process + environment isolation only — no network or filesystem boundary.
     The development default; escalate the provider for truly untrusted code.
+
+    A run that passes its timeout is ended together with the processes it
+    started, so the call returns at the limit and nothing of the run is left
+    behind.
     """
 
     def __init__(self, python: str | None = None) -> None:
@@ -420,29 +464,34 @@ class SubprocessSandbox:
             _seed_files(root, dict(m.files))
             env = {**_BASE_ENV, **m.env}
             argv = [self._python, "-I", "-c", _compose_code(code, list(m.deps))]
+            # The child leads its own process group, so the timeout can end
+            # the whole run and not only its first process.
+            proc = subprocess.Popen(  # noqa: S603 — executing model/tool code in a scrubbed box is this class's purpose
+                argv,
+                cwd=root,
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                **own_group(),
+            )
             try:
-                proc = subprocess.run(  # noqa: S603 — executing model/tool code in a scrubbed box is this class's purpose
-                    argv,
-                    cwd=root,
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    timeout=timeout,
-                    check=False,
-                )
+                stdout, stderr = proc.communicate(timeout=timeout)
             except subprocess.TimeoutExpired as exc:
+                end_process_tree(proc.pid)
+                stdout, stderr = _output_after_end(proc, exc)
                 return SandboxResult(
                     ok=False,
-                    stdout=_as_text(exc.stdout),
-                    stderr=_as_text(exc.stderr),
+                    stdout=stdout,
+                    stderr=stderr,
                     exit_code=124,
                     timed_out=True,
                     duration_ms=(time.perf_counter() - started) * 1000,
                 )
         return SandboxResult(
             ok=proc.returncode == 0,
-            stdout=proc.stdout,
-            stderr=proc.stderr,
+            stdout=stdout,
+            stderr=stderr,
             exit_code=proc.returncode,
             duration_ms=(time.perf_counter() - started) * 1000,
         )
@@ -458,6 +507,29 @@ class SubprocessSandbox:
     ) -> SandboxResult:
         """Run ``func(**args)`` defined in ``code``; recover its return value."""
         return _run_tool_with(self.run_code, code, func, args, manifest, timeout)
+
+
+def _output_after_end(
+    proc: subprocess.Popen[str], timed_out: subprocess.TimeoutExpired
+) -> tuple[str, str]:
+    """What a run printed before it was ended at its timeout.
+
+    The wait is bounded: if something still holds the pipes, the output
+    gathered up to the timeout is returned and the pipes are closed.
+    """
+    try:
+        stdout, stderr = proc.communicate(timeout=_DRAIN_SECONDS)
+    except subprocess.TimeoutExpired as still_open:
+        for pipe in (proc.stdout, proc.stderr):
+            if pipe is not None:
+                pipe.close()
+        proc.kill()
+        proc.wait()
+        return (
+            _as_text(still_open.stdout or timed_out.stdout),
+            _as_text(still_open.stderr or timed_out.stderr),
+        )
+    return _as_text(stdout), _as_text(stderr)
 
 
 def _run_tool_with(
@@ -526,11 +598,9 @@ class DockerSandbox:
         self.pids_limit = pids_limit
         self.user = user if user is not None else _host_user()
 
-    def _argv(self, docker: str, root: Path, name: str, env: dict[str, str]) -> list[str]:
-        """``docker create`` for the box; :meth:`run_code` then starts it under the timeout."""
-        argv = [
-            docker,
-            "create",
+    def _limits(self, name: str) -> list[str]:
+        """The ``docker create`` flags that are the boundary of every box."""
+        return [
             "--rm",
             "--name",
             name,
@@ -549,16 +619,81 @@ class DockerSandbox:
             str(self.cpus),
             "--pids-limit",
             str(self.pids_limit),
+        ]
+
+    def _identity(self, env: dict[str, str]) -> list[str]:
+        """The user the box runs as, and the only environment it sees."""
+        flags: list[str] = []
+        if self.user:
+            flags += ["--user", self.user]
+        for key, value in env.items():
+            flags += ["--env", f"{key}={value}"]
+        return flags
+
+    def _argv(self, docker: str, root: Path, name: str, env: dict[str, str]) -> list[str]:
+        """``docker create`` for the box; :meth:`run_code` then starts it under the timeout."""
+        return [
+            docker,
+            "create",
+            *self._limits(name),
             "--mount",
             f"type=bind,source={root},target={_DOCKER_WORKDIR}",
             "--workdir",
             _DOCKER_WORKDIR,
+            *self._identity(env),
+            self.image,
+            "python",
+            "-I",
+            f"{_DOCKER_WORKDIR}/{_PROGRAM_FILE}",
         ]
-        if self.user:
-            argv += ["--user", self.user]
-        for key, value in env.items():
-            argv += ["--env", f"{key}={value}"]
-        return [*argv, self.image, "python", "-I", f"{_DOCKER_WORKDIR}/{_PROGRAM_FILE}"]
+
+    def interpreter(self, args: Sequence[str]) -> SandboxedInterpreter:
+        """Create a container for ``python *args`` whose streams the caller will hold.
+
+        The container has the same limits as one :meth:`run_code` makes, and
+        no folder of this machine mounted: the program arrives in ``args``.
+        It is created here and started by the returned command, so a caller
+        that gives up early has a name to remove. ``close`` removes it,
+        running or not.
+
+        Raises:
+            SandboxError: The Docker CLI is missing, or the container could
+                not be created (the daemon is down, the image is not there).
+        """
+        docker = shutil.which(self.docker)
+        if docker is None:
+            raise SandboxError(f"the Docker sandbox needs the {self.docker!r} CLI on PATH")
+        name = f"locus-sandbox-{uuid.uuid4().hex[:12]}"
+        created = subprocess.run(  # noqa: S603 — creating a locked-down container is this class's purpose
+            [
+                docker,
+                "create",
+                "--interactive",
+                *self._limits(name),
+                *self._identity({"LANG": _BASE_ENV["LANG"]}),
+                self.image,
+                "python",
+                *args,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if created.returncode != 0:
+            detail = created.stderr.strip()[-_STDERR_TAIL:] or f"exit code {created.returncode}"
+            raise SandboxError(f"the Docker sandbox could not create a container: {detail}")
+
+        def remove() -> None:
+            subprocess.run(  # noqa: S603 — stop and remove the box this call created
+                [docker, "rm", "--force", name],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        return SandboxedInterpreter(
+            argv=[docker, "start", "--attach", "--interactive", name], close=remove
+        )
 
     def run_code(
         self,
@@ -711,12 +846,15 @@ class SandboxEnforcerHook(HookProvider):
 
 __all__ = [
     "TOOL_RESULT_MARKER",
+    "DockerSandbox",
+    "InterpreterSandbox",
     "SandboxEnforcerHook",
     "SandboxError",
     "SandboxExecutionError",
     "SandboxManifest",
     "SandboxResult",
     "SandboxSpec",
+    "SandboxedInterpreter",
     "SubprocessSandbox",
     "ToolSandbox",
     "failure_message",

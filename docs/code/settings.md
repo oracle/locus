@@ -107,7 +107,7 @@ guide shipped with the SDK.
 | `browser` | `connect`: the address of a browser that is running (none). `headless`: `true` or `false` (`true`). `allowedDomains`: a list of hosts (none) | the [browser tools](tools.md#browser) |
 | `docs` | `online`: `true` or `false` (`true`). `url`: the address of the site (`https://locusagents.ai/`) | the lookup of the [Locus documentation](tools.md#knowledge-of-locus) |
 | `advisor` | `model`: `"provider:model"` (none: the tool is offered only when one is named) | the [second opinion](tools.md#a-second-opinion) from another model |
-| `lsp` | an object by language (`python`, `typescript`, `go`, `rust`, `c`), each `{"command": [...]}` or `false` (the usual server found on the `PATH`) | the [language servers](tools.md#code-intelligence) |
+| `lsp` | an object by language (`python`, `typescript`, `go`, `rust`, `c`), each `{"command": [...]}` or `false` (the usual server found on the `PATH`, outside the project) | the [language servers](tools.md#code-intelligence) |
 | `media` | `image`, `speech`, `video`: who makes each kind | [pictures, speech and video made for you](tools.md#pictures-speech-and-video-made-for-you) |
 | `programs` | `timeout`: seconds, at most 3600 (`600`). `workflowTimeout`: seconds, at most 3600 (`3600`). `unconfined`: `true` or `false` (`false`) | [programs that call tools](tools.md#programs-that-call-tools) and saved workflows |
 | `wake` | `background`: `true` or `false` (`true`) | turns nobody typed: [loops, schedules](schedules.md) and going on when background work ends |

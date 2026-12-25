@@ -393,7 +393,11 @@ class SkillsPlugin(Plugin):
         if not self._enforce or event.tool_name == self.ACTIVATION_TOOL:
             return
         run = getattr(event, "run", None)
-        allowed = self.allowed_tools(run.run_id if run is not None else None)
+        # A call made from inside a tool (a program in code mode) may arrive
+        # with no run attached. It still belongs to the run of that tool
+        # call, and that run's skills decide.
+        run_id = run.run_id if run is not None else self._run_id_in_flight()
+        allowed = self.allowed_tools(run_id)
         if allowed is None or event.tool_name in allowed:
             return
         event.cancel = (
@@ -458,12 +462,17 @@ class SkillsPlugin(Plugin):
 
         return skills
 
-    def _note_activation(self, skill_name: str) -> None:
-        """Record a model activation on the run whose tool call this is."""
+    @staticmethod
+    def _run_id_in_flight() -> str | None:
+        """The run of the tool call this code is executing under, if any."""
         from locus.tools.context import current_tool_context  # noqa: PLC0415
 
         ctx = current_tool_context()
-        current = self._run(ctx.run_id if ctx is not None else None)
+        return ctx.run_id if ctx is not None else None
+
+    def _note_activation(self, skill_name: str) -> None:
+        """Record a model activation on the run whose tool call this is."""
+        current = self._run(self._run_id_in_flight())
         if skill_name in current.activated:
             current.activated.remove(skill_name)
         current.activated.append(skill_name)

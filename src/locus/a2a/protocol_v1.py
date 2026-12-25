@@ -508,11 +508,46 @@ def legacy_event_to_v1_stream_response(event: dict[str, Any]) -> dict[str, Any]:
     return event
 
 
+def without_push_secrets(
+    config: A2AV1TaskPushNotificationConfig,
+) -> A2AV1TaskPushNotificationConfig:
+    """A push-notification config as a response may carry it.
+
+    The ``token`` and the ``authentication.credentials`` a client registered
+    are what the agent presents to the webhook. They are kept for delivery
+    and never sent back: a response names the webhook and the scheme only.
+    """
+    authentication = config.authentication
+    if authentication is not None:
+        authentication = authentication.model_copy(update={"credentials": None})
+    return config.model_copy(update={"token": None, "authentication": authentication})
+
+
 class A2AV1ServerMixin:
     """Server-side A2A v1.0 method handlers."""
 
     def _v1_host(self) -> _A2AV1ServerHost:
         return cast("_A2AV1ServerHost", self)
+
+    def _callers_task(self, task_id: str) -> Task | None:
+        """The task, when it exists and the caller may see it.
+
+        A host that scopes tasks per caller answers through ``_visible_task``;
+        one that does not serves its whole store.
+        """
+        host = self._v1_host()
+        visible = getattr(host, "_visible_task", None)
+        if callable(visible):
+            return cast("Task | None", visible(task_id))
+        return host._store.get(task_id)
+
+    def _callers_tasks(self) -> list[Task]:
+        """Every task the caller may see."""
+        host = self._v1_host()
+        visible = getattr(host, "_visible_tasks", None)
+        if callable(visible):
+            return list(visible())
+        return list(host._store.list())
 
     def _validate_v1_input_modes(self, message: A2AV1Message) -> None:
         allowed = set(self._v1_host()._build_card().defaultInputModes)
@@ -588,7 +623,7 @@ class A2AV1ServerMixin:
         except Exception as e:  # noqa: BLE001
             raise A2AV1ProtocolError(INVALID_PARAMS, f"invalid params: {e}") from e
 
-        tasks = list(self._v1_host()._store.list())
+        tasks = self._callers_tasks()
         if q.contextId is not None:
             tasks = [task for task in tasks if task.contextId == q.contextId]
         if q.status is not None:
@@ -650,7 +685,7 @@ class A2AV1ServerMixin:
             raise A2AV1ProtocolError(INVALID_PARAMS, f"invalid params: {e}") from e
 
         host = self._v1_host()
-        task = host._store.get(q.id)
+        task = self._callers_task(q.id)
         if task is None:
             raise A2AV1ProtocolError(TASK_NOT_FOUND, f"task {q.id} not found")
         if task.status.state in {
@@ -687,7 +722,7 @@ class A2AV1ServerMixin:
             q = A2AV1SubscribeToTaskRequest.model_validate(params)
         except Exception as e:  # noqa: BLE001
             raise A2AV1ProtocolError(INVALID_PARAMS, f"invalid params: {e}") from e
-        task = self._v1_host()._store.get(q.id)
+        task = self._callers_task(q.id)
         if task is None:
             raise A2AV1ProtocolError(TASK_NOT_FOUND, f"task {q.id} not found")
         if task.status.state in {
@@ -713,7 +748,7 @@ class A2AV1ServerMixin:
         return registry
 
     def _task_or_raise(self, task_id: str) -> Task:
-        task = self._v1_host()._store.get(task_id)
+        task = self._callers_task(task_id)
         if task is None:
             raise A2AV1ProtocolError(TASK_NOT_FOUND, f"task {task_id} not found")
         return task
@@ -731,7 +766,7 @@ class A2AV1ServerMixin:
             stored = registry.register(config.taskId, config)
         except (ValueError, PushNotificationError) as e:
             raise A2AV1ProtocolError(INVALID_PARAMS, str(e)) from e
-        return stored.model_dump(exclude_none=True)
+        return without_push_secrets(stored).model_dump(exclude_none=True)
 
     async def _handle_v1_get_push_config(self, params: dict[str, Any]) -> dict[str, Any]:
         registry = self._push_or_raise()
@@ -745,7 +780,7 @@ class A2AV1ServerMixin:
             raise A2AV1ProtocolError(
                 TASK_NOT_FOUND, f"push notification config {q.id} not found on task {q.taskId}"
             )
-        return config.model_dump(exclude_none=True)
+        return without_push_secrets(config).model_dump(exclude_none=True)
 
     async def _handle_v1_list_push_configs(self, params: dict[str, Any]) -> dict[str, Any]:
         registry = self._push_or_raise()
@@ -763,7 +798,7 @@ class A2AV1ServerMixin:
         page = configs[offset : offset + page_size]
         next_offset = offset + len(page)
         return A2AV1ListTaskPushNotificationConfigsResponse(
-            configs=page,
+            configs=[without_push_secrets(config) for config in page],
             nextPageToken=str(next_offset) if next_offset < len(configs) else "",
         ).model_dump(exclude_none=True)
 

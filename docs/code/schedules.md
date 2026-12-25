@@ -18,6 +18,14 @@ something slow.
 | Coming back to work | the agent pauses work that waits on something slow and is started again after the delay it chose |
 | What is scheduled | `/loop` lists it; `/loop stop <id>` ends one, `/loop stop` ends all |
 
+The prompt can be a command that is itself a prompt: `/review`, a command of
+your own, a skill.
+
+A command the engine answers itself, such as `/worktree`, `/compact` or
+`/trust`, is yours to run. `/loop` does not start on one. A scheduled prompt
+that names one is not run, and its schedule is ended.
+[Slash commands](commands.md#when-a-command-is-offered) lists them.
+
 ## How a round runs
 
 - The interval is written `30s`, `5m`, `2h`, `1d` or `1h30m`. The shortest is

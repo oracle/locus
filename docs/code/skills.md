@@ -69,6 +69,10 @@ When two skills share a name, the closer one is used:
 - A project's skills load whether or not the folder is trusted. A skill is
   instructions for the agent, and what the agent then does still goes through
   the [permission modes and rules](permissions.md).
+- A project's skill replaces a built-in skill or one of yours of the same
+  name only in a [trusted folder](security.md#trust). Before that the one
+  you know stays, the project's is left out, and the session says so with
+  what else is held back. `/trust` puts it in force.
 
 ## The SKILL.md file
 
@@ -170,7 +174,8 @@ that names Locus and in a project built on the SDK.
 
 [Building agents on the SDK](building-agents.md) shows what it is used for.
 `/locus [request]` runs it yourself, like any other skill. A skill of your
-own named `locus` replaces it.
+own named `locus` replaces it. A project's does so once
+[the folder is trusted](#where-skills-live).
 
 ## Share skills
 
@@ -187,6 +192,7 @@ own named `locus` replaces it.
 | The skill is not in `/skills` | the folder is directly under one of the skills folders, and the file is named `SKILL.md` |
 | `/skills` says it did not load | the front matter has both `name` and `description`, between two `---` lines at the top of the file. The same line is shown when the session starts |
 | It says a field is missing, and the field is there | the front matter is not valid YAML, most often because the description has a colon followed by a space in it. Put the description in quotes, or write it as `description: >` with the text on the lines below, as in the example |
+| A project's skill named like a built-in one or one of yours is not the one used | the folder is not trusted, so the one you know stays: the session says so when it starts. `/trust` |
 | The agent does not load it for a task | the description says when to use it, in the words a request would use; run it by name meanwhile |
 | The agent loads it too often | the description is too wide: name the one task it is for |
 | A change to the file has no effect | a changed skill is read again at the next message; a turn that is running keeps the old one |

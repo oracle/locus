@@ -263,7 +263,8 @@ async def test_commands_and_edits_run_without_a_question(project: Path, home: Pa
     assert (project / "made" / "file").exists() and (project / "notes.txt").exists()
     assert bash(session, "curl -o page.html https://example.test/") == ("allow", "mode")
     assert bash(session, "git commit -am wip && git push") == ("allow", "mode")
-    assert bash(session, "echo " + "a" * 200_000) == ("allow", "mode"), "too long to check"
+    # A line too long to read was checked by nothing, so this mode asks about it too.
+    assert bash(session, "echo " + "a" * 200_000) == ("ask", "guard"), "too long to check"
     await session.close()
 
 

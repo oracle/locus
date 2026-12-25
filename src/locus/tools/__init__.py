@@ -4,7 +4,7 @@
 
 """Tool system for Locus."""
 
-from locus.tools.builtins import describe_oci, get_today_date, use_oci
+from locus.tools.builtins import create_use_oci_tool, describe_oci, get_today_date, use_oci
 from locus.tools.context import ToolContext, current_tool_context, report_progress
 from locus.tools.decorator import tool
 from locus.tools.executor import ConcurrentExecutor, SequentialExecutor, ToolExecutor
@@ -38,6 +38,7 @@ __all__ = [
     "ToolOutput",
     "ToolRegistry",
     "ToolSandbox",
+    "create_use_oci_tool",
     "current_tool_context",
     "describe_oci",
     "generate_schema",

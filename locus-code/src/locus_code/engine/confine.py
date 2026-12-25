@@ -30,12 +30,12 @@ import json
 import os
 import platform
 import secrets
-import shutil
 import socket
 import stat
 import struct
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -293,6 +293,35 @@ def _put(path: Path, text: str | bytes, *, executable: bool = False) -> None:
     os.replace(draft, path)
 
 
+def _written() -> list[Path]:
+    """Where a command of the agent writes: the folder the process is in, and the temp folders."""
+    folders = (os.getcwd(), tempfile.gettempdir(), "/tmp", "/var/tmp")
+    return [Path(os.path.realpath(folder)) for folder in folders]
+
+
+def _bwrap() -> str | None:
+    """``bwrap`` by its full path, from a folder no command of the agent writes.
+
+    The launcher names the program it starts, and is kept. An entry of the
+    ``PATH`` that is not a full path is read from the folder the process is
+    in, which is the project. A ``bwrap`` in a folder a command writes, or a
+    link that leads into one, is passed over.
+    """
+    written = _written()
+    for entry in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        if not os.path.isabs(entry):
+            continue
+        found = os.path.join(entry, "bwrap")
+        if not (os.path.isfile(found) and os.access(found, os.X_OK)):
+            continue
+        places = (Path(os.path.realpath(entry)), Path(os.path.realpath(found)))
+        if not any(
+            place == folder or folder in place.parents for place in places for folder in written
+        ):
+            return found
+    return None
+
+
 def _write() -> tuple[Path, str, str] | None:
     """Write this machine's launcher. Returns it, what it is, and a mark of its content."""
     where = folder()
@@ -305,7 +334,7 @@ def _write() -> tuple[Path, str, str] | None:
         script = _mac_launcher(profile)
         _put(profile, text)
         how = "the macOS sandbox"
-    elif sys.platform.startswith("linux") and (bwrap := shutil.which("bwrap")):
+    elif sys.platform.startswith("linux") and (bwrap := _bwrap()):
         rules = where / "no-process.bpf"
         made = linux_filter()
         if made:

@@ -12,6 +12,7 @@ import asyncio
 import json
 import threading
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -76,6 +77,13 @@ class PermissionGate:
         self._records: dict[str, CallRecord] = {}
         #: What a PreToolUse hook said about a call that is about to arrive.
         self._hooked: dict[tuple[str, str], tuple[str, str]] = {}
+        #: The background commands of this gate's workspace that the person let
+        #: run outside the sandbox, by handle. What is typed into one of them
+        #: runs outside it too.
+        self._outside: set[str] = set()
+        #: By tool: what a call would run, as text for the person, when the
+        #: arguments only name it. ``None`` from one means the usual view.
+        self._shows: dict[str, Callable[[dict[str, Any]], str | None]] = {}
         #: Set when the person declines without a reason: the turn is over, and
         #: calls still queued in the same step are not offered.
         self.halted = False
@@ -94,7 +102,8 @@ class PermissionGate:
         The same person is asked, one question at a time, in the mode this
         gate is in when each call arrives, and every decision goes to the same
         record. What is weighed from ``cwd`` is which paths are inside the
-        folder, and how the rules read from there.
+        folder, and how the rules read from there. The rules are this gate's
+        own at each call, so ``rules`` only says what they are when it is made.
         """
         return _Follower(self, cwd, rules)
 
@@ -120,6 +129,7 @@ class PermissionGate:
 
     # Shell lines: ``shell``
     _weighed = shell._weighed
+    _weighed_input = shell._weighed_input
     _leaves_sandbox = shell._leaves_sandbox
     _names_sign_ins = shell._names_sign_ins
     _bash_limit = shell._bash_limit
@@ -132,6 +142,8 @@ class PermissionGate:
     _file_match = targets._file_match
     _match = targets._match
     _unsafe_target = targets._unsafe_target
+    _runs_later = targets._runs_later
+    _weighed_change = targets._weighed_change
 
     # What the gate remembers: ``records``
     record = records.record
@@ -142,6 +154,7 @@ class PermissionGate:
     start_turn = records.start_turn
     move = records.move
     hook_decision = records.hook_decision
+    started_outside = records.started_outside
     allow_for_session = records.allow_for_session
 
     # The decision: ``deciding``
@@ -171,6 +184,7 @@ class PermissionGate:
     _admit = audit._admit
     _never = audit._never
     _refuse = audit._refuse
+    refuse_unasked = audit.refuse_unasked
     _hold = audit._hold
 
 
@@ -179,6 +193,9 @@ class _Follower(PermissionGate):
 
     def __init__(self, leader: PermissionGate, cwd: Path, rules: PermissionRules) -> None:
         self._leader = leader
+        #: The session's rules as they were last read from this folder, with
+        #: the rules they were read from.
+        self._read: tuple[PermissionRules, _Views] | None = None
         super().__init__(
             cwd=cwd,
             mode=leader.mode,
@@ -195,10 +212,24 @@ class _Follower(PermissionGate):
         self._lock = leader._lock
         self._records = leader._records
         self._hooked = leader._hooked
-        self.box = leader.box
-        self.language = leader.language
-        self.lasting = leader.lasting
-        self.lasting_edits = leader.lasting_edits
+        self._shows = leader._shows
+
+    # What the session sets on its own gate is read from there at each call:
+    # the settings are read again while a subagent works (the folder was
+    # trusted, the session moved), and a rule that restricts from then on
+    # restricts the subagent too.
+
+    @property
+    def _views(self) -> _Views:
+        """The session's rules as they are now, read from this folder."""
+        rules = self._leader.rules
+        if self._read is None or self._read[0] is not rules:
+            self._read = (rules, _Views.of(replace(rules, root=self.cwd), self.cwd))
+        return self._read[1]
+
+    @_views.setter
+    def _views(self, value: _Views) -> None:
+        """The rules are the session's: they are set there."""
 
     @property
     def mode(self) -> str:
@@ -207,6 +238,38 @@ class _Follower(PermissionGate):
     @mode.setter
     def mode(self, value: str) -> None:
         """The mode is the session's: it is changed there."""
+
+    @property
+    def box(self) -> sandbox.Sandbox | None:
+        return self._leader.box
+
+    @box.setter
+    def box(self, value: sandbox.Sandbox | None) -> None:
+        """The sandbox is the session's: it is set on its own gate."""
+
+    @property
+    def language(self) -> str:
+        return self._leader.language
+
+    @language.setter
+    def language(self, value: str) -> None:
+        """The shell is the session's: its language is set there."""
+
+    @property
+    def lasting(self) -> bool:
+        return self._leader.lasting
+
+    @lasting.setter
+    def lasting(self, value: bool) -> None:
+        """Whether an answer may last is the session's to say."""
+
+    @property
+    def lasting_edits(self) -> bool:
+        return self._leader.lasting_edits
+
+    @lasting_edits.setter
+    def lasting_edits(self, value: bool) -> None:
+        """Whether an answer may accept every edit is the session's to say."""
 
     @property
     def reviewer(self) -> autocheck.Reviewer | None:

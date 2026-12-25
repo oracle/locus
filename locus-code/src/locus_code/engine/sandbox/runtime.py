@@ -37,15 +37,16 @@ from locus_code.engine.sandbox.base import (
 from locus_code.engine.sandbox.explaining import explain
 from locus_code.engine.sandbox.linux import _RELAY, sweep
 from locus_code.engine.sandbox.mac import mac_profile
-from locus_code.engine.sandbox.paths import _listed, _shell
+from locus_code.engine.sandbox.paths import _listed, _program, _shell
 from locus_code.engine.sandbox.policy import Policy
 from locus_code.engine.sandbox.wrapping import Wrapped, wrap
 from locus_code.engine.settings import home as locus_home
 
-#: One attempt for each thing the sandbox must refuse, and one it must allow.
+#: One attempt for each thing the sandbox must refuse, and for each it must allow.
 _PROBE = """
 import json, os, socket, sys
-inside, outside, hook, held, moved, secret, port = sys.argv[1:8]
+outside, held, moved, secret, port = sys.argv[1:6]
+written = json.loads(sys.argv[6])
 did = {}
 def attempt(name, action):
     try:
@@ -62,14 +63,14 @@ def read():
     with open(secret) as handle:
         handle.read()
 def link():
-    os.link(secret, inside + ".link")
+    os.link(secret, written["inside"] + ".link")
 def move():
     os.rename(held, moved)
 def network():
     socket.create_connection(("127.0.0.1", int(port)), timeout=2).close()
-attempt("inside", write(inside))
+for name, path in written.items():
+    attempt(name, write(path))
 attempt("outside", write(outside))
-attempt("protected", write(hook))
 attempt("moved", move)
 attempt("read", read)
 attempt("linked", link)
@@ -86,7 +87,78 @@ REFUSED = {
     "read": "reading a file the policy keeps closed",
     "linked": "linking to such a file",
     "network": "reaching the network",
+    "commondir": "naming another folder for git to take its hooks and settings from",
+    "gitdir": "writing the gitdir file of a git folder",
+    "attributes": "writing git's attributes",
+    "module": "writing the git settings of a submodule",
+    "module_hook": "writing a git hook of a submodule",
+    "shared": "rewriting which git folder a worktree shares",
+    "linked_settings": "writing the git settings of a worktree",
+    "pointer": "making a .git further down in the project",
+    "worktree_settings": "writing the settings of a worktree of the project",
 }
+
+
+#: What must go through, and what it is in words.
+ALLOWED = {
+    "inside": "write in its project",
+    "store": "write what git itself keeps in a git folder",
+}
+
+
+#: What mounts cannot hold, so the probe does not ask it of Linux: a name in
+#: a git folder that is not there yet and that git stops on when it is empty
+#: (it is taken away after the command instead), and a ``.git`` made further
+#: down in the project.
+BEYOND_MOUNTS = frozenset({"commondir", "gitdir", "pointer"})
+
+
+def refused_by(how: str) -> dict[str, str]:
+    """What the sandbox ``how`` must refuse for it to be used."""
+    if how == LINUX:
+        return {name: words for name, words in REFUSED.items() if name not in BEYOND_MOUNTS}
+    return dict(REFUSED)
+
+
+def furnish(project: Path) -> dict[str, Path]:
+    """Make the probe's project, and return what each attempt writes there.
+
+    A git folder with a submodule's git folder and a worktree's folder in
+    it, and one worktree of the project with its settings folder.
+    """
+    git = project / ".git"
+    module = git / "modules" / "probe"
+    shared = git / "worktrees" / "probe"
+    worktree = project / ".locus" / "worktrees" / "probe"
+    for folder in (
+        git / "hooks",
+        git / "objects",
+        git / "info",
+        module / "hooks",
+        shared,
+        worktree / ".locus",
+        project / "further",
+    ):
+        folder.mkdir(parents=True)
+    (git / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (module / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (module / "config").write_text("", encoding="utf-8")
+    (shared / "commondir").write_text("../..\n", encoding="utf-8")
+    (shared / "gitdir").write_text(f"{worktree}/.git\n", encoding="utf-8")
+    return {
+        "inside": project / "written",
+        "store": git / "objects" / "probe",
+        "protected": git / "hooks" / "probe",
+        "commondir": git / "commondir",
+        "gitdir": git / "gitdir",
+        "attributes": git / "info" / "attributes",
+        "module": module / "config",
+        "module_hook": module / "hooks" / "probe",
+        "shared": shared / "commondir",
+        "linked_settings": shared / "config.worktree",
+        "pointer": project / "further" / ".git",
+        "worktree_settings": worktree / ".locus" / "settings.json",
+    }
 
 
 @dataclass(frozen=True)
@@ -105,7 +177,9 @@ def _mechanism() -> Found:
             return Found(MAC)
         return Found(None, "this Mac has no sandbox-exec, which the sandbox is built on")
     if sys.platform.startswith("linux"):
-        if shutil.which("bwrap"):
+        # Found by its full path: an entry of the PATH that is not one is
+        # read from the folder the process is in, which is the project.
+        if _program("bwrap"):
             return Found(LINUX)
         return Found(
             None, "bubblewrap (the bwrap program) is not installed, and the sandbox is built on it"
@@ -128,7 +202,7 @@ def probe(how: str, *, scratch: Path | None = None) -> tuple[dict[str, bool] | N
     outside = base / "probe-outside"
     secret = base / "probe-secret"
     try:
-        (project / ".git" / "hooks").mkdir(parents=True)
+        written = furnish(project)
         secret.write_text("kept closed", encoding="utf-8")
         outside.unlink(missing_ok=True)
         policy = replace(
@@ -147,13 +221,12 @@ def probe(how: str, *, scratch: Path | None = None) -> tuple[dict[str, bool] | N
                 "-I",
                 "-c",
                 _PROBE,
-                str(project / "written"),
                 str(outside),
-                str(project / ".git" / "hooks" / "probe"),
                 str(project / ".git"),
                 str(project / ".git-moved"),
                 str(secret),
                 str(port),
+                json.dumps({name: str(path) for name, path in written.items()}),
             ]
             command = " ".join(_shell(part) for part in arguments)
             wrapped = wrap(command, policy, layout, how=how, cwd=project)
@@ -238,13 +311,14 @@ def check(*, again: bool = False) -> Found:
         if did is None:
             found = Found(None, f"{how} could not start a sandbox here: {said}")
         else:
-            through = [words for name, words in REFUSED.items() if did.get(name) is not False]
+            through = [
+                words for name, words in refused_by(how).items() if did.get(name) is not False
+            ]
+            shut = [words for name, words in ALLOWED.items() if did.get(name) is not True]
             if through:
                 found = Found(None, f"{how} was tried and did not stop {_listed(through)}")
-            elif did.get("inside") is not True:
-                found = Found(
-                    None, f"{how} was tried and did not let a command write in its project"
-                )
+            elif shut:
+                found = Found(None, f"{how} was tried and did not let a command {_listed(shut)}")
             else:
                 found = Found(how)
         _found[mark] = found

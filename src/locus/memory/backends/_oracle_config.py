@@ -16,9 +16,15 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import BaseModel, SecretStr
+
+from locus.memory.backends._redact import oracle_dsn_without_credentials
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 _SAFE_SQL_IDENTIFIER = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_$#]{0,127}$")
@@ -99,6 +105,19 @@ class OracleConfig(BaseModel):
         validate_sql_identifier(self.table_name, "table_name")
         if self.schema_name is not None:
             validate_sql_identifier(self.schema_name, "schema_name")
+
+    def __repr_args__(self) -> Iterator[tuple[str | None, Any]]:
+        """What ``repr`` and ``str`` show: the DSN without credentials written in front of it.
+
+        The passwords are ``SecretStr`` and already masked. A DSN can carry
+        one too (``user/password@connect_string``), so that part is masked
+        as well. The ``dsn`` field itself keeps the full value.
+        """
+        for name, value in super().__repr_args__():
+            if name == "dsn" and isinstance(value, str):
+                yield name, oracle_dsn_without_credentials(value)
+            else:
+                yield name, value
 
 
 class _ConnectionEnvelope(Protocol):

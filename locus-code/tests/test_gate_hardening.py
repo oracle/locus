@@ -469,6 +469,34 @@ STILL_ASKS = [
     "cat a | tee b",
     "ls | xargs rm",
     "wc -l $(ls)",
+    # A program that starts another one, whatever it is handed.
+    "arch echo hi",
+    # An option cut short, or inside a cluster of short ones, is still that option.
+    "git grep --open-files-in=true Demo",
+    "git grep -nO Demo",
+    "git cat-file --textc HEAD:README.md",
+    "git diff --ext",
+    "git diff --o=out",
+    "base64 --outp=out README.md",
+    "base64 -do out README.md",
+    "pip list -o",
+    "pip list --outd",
+    "pip list -i https://packages.example.invalid/simple",
+    "git tag --sort=refname v1",
+    "git tag -ld v1",
+    # A word the shell rewrites, handed to a program whose arguments decide what it does.
+    "find . {-name,README.md}",
+    "sort *.txt",
+    "find . $HOME",
+    "printf -v marker '%s' hi",
+    # A version question to a program that loads the project before it answers.
+    "pytest --version",
+    "yarn --version",
+    # A listing of processes that may show their environment.
+    "ps auxe",
+    # A variable that may be private, whatever is handed it.
+    "basename $ANTHROPIC_API_KEY",
+    "jq -n env",
 ]
 
 
@@ -515,6 +543,7 @@ async def test_a_deny_rule_still_stops_a_harmless_line(project: Path) -> None:
 def test_the_harmless_list_names_no_program_that_runs_another() -> None:
     runners = {"sh", "bash", "zsh", "env", "xargs", "eval", "exec", "sudo", "nice", "time"}
     runners |= {"python", "python3", "node", "perl", "ruby", "awk", "find", "ssh", "curl", "wget"}
+    runners |= {"arch"}
     assert not runners & set(shellguard._HARMLESS)
     for name in sorted(shellguard._VERSIONED):
         assert shellguard.harmless(name, ["--version"]), name
@@ -573,7 +602,8 @@ async def test_what_is_not_surely_a_read_asks_and_plan_mode_refuses_it(
         ("echo <(printf x > m19)", "ask"),
         ("if echo a; then printf x > m31; fi", "ask"),
         ("echo() { printf x > m33; }; echo a", "ask"),
-        ("echo a\rprintf x > m36", "ask"),
+        # Refused before any rule is weighed: a carriage return could hide part of the line.
+        ("echo a\rprintf x > m36", "deny"),
         (ANSI_C, "ask"),
         ("echo $'x' ; printf x > m45", "ask"),
         (HEREDOC, "ask"),

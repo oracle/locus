@@ -62,6 +62,7 @@ from pydantic import Field
 
 from locus.core.loop_bound import loop_bound
 from locus.models._extras import missing_extra
+from locus.models._openai_environment import withheld_headers
 from locus.models.native.openai import OpenAIConfig, OpenAIModel
 from locus.models.providers.oci._reasoning import (
     NO_REASONING,
@@ -1068,6 +1069,9 @@ class OCIChatCompletionsModel(OpenAIModel):
             return openai.AsyncOpenAI(
                 api_key="not-used",
                 base_url=self.config.base_url,
+                # This endpoint is OCI's: nothing the client reads from the
+                # OpenAI environment about an OpenAI account is sent to it.
+                default_headers=withheld_headers(openai),
                 http_client=http_client,
                 max_retries=self.config.max_retries,
                 timeout=self.config.request_timeout,

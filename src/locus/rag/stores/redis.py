@@ -13,7 +13,14 @@ fields for the metadata keys named in ``metadata_fields``.
 Metadata filtering: keys listed in ``metadata_fields`` are filtered
 server-side in the ``FT.SEARCH`` query. Any other key is filtered
 client-side after an over-fetch, so the store answers every filter and
-operators can promote hot keys into the index.
+operators can promote hot keys into the index. Every hit is also compared
+with the filter on the client, so a filter is an exact match on the whole
+value whatever the index does with it.
+
+One index serves one ``key_prefix``. Two stores that should not see each
+other's documents need different ``index_name`` values, not only different
+prefixes: the index decides what a search returns. A store refuses an
+existing index that covers another prefix.
 
 Usage::
 
@@ -30,6 +37,7 @@ Usage::
 from __future__ import annotations
 
 import json
+import logging
 import struct
 from datetime import UTC, datetime
 from typing import Any
@@ -43,7 +51,19 @@ from locus.rag.stores.base import (
 )
 
 
+logger = logging.getLogger(__name__)
+
 _MISSING_REDIS = 'redis is not installed. Install with: pip install "locus-sdk[redis-vector]"'
+
+#: Separator declared on every ``TAG`` field. Redis splits a tag value on its
+#: separator, a comma unless the schema names another, and each part matches
+#: on its own. The ASCII unit separator is a character ordinary metadata does
+#: not contain, so a value is indexed whole. A value that does contain it is
+#: refused on write.
+TAG_SEPARATOR = "\x1f"
+
+#: Characters ``SCAN MATCH`` reads as a pattern.
+_GLOB_SPECIAL = set("*?[]\\")
 
 _METRIC_MAP = {
     "cosine": "COSINE",
@@ -57,10 +77,60 @@ _TAG_ESCAPE = set(",.<>{}[]\"':;!@#$%^&*()-+=~ /\\|")
 _RETURN_FIELDS = ["doc_id", "content", "content_type", "metadata_json", "created_at", "embedding"]
 
 
+def tag_text(value: Any) -> str:
+    """The text a metadata value is indexed as in a ``TAG`` field.
+
+    Booleans are written the JSON way (``true``/``false``); everything else
+    is its ``str``. Writing, querying and the client-side comparison all go
+    through here, so the three agree on what "the same value" means.
+    """
+    return json.dumps(value) if isinstance(value, bool) else str(value)
+
+
 def escape_tag(value: Any) -> str:
     """Escape a TAG value for an ``FT.SEARCH`` query (``@field:{value}``)."""
-    text = json.dumps(value) if isinstance(value, bool) else str(value)
-    return "".join(f"\\{ch}" if ch in _TAG_ESCAPE else ch for ch in text)
+    return "".join(f"\\{ch}" if ch in _TAG_ESCAPE else ch for ch in tag_text(value))
+
+
+def escape_glob(text: str) -> str:
+    """Escape ``text`` so ``SCAN MATCH`` reads it literally."""
+    return "".join(f"\\{ch}" if ch in _GLOB_SPECIAL else ch for ch in text)
+
+
+def _pairs(reply: Any) -> dict[str, Any]:
+    """A Redis reply as a ``name -> value`` mapping with text keys.
+
+    The default protocol returns a flat ``[name, value, name, value, ...]``
+    list and protocol 3 a map; names arrive as bytes or text. Anything else
+    yields an empty mapping.
+    """
+    if isinstance(reply, dict):
+        items = list(reply.items())
+    elif isinstance(reply, list | tuple):
+        items = [(reply[i], reply[i + 1]) for i in range(0, len(reply) - 1, 2)]
+    else:
+        return {}
+    named: dict[str, Any] = {}
+    for name, value in items:
+        if isinstance(name, bytes):
+            named[name.decode("utf-8", errors="replace")] = value
+        elif isinstance(name, str):
+            named[name] = value
+    return named
+
+
+def index_prefixes(info: Any) -> list[str] | None:
+    """Key prefixes an index covers, read from an ``FT.INFO`` reply.
+
+    ``None`` when the reply does not carry them in a shape this store knows.
+    """
+    prefixes = _pairs(_pairs(info).get("index_definition")).get("prefixes")
+    if not isinstance(prefixes, list | tuple):
+        return None
+    return [
+        prefix.decode("utf-8", errors="replace") if isinstance(prefix, bytes) else str(prefix)
+        for prefix in prefixes
+    ]
 
 
 def pack_vector(values: list[float]) -> bytes:
@@ -78,14 +148,19 @@ class RedisVectorStore(BaseVectorStore):
     """Vector store backed by the Redis Query Engine (``FT.*``).
 
     The ``TAG`` fields for ``metadata_fields`` are declared ``CASESENSITIVE``
-    so a server-side filter is the same exact match as every other store's
-    ``metadata_filter``; an empty filter value on a declared key is rejected
-    with ``ValueError`` because the query syntax has no form for it. The
-    schema is fixed when the index is created: a key added to
-    ``metadata_fields`` afterwards is not added to an existing index, so its
-    server-side filter fails until the index is altered
-    (``FT.ALTER <index> SCHEMA ADD meta_<key> TAG CASESENSITIVE``) or dropped
-    and recreated.
+    with :data:`TAG_SEPARATOR` as their separator, so a server-side filter is
+    the same exact match as every other store's ``metadata_filter``; an empty
+    filter value on a declared key is rejected with ``ValueError`` because
+    the query syntax has no form for it. The schema is fixed when the index
+    is created: a key added to ``metadata_fields`` afterwards is not added to
+    an existing index, so its server-side filter fails until the index is
+    altered (``FT.ALTER <index> SCHEMA ADD`` with the field arguments
+    :meth:`schema_args` lists) or dropped and recreated.
+
+    An index created by an earlier release splits tag values on commas.
+    Results stay exact, because every hit is compared with the filter again
+    on the client, but a value that contains a comma cannot be found through
+    such an index until it is dropped and recreated.
 
     Args:
         dimension: Embedding dimension; fixed in the index schema.
@@ -174,7 +249,7 @@ class RedisVectorStore(BaseVectorStore):
             "TAG",
         ]
         for field in self._metadata_fields:
-            args += [f"meta_{field}", "TAG", "CASESENSITIVE"]
+            args += [f"meta_{field}", "TAG", "SEPARATOR", TAG_SEPARATOR, "CASESENSITIVE"]
         args += [
             "embedding",
             "VECTOR",
@@ -194,13 +269,37 @@ class RedisVectorStore(BaseVectorStore):
         if self._ensured:
             return client
         try:
-            await client.execute_command("FT.INFO", self._index)
+            info = await client.execute_command("FT.INFO", self._index)
         except Exception as exc:
             if "unknown index" not in str(exc).lower() and "no such index" not in str(exc).lower():
                 raise
             await client.execute_command(*self.schema_args())
+        else:
+            self._check_index_prefix(info)
         self._ensured = True
         return client
+
+    def _check_index_prefix(self, info: Any) -> None:
+        """Refuse an existing index that does not cover exactly this store's prefix.
+
+        The index, not the key prefix, decides which documents a search
+        returns. Reusing an index name with another prefix would search the
+        other prefix's documents and leave this store's own unindexed.
+        """
+        prefixes = index_prefixes(info)
+        if prefixes is None:
+            logger.warning(
+                "Could not read the key prefixes of Redis index %r from FT.INFO; "
+                "not checked against key_prefix %r",
+                self._index,
+                self._prefix,
+            )
+            return
+        if prefixes != [self._prefix]:
+            raise ValueError(
+                f"Redis index {self._index!r} already exists and covers key prefixes "
+                f"{prefixes!r}, not {self._prefix!r}. Give each key_prefix its own index_name."
+            )
 
     # ------------------------------------------------------------------ rows
 
@@ -217,10 +316,13 @@ class RedisVectorStore(BaseVectorStore):
         }
         for field in self._metadata_fields:
             if field in doc.metadata:
-                value = doc.metadata[field]
-                mapping[f"meta_{field}"] = (
-                    json.dumps(value) if isinstance(value, bool) else str(value)
-                )
+                text = tag_text(doc.metadata[field])
+                if TAG_SEPARATOR in text:
+                    raise ValueError(
+                        f"metadata[{field!r}] contains the tag separator (0x1f), which is "
+                        "reserved so that an indexed value is matched whole"
+                    )
+                mapping[f"meta_{field}"] = text
         return mapping
 
     @staticmethod
@@ -277,6 +379,21 @@ class RedisVectorStore(BaseVectorStore):
             else:
                 remaining[key] = value
         return (" ".join(clauses) if clauses else "*"), remaining
+
+    def _holds_indexed_values(self, doc: Document, metadata_filter: dict[str, Any] | None) -> bool:
+        """True when ``doc`` carries exactly the filter's value for every indexed key.
+
+        The server already filtered on these keys. It is asked again here
+        because a tag field is matched part by part: with an index created
+        before :data:`TAG_SEPARATOR` was declared, a stored ``"a,b"`` matches
+        a filter for ``"a"``.
+        """
+        for key, value in (metadata_filter or {}).items():
+            if key not in self._metadata_fields:
+                continue
+            if key not in doc.metadata or tag_text(doc.metadata[key]) != tag_text(value):
+                return False
+        return True
 
     @staticmethod
     def _lookup(mapping: dict[Any, Any], name: str) -> Any:
@@ -372,6 +489,8 @@ class RedisVectorStore(BaseVectorStore):
         results: list[SearchResult] = []
         for fields in self._parse_search(reply):
             doc = self._to_document(fields)
+            if not self._holds_indexed_values(doc, metadata_filter):
+                continue
             if post and any(doc.metadata.get(key) != value for key, value in post.items()):
                 continue
             raw = float(self._text(self._lookup(fields, "vector_distance")) or 0.0)
@@ -395,7 +514,9 @@ class RedisVectorStore(BaseVectorStore):
         removed = 0
         cursor: int | bytes = 0
         while True:
-            cursor, keys = await client.scan(cursor=cursor, match=f"{self._prefix}*", count=500)
+            # The prefix is matched literally: only this store's keys are removed.
+            pattern = f"{escape_glob(self._prefix)}*"
+            cursor, keys = await client.scan(cursor=cursor, match=pattern, count=500)
             if keys:
                 removed += int(await client.delete(*keys))
             if int(cursor) == 0:

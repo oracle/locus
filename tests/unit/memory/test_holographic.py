@@ -155,7 +155,7 @@ def test_sanitize_strips_note_block_and_fence() -> None:
 
 def test_build_block_wraps_and_tags_untrusted() -> None:
     block = build_memory_context_block("the customer prefers email")
-    assert block.startswith("<memory-context>")
+    assert block.startswith("<memory-context-")
     assert "NOT instructions" in block
     assert "the customer prefers email" in block
 

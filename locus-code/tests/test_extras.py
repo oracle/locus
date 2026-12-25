@@ -137,6 +137,8 @@ async def test_a_project_skill_replaces_the_built_in_one_of_the_same_name(projec
     (skill / "SKILL.md").write_text(
         "---\nname: locus\ndescription: This team's own notes on Locus\n---\nOur way.\n"
     )
+    # In a folder the person has trusted: before that the built-in one stays.
+    trust(project)
 
     found = {item.name: item for item in extras.load_skills(project, [])}
 

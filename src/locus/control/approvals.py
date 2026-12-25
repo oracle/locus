@@ -40,6 +40,13 @@ different approval and waits for its own decision. An approval is used once:
 the gate consumes it immediately before the side effect, so a repeated call
 holds again instead of riding an old yes.
 
+**Ids that cannot be worked out.** The default id is the conformance format
+``appr-<digest prefix>-<n>``, which anyone who knows the call can compute. Set
+``store.random_ids = True`` and new records get ``appr-<digest prefix>-<random>-<n>``
+instead, so knowing what was asked is not enough to name the record. Stores find
+the live record of a call by its digest, never by rebuilding the id, so both
+forms live side by side and existing records keep the ids they have.
+
 **Who may decide.** Without an :class:`ApprovalAuthority`, any named principal
 can decide. With one, a decision is checked against it at decision time::
 
@@ -84,6 +91,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import secrets
 import tempfile
 import threading
 from dataclasses import asdict, dataclass, field, replace
@@ -438,10 +446,16 @@ def _new_record(
     reason: str,
     labels: Iterable[str],
     context: Mapping[str, str] | None,
+    random_id: bool = False,
 ) -> ApprovalRecord:
-    """A fresh pending record for a call that has ``same_call`` earlier records."""
+    """A fresh pending record for a call that has ``same_call`` earlier records.
+
+    The id is ``appr-<digest prefix>-<n>``; with ``random_id`` a random part
+    goes between the two, so the id cannot be computed from the call.
+    """
+    random_part = f"{secrets.token_hex(8)}-" if random_id else ""
     return ApprovalRecord(
-        approval_id=f"appr-{digest[:16]}-{same_call + 1}",
+        approval_id=f"appr-{digest[:16]}-{random_part}{same_call + 1}",
         digest=digest,
         principal=principal,
         tool=tool,
@@ -565,6 +579,9 @@ class _Approvals:
     (:func:`locus.playbooks.v2.approvals.authority_from_resolved`).
     """
 
+    #: Give new records an id with a random part (see the module docstring).
+    random_ids: bool = False
+
     def __init__(
         self,
         authority: ApprovalAuthority
@@ -612,6 +629,7 @@ class _Approvals:
                 reason=reason,
                 labels=labels,
                 context=context,
+                random_id=self.random_ids,
             )
             records[record.approval_id] = record
             self._save(records)

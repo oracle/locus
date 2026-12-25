@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from locus_code.engine import netproxy
 from locus_code.engine.sandbox.base import ESCAPE
+from locus_code.engine.sandbox.linux import _emptied
 from locus_code.engine.sandbox.paths import _listed, _real, _there
 from locus_code.engine.sandbox.policy import Policy
 from locus_code.engine.sandbox.wrapping import Wrapped
@@ -63,6 +65,19 @@ _PATH = re.compile(r"""(?:~|\.{1,2})?/[^\s'"`:,;()<>\[\]]+|(?<![\w/])\.[\w][^\s'
 _SPEAKER = re.compile(r"^\s*(/[^\s:]+): ")
 
 
+def _runs_as_another(path: Path) -> bool:
+    """Whether the system starts the program at ``path`` as another user, root mostly.
+
+    The macOS sandbox does not start such a program, and says of it what it
+    says of a refused write.
+    """
+    try:
+        mode = path.stat().st_mode
+    except OSError:
+        return False
+    return stat.S_ISREG(mode) and bool(mode & (stat.S_ISUID | stat.S_ISGID))
+
+
 MAX_NOTED = 3
 
 
@@ -76,6 +91,10 @@ class _Signs:
     #: What was blocked, each in words, and the paths that were about.
     found: list[str] = field(default_factory=list)
     seen: set[Path] = field(default_factory=set)
+    #: Programs that were not started: the system runs them as another user.
+    not_started: list[Path] = field(default_factory=list)
+    #: Temp folders the command was given empty, where it missed something.
+    emptied: list[Path] = field(default_factory=list)
     signalled: bool = False
     vague: bool = False
     unread: bool = False
@@ -99,6 +118,14 @@ class _Signs:
                 matched = True
                 self.found.append(f"reading {path} (the sandbox keeps credentials closed)")
                 self.unread = True
+            elif _emptied(path, layout, wrapped.emptied):
+                self.seen.add(path)
+                matched = True
+                self.emptied += [top for top in wrapped.emptied if top in path.parents]
+            elif denied and _runs_as_another(path):
+                self.seen.add(path)
+                matched = True
+                self.not_started.append(path)
             elif denied:
                 why = layout.blocks_write(path)
                 if why is not None and (_there(path.parent) or _there(path)):
@@ -146,6 +173,19 @@ def _blocked(signs: _Signs, hosts: list[str], wrapped: Wrapped, policy: Policy) 
                 "Git signs with a key kept there, so a signed commit cannot be made inside "
                 "the sandbox. Do not turn signing off to get around it."
             )
+    if signs.emptied:
+        folders = _listed(list(dict.fromkeys(signs.emptied))[:MAX_NOTED])
+        sentences.append(
+            f"The sandbox gave this command an empty {folders} of its own: the folder holds "
+            "more than the sandbox searches for sockets and hides one by one. Nothing else in "
+            "it is shown, and what a command writes there is gone when the command ends. Keep "
+            "a file that has to last in the project folder."
+        )
+    if signs.not_started:
+        sentences.append(
+            f"The sandbox did not start {_listed(signs.not_started[:MAX_NOTED])}: the system "
+            "runs such a program as another user, and no program is let out of the sandbox."
+        )
     if hosts:
         names = _listed(hosts[:MAX_NOTED])
         sentences.append(

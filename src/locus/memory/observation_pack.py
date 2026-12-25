@@ -52,6 +52,21 @@ frees the room losslessly:
 * Anything that fails (a full disk, a symlinked archive) fails open: the
   request keeps the full result.
 
+**The archive on disk.** The archive holds tool outputs as plain text,
+whatever encryption the checkpointer applies to the run's state, so it is kept
+to the user who runs the agent (:class:`ObservationArchive`):
+
+* Without a ``directory`` it lives in a folder of that user's own in the
+  system's temp folder, ``locus-observation-pack-<uid>``, which is created
+  ``0700``, closed when it was open to others, and refused when it is a
+  symbolic link or belongs to somebody else.
+* Every folder the archive creates is ``0700`` and every file ``0600``.
+  Inside the directory it was given, no folder and no file is used through
+  a symbolic link.
+* Each object has a record beside it (``objects/<id>.json``) of what its id
+  was made from. A read returns bytes only when they hash to what the record
+  says and the record gives the id that was asked for.
+
 **Prompt caching.** Providers cache a request's prefix, and a long run here
 reads about nine tenths of every request back from that cache because the
 history only ever grows at its end. Swapping one result for its placeholder
@@ -127,6 +142,18 @@ _RECALL_HEADER_LINES = 2
 _PLACEHOLDER_CACHE_LIMIT = 4_096
 _OBSERVED_CACHE_LIMIT = 16_384
 
+#: The default archive folder's name. Where the system's temp folder is shared
+#: between users, the user's id is appended (see :func:`_default_directory`).
+_DEFAULT_DIRECTORY_NAME = "locus-observation-pack"
+
+#: What the archive creates is for the user who runs the agent, and nobody else.
+_DIRECTORY_MODE = 0o700
+_FILE_MODE = 0o600
+_GROUP_AND_OTHERS = stat.S_IRWXG | stat.S_IRWXO
+
+_SWAPPED_FILE = "swapped.txt"
+_LEDGER_FILE = "ledger.jsonl"
+
 
 def is_observation_id(value: str) -> bool:
     """Whether ``value`` is an id this module issues (and safe as a file name)."""
@@ -140,6 +167,12 @@ def session_directory_name(session: str) -> str:
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _observation_id(tool_name: str, tool_call_id: str, content_hash: str) -> str:
+    """The id of the output ``tool_name`` returned for ``tool_call_id``, by its content hash."""
+    key = f"{tool_name}\0{tool_call_id}\0{content_hash}".encode()
+    return f"obs_{_sha256(key)[:24]}"
 
 
 def _count_lines(data: bytes) -> int:
@@ -280,6 +313,9 @@ class Observation:
     sent: int = -1
     #: The original was archived on arrival (:meth:`ObservationPack.intake`).
     archived: bool = False
+    #: The call the output answers. With the tool's name and the content hash
+    #: it gives the id, so the archive records it to check a read against.
+    tool_call_id: str = ""
 
     @property
     def data(self) -> bytes:
@@ -296,15 +332,16 @@ class Observation:
         data = text.encode("utf-8", "surrogatepass")
         content_hash = _sha256(data)
         tool = message.name or "tool"
-        key = f"{tool}\0{message.tool_call_id or ''}\0{content_hash}".encode()
+        tool_call_id = message.tool_call_id or ""
         return cls(
-            id=f"obs_{_sha256(key)[:24]}",
+            id=_observation_id(tool, tool_call_id, content_hash),
             content_hash=content_hash,
             tool_name=tool,
             text=text,
             size=len(data),
             lines=_count_lines(data),
             sent=len(data),
+            tool_call_id=tool_call_id,
         )
 
 
@@ -314,79 +351,325 @@ _POINTER = re.compile(r"archived as (obs_[a-f0-9]{24}) \((\d+) bytes, (\d+) line
 _CUT_MARKER = "[OUTPUT TRUNCATED"
 
 
-class ObservationArchive:
-    """One session's archived outputs: ``objects/<id>.txt``, the swapped set, the ledger.
+def _default_directory() -> Path:
+    """Where archives live when no directory is named: a folder of the user's own.
 
-    Objects are written once, exclusively, without following symlinks, and an
-    existing one is reused only when its bytes hash to the same content.
+    The system's temp folder is shared between users on POSIX, so the folder
+    carries the user's id, looked up when this is called. On Windows the temp
+    folder already belongs to one user, and the name has no suffix.
+    """
+    import tempfile  # noqa: PLC0415 — only for the default
+
+    getuid = getattr(os, "getuid", None)
+    suffix = "" if getuid is None else f"-{getuid()}"
+    return Path(tempfile.gettempdir()) / f"{_DEFAULT_DIRECTORY_NAME}{suffix}"
+
+
+def _make_directory(path: Path) -> None:
+    """Create ``path`` for the current user only, with any parent that is missing."""
+    try:
+        path.mkdir(mode=_DIRECTORY_MODE)
+    except FileExistsError:
+        return  # Made by another thread or process meanwhile: the caller checks it.
+    except FileNotFoundError:
+        if path.parent == path:
+            raise
+        _make_directory(path.parent)
+        with contextlib.suppress(FileExistsError):
+            path.mkdir(mode=_DIRECTORY_MODE)
+
+
+def _real_directory(path: Path, *, create: bool) -> os.stat_result | None:
+    """What is at ``path`` when it is a real directory; ``None`` when nothing is there.
+
+    With ``create`` a missing directory is made first. The archive makes each
+    of its folders itself, so a symbolic link in a folder's place is refused,
+    as is anything else that is not a directory.
+    """
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        if not create:
+            return None
+        _make_directory(path)
+        info = os.lstat(path)
+    if stat.S_ISLNK(info.st_mode):
+        raise OSError(f"observation archive {path} is a symbolic link")
+    if not stat.S_ISDIR(info.st_mode):
+        raise OSError(f"observation archive {path} is not a directory")
+    return info
+
+
+def _keep_to_owner(path: Path, info: os.stat_result) -> None:
+    """Refuse the folder at ``path`` unless it is the current user's, and close it to others.
+
+    For the default folder: every user of a shared temp folder knows its
+    name, so somebody else may have made it first.
+    """
+    getuid = getattr(os, "getuid", None)
+    if getuid is None:  # Windows: the temp folder already belongs to one user.
+        return
+    if info.st_uid != getuid():
+        raise OSError(f"observation archive {path} belongs to another user")
+    if stat.S_IMODE(info.st_mode) & _GROUP_AND_OTHERS:
+        path.chmod(_DIRECTORY_MODE)
+
+
+def _open_file(path: Path, flags: int) -> int:
+    """Open the regular file at ``path``, never through a symbolic link.
+
+    A file this creates is for the current user only. A link is refused by
+    the open itself where the platform has ``O_NOFOLLOW``, and by a look at
+    the path first where it has not. The open does not wait on a pipe or a
+    device, and the descriptor is returned only when it is a regular file's.
+    """
+    no_follow = getattr(os, "O_NOFOLLOW", 0)
+    if not no_follow and path.is_symlink():
+        raise OSError(f"archive file {path} is a symbolic link")
+    flags |= no_follow | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags, _FILE_MODE)
+    try:
+        regular = stat.S_ISREG(os.fstat(fd).st_mode)
+    except OSError:
+        os.close(fd)
+        raise
+    if not regular:
+        os.close(fd)
+        raise OSError(f"archive file {path} is not a regular file")
+    return fd
+
+
+@dataclass(frozen=True)
+class _Record:
+    """What an archived output's id was made from, kept beside the object.
+
+    The id is a hash over the tool's name, the call id and the content hash,
+    so the id alone cannot be checked against the bytes. With the three
+    written down, a read checks both steps: the bytes against the content
+    hash, and the id against all three.
     """
 
-    def __init__(self, root: Path) -> None:
+    tool_name: str
+    tool_call_id: str
+    content_hash: str
+
+    @property
+    def id(self) -> str:
+        return _observation_id(self.tool_name, self.tool_call_id, self.content_hash)
+
+    def describes(self, observation_id: str, data: bytes) -> bool:
+        """Whether ``data`` is the output that was archived as ``observation_id``."""
+        return _sha256(data) == self.content_hash and self.id == observation_id
+
+
+class ObservationArchive:
+    """One session's archived outputs: the objects, their records, the swapped set, the ledger.
+
+    ``objects/<id>.txt`` holds an output's exact bytes, and ``objects/<id>.json``
+    the record of what its id was made from: the tool, the call and the
+    content hash. Both are written once, exclusively. ``swapped.txt`` and
+    ``ledger.jsonl`` are appended to.
+
+    The outputs are stored as plain text, so the archive is kept to the
+    current user. The folders it creates are ``0700`` and the files ``0600``,
+    every folder from ``top`` down has to be a real directory, and no file is
+    opened through a symbolic link. A read returns an object's bytes only
+    when they match its record and the record gives its id.
+
+    Args:
+        root: The session's folder, ``<directory>/<session>/observation-pack``.
+        top: The highest folder the archive checks and, when it is missing,
+            creates: ``root`` or a folder above it. The folders above ``top``
+            are the caller's. ``None`` is ``root``.
+        private: ``top`` has to belong to the current user, with nothing for
+            group or others: a folder of the user's own that is open to them
+            is closed, and anybody else's is refused. For the default folder,
+            which sits in a temp folder other users can write to.
+    """
+
+    def __init__(self, root: Path, *, top: Path | None = None, private: bool = False) -> None:
         self.root = root
         self.objects = root / "objects"
+        self._private = private
+        top = root if top is None else top
+        if top != root and top not in root.parents:
+            raise ValueError(f"{root} is not inside {top}")
+        below = [folder for folder in (root, *root.parents) if top in folder.parents]
+        #: Every folder from ``top`` down to ``root``, in that order.
+        self._levels = (top, *reversed(below))
 
-    def _ensure_dir(self, path: Path) -> None:
-        path.mkdir(parents=True, exist_ok=True, mode=0o700)
-        info = os.lstat(path)
-        if not stat.S_ISDIR(info.st_mode):
-            raise OSError(f"observation archive {path} is not a directory")
+    def _check_folders(self, *, create: bool, objects: bool = False) -> bool:
+        """Check the folders from the top down to the session's; whether the last is there.
+
+        ``objects`` includes the objects folder. With ``create`` a missing
+        folder is made, for the current user only. Without it the check
+        stops at the first missing folder: nothing below it can be read.
+        """
+        levels = (*self._levels, self.objects) if objects else self._levels
+        for level in levels:
+            info = _real_directory(level, create=create)
+            if info is None:
+                return False
+            if self._private and level == self._levels[0]:
+                _keep_to_owner(level, info)
+        return True
 
     def path_of(self, observation_id: str) -> Path:
         if not is_observation_id(observation_id):
             raise ValueError(f"unknown observation id: {observation_id}")
         return self.objects / f"{observation_id}.txt"
 
+    def record_path_of(self, observation_id: str) -> Path:
+        """Where the record of ``observation_id`` is kept, beside its object."""
+        return self.path_of(observation_id).with_suffix(".json")
+
     def store(self, observation: Observation) -> None:
-        """Write ``observation``'s bytes, or check the copy already there."""
+        """Write ``observation``'s bytes and its record, or check the copy already there."""
         if observation.archived:
             # Written on arrival; the message holds only its two ends.
-            if not self.path_of(observation.id).is_file():
-                raise OSError(f"archived {observation.id} is missing")
+            self._check_archived(observation)
             return
-        self._ensure_dir(self.objects)
-        path = self.path_of(observation.id)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        record = _Record(observation.tool_name, observation.tool_call_id, observation.content_hash)
+        if record.id != observation.id:
+            # Such an object could never be checked when it is read.
+            raise ValueError(f"{observation.id} is not the id of this tool output")
+        self._check_folders(create=True, objects=True)
         try:
-            fd = os.open(path, flags, 0o600)
+            fd = _open_file(self.path_of(observation.id), os.O_WRONLY | os.O_CREAT | os.O_EXCL)
         except FileExistsError:
-            existing = self.read(observation.id)
-            if _sha256(existing) != observation.content_hash:
+            if _sha256(self._object(observation.id)) != observation.content_hash:
                 raise OSError(f"archived {observation.id} does not match its content") from None
+        else:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(observation.data)
+        self._write_record(observation.id, record)
+
+    def _check_archived(self, observation: Observation) -> None:
+        """Check the copy of an output that was archived whole when it arrived.
+
+        The message holds only the output's two ends, so the copy cannot be
+        compared with it. It is checked the way a read is, against its
+        record. A copy without a record is checked against the id instead:
+        the message's tool and call id, with the copy's own hash, have to
+        give it. Only then is the missing record written.
+        """
+        try:
+            data = self._object(observation.id)
+        except ValueError:
+            raise OSError(f"archived {observation.id} is missing") from None
+        record = self._record(observation.id)
+        if record is not None:
+            if not record.describes(observation.id, data):
+                raise OSError(f"archived {observation.id} does not match its record")
             return
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(observation.data)
+        record = _Record(observation.tool_name, observation.tool_call_id, _sha256(data))
+        if record.id != observation.id:
+            raise OSError(f"archived {observation.id} does not match its id")
+        self._write_record(observation.id, record)
 
     def read(self, observation_id: str) -> bytes:
-        """An archived object's exact bytes."""
+        """An archived object's exact bytes, checked against its record.
+
+        The bytes have to hash to what the record says, and the record's
+        tool, call id and hash have to give the id that was asked for, as
+        they did when the output was archived. An object without a record
+        cannot be checked, so it is not returned.
+        """
+        data = self._object(observation_id)
+        record = self._record(observation_id)
+        if record is None:
+            raise OSError(f"archived {observation_id} has no record to check it against")
+        if not record.describes(observation_id, data):
+            raise OSError(f"archived {observation_id} does not match its record")
+        return data
+
+    def _object(self, observation_id: str) -> bytes:
+        """An object's bytes as they are on disk, not yet checked."""
         path = self.path_of(observation_id)
+        unknown = f"unknown observation id: {observation_id}"
+        if not self._check_folders(create=False, objects=True):
+            raise ValueError(unknown)
         try:
-            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            fd = _open_file(path, os.O_RDONLY)
         except FileNotFoundError:
-            raise ValueError(f"unknown observation id: {observation_id}") from None
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            os.close(fd)
-            raise OSError(f"archived {observation_id} is not a regular file")
+            raise ValueError(unknown) from None
         with os.fdopen(fd, "rb") as handle:
             return handle.read()
 
-    def swapped(self) -> set[str]:
-        """Ids this session already sends as placeholders (survives a restart)."""
+    def _record(self, observation_id: str) -> _Record | None:
+        """The record kept beside an object, or ``None`` when it has none."""
         try:
-            text = (self.root / "swapped.txt").read_text(encoding="utf-8")
+            fd = _open_file(self.record_path_of(observation_id), os.O_RDONLY)
+        except FileNotFoundError:
+            return None
+        with os.fdopen(fd, "rb") as handle:
+            raw = handle.read()
+        try:
+            fields = json.loads(raw)
+            values = [fields["tool"], fields["tool_call_id"], fields["sha256"]]
+        except (ValueError, TypeError, KeyError):
+            values = []
+        if not values or not all(isinstance(value, str) for value in values):
+            raise OSError(f"the record of {observation_id} cannot be read")
+        return _Record(*values)
+
+    def _write_record(self, observation_id: str, record: _Record) -> None:
+        """Keep ``record`` beside its object, or check the record already there says the same."""
+        path = self.record_path_of(observation_id)
+        try:
+            fd = _open_file(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+        except FileExistsError:
+            if self._record(observation_id) != record:
+                raise OSError(f"archived {observation_id} does not match its record") from None
+            return
+        fields = {
+            "tool": record.tool_name,
+            "tool_call_id": record.tool_call_id,
+            "sha256": record.content_hash,
+        }
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(fields, handle)
+
+    def _is_stored(self, observation_id: str) -> bool:
+        """Whether both the object and its record are there, as regular files."""
+        for path in (self.path_of(observation_id), self.record_path_of(observation_id)):
+            try:
+                if not stat.S_ISREG(os.lstat(path).st_mode):
+                    return False
+            except OSError:
+                return False
+        return True
+
+    def swapped(self) -> set[str]:
+        """Ids this session already sends as placeholders (survives a restart).
+
+        Only ids whose object and record are both there. An object without a
+        record (an earlier release wrote none) cannot be checked when it is
+        read, so its output counts as not swapped: it goes whole again until
+        it is stored afresh, which writes the record.
+        """
+        if not self._check_folders(create=False, objects=True):
+            return set()
+        try:
+            fd = _open_file(self.root / _SWAPPED_FILE, os.O_RDONLY)
         except FileNotFoundError:
             return set()
-        return {line for line in text.split() if is_observation_id(line)}
+        with os.fdopen(fd, "rb") as handle:
+            listed = handle.read().decode("utf-8", "replace").split()
+        return {i for i in listed if is_observation_id(i) and self._is_stored(i)}
 
     def add_swapped(self, ids: Sequence[str]) -> None:
-        self._ensure_dir(self.root)
-        with (self.root / "swapped.txt").open("a", encoding="utf-8") as handle:
+        self._check_folders(create=True)
+        fd = _open_file(self.root / _SWAPPED_FILE, os.O_WRONLY | os.O_APPEND | os.O_CREAT)
+        with os.fdopen(fd, "a", encoding="utf-8") as handle:
             handle.writelines(f"{i}\n" for i in ids)
 
     def log(self, entry: dict[str, Any]) -> None:
         """Append one record to the session's ledger."""
-        self._ensure_dir(self.root)
+        self._check_folders(create=True)
         line = json.dumps({"timestamp": time.time(), **entry}, default=str)
-        with (self.root / "ledger.jsonl").open("a", encoding="utf-8") as handle:
+        fd = _open_file(self.root / _LEDGER_FILE, os.O_WRONLY | os.O_APPEND | os.O_CREAT)
+        with os.fdopen(fd, "a", encoding="utf-8") as handle:
             handle.write(line + "\n")
 
 
@@ -555,9 +838,20 @@ class ObservationPack:
     session (a thread id, or the run id of a run without one), in memory and
     in ``<directory>/<session>/observation-pack/``.
 
+    The archive holds the session's tool outputs as plain text, whatever
+    encryption the checkpointer applies to the run's state: see
+    :class:`ObservationArchive` for how it is kept to the current user.
+
     Args:
-        directory: Where per-session archives live. ``None`` uses
-            ``$TMPDIR/locus-observation-pack``.
+        directory: Where per-session archives live. ``None`` uses a folder of
+            the current user's own in the system's temp folder,
+            ``locus-observation-pack-<uid>`` (no suffix on Windows). It is
+            created ``0700``, closed when it was open to others, and refused
+            when it is a symbolic link or belongs to somebody else. A
+            directory named here is used as it is, a symbolic link or not,
+            and its owner and mode are not checked. What the archive creates
+            inside it is ``0700`` (folders) and ``0600`` (files) all the
+            same, and no folder or file inside it is used through a link.
         threshold_bytes: Outputs larger than this (UTF-8 bytes) are packed.
         full_sends: Requests that carry an output whole before it is due.
         excerpt_bytes: Head plus tail excerpt in a placeholder.
@@ -590,10 +884,11 @@ class ObservationPack:
             raise ValueError(f"recall_max_bytes must exceed {_RECALL_HEADER_BYTES}")
         if recall_max_lines <= _RECALL_HEADER_LINES:
             raise ValueError(f"recall_max_lines must exceed {_RECALL_HEADER_LINES}")
+        # Only the name is worked out here. The folder is created and checked
+        # when a session first uses it, where a failure sends the full output.
+        self._default_folder: Path | None = None
         if directory is None:
-            import tempfile  # noqa: PLC0415 — only for the default
-
-            directory = Path(tempfile.gettempdir()) / "locus-observation-pack"
+            directory = self._default_folder = _default_directory()
         self.directory = Path(directory).expanduser()
         self.threshold_bytes = threshold_bytes
         self.full_sends = full_sends
@@ -616,12 +911,31 @@ class ObservationPack:
         """The session a run belongs to: its thread, or itself without one."""
         return thread_id or run_id or "default"
 
+    def _archive_top(self, root: Path) -> tuple[Path, bool]:
+        """The highest folder the archive at ``root`` checks, and whether it must be the user's own.
+
+        The default folder sits in a temp folder other users can write to, so
+        it is used only when it belongs to the current user. The same holds
+        for a directory inside it, which is what a subagent's pack is given.
+
+        A directory the caller named is the caller's, a symbolic link or
+        not: the checks start at the session's folder inside it.
+        """
+        folders = [] if self._default_folder is None else [self._default_folder]
+        with contextlib.suppress(OSError):
+            folders.append(_default_directory())
+        for folder in folders:
+            if folder == self.directory or folder in self.directory.parents:
+                return folder, True
+        return root.parent, False
+
     def _session(self, session: str) -> _Session:
         with self._lock:
             found = self._sessions.get(session)
             if found is None:
                 root = self.directory / session_directory_name(session) / "observation-pack"
-                archive = ObservationArchive(root)
+                top, private = self._archive_top(root)
+                archive = ObservationArchive(root, top=top, private=private)
                 try:
                     swapped = archive.swapped()
                 except OSError:
@@ -704,6 +1018,7 @@ class ObservationPack:
                 lines,
                 sent,
                 archived,
+                message.tool_call_id or "",
             )
         return observation if observation.sent > threshold else None
 
@@ -1100,6 +1415,7 @@ def _observation_of(message: Message) -> Observation:
         lines=int(pointer[3]),
         sent=len(content.encode("utf-8", "surrogatepass")),
         archived=True,
+        tool_call_id=message.tool_call_id or "",
     )
 
 

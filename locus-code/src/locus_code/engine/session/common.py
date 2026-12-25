@@ -14,7 +14,10 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from locus_code.engine import connections
+from locus.harness import KIND_READ
+
+from locus_code.engine import background, connections
+from locus_code.engine import commands as commands_mod
 from locus_code.engine import goal as goal_mod
 from locus_code.engine import login as login_mod
 from locus_code.engine import sandbox as sandbox_mod
@@ -46,27 +49,11 @@ TITLE_MAX_CHARS = 120
 REPEATS_BEFORE_STOP = 16
 
 
-#: Commands only a person runs: a scheduled prompt that names one is not sent.
-_PERSON_ONLY = frozenset(
-    {
-        "artifacts",
-        "effort",
-        "suggest",
-        "export",
-        "fork",
-        "goal",
-        "login",
-        "logout",
-        "loop",
-        "mcp",
-        "memory",
-        "rename",
-        "rewind",
-        "sandbox",
-        "tasks",
-        "trust",
-    }
-)
+#: Commands only a person runs: a scheduled prompt that names one is not sent,
+#: and a loop is not started on one. They are the commands the engine answers
+#: itself, without the model: moving the session, compacting it, its settings.
+#: The list is the engine's own, so a command added there is covered here.
+_PERSON_ONLY = commands_mod.ENGINE_HANDLED
 
 
 BYPASS_WARNING = (
@@ -95,30 +82,61 @@ def _harness_wrap(
                 if box.on and box.policy.allow_unsandboxed:
                     added = (*added, tools_mod.UNSANDBOXED)
                 tool = tools_mod.extend(
-                    tool, added, around=_shell_call(box), after=_stopped_by(box)
+                    tool, added, around=_shell_call(box, gate), after=_stopped_by(box)
                 )
         return gate.wrap(tool, spec)
 
     return wrap
 
 
+def _wait_shell(gate: PermissionGate, backend: Any) -> Any:
+    """The ``wait_shell`` tool for ``backend``, behind ``gate`` like every tool that reads.
+
+    It returns what a background command printed. Through the gate a stored
+    key is taken out of that, a deny rule refuses the call, and the call is
+    on the record. A wait is the agent's own bookkeeping and never asks.
+    """
+    return gate.guard(
+        background.make_wait_shell(backend),
+        kind=KIND_READ,
+        asset=lambda arguments: str(arguments.get("handle") or ""),
+    )
+
+
+def _background_handles(gate: PermissionGate) -> set[str]:
+    """The background commands of the workspace ``gate`` decides for, by handle."""
+    harness = gate.harness
+    if harness is None:
+        return set()
+    try:
+        return {str(job.handle) for job in harness.backend.list_background()}
+    except Exception:
+        return set()
+
+
 def _shell_call(
-    box: sandbox_mod.Sandbox,
+    box: sandbox_mod.Sandbox, gate: PermissionGate
 ) -> Callable[[dict[str, Any]], contextlib.AbstractContextManager[Any]]:
     """The context one ``bash`` call runs in: whether it leaves the sandbox.
 
     The gate has put a call that asks to run outside to the person before it
-    gets here.
+    gets here. A command let out that is still running when the call returns
+    was started in the background: the gate is told its handle, so that what
+    is typed into it later is put to the person too.
     """
 
     @contextlib.contextmanager
     def around(values: dict[str, Any]) -> Any:
         outside = box.policy.allow_unsandboxed and sandbox_mod.asks_outside(values)
+        let_out = bool(outside and box.on)
+        before = _background_handles(gate) if let_out else set()
         token = CALL.set(Call(outside=outside))
         try:
             yield
         finally:
             CALL.reset(token)
+            if let_out:
+                gate.started_outside(_background_handles(gate) - before)
 
     return around
 

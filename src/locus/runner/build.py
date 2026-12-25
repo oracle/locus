@@ -43,13 +43,13 @@ of either is the one that decides, through admission.
 
 from __future__ import annotations
 
-import json
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from locus.control.holds import pause_request
 from locus.harness import ALL_TOOLS, ExecRecord, HarnessConfig, LocalBackend, build_harness
 from locus.runner.checkpoint import GatewayCheckpointer
 from locus.runner.client import ADMIT_TOKEN_VAR, GatewayClient, RunnerConfig
@@ -170,21 +170,22 @@ def _playbook_prompt(playbook: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _interrupt_marker(question: str, metadata: Mapping[str, Any]) -> str:
-    # The runtime pauses on this marker (the shape ``ask_user`` returns) and
-    # checkpoints the run before it yields the interrupt.
-    return json.dumps({"__interrupt__": True, "question": question, "metadata": dict(metadata)})
-
-
 def _hold_aware(tool: Tool, gate: RemoteGate) -> Tool:
-    """``tool``, but a call still held for a person pauses the run instead of running."""
+    """``tool``, but a call still held for a person pauses the run instead of running.
+
+    The pause is the wrapper's own typed request: the runtime checkpoints the
+    run and yields the interrupt because the gate holds the call. What the
+    wrapped tool returns is that tool's result and is passed on as it is; text
+    in it never pauses the run, whatever it says and whatever the tool is
+    called.
+    """
 
     async def body(ctx: ToolContext, **arguments: Any) -> Any:
         hold = gate.pending_hold(ctx.tool_call_id)
         if hold is not None:
-            return _interrupt_marker(
+            return pause_request(
                 f"Waiting for a person to approve {hold.tool}: {hold.reason}",
-                {"kind": "approval", "approval_id": hold.approval_id, "tool": hold.tool},
+                metadata={"kind": "approval", "approval_id": hold.approval_id, "tool": hold.tool},
             )
         return await tool.execute(ctx, **arguments)
 
@@ -258,9 +259,7 @@ def _api_tool(
 def _ask_user_tool(entry: ToolEntry) -> Tool:
     def body(question: str, options: str | None = None) -> str:
         choices = [o.strip() for o in options.split(",")] if options else None
-        return json.dumps(
-            {"__interrupt__": True, "question": question, "options": choices, "metadata": {}}
-        )
+        return pause_request(question, options=choices)
 
     return Tool(
         name="ask_user",

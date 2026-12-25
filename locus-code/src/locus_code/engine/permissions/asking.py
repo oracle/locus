@@ -63,8 +63,20 @@ def _request(
     elif call.tool == "run_code":
         # The program is what the person decides on: shown as it will run.
         view.text = str(call.arguments.get("code", ""))
-    else:
+    elif call.tool == "write_stdin":
+        # Each text typed into a background command is the person's to judge:
+        # a rule for the tool would let every later line through unread.
         view.text = json.dumps(call.arguments, indent=2, default=str)
+    else:
+        shows = self._shows.get(call.tool)
+        named = shows(call.arguments) if shows is not None else None
+        if named is not None:
+            # The arguments only name what would run. The person is shown
+            # the thing itself, and the tool is held to what was shown.
+            self.record(call_id).shown = named
+        view.text = named or json.dumps(call.arguments, indent=2, default=str)
+        # Read to judge the call: what it is about is not cut to a line.
+        view.title = render.tool_title(call.tool, view.raw_input, whole=True)
         rule = call.tool
         always = f"Yes, and don't ask again for {render.display_name(call.tool)} in this session"
     if _EVERY_TIME & call.tags:
