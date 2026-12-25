@@ -359,7 +359,8 @@ spent on guesses of the most it may.
 
 `examples` are messages for the empty prompt before the first turn, read from
 the project's git when the session opens or moves: uncommitted changes, the
-branch, the files changed most often lately. No model is asked. A client
+branch, the files changed most often lately. Before the folder is trusted
+they come from the name of the branch alone. No model is asked. A client
 shows them in place of its own examples; the list is empty outside a git
 repository.
 

@@ -38,6 +38,10 @@ Saved as `.locus/commands/changelog.md`, it runs as `/changelog 2.4.0`.
 - A project's command wins over yours of the same name, and either replaces
   a built-in command that is a prompt: `/init`, `/review`, `/swarm`,
   `/remember`, `/learn` and `/autofix-pr`.
+- A project's command takes a name that is already in use only in a
+  [trusted folder](security.md#trust). Before that the built-in command or
+  your own stays the one the name runs, the project's is left out, and the
+  session says so with what else is held back. `/trust` puts it in force.
 - No file replaces a command the engine answers itself, such as `/export`.
 - A file named after a command the interface answers itself, such as
   `/status`, is not run in the interface. In a run with `-p` or a scheduled
@@ -51,6 +55,7 @@ Saved as `.locus/commands/changelog.md`, it runs as `/changelog 2.4.0`.
 | The file's content | a file with no prompt under the front matter is left out |
 | A built-in command of the same name | a file named after a built-in command that is not a prompt, such as `status.md` or `export.md`, is not run in the interface |
 | The folder | `.locus/commands/` in the folder the session was started in, or `~/.locus/commands/` |
+| Trust | before the folder is trusted, a project's command named like a built-in one or one of yours is left out; `/trust` |
 
 ## A command or a skill
 

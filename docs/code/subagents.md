@@ -60,6 +60,11 @@ A project's file wins over yours of the same name, and either replaces a
 built-in type of that name. The agent sees every type with its description
 through `list_agents`, and picks one when it starts a subagent.
 
+A project's file takes a name that is already in use only in a
+[trusted folder](security.md#trust). Before that the built-in type or your
+own stays, the project's is left out, and the session says so with what else
+is held back. `/trust` puts it in force.
+
 - The project is the folder `locus` is started in. Its `.locus/` folder is
   read from that folder only, not from the folders above it. In a repository,
   start `locus` at the top, where `.locus/` is.
@@ -130,4 +135,5 @@ main model: a search, a mechanical change, a first review.
 | The agent does not know the type | the file is in `.locus/agents/` or `~/.locus/agents/` and ends in `.md`, and the session was started after the file was saved |
 | A problem is reported at the start of the session | the front matter: an unknown `mode`, or an `effort` that is not one of the five levels |
 | The subagent runs on the session's model | the folder is not trusted, so the file's `model` is held back; `/trust` |
+| A project's type named like a built-in one or one of yours is not the one that runs | the folder is not trusted, so the one you know stays; `/trust` |
 | The agent never picks it | the description does not say when to use it; ask for the type by name |

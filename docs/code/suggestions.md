@@ -10,6 +10,11 @@ summarize, a file you have changed often lately to explain or to test.
 Outside a git repository it offers general examples. Tab or the right arrow
 puts the example into the prompt.
 
+Before you [trust the folder](security.md#trust), only the name of the
+branch is read. In a trusted folder the changes and the history are read as
+well, and git starts no program the repository names to show a difference,
+to turn a file into text or to check a signature.
+
 Once you choose a model for it, Locus Code guesses what you will type next
 when a turn you typed ends: "run the tests", "commit this", "yes, do the
 client too". The guess is shown in grey in the empty prompt. Tab or the right

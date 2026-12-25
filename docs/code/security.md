@@ -53,6 +53,9 @@ A project's own settings are only partly in force until the folder is trusted.
   model, shell, provider settings, hooks, MCP servers, environment variables,
   language servers, and its `sandbox`, `autoMode`, `answerCheck`, `browser`,
   `webSearch`, `docs` and other feature settings.
+- Also held back: a command, a subagent type or a skill of the project's
+  that is named like a built-in one or one of yours. The one you know stays
+  until `/trust`.
 - `/trust` covers the repository the folder is in, from its top folder down.
   Outside a repository it covers the folder and every folder below it.
 - `LOCUS_CODE_TRUST=1` trusts the folder for one run without recording it.
