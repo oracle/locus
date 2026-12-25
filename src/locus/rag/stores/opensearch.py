@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field, PrivateAttr
 
 from locus.core.loop_bound import loop_bound
 from locus.rag.stores._hybrid import blend_hybrid
+from locus.rag.stores._transport import tls_by_default, warn_cleartext_credentials
 from locus.rag.stores.base import (
     BaseVectorStore,
     Document,
@@ -98,7 +99,8 @@ class OpenSearchVectorConfig(BaseModel):
     )
     # Secure by default: assume the deployment terminates TLS. Flip to False
     # only for explicit local-dev / docker-compose setups (see
-    # examples/docker-compose.yaml).
+    # examples/docker-compose.yaml). ``OpenSearchVectorStore`` resolves an
+    # unset ``use_ssl`` from the hosts before it builds this config.
     use_ssl: bool = Field(default=True, description="Use SSL/TLS")
     verify_certs: bool = Field(default=True, description="Verify SSL certificates")
 
@@ -122,6 +124,12 @@ class OpenSearchVectorStore(BaseModel, BaseVectorStore):
     neighbor search. Supports hybrid search combining vectors with
     full-text search.
 
+    Transport: with ``use_ssl`` unset the connection uses TLS, except when
+    every host is this machine (``localhost`` or a loopback address) or
+    every host is written as an ``http://`` URL. Pass ``use_ssl=False`` to
+    reach another machine over plain HTTP; with ``http_auth`` set that sends
+    the password in clear, and the store warns once.
+
     Example:
         >>> store = OpenSearchVectorStore(
         ...     hosts=["localhost:9200"],
@@ -135,7 +143,6 @@ class OpenSearchVectorStore(BaseModel, BaseVectorStore):
         >>> store = OpenSearchVectorStore(
         ...     hosts=["search.example.com:443"],
         ...     http_auth=("admin", "password"),
-        ...     use_ssl=True,
         ... )
     """
 
@@ -151,14 +158,19 @@ class OpenSearchVectorStore(BaseModel, BaseVectorStore):
         self,
         hosts: list[str] | None = None,
         http_auth: tuple[str, str] | None = None,
-        use_ssl: bool = False,
+        use_ssl: bool | None = None,
         index_name: str = "locus_vectors",
         dimension: int = 1024,
         distance_metric: str = "cosinesimil",
         **kwargs: Any,
     ) -> None:
+        hosts = hosts or ["localhost:9200"]
+        if use_ssl is None:
+            use_ssl = tls_by_default(hosts)
+        if http_auth is not None and not use_ssl:
+            warn_cleartext_credentials("OpenSearchVectorStore", hosts)
         os_config = OpenSearchVectorConfig(
-            hosts=hosts or ["localhost:9200"],
+            hosts=hosts,
             http_auth=http_auth,
             use_ssl=use_ssl,
             index_name=index_name,

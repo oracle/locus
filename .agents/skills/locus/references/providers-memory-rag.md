@@ -589,7 +589,7 @@ The contract is `BaseEmbedding` in `locus.rag.embeddings.base`: a `config` prope
 | `PgVectorStore` | `dsn=... or host/port/database/user/password, table_name=..., dimension=..., distance_metric=...` or `config=PgVectorConfig(...)` | `locus-sdk[pgvector]` |
 | `QdrantVectorStore` | `dimension=1024, collection_name="locus", distance_metric="cosine", location=":memory:" or url=..., api_key=None` | `locus-sdk[qdrant]` |
 | `ChromaVectorStore` | `dimension=1024, collection_name="locus", distance_metric="cosine", persist_directory=None or host=..., port=8000` | `locus-sdk[chroma]` |
-| `OpenSearchVectorStore` | `hosts=["localhost:9200"], http_auth=None, use_ssl=False, index_name="locus_vectors", dimension=1024, distance_metric="cosinesimil"` | `locus-sdk[opensearch]` |
+| `OpenSearchVectorStore` | `hosts=["localhost:9200"], http_auth=None, use_ssl=None` (TLS unless every host is local), `index_name="locus_vectors", dimension=1024, distance_metric="cosinesimil"` | `locus-sdk[opensearch]` |
 | `MilvusVectorStore` | `dimension=1024, collection_name="locus", distance_metric="cosine", uri="./locus_milvus.db", token=None, db_name=None, enable_hybrid=False` | `locus-sdk[milvus]` |
 | `WeaviateVectorStore` | `dimension=1024, collection_name="Locus", distance_metric="cosine", host=None, port=8080, grpc_port=50051`, or `cluster_url=..., api_key=...`, or `embedded=True` | `locus-sdk[weaviate]` |
 | `ElasticsearchVectorStore` | `dimension=1024, index_name="locus_vectors", distance_metric="cosine", hosts=None` or `cloud_id=...`, `api_key=None, basic_auth=None, verify_certs=True, ca_certs=None` | `locus-sdk[elasticsearch]` |

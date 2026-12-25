@@ -7,7 +7,8 @@
 Backed by ``chromadb``. Defaults to an **ephemeral in-memory** client
 (no server, no disk) which makes it a free, offline test target; pass
 ``persist_directory`` for an on-disk embedded store, or ``host``/``port``
-to talk to a Chroma server.
+to talk to a Chroma server. The connection to a server on another machine
+uses TLS unless ``ssl=False`` is passed.
 
 Chroma's embedded client is synchronous, so each call is dispatched to a
 threadpool via :func:`asyncio.to_thread` to keep the store awaitable
@@ -34,6 +35,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from locus.rag.stores._transport import tls_by_default
 from locus.rag.stores.base import (
     BaseVectorStore,
     Document,
@@ -88,6 +90,10 @@ class ChromaVectorStore(BaseVectorStore):
             ``None`` (default) an in-memory ``EphemeralClient`` is used.
         host: Chroma server host (uses ``HttpClient`` when set).
         port: Chroma server port.
+        ssl: Use TLS for the connection to ``host``. ``None`` (default)
+            uses TLS unless ``host`` is this machine (``localhost`` or a
+            loopback address) or is written as an ``http://`` URL. Pass
+            ``False`` to reach another machine over plain HTTP.
         _client: Injection seam for tests — a pre-built Chroma client
             bypasses the lazy import.
     """
@@ -109,6 +115,7 @@ class ChromaVectorStore(BaseVectorStore):
         persist_directory: str | None = None,
         host: str | None = None,
         port: int = 8000,
+        ssl: bool | None = None,
         _client: Any = None,
     ) -> None:
         self._dimension = dimension
@@ -117,6 +124,9 @@ class ChromaVectorStore(BaseVectorStore):
         self._persist_directory = persist_directory
         self._host = host
         self._port = port
+        if ssl is None:
+            ssl = host is not None and tls_by_default([host])
+        self._ssl = ssl
         self._client_override = _client
         self._client: Any = None
         self._collection: Any = None
@@ -144,7 +154,7 @@ class ChromaVectorStore(BaseVectorStore):
                     'chromadb is not installed. Install with: pip install "locus-sdk[chroma]"'
                 ) from e
             if self._host is not None:
-                client = chromadb.HttpClient(host=self._host, port=self._port)
+                client = chromadb.HttpClient(host=self._host, port=self._port, ssl=self._ssl)
             elif self._persist_directory is not None:
                 client = chromadb.PersistentClient(path=self._persist_directory)
             else:

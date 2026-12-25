@@ -5,7 +5,8 @@
 """Weaviate vector store.
 
 Backed by the official ``weaviate-client`` (v4). Connects to a local or
-self-hosted instance (``host``/``port``), to Weaviate Cloud
+self-hosted instance (``host``/``port``; TLS on both the HTTP and the gRPC
+port unless the host is this machine or ``secure=False``), to Weaviate Cloud
 (``cluster_url`` + ``api_key``) or, with ``embedded=True``, starts
 **embedded Weaviate** — the database binary runs as a child process and
 persists under ``persistence_data_path``, so tests and small corpora need
@@ -42,6 +43,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
+from locus.rag.stores._transport import tls_by_default, warn_cleartext_credentials
 from locus.rag.stores.base import (
     BaseVectorStore,
     Document,
@@ -92,9 +94,14 @@ class WeaviateVectorStore(BaseVectorStore):
             letter, so ``"locus"`` and ``"Locus"`` name the same collection.
         distance_metric: ``cosine`` (default), ``l2``/``euclidean``, or
             ``dot_product``.
-        host: Host of a local / self-hosted instance (``connect_to_local``).
+        host: Host of a local / self-hosted instance.
         port: HTTP port of that instance. Defaults to ``8080``.
         grpc_port: gRPC port of that instance. Defaults to ``50051``.
+        secure: Use TLS on the HTTP and gRPC connections to ``host``.
+            ``None`` (default) uses TLS unless ``host`` is this machine
+            (``localhost`` or a loopback address). Pass ``False`` to reach
+            another machine in clear; with ``api_key`` set that sends the
+            key in clear, and the store warns once.
         cluster_url: Weaviate Cloud cluster URL (``connect_to_weaviate_cloud``).
         api_key: API key for Weaviate Cloud or an authenticated instance.
         embedded: Start embedded Weaviate instead of connecting.
@@ -113,6 +120,7 @@ class WeaviateVectorStore(BaseVectorStore):
         host: str | None = None,
         port: int = 8080,
         grpc_port: int = 50051,
+        secure: bool | None = None,
         cluster_url: str | None = None,
         api_key: str | None = None,
         embedded: bool = False,
@@ -140,6 +148,12 @@ class WeaviateVectorStore(BaseVectorStore):
         self._persistence_data_path = persistence_data_path
         self._embedded_port = embedded_port
         self._embedded_grpc_port = embedded_grpc_port
+        # ``secure`` only applies to the self-hosted path: embedded Weaviate
+        # runs on this machine and Weaviate Cloud is always TLS.
+        self._secure = secure if secure is not None else tls_by_default([host or "localhost"])
+        self_hosted = _client is None and not embedded and cluster_url is None
+        if self_hosted and api_key and not self._secure:
+            warn_cleartext_credentials("WeaviateVectorStore", [host or "localhost"])
         self._client_override = _client
         self._client: Any = None
         self._collection: Any = None
@@ -173,6 +187,16 @@ class WeaviateVectorStore(BaseVectorStore):
         elif self._cluster_url is not None:
             self._client = weaviate.connect_to_weaviate_cloud(
                 cluster_url=self._cluster_url, auth_credentials=auth
+            )
+        elif self._secure:
+            self._client = weaviate.connect_to_custom(
+                http_host=self._host or "localhost",
+                http_port=self._port,
+                http_secure=True,
+                grpc_host=self._host or "localhost",
+                grpc_port=self._grpc_port,
+                grpc_secure=True,
+                auth_credentials=auth,
             )
         else:
             self._client = weaviate.connect_to_local(
