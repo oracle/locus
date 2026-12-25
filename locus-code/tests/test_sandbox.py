@@ -1272,7 +1272,7 @@ mac_only = pytest.mark.skipif(HOW != sandbox.MAC, reason="what only the macOS sa
 REFUSED = re.compile(
     "Operation not permitted|Read-only file system|Permission denied"
     "|Device or resource busy|No such file or directory|Invalid cross-device link"
-    "|No such process|Connection refused|Network is unreachable|File exists"
+    "|No such process|Connection refused|Network is unreachable|File exists|Already exists"
 )
 
 

@@ -190,11 +190,13 @@ mac_only = pytest.mark.skipif(HOW != sandbox.MAC, reason="a run in the macOS san
 linux_only = pytest.mark.skipif(HOW != sandbox.LINUX, reason="a run in bubblewrap on Linux")
 
 #: What a step that was refused prints. macOS says the same thing each time;
-#: Linux says what the mount is: read-only, in use, or not there.
+#: Linux says what the mount is: read-only, in use, or not there. A name that
+#: is there already is "File exists" to one set of tools and "Already exists"
+#: to another.
 REFUSED = re.compile(
     "Operation not permitted|Read-only file system|Permission denied"
     "|Device or resource busy|No such file or directory|Invalid cross-device link"
-    "|File exists|Could not write domain"
+    "|File exists|Already exists|Could not write domain"
 )
 
 
