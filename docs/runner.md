@@ -145,6 +145,8 @@ DNS lookup and connection through `/proc/<pid>` and refuses one it cannot identi
 its runtime is built, before any command runs, it wipes its token and every placeholder
 out of its initial environment block (`/proc/<pid>/environ`) and `os.environ`; commands
 never inherit them. `LOCUS_RUNNER_HARDEN=non-dumpable` adds `prctl(PR_SET_DUMPABLE, 0)`
-for a sandbox that does not identify processes that way. The runner also writes its log
-to `/sandbox/.locus/runner.log` (no values), which its gateway reads when a box ends
-without a report; with `LOCUS_RUNNER_STATE` set the log is in that directory instead.
+for a sandbox that does not identify processes that way.
+
+The runner also writes its log to `/sandbox/.locus/runner.log` (no values), which its
+gateway reads when a box ends without a report; with `LOCUS_RUNNER_STATE` set the log is
+in that directory instead.
