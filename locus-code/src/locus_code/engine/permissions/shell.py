@@ -329,6 +329,10 @@ def _weighed_input(self: PermissionGate, call: Pending) -> Pending:
     if never and "exec:never" not in tags:
         tags = tags | {"exec:never"}
         reasons = tuple(dict.fromkeys((*reasons, *never)))
+    if RUNS_OUTSIDE not in tags and str(call.arguments.get("handle") or "") in self._outside:
+        # The command it is typed into was let out of the sandbox, so the
+        # line runs outside it as well.
+        tags = tags | {RUNS_OUTSIDE}
     if NAMES_SIGN_INS not in tags and self._names_sign_ins(call, reading):
         tags = tags | {NAMES_SIGN_INS}
     if HIDES_TEXT not in tags and render.hidden_characters(text):

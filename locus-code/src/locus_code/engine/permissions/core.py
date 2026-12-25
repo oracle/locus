@@ -77,6 +77,10 @@ class PermissionGate:
         self._records: dict[str, CallRecord] = {}
         #: What a PreToolUse hook said about a call that is about to arrive.
         self._hooked: dict[tuple[str, str], tuple[str, str]] = {}
+        #: The background commands of this gate's workspace that the person let
+        #: run outside the sandbox, by handle. What is typed into one of them
+        #: runs outside it too.
+        self._outside: set[str] = set()
         #: By tool: what a call would run, as text for the person, when the
         #: arguments only name it. ``None`` from one means the usual view.
         self._shows: dict[str, Callable[[dict[str, Any]], str | None]] = {}
@@ -150,6 +154,7 @@ class PermissionGate:
     start_turn = records.start_turn
     move = records.move
     hook_decision = records.hook_decision
+    started_outside = records.started_outside
     allow_for_session = records.allow_for_session
 
     # The decision: ``deciding``

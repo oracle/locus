@@ -81,6 +81,12 @@ def decide(self: PermissionGate, call: Pending) -> Decision:
         )
     if self.mode == "plan" and call.kind in (KIND_WRITE, KIND_EXEC, KIND_MEDIA):
         return Decision("deny", "plan mode is on", by="plan")
+    if RUNS_OUTSIDE in call.tags and call.tool == "write_stdin":
+        # The command was let out by the person, for what it was then. What
+        # is typed into it now is theirs to allow as well, each time.
+        return Decision(
+            "ask", "it is typed into a command that runs outside the sandbox", by="guard"
+        )
     if RUNS_OUTSIDE in call.tags:
         # No mode, rule or hook answers for the person here, the bypass
         # mode included: the sandbox is what makes not asking safe.
