@@ -13,6 +13,42 @@ line again.
 [Update, pin, uninstall](install.md#update-pin-uninstall) says how to stay on
 one version.
 
+## 1.3.0
+
+Released 25 December 2026.
+
+**Subagents at work, under the prompt.** While subagents work, each has one
+row under the prompt: what it was asked for, its type, how long it has run,
+how many tool calls it has made and the call it is making now. Down moves
+onto the rows, Enter shows the calls of the one chosen, and Esc goes back.
+Several at once no longer push the conversation off the screen.
+
+**Suggestions without choosing a model first.** A small model of the provider
+you are signed in to guesses your next message after each of your turns.
+Before it is asked anything, Locus Code says which model it is, what a guess
+costs and how to turn the guesses off.
+
+**Automatic mode asks less about ordinary work.** Tests in a worktree, a
+check in a temporary folder and a short program the agent writes to try the
+code run without a question. Opening a pull request, commenting on the
+hosting service, signing in and submitting a form for you are asked about.
+What you asked for is still read after short messages such as "continue".
+
+**Marks every font can draw.** On Linux and BSD, a mark that no installed
+font draws is replaced by one common fonts have. `LOCUS_CODE_GLYPHS=common`
+or `full` decides it by hand.
+
+**What you may notice:**
+
+- A suggestion is a short request to a small model after each of your turns,
+  billed to your provider account at that model's price. A session spends at
+  most 100,000 tokens on them.
+- `/suggest off` turns the suggestions off, for later sessions too, and
+  `/suggest` chooses another model. `"promptSuggestions": false` in a
+  settings file turns them off for everyone it covers.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v1.3.0)
+
 ## 1.2.0
 
 Released 25 December 2026.
