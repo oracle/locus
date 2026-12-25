@@ -3,7 +3,7 @@
 A coding agent in your terminal, built on the Locus SDK.
 
 ```bash
-npm install -g https://github.com/oracle/locus/releases/download/locus-code-v1.1.0/locus-code-1.1.0.tgz
+npm install -g https://github.com/oracle/locus/releases/download/locus-code-v1.2.0/locus-code-1.2.0.tgz
 cd your-project
 locus
 ```

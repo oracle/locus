@@ -13,6 +13,32 @@ line again.
 [Update, pin, uninstall](install.md#update-pin-uninstall) says how to stay on
 one version.
 
+## 1.2.0
+
+Released 25 December 2026.
+
+**A hardening pass.** Locus Code is more careful about what runs without a
+question, and the approval dialog and the transcript show a command exactly
+as it was written. Fewer shell lines count as a read, more tools go through
+the permission gate, and a change to a file that decides what runs later is
+asked about each time. The command sandbox closes more places on macOS and
+Linux.
+
+**What you may notice:**
+
+- Some commands that ran unasked now ask, such as one handed an unquoted
+  pattern. Quoting the pattern keeps it a read: `find . -name '*.py'`.
+- With the sandbox on, `git init`, `git clone`, `git submodule add` and
+  adding or removing a worktree inside the project ask to run outside it.
+- A language server, ripgrep or OCI CLI installed only inside the project is
+  reported and not started. The settings can spell out a language server's
+  full path.
+
+**It needs `locus-sdk` 6.13.0 or later.** `locus upgrade` and the install
+line bring it.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v1.2.0)
+
 ## 1.1.0
 
 Released 23 December 2026.

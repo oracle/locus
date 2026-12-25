@@ -34,7 +34,7 @@ It also knows the harness it runs on. Describe a workflow and it writes the agen
 === "npm"
 
     ```bash
-    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v1.1.0/locus-code-1.1.0.tgz
+    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v1.2.0/locus-code-1.2.0.tgz
     ```
 
     Needs Node.js 22 or later, and Python 3.11 or later or uv.
@@ -44,7 +44,7 @@ It also knows the harness it runs on. Describe a workflow and it writes the agen
 === "pipx"
 
     ```bash
-    pipx install https://github.com/oracle/locus/releases/download/locus-code-v1.1.0/locus_code-1.1.0-py3-none-any.whl
+    pipx install https://github.com/oracle/locus/releases/download/locus-code-v1.2.0/locus_code-1.2.0-py3-none-any.whl
     ```
 
     Needs Python 3.11 or later, and Node.js 22 or later for the interface.
