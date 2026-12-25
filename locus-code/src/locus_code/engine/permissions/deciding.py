@@ -110,7 +110,7 @@ def decide(self: PermissionGate, call: Pending) -> Decision:
         )
     if match is not None and match.outcome == "ask":
         return Decision("ask", "a permission rule asks for it", _rule_text(match), by="rule")
-    hooked = self._hooked.get(self._hook_key(call.tool, call.arguments))
+    hooked = call.hooked or self._hooked.get(self._hook_key(call.tool, call.arguments))
     if hooked is not None:
         # A hook is the person's own program speaking: its "ask" is a rule
         # to ask, and its "allow" is their answer given in advance.

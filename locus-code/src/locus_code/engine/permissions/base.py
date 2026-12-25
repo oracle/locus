@@ -180,6 +180,10 @@ class Pending:
     asset: str = ""
     #: Why the SDK flagged the command, when it did.
     reasons: tuple[str, ...] = ()
+    #: What a ``PreToolUse`` hook said about this call, and why: ``allow`` or
+    #: ``ask``. Found under the arguments the hook saw, before the engine
+    #: settled them, so the answer follows the call.
+    hooked: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)
