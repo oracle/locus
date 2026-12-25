@@ -38,10 +38,6 @@ from locus_code.engine.permissions.base import (
 )
 from locus_code.engine.permissions.rulesets import _strictest, _Views
 from locus_code.engine.shellguard import powershell as powershell_guard
-from locus_code.engine.views import (
-    BYPASS,
-)
-from locus_code.engine.winpaths import on_windows
 
 if TYPE_CHECKING:
     from locus_code.engine.permissions.core import PermissionGate
@@ -56,7 +52,7 @@ class _Reading:
     vouched: bool = False
     #: Vouched for, and every program on it only reads.
     reads: bool = False
-    #: Why a command found on a line that is not vouched for is never run.
+    #: Why a command found on the line is never run, vouched for or not.
     never: tuple[str, ...] = ()
     #: The language the line was read as: that of the shell that runs it.
     language: str = shells.BASH
@@ -145,15 +141,15 @@ def _read_cached(command: str) -> _Reading:
     parsed = parse_command(command)
     vouched = line.plain and shellguard.agrees(line, parsed)
     never: list[str] = []
-    if not vouched or on_windows():
-        # The SDK judges the floor by the programs its parser found. Where the
-        # two readings differ, judge the commands this one found as well. On
-        # Windows they always may: the SDK does not know ``RM.EXE`` for ``rm``,
-        # and the candidates carry the bare name.
-        for candidate in line.candidates:
-            judged = classify_command(candidate)
-            if judged.never:
-                never.extend(judged.reasons)
+    # The SDK judges the floor by the programs its parser found. The commands
+    # this reading found are judged as well, on every line: behind a wrapper
+    # only this reading knows, the two agree on the words and still the SDK
+    # judged the wrapper, not the command it runs. On Windows the SDK does not
+    # know ``RM.EXE`` for ``rm``, and the candidates carry the bare name.
+    for candidate in line.candidates:
+        judged = classify_command(candidate)
+        if judged.never:
+            never.extend(judged.reasons)
     return _Reading(
         line=line,
         vouched=vouched,
@@ -423,7 +419,10 @@ def _bash_rest(self: PermissionGate, call: Pending, reading: _Reading) -> Decisi
     nothing: the line runs wherever the background command was started.
     """
     line = reading.line
-    if line.too_long and self.mode != BYPASS:
+    if line.too_long:
+        # Nothing has read the line: not the never-run list, not a deny rule
+        # for one command. No mode answers for the person, the one that
+        # takes the questions away included.
         return Decision(
             "ask",
             f"the command is longer than {shellguard.MAX_LINE:,} characters, too long to check",
