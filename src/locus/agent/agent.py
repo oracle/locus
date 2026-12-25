@@ -1675,7 +1675,9 @@ class Agent(AgentRuntimeMixin, BaseModel):
                         # park that hold instead, even across a process restart.
                         from locus.agent.runtime_loop import _with_pending_hold  # noqa: PLC0415
 
-                        parked = _with_pending_hold(state, folded, still_held)
+                        parked = _with_pending_hold(
+                            state, folded, still_held.payload, still_held.called_with
+                        )
                         gate = next(
                             (h for h in holds_of(parked) if h.tool_call_id == dangling.id), None
                         )
