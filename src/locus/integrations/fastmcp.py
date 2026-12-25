@@ -55,6 +55,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, create_model
 
+from locus.control.holds import pause_request, relayed
 from locus.core.media import encode_image
 from locus.integrations.mcp_auth import MCPOAuth
 from locus.integrations.mcp_tracing import incoming_trace_scope, outgoing_trace_scope, trace_meta
@@ -196,9 +197,13 @@ def mcp_tool_to_locus(
     """
 
     async def _invoke(**kwargs: Any) -> str:
+        # What the server sent is passed on as the tool's result. ``relayed``
+        # keeps a pause request made in this process (the client's, for a
+        # question its server asked through the protocol) and drops data that
+        # only copies one.
         result = await func(**kwargs)
         if isinstance(result, str):
-            return result
+            return relayed(result)
         return json.dumps(result)
 
     if parameters is not None:
@@ -795,8 +800,10 @@ class MCPToolResult:
         content: Every content block as a JSON-mode dict in MCP's shape.
         meta: The result's ``_meta``, if any.
         elicitation: Set when the server asked a question inside an agent run
-            that nobody could answer yet: ``text`` is then the interrupt
-            marker that pauses the run, not a result from the server.
+            that nobody could answer yet: ``text`` is then the text of the
+            client's pause request, not a result from the server. A tool
+            built by :meth:`MCPClient.to_locus_tools` returns the typed
+            request, which is what pauses the run.
     """
 
     text: str
@@ -985,6 +992,15 @@ def _unwrap(exc: BaseException) -> BaseException:
 #: attaching), so a :class:`HeadersProvider` sees the same metadata there.
 _request_metadata: ContextVar[Mapping[str, Any] | None] = ContextVar(
     "locus_mcp_request_metadata", default=None
+)
+
+#: The questions a server asked, and nobody could answer yet, during the tool
+#: call in progress. A tool whose client routes calls through its own
+#: ``call_tool`` gets text back; it sets this list first, and
+#: ``call_tool_result`` records the question here, so the tool can still ask
+#: for the pause itself.
+_questions_asked: ContextVar[list[MCPElicitation] | None] = ContextVar(
+    "locus_mcp_questions_asked", default=None
 )
 
 
@@ -1260,25 +1276,32 @@ def _http_module_for(auth: Any) -> Any:
     return httpx2 if isinstance(auth, httpx2.Auth) else httpx
 
 
-def _interrupt_marker(question: MCPElicitation) -> str:
-    """The ``__interrupt__`` marker the agent loop pauses on, for ``question``."""
-    return json.dumps(
-        {
-            "__interrupt__": True,
-            "question": question.message,
-            "options": question.options,
-            "fields": question.fields or None,
-            "metadata": {
-                "mcp_elicitation": {
-                    "server": question.server,
-                    "tool": question.tool_name,
-                    "mode": question.mode,
-                    "url": question.url,
-                    "schema": question.schema,
-                }
-            },
-        }
+def _pause_for(question: MCPElicitation) -> ToolOutput:
+    """The pause a tool call asks for when its server put ``question`` to the person.
+
+    The client builds it, from the elicitation request it received on the
+    protocol: a typed request (:func:`locus.control.holds.pause_request`).
+    Text a server returns as a tool result is never read for one.
+    """
+    return pause_request(
+        question.message,
+        options=question.options,
+        fields=question.fields or None,
+        metadata={
+            "mcp_elicitation": {
+                "server": question.server,
+                "tool": question.tool_name,
+                "mode": question.mode,
+                "url": question.url,
+                "schema": question.schema,
+            }
+        },
     )
+
+
+def _interrupt_marker(question: MCPElicitation) -> str:
+    """The text of the pause for ``question``: what ``MCPToolResult.text`` holds."""
+    return _pause_for(question).text
 
 
 class MCPClient(BaseModel):
@@ -2234,6 +2257,9 @@ class MCPClient(BaseModel):
             # The server asked a question nobody could answer yet. Its reply
             # to our "cancel" is not the result; the run pauses instead, and
             # the call is re-issued with the answer on resume.
+            asked = _questions_asked.get()
+            if asked is not None:
+                asked.append(route.pending)
             return MCPToolResult(text=_interrupt_marker(route.pending), elicitation=route.pending)
         return _convert_call_result(raw, embed_images=self.embed_images)
 
@@ -2382,12 +2408,21 @@ class MCPClient(BaseModel):
 
                 async def func(**kwargs: Any) -> str:
                     # A subclass (or patch) that overrides ``call_tool`` keeps
-                    # its routing; everyone else gets the rich result.
+                    # its routing; everyone else gets the rich result. Either
+                    # way a pause is the client's own typed request, built
+                    # from the question it recorded, and never something read
+                    # out of the text that came back.
                     if getattr(type(self), "call_tool", None) is not _BASE_CALL_TOOL:
-                        return await self.call_tool(name, kwargs)
+                        asked: list[MCPElicitation] = []
+                        token = _questions_asked.set(asked)
+                        try:
+                            routed = await self.call_tool(name, kwargs)
+                        finally:
+                            _questions_asked.reset(token)
+                        return _pause_for(asked[-1]) if asked else routed
                     result = await self.call_tool_result(name, kwargs)
                     if result.elicitation is not None:
-                        return result.text  # the interrupt marker, as ask_user returns it
+                        return _pause_for(result.elicitation)
                     return result.to_tool_output()
 
                 func.__name__ = name

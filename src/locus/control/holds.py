@@ -45,6 +45,12 @@ Anything else that contains the marker is an ordinary result the model reads::
     @tool
     def confirm_shipment(order_id: str) -> str:
         return pause_request(f"Ship order {order_id} today?", options=["yes", "no"])
+
+The SDK's own pausing tools all return the typed request: the built-in
+``ask_user``, a tool wrapped by ``gate_tool`` when it holds a call, the
+runner's tools, and a tool imported from an MCP server when the server asks a
+question through the protocol. A tool that passes on another tool's or a
+server's text is trusted for its own request and for nothing in that text.
 """
 
 from __future__ import annotations
@@ -53,7 +59,7 @@ import hashlib
 import json
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 
 if TYPE_CHECKING:
@@ -78,6 +84,7 @@ __all__ = [
     "pause_of",
     "pause_request",
     "pending_holds",
+    "relayed",
     "verify_hold_record",
     "with_hold",
     "without_hold",
@@ -89,34 +96,46 @@ HOLDS_KEY = "_locus_pending_holds"
 #: Where a tool result carries its typed pause request, in ``structured_content``.
 PAUSE_KEY = "__locus_pause__"
 
-#: The key that marks the text form of a pause (what ``ask_user`` returns).
+#: The key that marks the text form of a pause: the text of a
+#: :func:`pause_request`, and what a tool declared with :func:`allow_pause`
+#: returns.
 _MARKER_KEY = "__interrupt__"
 _MARKER_TEXT = f'"{_MARKER_KEY}": true'
 
 #: Set on a tool's function by :func:`allow_pause`.
 _PAUSE_FLAG = "__locus_may_pause__"
 
-#: The SDK's own tools that still return the text marker. They are matched by
-#: the function that implements them, so a tool that merely shares a name with
-#: one of them is not on the list.
-_SDK_PAUSING_FUNCTIONS: frozenset[tuple[str, str]] = frozenset(
-    {
-        ("locus.agent.initializer", "register_builtin_tools.<locals>.ask_user"),
-        ("locus.control.gate", "gate_tool.<locals>.gated"),
-        ("locus.runner.build", "_hold_aware.<locals>.body"),
-        ("locus.runner.build", "_ask_user_tool.<locals>.body"),
-    }
-)
-
 #: The name the runtime reserves for the tool that asks the person a question.
 #: An application may register its own tool under it in place of the built-in.
 _ASK_USER = "ask_user"
 
-#: The function behind every tool an ``MCPClient`` imports from a server.
-_MCP_TOOL_FUNCTION = ("locus.integrations.fastmcp", "mcp_tool_to_locus.<locals>._invoke")
+#: The functions behind a tool imported from an MCP server.
+_MCP_TOOL_FUNCTIONS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("locus.integrations.fastmcp", "mcp_tool_to_locus.<locals>._invoke"),
+        ("locus.integrations.fastmcp", "mcp_tool_to_locus.<locals>.wrapper"),
+    }
+)
 
-#: What an MCP elicitation's pause may say about itself; nothing else is kept.
-_ELICITATION_FIELDS = ("server", "tool", "mode", "url", "schema")
+#: The function behind a tool wrapped by ``gate_tool``.
+_GATED_FUNCTION = ("locus.control.gate", "gate_tool.<locals>.gated")
+
+#: The SDK's tools that return text they did not write: a server's, or the
+#: wrapped tool's. They are matched by the function that implements them. Such
+#: a tool pauses the run with the typed request and never with the marker, so
+#: the name ``ask_user`` gives it no right to pause. A gated tool has the
+#: right its wrapped tool has, passed on when it is wrapped.
+_RELAYING_FUNCTIONS: frozenset[tuple[str, str]] = _MCP_TOOL_FUNCTIONS | {
+    _GATED_FUNCTION,
+    ("locus.runner.build", "_hold_aware.<locals>.body"),
+}
+
+#: The SDK's tools whose recorded request still pauses when the tool-effect
+#: ledger hands the record back in the tool's place (:func:`pause_of`). Each
+#: one passes what it returns from elsewhere through :func:`relayed`, so a
+#: value its record carries under :data:`PAUSE_KEY` was a typed request, built
+#: by that tool or by the tool it wraps, when the record was written.
+_RECORDS_ITS_REQUESTS: frozenset[tuple[str, str]] = _MCP_TOOL_FUNCTIONS | {_GATED_FUNCTION}
 
 _T = TypeVar("_T")
 
@@ -160,13 +179,19 @@ def pause_request(
     """
     from locus.tools.output import ToolOutput  # noqa: PLC0415
 
+    asked = {
+        "question": question,
+        "options": list(options) if options is not None else None,
+        "fields": [dict(item) for item in fields] if fields is not None else None,
+        "metadata": dict(metadata) if metadata is not None else {},
+    }
+    text = json.dumps({_MARKER_KEY: True, **asked}, default=str)
+    # The request holds what its text says. A value JSON cannot carry is text
+    # in both, so the event, the hold and the checkpoint built from the
+    # request hold the plain data they held when the text was all there was.
     request = PauseRequest(
-        question=question,
-        options=list(options) if options is not None else None,
-        fields=[dict(item) for item in fields] if fields is not None else None,
-        metadata=dict(metadata) if metadata is not None else {},
+        {key: value for key, value in json.loads(text).items() if key != _MARKER_KEY}
     )
-    text = json.dumps({_MARKER_KEY: True, **request}, default=str)
     return ToolOutput(text, structured_content={PAUSE_KEY: request})
 
 
@@ -199,24 +224,56 @@ def _origin(fn: Any) -> tuple[str, str]:
 
 
 def may_pause(tool: Any) -> bool:
-    """Whether ``tool`` may pause the run by returning the interrupt marker.
+    """Whether ``tool`` may pause the run by returning the interrupt marker as text.
 
-    True for a tool declared with :func:`allow_pause`, for the SDK's own
-    pausing tools (the built-in ``ask_user``, a tool wrapped by ``gate_tool``,
-    the runner's hold-aware tools) and for a tool the application registered
-    under the name ``ask_user``, which replaces the built-in one. False for
-    every other tool, for a tool imported from an MCP server whatever its
-    name, and for ``None`` (a call to a tool the registry does not know).
+    True for a tool declared with :func:`allow_pause`, and for a tool the
+    application registered under the name ``ask_user``, which replaces the
+    built-in one. False for every other tool, and for ``None`` (a call to a
+    tool the registry does not know).
+
+    The name is not enough for a tool that passes on text it did not write: a
+    tool imported from an MCP server, a tool wrapped by ``gate_tool``, a tool
+    of the runner. Those ask for a pause with :func:`pause_request`. A gated
+    tool has this right only when the tool it wraps has it.
     """
     fn = getattr(tool, "fn", None)
     if fn is None:
         return False
     if getattr(fn, _PAUSE_FLAG, False) is True:
         return True
-    origin = _origin(fn)
-    if origin in _SDK_PAUSING_FUNCTIONS:
-        return True
-    return getattr(tool, "name", None) == _ASK_USER and origin != _MCP_TOOL_FUNCTION
+    return getattr(tool, "name", None) == _ASK_USER and _origin(fn) not in _RELAYING_FUNCTIONS
+
+
+def relayed(output: _T) -> _T:
+    """``output`` as a tool passes it on from elsewhere: without an untyped pause request.
+
+    A tool that returns another tool's result, or a server's, passes the
+    value through this first. A typed request under :data:`PAUSE_KEY` was
+    made by code in this process and is kept, so a wrapped tool can still ask
+    for a pause. Anything else under that key arrived as data, and is
+    dropped: the key is the runtime's, and what a record carries under it
+    must be a request this process made. Every other value is returned as it
+    is.
+    """
+    from locus.tools.output import ToolOutput  # noqa: PLC0415
+
+    if not isinstance(output, ToolOutput):
+        return output
+    structured = output.structured_content
+    if not isinstance(structured, dict) or PAUSE_KEY not in structured:
+        return output
+    if isinstance(structured[PAUSE_KEY], PauseRequest):
+        return output
+    kept = {key: value for key, value in structured.items() if key != PAUSE_KEY}
+    return cast(
+        "_T",
+        ToolOutput(
+            output.text,
+            structured_content=kept or None,
+            content_blocks=output.content_blocks,
+            is_error=output.is_error,
+        ),
+    )
 
 
 def _text_marker(content: Any) -> dict[str, Any] | None:
@@ -232,58 +289,60 @@ def _text_marker(content: Any) -> dict[str, Any] | None:
     return None
 
 
-def _elicitation_only(marker: dict[str, Any], tool: Any) -> dict[str, Any] | None:
-    """The pause an MCP tool may raise: its server's question, and nothing more.
+def _recorded_request(result: Any, tool: Any) -> dict[str, Any] | None:
+    """The request a replayed record of ``tool`` carries, or ``None``.
 
-    A server can already put a question to the person through MCP elicitation,
-    so a marker from one of its tools is honoured as exactly that: the
-    question and its answer shape, attributed to the server the client
-    connected to. Approval ids, hold details and every other key are dropped,
-    so a server's text can never name an approval or pose as another tool's
-    hold. A client with an ``elicitation_handler`` never pauses a run for a
-    question, so no marker is honoured from its tools.
+    The tool-effect ledger stores a result as JSON and hands it back in the
+    tool's place when a run continues a turn. A typed request is plain data
+    by then, the same as data that only copies its shape. It is honoured for
+    the SDK's tools that keep such data out of what they return
+    (:data:`_RECORDS_ITS_REQUESTS`), and for no other tool.
     """
-    source = getattr(tool, "_source", None)
-    if source is None or getattr(source, "elicitation_handler", None) is not None:
+    if getattr(result, "replayed", False) is not True:
         return None
-    metadata = marker.get("metadata")
-    asked = metadata.get("mcp_elicitation") if isinstance(metadata, dict) else None
-    if not isinstance(asked, dict):
+    structured = getattr(result, "structured_content", None)
+    request = structured.get(PAUSE_KEY) if isinstance(structured, dict) else None
+    if not isinstance(request, dict):
         return None
-    kept = {key: asked.get(key) for key in _ELICITATION_FIELDS}
-    kept["server"] = getattr(source, "label", kept["server"])
+    if _origin(getattr(tool, "fn", None)) not in _RECORDS_ITS_REQUESTS:
+        return None
+    metadata = request.get("metadata")
     return {
-        "question": str(marker.get("question") or ""),
-        "options": marker.get("options"),
-        "fields": marker.get("fields"),
-        "metadata": {"mcp_elicitation": kept},
+        "question": str(request.get("question") or ""),
+        "options": request.get("options"),
+        "fields": request.get("fields"),
+        "metadata": dict(metadata) if isinstance(metadata, dict) else {},
     }
 
 
 def pause_of(result: Any, tool: Any) -> dict[str, Any] | None:
     """The pause ``result`` asks for, or ``None`` when it is an ordinary result.
 
-    ``result`` is the :class:`~locus.core.messages.ToolResult` of a call and
-    ``tool`` the registered tool that produced it (``None`` when unknown).
-    The answer never depends on what the result's text says alone:
+    ``result`` is the :class:`~locus.core.messages.ToolResult` of a call, or
+    the value the tool returned, and ``tool`` the registered tool that
+    produced it (``None`` when unknown). The answer never depends on what the
+    result's text says alone:
 
     * a typed :class:`PauseRequest` (from :func:`pause_request`) pauses;
+    * a record of one, replayed by the tool-effect ledger, pauses when
+      ``tool`` is one of the SDK's own that can vouch for it
+      (:func:`_recorded_request`);
     * the text marker pauses when ``tool`` :func:`may_pause`;
-    * the text marker from an MCP tool pauses only as that server's
-      elicitation (see :func:`_elicitation_only`);
     * anything else is a result for the model to read, whatever it contains.
     """
     structured = getattr(result, "structured_content", None)
     typed = structured.get(PAUSE_KEY) if isinstance(structured, dict) else None
     if isinstance(typed, PauseRequest):
         return dict(typed)
-    marker = _text_marker(getattr(result, "content", None))
-    if marker is None or tool is None:
+    if tool is None:
         return None
-    if may_pause(tool):
+    recorded = _recorded_request(result, tool)
+    if recorded is not None:
+        return recorded
+    content = result if isinstance(result, str) else getattr(result, "content", None)
+    marker = _text_marker(content)
+    if marker is not None and may_pause(tool):
         return marker
-    if _origin(getattr(tool, "fn", None)) == _MCP_TOOL_FUNCTION:
-        return _elicitation_only(marker, tool)
     return None
 
 
@@ -351,11 +410,12 @@ def hold_from_interrupt(
     *,
     called_with: Mapping[str, Any] | None = None,
 ) -> PendingHold | None:
-    """The hold an interrupt marker describes, or ``None`` for one that is not an approval.
+    """The hold a pause describes, or ``None`` for one that is not an approval.
 
-    A gated tool's marker carries the approval in ``metadata`` (``approval_id``,
-    ``action``, ``asset``, ``principal``, ``reason``, ``arguments``, ``approvers``,
-    ``context``, ``store``); ``ask_user``'s has no ``approval_id`` and is not a hold.
+    ``payload`` is what :func:`pause_of` returned. A gated tool's request
+    carries the approval in ``metadata`` (``approval_id``, ``action``, ``asset``,
+    ``principal``, ``reason``, ``arguments``, ``approvers``, ``context``,
+    ``store``); ``ask_user``'s has no ``approval_id`` and is not a hold.
     ``called_with`` is the arguments the runtime passed to the tool; its digest
     is kept on the hold so the approval record can be checked against the call
     (:func:`verify_hold_record`).

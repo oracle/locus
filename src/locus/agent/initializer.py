@@ -495,9 +495,8 @@ def register_builtin_tools(agent: Agent) -> None:
 
     Adds ``task_complete`` and ``ask_user`` to the agent's tool registry.
     The closures capture the agent so ``task_complete`` can consult
-    ``require_verification`` / the run's unverified-writes flag and ``ask_user``
-    can emit the special ``__interrupt__`` marker the runtime loop
-    recognises.
+    ``require_verification`` / the run's unverified-writes flag. ``ask_user``
+    returns the typed pause request the runtime loop pauses on.
     """
     from locus.tools.decorator import tool as tool_decorator
 
@@ -544,18 +543,13 @@ def register_builtin_tools(agent: Agent) -> None:
             options: Comma-separated list of options (e.g., "JWT,session,OAuth")
 
         Returns:
-            A special marker that triggers an interrupt in the agent loop
+            The typed pause request the agent loop pauses on
+            (:func:`locus.control.holds.pause_request`)
         """
-        import json
+        from locus.control.holds import pause_request  # noqa: PLC0415
 
         option_list = [o.strip() for o in options.split(",")] if options else None
-        return json.dumps(
-            {
-                "__interrupt__": True,
-                "question": question,
-                "options": option_list,
-            }
-        )
+        return pause_request(question, options=option_list)
 
     if "task_complete" not in agent._tool_registry.tools:
         agent._tool_registry.register(task_complete)
