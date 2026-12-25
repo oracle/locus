@@ -256,7 +256,40 @@
         }
         # An older Windows PowerShell offers the web only old protocols unless told otherwise.
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-        Invoke-WebRequest -Uri $Address -OutFile $File -UseBasicParsing
+        # Windows PowerShell goes wherever a server sends it on to, https or
+        # not, and has no option for the rule curl is given above. So each
+        # address is asked for by itself, and the next one is checked here.
+        $next = $Address
+        foreach ($hop in 0..10) {
+            if ($next -notlike "https://*") { throw "an address that is not https was not fetched" }
+            $sent = Fetch-Once $next $File
+            if (-not $sent) { return }
+            $next = (New-Object Uri ([Uri]$next), $sent).AbsoluteUri
+        }
+        throw "the download was sent on too many times"
+    }
+
+    # One request that follows nothing: the address the server sends on to,
+    # or "" when what it sent is now in <file>.
+    function Fetch-Once([string]$Address, [string]$File) {
+        $request = [Net.HttpWebRequest]::Create($Address)
+        $request.AllowAutoRedirect = $false
+        $request.UserAgent = "locus-code-install"
+        $response = $request.GetResponse()
+        try {
+            $status = [int]$response.StatusCode
+            if ($status -ge 300 -and $status -lt 400) {
+                $sent = [string]$response.Headers["Location"]
+                if (-not $sent) { throw "the server sent the download on, and did not say where" }
+                return $sent
+            }
+            $out = [IO.File]::Create($File)
+            try { $response.GetResponseStream().CopyTo($out) }
+            finally { $out.Dispose() }
+            return ""
+        } finally {
+            $response.Close()
+        }
     }
 
     # The checksum the release names for a file, or "" when it names none.
