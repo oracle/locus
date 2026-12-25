@@ -423,6 +423,8 @@ class Session:
     suggester: suggest.Suggester | None = None
     _suggesting: asyncio.Task[None] | None = None
     _guess_after: bool = False
+    #: Whether this session said that a model nobody chose will guess.
+    _suggestions_told: bool = False
     _examples: tuple[Path, list[str]] | None = None
     _remembered = suggestions._remembered
     _suggest_later = suggestions._suggest_later

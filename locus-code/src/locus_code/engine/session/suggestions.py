@@ -58,6 +58,10 @@ def _suggest_later(self: Session) -> None:
 
 
 async def _suggest_now(self: Session, suggester: suggest.Suggester) -> None:
+    # A model the person did not choose is asked nothing before they are told it
+    # will be: the turn that tells them makes no guess, the next one makes the first.
+    if await self._tell_suggesting(suggester):
+        return
     try:
         guessed = await suggester.guess()
     except asyncio.CancelledError:
@@ -68,26 +72,34 @@ async def _suggest_now(self: Session, suggester: suggest.Suggester) -> None:
     if guessed and not self._busy:
         suggester.offered = guessed
         await self.host.suggest(guessed)
-        await self._tell_suggesting(suggester)
 
 
-async def _tell_suggesting(self: Session, suggester: suggest.Suggester) -> None:
-    """With the first guess of a model the person did not choose: say that guesses are
-    made, by which model, what they cost and how to turn them off. Once, kept for later
-    sessions."""
-    if not suggester.unchosen or suggest.told():
-        return
+async def _tell_suggesting(self: Session, suggester: suggest.Suggester) -> bool:
+    """Before the first guess of a model the person did not choose: say that guesses
+    will be made, by which model, what they cost and how to turn them off.
+
+    Said once, and kept for later sessions. Returns whether it was said now: the
+    model is asked nothing in the turn that says it.
+    """
+    names = suggester.guessers
+    if not suggester.unchosen or not names or self._suggestions_told or suggest.told():
+        return False
+    # Kept here as well: where the preferences cannot be written, it is still said once.
+    self._suggestions_told = True
     try:
         suggest.keep_told()
     except OSError:
         log.debug("that the person was told about suggestions was not kept", exc_info=True)
+    first, *others = names
+    standby = f" ({' or '.join(others)} when it does not answer)" if others else ""
     await self.host.notice(
         "info",
         "Suggestions are on",
-        f"{suggester.guesser} guesses your next message after each of your turns; Tab or → "
-        f"puts it in the prompt. {suggest.disclaimer(self.settings)} /suggest chooses "
-        "another model; /suggest off turns them off.",
+        f"From your next turn on, {first} guesses your next message after each of your "
+        f"turns{standby}; Tab or → puts it in the prompt. {suggest.disclaimer(self.settings)} "
+        "/suggest chooses another model; /suggest off turns them off.",
     )
+    return True
 
 
 async def _take_message(self: Session, blocks: list[dict[str, Any]]) -> None:

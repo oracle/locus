@@ -15,17 +15,19 @@ branch is read. In a trusted folder the changes and the history are read as
 well, and git starts no program the repository names to show a difference,
 to turn a file into text or to check a signature.
 
-After that Locus Code guesses what you will type next when a turn you typed
-ends: "run the tests", "commit this", "yes, do the
-client too". The guess is shown in grey in the empty prompt. Tab or the right
-arrow puts it into the prompt, where you send it with Enter or change it
-first. Nothing is sent by itself, and the next turn replaces the guess.
+After your first message, Locus Code guesses what you will type next when a
+turn you typed ends: "run the tests", "commit this", "yes, do the client
+too". The guess is shown in grey in the empty prompt. Tab or the right arrow
+puts it into the prompt, where you send it with Enter or change it first.
+Nothing is sent by itself, and the next turn replaces the guess.
 
 A small model of the provider you are signed in to makes the guesses, the
-one the [check on automatic mode](auto-mode.md) uses. With the first guess
-you are told which model it is, what a guess costs and how to turn the
-guesses off; that is said once. On a provider with no small model on the
-list nothing guesses until you choose a model.
+one the [check on automatic mode](auto-mode.md) uses. On a provider with no
+small model on the list nothing guesses until you choose a model.
+
+Before that model is asked anything, you are told which model it is, what a
+guess costs and how to turn the guesses off. That is said once, at the end
+of your first turn, and the guesses start with the turn after.
 
 `/suggest` opens a list: `off`, the models `/model` offers, and the small
 models of your provider, marked `small model`. `/suggest <provider:model>`
@@ -35,8 +37,8 @@ choice is kept for later sessions, `off` included.
 > **Suggestions cost money, and how much depends on the model.** Each one is
 > a short request to that model after each of your turns, billed like
 > any other request: to your provider account, at that model's price. A small
-> model costs least; the model the session runs on costs the most. The first
-> guess, the list and the confirmation say so too.
+> model costs least; the model the session runs on costs the most. The notice
+> before the first guess, the list and the confirmation say so too.
 
 - **What it reads.** Your last four messages, the agent's answers to them and
   the names of the tool calls it made, at most about 1,500 tokens. They go to

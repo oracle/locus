@@ -420,7 +420,7 @@ async def opened(
     return session, host
 
 
-async def test_the_first_guess_of_a_model_nobody_chose_says_so_once(
+async def test_a_model_nobody_chose_is_asked_nothing_before_the_person_is_told(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     answering(monkeypatch, text("The parser is fixed. Want me to run the tests?"))
@@ -433,18 +433,50 @@ async def test_the_first_guess_of_a_model_nobody_chose_says_so_once(
         await session.prompt(say("fix the parser"))
         await session.suggestion()
 
-        assert host.suggestions == ["yes, run them"]
+        # The first turn says what will happen, and the model has been asked nothing.
+        assert host.suggestions == [] and small.asked == []
         severity, title, detail = host.notices[-1]
         assert (severity, title) == ("info", "Suggestions are on")
-        assert GUESSER in detail and "/suggest off" in detail
+        assert detail.startswith(f"From your next turn on, {GUESSER} guesses")
+        assert "/suggest off" in detail and "when it does not answer" not in detail
         assert suggest.disclaimer(session.settings) in detail
         assert suggest.told()
 
-        # Told once: the next guess comes without the notice.
+        # Told once: the turns after get a guess each, without the notice.
         told = len(host.notices)
         await session.prompt(say("and the lexer"))
         await session.suggestion()
+        assert host.suggestions == ["yes, run them"] and len(small.asked) == 1
+        await session.prompt(say("and the printer"))
+        await session.suggestion()
         assert len(host.suggestions) == 2 and len(host.notices) == told
+    finally:
+        await session.close()
+
+
+async def test_the_notice_is_said_once_where_it_cannot_be_kept(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answering(monkeypatch, text("The parser is fixed. Want me to run the tests?"))
+    small = Small("yes, run them")
+    monkeypatch.setattr(suggest, "_build", lambda name, settings: small)
+    monkeypatch.setattr(suggest, "small_models", lambda model, settings: [GUESSER])
+
+    def read_only() -> Path:
+        raise PermissionError("the preferences cannot be written")
+
+    monkeypatch.setattr(suggest, "keep_told", read_only)
+    host = Host()
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+    try:
+        await session.prompt(say("fix the parser"))
+        await session.suggestion()
+        assert host.suggestions == [] and not suggest.told()
+        await session.prompt(say("and the lexer"))
+        await session.suggestion()
+        # Nothing was kept, and the session still says it once and then guesses.
+        assert host.suggestions == ["yes, run them"]
+        assert [n[1] for n in host.notices].count("Suggestions are on") == 1
     finally:
         await session.close()
 
@@ -473,16 +505,17 @@ async def test_unchosen_guesses_hold_across_sessions_until_turned_off(
             await session.close()
         return host
 
+    # The first turn of all says that guesses will be made, and asks no model.
     first = await one_turn()
-    assert first.suggestions == ["yes, run them"]
+    assert first.suggestions == [] and built == [] and small.asked == []
     assert [n[1] for n in first.notices].count("Suggestions are on") == 1
-    # The first small model is the one asked, and never the session's own.
-    assert built == [GUESSER]
 
-    # A later session guesses too, and does not say it again.
+    # A later session guesses, and does not say it again.
     second = await one_turn()
     assert second.suggestions == ["yes, run them"]
     assert "Suggestions are on" not in [n[1] for n in second.notices]
+    # The first small model is the one asked, and never the session's own.
+    assert built == [GUESSER]
 
     # Turned off, it stays off in the sessions after.
     host = Host()
@@ -545,8 +578,15 @@ async def test_the_second_small_model_guesses_when_the_first_cannot_be_set_up(
     try:
         await session.prompt(say("fix the parser"))
         await session.suggestion()
+        # The notice names the models in the order they are tried.
+        detail = host.notices[-1][2]
+        assert f"{GUESSER} guesses" in detail
+        assert "(demo:next when it does not answer)" in detail
+        assert host.suggestions == []
+
+        await session.prompt(say("and the lexer"))
+        await session.suggestion()
         assert host.suggestions == ["run the tests"]
-        assert "demo:next" in host.notices[-1][2]
         assert session.suggestion_model() == "demo:next"
     finally:
         await session.close()

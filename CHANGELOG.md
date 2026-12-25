@@ -13,8 +13,9 @@ policy.
 - **Locus Code suggests your next message without a model being chosen
   first.** A small model of the provider the session is signed in to
   guesses, the one the check on automatic mode uses; it was off until
-  `/suggest` chose a model. With the first guess you are told which model
-  it is, what a guess costs and how to turn the guesses off, once.
+  `/suggest` chose a model. Before that model is asked anything you are
+  told which model it is, what a guess costs and how to turn the guesses
+  off, once: the guesses start with the turn after.
   `/suggest off` is kept for later sessions, `/suggest <provider:model>`
   chooses another model, and `"promptSuggestions": false` in a settings
   file still turns them off for everyone it covers. A provider with no

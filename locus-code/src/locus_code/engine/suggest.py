@@ -23,8 +23,9 @@ What it is not:
 
 It is on from the first session, by a small model of the provider the session
 is signed in to (:func:`small_models`), where that provider has one. The
-person is told so with the first guess they are shown, once, with what it
-costs (:data:`DISCLAIMER`) and how to turn it off. ``/suggest`` chooses
+person is told so before that model is asked anything, once, with what a
+guess costs (:data:`DISCLAIMER`) and how to turn it off: the turn that tells
+them makes no guess, and the next one makes the first. ``/suggest`` chooses
 another model or ``off`` and keeps the choice for later sessions
 (:func:`save`); ``promptSuggestions.model`` in a settings file wins over that
 choice, and ``"promptSuggestions": false`` turns it off whatever was chosen.
@@ -501,6 +502,11 @@ class Suggester:
     def guesser(self) -> str:
         """The model that guesses: the one that answered, else the first to be tried."""
         return self.model or (self._candidates[0] if self._candidates else "")
+
+    @property
+    def guessers(self) -> list[str]:
+        """The models that may guess, in the order tried; once one answered, that one alone."""
+        return [self.model] if self.model else list(self._candidates)
 
     @property
     def unchosen(self) -> bool:
