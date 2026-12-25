@@ -361,6 +361,27 @@ def test_with_the_sandbox_on_the_search_tools_are_handed_no_program_commands_cou
     assert space.rg_program is None
 
 
+@posix_only
+async def test_an_eval_starts_its_repository_with_no_program_from_its_own_files(
+    machine: Machine, tmp_path: Path
+) -> None:
+    from locus_code.engine import evals
+
+    # The files a case starts from hold a ``git`` of their own, and the
+    # search path names the current folder first.
+    files = tmp_path / "case-files"
+    stand_in(files, "git")
+    machine.install("git")
+    machine.path(".", str(machine.elsewhere))
+    folder = tmp_path / "case"
+    folder.mkdir()
+
+    await evals._start_folder(folder, files)
+
+    assert machine.started()
+    assert set(machine.started()) == {str(machine.elsewhere / "git")}
+
+
 # ------------------------------------------------------------ the resolver --
 
 

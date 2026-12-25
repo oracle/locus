@@ -49,6 +49,7 @@ import asyncio
 import contextlib
 import logging
 import os
+import shlex
 import shutil
 import signal
 import stat
@@ -70,7 +71,7 @@ from locus.evaluation import (
     load_cases,
 )
 
-from locus_code.engine import models, winproc
+from locus_code.engine import models, onpath, winproc
 from locus_code.engine.session import Session
 from locus_code.engine.views import NullHost, ToolView, UsageView
 from locus_code.engine.winpaths import on_windows
@@ -488,12 +489,16 @@ async def _start_folder(folder: Path, files: Path | None) -> None:
     """Put the starting files in, as a git repository where git is at hand."""
     if files is not None:
         shutil.copytree(files, folder, dirs_exist_ok=True, symlinks=True)
-    if shutil.which("git") is None:
+    # The files a case starts from are now in the folder: git is the one
+    # installed outside it, started by its full path.
+    found = onpath.find("git", outside=[folder])
+    if found is None:
         return
+    git = shlex.quote(Path(found).as_posix() if on_windows() else found)
     identity = "-c user.name=eval -c user.email=eval@example.invalid -c commit.gpgsign=false"
-    commands = ["git init -q"]
+    commands = [f"{git} init -q"]
     if files is not None:
-        commands.append(f"git add -A && git {identity} commit -q -m start")
+        commands.append(f"{git} add -A && {git} {identity} commit -q -m start")
     for command in commands:
         done = await _shell(command, folder, COMMAND_TIMEOUT)
         if not done.passed:
