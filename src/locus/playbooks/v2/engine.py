@@ -666,7 +666,7 @@ class StepGraph:
     finished, every member of the group it ``joins`` is terminal, and -- when some
     branch names it -- a branch enabled it. A step named only by branches that were
     not taken is waived, and so is a step that comes after a waived one: being routed
-    out propagates down. Activation follows observai's scheduler: when nothing is
+    out propagates down. Activation goes one group at a time: when nothing is
     active, the first ready step activates, and with it every ready sibling of its
     parallel group.
     """

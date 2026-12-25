@@ -143,7 +143,7 @@ class OCIBucketBackend(BaseCheckpointer):
 
         checkpointer = OCIBucketBackend(
             bucket_name="my-checkpoints",
-            namespace="yzhbfkqxqsx9",
+            namespace="mynamespace",
             profile_name="API_KEY_AUTH",
         )
         agent = Agent(config=cfg, checkpointer=checkpointer)
@@ -152,7 +152,7 @@ class OCIBucketBackend(BaseCheckpointer):
 
         checkpointer = OCIBucketBackend(
             bucket_name="my-checkpoints",
-            namespace="yzhbfkqxqsx9",
+            namespace="mynamespace",
             auth_type="instance_principal",
         )
 

@@ -201,7 +201,7 @@ class OCIResponsesModel(BaseModel):
     Example:
         >>> model = OCIResponsesModel(
         ...     model="openai.gpt-5.5-pro",
-        ...     profile="LUIGI_FRA_API",
+        ...     profile="DEFAULT",
         ...     region="us-chicago-1",
         ... )
         >>> agent = Agent(model=model, tools=[my_tool])

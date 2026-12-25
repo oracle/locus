@@ -69,8 +69,8 @@ async def _assert_public_destination(url: str) -> None:
     """Refuse ``url`` unless it is http(s) to a host that resolves to only
     public addresses. Called on the initial URL and again on every redirect.
 
-    Interim SSRF guard (the durable fix is the egress-proxy allow-list — see
-    DESIGN-appsec-threat-model.md A3): a hostile task or prompt-injected page
+    Interim SSRF guard (the durable fix is an egress-proxy allow-list): a
+    hostile task or prompt-injected page
     can make the model emit ``web_fetch("http://169.254.169.254/…")`` from a
     process that holds real credentials. This blocks the obvious internal
     targets. Residual risk: DNS rebinding between this resolve and httpx's own

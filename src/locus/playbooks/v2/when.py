@@ -11,9 +11,9 @@ gateway, or a box runner). Every copy must agree on every condition, so
 one and change the others in the same breath.
 
 A branch is taken when its ``when`` holds against the branching step's outputs. The
-grammar mirrors observai's branch evaluator (comparisons, ``AND`` / ``OR`` / ``NOT``,
-parentheses, dotted paths, quoted literals) and adds the four words its authored
-playbooks actually use: ``contains``, ``equals``, ``is empty`` and ``always``::
+grammar has comparisons, ``AND`` / ``OR`` / ``NOT``, parentheses, dotted paths and
+quoted literals, and adds the four words authored playbooks actually use:
+``contains``, ``equals``, ``is empty`` and ``always``::
 
     selected_branch_ids contains tx_locking
     outputs.router.scope == 'CLUSTER-WIDE' AND outputs.router.error_count > 10
@@ -27,8 +27,8 @@ reaches the branch; :func:`evaluate_when` walks that tree and never raises.
 Two rules worth knowing:
 
 * On the left of any operator, and on either side of a symbolic one (``==``, ``!=``,
-  ``>``, ``<``, ``>=``, ``<=``), a bare word is a **path** into the context, as in
-  observai. On the right of ``contains`` and ``equals`` a bare word is a **literal**:
+  ``>``, ``<``, ``>=``, ``<=``), a bare word is a **path** into the context.
+  On the right of ``contains`` and ``equals`` a bare word is a **literal**:
   ``selected_branch_ids contains tx_locking`` means the string ``"tx_locking"``.
 * A path that does not resolve is ``null``. Ordering comparisons against ``null`` (or
   between values that cannot be ordered) are false, never an error.
