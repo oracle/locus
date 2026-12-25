@@ -49,9 +49,11 @@ Closed for reading, under your home folder: `.ssh`, `.aws`, `.oci`, `.azure`,
   the project, `~/.npmrc`. A path without `~/` or a leading `/` is taken from
   the project folder.
 - A command gets the environment `locus` was started in, inside the sandbox
-  as outside it, without `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and
-  `OPENAI_API_KEY`. Start `locus` without secrets in its environment that a
-  command should not see.
+  as outside it, without the key variable of any provider that can be
+  connected: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`
+  and the others. A language server is started without them too, and `env`
+  in the settings passes one on purpose. Start `locus` without other secrets
+  in its environment that a command should not see.
 - A command that runs inside is started without a question: the sandbox is
   the check. The never-run list, your `deny` and `ask` rules, plan mode and
   your hooks are heard first.

@@ -26,11 +26,20 @@ A server is started on first use and kept for the session. Starting one asks
 first, except in automatic and bypass mode, because a server runs on the
 project.
 
+A server is a program run on the project, not one the project brings, so it
+is looked for on the `PATH` outside the project. One installed only inside
+the project, in a virtual environment or `node_modules`, is used when the
+settings spell out its full path.
+
+The tool reads only files inside the project, and never where the sign-ins
+are stored.
+
 ```json
 {"lsp": {"python": {"command": ["pylsp"]}}}
 ```
 
-names the server for a language, and `"lsp": false` turns the tool off.
+names the server for a language, by its name or its full path, and
+`"lsp": false` turns the tool off.
 
 ## A second opinion
 
@@ -170,8 +179,13 @@ message. `/model` marks the models that see pictures with `vision`.
 A model is shown a picture scaled to fit, and small print is lost on the
 way. With `zoom_image` the agent looks closer: it names a region of a
 picture file and is sent that region at its full size. Your `Read` rules
-hold for that file. The tool is offered where ImageMagick is installed. On
-macOS it is offered without ImageMagick too.
+hold for that file.
+
+- The file has to be inside the project, and is never read from where the
+  sign-ins are stored.
+- It has to be a PNG, JPEG, GIF or WebP by its content as well as its name.
+- The tool is offered where ImageMagick is installed outside the project.
+  On macOS it is offered without ImageMagick too.
 
 A model that does not see pictures is not sent one, and Locus Code says so.
 Switching to such a model takes the pictures sent earlier out of the

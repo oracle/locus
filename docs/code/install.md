@@ -114,6 +114,10 @@ When `~/.local/bin` is not on your `PATH`, the installer says so and prints
 the line that adds it for your shell. Run that line, then open a new
 terminal.
 
+On a machine without `curl` the installer downloads with `wget`. It needs
+GNU wget, one that knows `--max-redirect`, and it fetches from `https`
+addresses only. With another `wget`, install `curl` first.
+
 On a system built on musl, such as Alpine, install
 [the Python package](#with-pipx): the download is built for glibc.
 

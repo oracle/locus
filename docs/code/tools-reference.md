@@ -28,9 +28,9 @@ counts as.
 | `apply_patch` | applies a patch that can add, update and delete files; given to models that write patches well | a file change |
 | `notebook_edit` | replaces, inserts or deletes a cell of a Jupyter notebook | a file change |
 
-Where ripgrep (`rg`) is installed, `glob` and `grep` leave out the files that
-`.gitignore` names. Without it they search every file outside folders such as
-`.git`, `node_modules` and `.venv`.
+Where ripgrep (`rg`) is installed outside the project, `glob` and `grep`
+leave out the files that `.gitignore` names. Without it they search every
+file outside folders such as `.git`, `node_modules` and `.venv`.
 
 ## Shell
 
@@ -110,7 +110,7 @@ See [What a session produced](sessions.md#what-a-session-produced).
 
 | Tool | What it does | Counts as |
 |---|---|---|
-| `lsp` | asks a language server for a definition, references, symbols or diagnostics | a read; starting a server asks first, except in the `auto` and bypass modes |
+| `lsp` | asks a language server for a definition, references, symbols or diagnostics | a read; starting a server asks first, except in the `auto` and bypass modes. It reads only files inside the project, never where the sign-ins are stored |
 | `advisor` | puts a question to a second model | a read |
 
 See [Code intelligence](tools.md#code-intelligence) and
@@ -128,7 +128,7 @@ See [Code intelligence](tools.md#code-intelligence) and
 
 | Tool | What it does | Counts as |
 |---|---|---|
-| `zoom_image` | sends the model a region of a picture at full size | a read; your `Read` rules hold for the picture it is pointed at |
+| `zoom_image` | sends the model a region of a picture at full size | a read; your `Read` rules hold for the picture it is pointed at. It reads only a picture inside the project, never where the sign-ins are stored: a PNG, JPEG, GIF or WebP by its content |
 | `generate_image`, `generate_speech`, `generate_video` | has a media model make a picture, a clip of speech or a video | billed to your account: asked for in the `default` and `accept-edits` modes, and refused in `plan`. See [Pictures, speech and video made for you](tools.md#pictures-speech-and-video-made-for-you) |
 
 ## MCP servers
@@ -154,10 +154,10 @@ Most tools are in every session. These depend on where the session runs:
 | `run_code`, `run_workflow` | programs are not turned off with `"programs": false`, and the machine has a sandbox for them or `"programs": {"unconfined": true}` is set |
 | `web_search` | the session's provider can search, or `webSearch.model` names a model that can |
 | the `browser_` tools | a browser is set up; see [Browser](tools.md#browser) |
-| `lsp` | a language server for one of its languages is installed |
+| `lsp` | a language server for one of its languages is installed outside the project, or the settings spell out its path |
 | `advisor` | `advisor.model` names a model |
 | `remember`, `recall`, `forget` | notes are not turned off with `"memory": false` |
-| `zoom_image` | the model can see pictures, and the machine has a program that cuts them |
+| `zoom_image` | the model can see pictures, and the machine has a program that cuts them, installed outside the project |
 | `list_mcp_resources`, `read_mcp_resource` | a connected server publishes resources |
 
 ## Naming a tool
