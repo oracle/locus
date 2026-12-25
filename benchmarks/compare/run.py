@@ -186,7 +186,7 @@ def main() -> int:
         "| framework | version | cold import | build agent, 1 tool | one model turn | tool call + turn |"
     )
     print("| --- | --- | ---: | ---: | ---: | ---: |")
-    for name, r in results.items():
+    for name, r in sorted(results.items(), key=lambda row: float(str(row[1]["one_turn"]))):
         print(
             f"| {FRAMEWORKS[name][0]} | {r['version']} | {r['import_ms']} ms | {r['construct_1_tool']} ms "
             f"| {r['one_turn']} ms | {r['tool_call_plus_turn']} ms |"

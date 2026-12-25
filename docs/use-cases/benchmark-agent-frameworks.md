@@ -89,26 +89,52 @@ print(result.metrics.total_tokens, result.metrics.duration_ms, result.metrics.co
 
 ## Compare frameworks
 
-The repository runs the overhead measurement on eight frameworks: Locus,
-LangGraph, the OpenAI Agents SDK, PydanticAI, Google ADK, CrewAI, the
-Anthropic SDK's tool runner and the Claude Agent SDK. Each gets its own
-environment and a scripted model in place of the real one:
+The repository runs the overhead measurement on eight frameworks. Each gets
+its own environment and a scripted model in place of the real one:
 
 ```bash
 python benchmarks/compare/run.py
 ```
 
-The table it prints, with the versions and the machine it was last run on,
-is in
-[`benchmarks/README.md`](https://github.com/oracle/locus/blob/main/benchmarks/README.md#against-other-frameworks).
-It is measured by the Locus project, which has a stake in the outcome, so
-the adapters are short and public: run them on your own hardware, and send a
-pull request if one does a framework a disservice.
+Measured on 25 December 2026: CPython 3.12.12, macOS arm64, the median of three runs,
+the model replaced by a scripted double.
 
-The Claude Agent SDK runs its loop in a separate process, so its scripted
-model is an endpoint on localhost and a run of `query()` includes starting
-that process. The table's notes also give its figures with a session kept
-open.
+| Framework | Version | Cold import | Build agent, 1 tool | One model turn | Tool call + turn |
+|---|---|---:|---:|---:|---:|
+| Locus | 6.13.0 | 201.7 ms | 0.024 ms | 0.267 ms | 0.756 ms |
+| Anthropic SDK tool runner | 2.25.0 | 1550.3 ms | 0.017 ms | 0.340 ms | 0.693 ms |
+| LangGraph | 1.3.6 | 535.3 ms | 0.634 ms | 0.857 ms | 2.338 ms |
+| OpenAI Agents SDK | 0.30.0 | 517.0 ms | 0.045 ms | 0.980 ms | 2.451 ms |
+| Google ADK | 2.17.1 | 383.7 ms | 0.011 ms | 1.275 ms | 2.553 ms |
+| PydanticAI | 2.84.0 | 460.2 ms | 0.235 ms | 2.297 ms | 4.145 ms |
+| CrewAI | 1.15.54 | 748.4 ms | 0.029 ms | 7.479 ms | 10.311 ms |
+| Claude Agent SDK | 0.2.205 | 447.7 ms | 0.005 ms | 216.655 ms | 238.787 ms |
+
+The table is a record of that day. The command installs the newest release
+of each framework, so the versions move: run it for today's figures, on your
+own hardware.
+
+Three notes on reading it:
+
+- **Cold import** is what a minimal tool-using agent needs from the
+  framework, measured in fresh processes.
+- **The Anthropic SDK row is its tool runner**, a loop over the Messages API
+  with no agent object. Its client is built once, and the runner is built
+  for each run.
+- **The Claude Agent SDK runs its loop in a separate process**, which
+  `query()` starts for each run, so its turns include starting that process.
+  With one session kept open, a model turn takes 4.03 ms and a tool call
+  with its turn 10.7 ms.
+
+Against a real model, a framework that runs in the caller's process adds
+under one percent to a run. Overhead is felt in a CLI, a serverless cold
+start and a test suite.
+
+The table is measured by the Locus project, which has a stake in the
+outcome, so the adapters are short and public: run them on your own
+hardware, and send a pull request if one does a framework a disservice. The
+method is in
+[`benchmarks/README.md`](https://github.com/oracle/locus/blob/main/benchmarks/README.md#against-other-frameworks).
 
 For a comparison of your own, on overhead or on the workload:
 

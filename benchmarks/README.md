@@ -103,43 +103,65 @@ Locus.
 
 ## Against other frameworks
 
-`compare/run.py` runs the same three operations in six frameworks: build an
+`compare/run.py` runs the same three operations in eight frameworks: build an
 agent with one tool, run one model turn, run a tool call and the turn after
-it. The model is a scripted double in each, built the way that framework's
-own tests build one, so what is timed is the framework. Every adapter also
-asserts that the final text is the scripted one and that the tool ran exactly
-once. Each framework gets its own environment from `uv`, at the newest release
-it resolves.
+it. The model is a scripted double in each, so what is timed is the
+framework. Every adapter also asserts that the final text is the scripted one
+and that the tool ran exactly once. Each framework gets its own environment
+from `uv`, at the newest release it resolves.
+
+Where a framework takes a model object, the double is built the way that
+framework's own tests build one. The Anthropic SDK's double is a scripted
+transport under its client. The Claude Agent SDK's is a scripted Messages API
+on localhost, because its loop runs in a process of its own.
 
 ```bash
-python benchmarks/compare/run.py            # all six, three repeats; needs uv
+python benchmarks/compare/run.py            # all eight, three repeats; needs uv
 python benchmarks/compare/run.py --json
 ```
 
-CPython 3.12.12 · macOS arm64 · median of three runs · 2026-12-08
+Measured on 25 December 2026 · CPython 3.12.12 · macOS arm64 · median of three runs · the
+model replaced by a scripted double
 
 | framework | version | cold import | build agent, 1 tool | one model turn | tool call + turn |
 | --- | --- | ---: | ---: | ---: | ---: |
-| **Locus** | 6.8.6 | **174.8 ms** | 0.023 ms | **0.232 ms** | **0.542 ms** |
-| LangGraph | 1.2.25 | 382.2 ms | 0.591 ms | 0.736 ms | 1.569 ms |
-| OpenAI Agents SDK | 0.26.2 | 376.7 ms | 0.044 ms | 0.786 ms | 1.852 ms |
-| PydanticAI | 2.79.0 | 358.3 ms | 0.213 ms | 1.348 ms | 2.524 ms |
-| Google ADK | 2.16.0 | 303.1 ms | **0.011 ms** | 1.482 ms | 2.284 ms |
-| CrewAI | 1.15.50 | 905.2 ms | 0.025 ms | 5.152 ms | 7.603 ms |
+| **Locus** | 6.13.0 | **201.7 ms** | 0.024 ms | **0.267 ms** | 0.756 ms |
+| Anthropic SDK tool runner | 2.25.0 | 1550.3 ms | 0.017 ms | 0.340 ms | **0.693 ms** |
+| LangGraph | 1.3.6 | 535.3 ms | 0.634 ms | 0.857 ms | 2.338 ms |
+| OpenAI Agents SDK | 0.30.0 | 517.0 ms | 0.045 ms | 0.980 ms | 2.451 ms |
+| Google ADK | 2.17.1 | 383.7 ms | 0.011 ms | 1.275 ms | 2.553 ms |
+| PydanticAI | 2.84.0 | 460.2 ms | 0.235 ms | 2.297 ms | 4.145 ms |
+| CrewAI | 1.15.54 | 748.4 ms | 0.029 ms | 7.479 ms | 10.311 ms |
+| Claude Agent SDK | 0.2.205 | 447.7 ms | **0.005 ms** | 216.655 ms | 238.787 ms |
 
 Cold import covers what a minimal tool-using agent needs from each framework,
 in fresh processes; some frameworks import lazily, and their top-level module
-alone says little.
+alone says little. A turn is timed over 1000 iterations: 300 for Google ADK,
+200 for CrewAI and 30 for the Claude Agent SDK.
 
-**What this shows.** Locus imports in about half the time of the next
-framework and runs a turn in about a third of it. Google ADK builds an agent
-faster.
+**What this shows.** Locus has the shortest cold import, about half the next
+framework's, and the shortest model turn. The Anthropic SDK's tool runner is
+close behind on a turn and ahead on a tool call with its turn; both take
+well under half of the next framework's time. The Claude Agent SDK, Google
+ADK and the Anthropic SDK build what a run needs faster.
 
-**What it does not show.** Against a real model every figure here is under
-one percent of a run: a framework does not make an agent faster in any way a
-person would notice. Overhead is felt in a CLI, a serverless cold start and a
-test suite, and it says nothing about whether an agent finishes the job; that
-is what `workload.py` is for.
+**Two rows are a different kind of thing.** The Anthropic SDK row is its tool
+runner: a loop over the Messages API with no agent object, so its client is
+built once and what is built for each run is the runner.
+
+The Claude Agent SDK runs its loop in a separate process, which `query()`
+starts for each run, so its turns include starting that process. With one
+session kept open (`ClaudeSDKClient`), a model turn takes 4.03 ms and a
+tool call with its turn 10.7 ms, over 30 consecutive turns.
+
+**The table is a record of that day.** Each framework is installed at its
+newest release, so the versions move: rerun the command for today's figures.
+
+**What it does not show.** Against a real model, a framework that runs in the
+caller's process adds under one percent to a run: it does not make an agent
+faster in any way a person would notice. Overhead is felt in a CLI, a
+serverless cold start and a test suite, and it says nothing about whether an
+agent finishes the job; that is what `workload.py` is for.
 
 **Who measured it.** The Locus project, which has a stake in the outcome, on
 one machine. That is the reason the adapters are short and in this directory:
