@@ -45,7 +45,7 @@ You need three things:
 === "npm"
 
     ```bash
-    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v1.3.0/locus-code-1.3.0.tgz
+    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v1.3.1/locus-code-1.3.1.tgz
     ```
 
     It needs Node.js 22 or later, and Python 3.11 or later or
@@ -56,7 +56,7 @@ You need three things:
 === "pipx"
 
     ```bash
-    pipx install https://github.com/oracle/locus/releases/download/locus-code-v1.3.0/locus_code-1.3.0-py3-none-any.whl
+    pipx install https://github.com/oracle/locus/releases/download/locus-code-v1.3.1/locus_code-1.3.1-py3-none-any.whl
     ```
 
     It needs Python 3.11 or later. The interface needs Node.js 22 or later

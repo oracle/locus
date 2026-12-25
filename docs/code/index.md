@@ -65,7 +65,7 @@ A coding agent in your terminal that asks before it changes anything. Sign in wi
 === "npm"
 
     ```bash
-    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v1.3.0/locus-code-1.3.0.tgz
+    npm install -g https://github.com/oracle/locus/releases/download/locus-code-v1.3.1/locus-code-1.3.1.tgz
     ```
 
     Needs Node.js 22 or later, and Python 3.11 or later or uv.
@@ -75,7 +75,7 @@ A coding agent in your terminal that asks before it changes anything. Sign in wi
 === "pipx"
 
     ```bash
-    pipx install https://github.com/oracle/locus/releases/download/locus-code-v1.3.0/locus_code-1.3.0-py3-none-any.whl
+    pipx install https://github.com/oracle/locus/releases/download/locus-code-v1.3.1/locus_code-1.3.1-py3-none-any.whl
     ```
 
     Needs Python 3.11 or later, and Node.js 22 or later for the interface.
