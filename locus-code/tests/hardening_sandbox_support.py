@@ -108,8 +108,13 @@ def listening(path: Path) -> socket.socket:
 
 
 def reach(path: Path) -> str:
-    """A command that prints ``reached`` when the socket at ``path`` answers it."""
-    connect = "import socket; s = socket.socket(socket.AF_UNIX); s.connect(%r); print('reached')"
+    """A command that prints ``reached`` when the socket at ``path`` answers it.
+
+    One statement to a line: a traceback shows the line that failed, and from
+    Python 3.13 it shows it for code given with ``-c`` too. On one line, the
+    word would be in the output of a command that reached nothing.
+    """
+    connect = "import socket\ns = socket.socket(socket.AF_UNIX)\ns.connect(%r)\nprint('reached')"
     return (
         f'cd {path.parent} 2>/dev/null && {sys.executable} -c "{connect % path.name}" 2>&1; '
         "echo tried"
