@@ -16,11 +16,16 @@ It speaks the two things an HTTP proxy is asked for:
   proxy. The proxy never sees inside the connection; it decides on the host
   name the client asked for.
 - A plain ``GET http://host/…`` request, forwarded with ``Connection: close``
-  so that each request is decided on its own.
+  so that each request is decided on its own. Its ``Host`` header is written
+  from the address that was checked, whatever the client put there: the
+  server is asked for the host the list let through.
 
 A host that is not on the list is answered ``403`` with a sentence a person
 can read, and remembered in :attr:`Proxy.refused` so the engine can tell the
 agent why its command failed.
+
+A host that is not a host name or an address (see :func:`is_host`) is answered
+``400`` before it is compared with the list or looked up.
 
 Two rules hold whatever the list says. A name that resolves to this machine
 (loopback) or to a link-local address, where cloud metadata services live,
@@ -38,6 +43,7 @@ import asyncio
 import contextlib
 import ipaddress
 import os
+import re
 import socket
 import sys
 import threading
@@ -47,7 +53,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-__all__ = ["Proxy", "Refusal", "host_allowed", "normal_host"]
+__all__ = ["Proxy", "Refusal", "host_allowed", "is_host", "normal_host"]
 
 #: How long a client has to send its request line and headers.
 HEAD_SECONDS = 15.0
@@ -60,6 +66,17 @@ REMEMBERED = 200
 START_SECONDS = 5.0
 
 _HOP_BY_HOP = frozenset({"proxy-connection", "proxy-authorization", "connection", "keep-alive"})
+#: Not passed on either: the proxy writes its own, from the address it checked.
+_REWRITTEN = frozenset({"host"})
+
+#: The longest a host name and one of its parts may be.
+MAX_NAME = 253
+MAX_LABEL = 63
+#: One part of a host name: letters, digits, hyphens inside. The underscore is
+#: not in the standard and is in use (service names, container names).
+_LABEL = re.compile(r"[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?")
+#: A last part that the system would read as a number, in any base.
+_NUMBER = re.compile(r"[0-9]+|0x[0-9a-f]*")
 
 
 @dataclass(frozen=True)
@@ -79,15 +96,43 @@ def normal_host(host: str) -> str:
     return text
 
 
+def is_host(host: str) -> bool:
+    """Whether ``host`` is what a host can be called: a name or an address.
+
+    A name is made of parts of letters, digits and hyphens with dots between
+    them, in ASCII (a name in another script arrives in its ``xn--`` form). An
+    address is IPv4 in four parts or IPv6, without a zone. Anything else is
+    not compared with the list and not handed to the resolver: a slash, an
+    ``@``, a ``%``, a space, a control character, and a number the system
+    would take for an address although it is not written as one (``127.1``).
+    """
+    name = normal_host(host)
+    if not name or len(name) > MAX_NAME or not name.isascii():
+        return False
+    if ":" in name:
+        try:
+            return ipaddress.ip_address(name).version == 6 and "%" not in name
+        except ValueError:
+            return False
+    labels = name.split(".")
+    if _NUMBER.fullmatch(labels[-1]):
+        try:
+            return ipaddress.ip_address(name).version == 4
+        except ValueError:
+            return False
+    return all(len(label) <= MAX_LABEL and _LABEL.fullmatch(label) for label in labels)
+
+
 def host_allowed(host: str, patterns: Iterable[str]) -> str | None:
     """The pattern that lets ``host`` through, or ``None``.
 
     A pattern is a host name (``pypi.org``), ``*.suffix`` for every name under
     a domain (``*.github.com`` covers ``api.github.com``, not ``github.com``),
-    or ``*`` for any host.
+    or ``*`` for any host. What is not a host name (:func:`is_host`) is let
+    through by no pattern.
     """
     name = normal_host(host)
-    if not name:
+    if not is_host(name):
         return None
     for raw in patterns:
         pattern = normal_host(raw)
@@ -154,9 +199,36 @@ def _split_host_port(target: str, default: int) -> tuple[str, int] | None:
         return text, default  # a bare IPv6 address
     else:
         return text, default
-    if not port_text.isdigit() or not 0 < int(port_text) < 65536:
+    # ``isdigit`` alone is true of digits no number is written with.
+    if not (port_text.isascii() and port_text.isdigit()) or not 0 < int(port_text) < 65536:
         return None
     return host, int(port_text)
+
+
+def _authority(host: str, port: int) -> str:
+    """``host`` and ``port`` the way a ``Host`` header names them."""
+    name = f"[{host}]" if ":" in host else host
+    return name if port == 80 else f"{name}:{port}"
+
+
+def _passed_on(headers: Iterable[str]) -> list[str]:
+    """The header lines of a request that go on to the server.
+
+    Left out: what was meant for the proxy, and ``Host``, which the proxy
+    writes itself. A line that begins with a space or a tab continues the
+    header before it and goes where that one went.
+    """
+    kept: list[str] = []
+    dropping = False
+    for line in headers:
+        if not line:
+            continue
+        if line[0] not in " \t":
+            name = line.partition(":")[0].strip().lower()
+            dropping = name in _HOP_BY_HOP or name in _REWRITTEN
+        if not dropping:
+            kept.append(line)
+    return kept
 
 
 class Proxy:
@@ -267,7 +339,9 @@ class Proxy:
             self._tasks.add(task)
         try:
             await self._handle(reader, writer)
-        except (OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, TimeoutError):
+        except Exception:
+            # A request that cannot be served ends with its connection closed
+            # and nothing connected for it. The proxy goes on serving.
             pass
         finally:
             if task is not None:
@@ -284,6 +358,10 @@ class Proxy:
             await self._answer(writer, 431, "The request head is too long.")
             return
         lines = head.decode("latin-1").split("\r\n")
+        if any(mark in line for line in lines for mark in "\r\n\0"):
+            # One line here could be two to the server it is passed on to.
+            await self._answer(writer, 400, "A header holds a line end of its own.")
+            return
         parts = lines[0].split()
         if len(parts) != 3:
             await self._answer(
@@ -301,6 +379,11 @@ class Proxy:
     ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter] | None:
         """Connect to ``host`` when the list lets it through. Answers the client otherwise."""
         name = normal_host(host)
+        if not is_host(name):
+            # Not written back and not remembered: it is not known to be text
+            # that can be shown.
+            await self._answer(writer, 400, "The address does not name a host.")
+            return None
         pattern = host_allowed(name, self.allow)
         if pattern is None:
             await self._refuse(
@@ -312,7 +395,9 @@ class Proxy:
             found = await asyncio.wait_for(
                 loop.getaddrinfo(name, port, type=socket.SOCK_STREAM), CONNECT_SECONDS
             )
-        except (OSError, TimeoutError):
+        except (OSError, TimeoutError, ValueError):
+            # ``ValueError`` covers a name the resolver's own encoding step
+            # turns down (``UnicodeError`` is one): no address, no connection.
             await self._answer(writer, 502, f"The name {name} could not be looked up.")
             return None
         addresses = list(dict.fromkeys(entry[4][0] for entry in found))
@@ -377,13 +462,18 @@ class Proxy:
         if opened is None:
             return
         upstream_reader, upstream_writer = opened
-        kept = [
-            line
-            for line in headers
-            if line and line.partition(":")[0].strip().lower() not in _HOP_BY_HOP
-        ]
+        # The server is asked for the host that was checked, not for the one
+        # the client's own header names.
+        host = f"Host: {_authority(normal_host(where[0]), where[1])}"
         request = "\r\n".join(
-            (f"{method} /{path if slash else ''} {version}", *kept, "Connection: close", "", "")
+            (
+                f"{method} /{path if slash else ''} {version}",
+                host,
+                *_passed_on(headers),
+                "Connection: close",
+                "",
+                "",
+            )
         )
         upstream_writer.write(request.encode("latin-1"))
         await upstream_writer.drain()
