@@ -30,34 +30,20 @@ import contextlib
 import json
 import os
 import shutil
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from locus.tools import tool
 
 from locus_code.engine import inproject, onpath
+from locus_code.engine.lspservers import DEFAULT_SERVERS as DEFAULT_SERVERS
+from locus_code.engine.lspservers import ServerSpec as ServerSpec
+from locus_code.engine.lspservers import find_servers as find_servers
 from locus_code.engine.winpaths import uri_path
 
 if TYPE_CHECKING:
     from locus.tools.decorator import Tool
-
-    from locus_code.engine.settings import Settings
-
-#: The usual servers of each language, in order of preference.
-DEFAULT_SERVERS: dict[str, tuple[tuple[str, ...], ...]] = {
-    "python": (
-        ("pyright-langserver", "--stdio"),
-        ("basedpyright-langserver", "--stdio"),
-        ("pylsp",),
-        ("jedi-language-server",),
-    ),
-    "typescript": (("typescript-language-server", "--stdio"), ("vtsls", "--stdio")),
-    "go": (("gopls",),),
-    "rust": (("rust-analyzer",),),
-    "c": (("clangd",),),
-}
 
 SUFFIXES: dict[str, tuple[str, ...]] = {
     "python": (".py", ".pyi"),
@@ -105,53 +91,6 @@ _SEVERITIES = ("", "error", "warning", "info", "hint")
 
 class LspError(Exception):
     """A language server could not be started, or did not answer."""
-
-
-@dataclass(frozen=True)
-class ServerSpec:
-    """The server that serves one language."""
-
-    language: str
-    command: tuple[str, ...]
-
-
-def find_servers(
-    settings: Settings,
-    which: Callable[[str], str | None] | None = None,
-    *,
-    project: str | os.PathLike[str] | None = None,
-) -> dict[str, ServerSpec]:
-    """The language servers this machine has, by language.
-
-    A server named without a folder is one installed on ``PATH`` outside
-    ``project``, the folder the session works in (left out: the folder the
-    engine was started in). A command the settings spell out with its folder
-    is taken as written.
-    """
-    configured = settings.lsp
-    if configured.get("enabled") is False:
-        return {}
-    if which is None:
-        outside = None if project is None else onpath.project(project)
-
-        def which(name: str) -> str | None:
-            if onpath.names_folder(name):
-                return shutil.which(name)
-            return onpath.find(name, outside=outside)
-
-    found: dict[str, ServerSpec] = {}
-    for language, candidates in DEFAULT_SERVERS.items():
-        chosen = configured.get(language)
-        if chosen is False:
-            continue
-        named = chosen.get("command") if isinstance(chosen, dict) else None
-        if isinstance(named, list) and named and all(isinstance(part, str) for part in named):
-            candidates = (tuple(named),)
-        for command in candidates:
-            if which(command[0]):
-                found[language] = ServerSpec(language, tuple(command))
-                break
-    return found
 
 
 def language_of(path: str) -> str | None:
