@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, Any
 
 from locus.core.loop_bound import loop_bound_async
 from locus.memory.store import BaseStore, StoreCapabilities, StoreItem
-from locus.memory.store_backends.holographic import _numpy, encode_text
+from locus.memory.store_backends.holographic import _flatten_namespace, _numpy, encode_text
 
 
 if TYPE_CHECKING:
@@ -54,7 +54,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_NS_SEP = "\x1f"
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 #: The GUC that carries the active tenant to the RLS policy. `SET LOCAL` scopes it
 #: to the transaction, so a pooled connection never leaks one tenant's id to the
@@ -115,6 +114,11 @@ class PgMemory(BaseStore):
     tuple scopes within a tenant (e.g. ``(tenant, "user", user_id)``). The schema,
     RLS policy, and HNSW index are created on first use, so it works against a
     bare Postgres locally and a managed OCI Database with PostgreSQL identically.
+
+    **Namespace parts.** The parts of a namespace are stored joined by the
+    unit-separator character (``"\\x1f"``). A part that contains that character
+    is refused with ``ValueError``, so two different namespaces of a tenant
+    are never stored under the same string.
 
     **Recall quality depends on the vector.** Pass an ``embedder`` (any
     :class:`~locus.rag.embeddings.base.BaseEmbedding`, e.g. brokered OpenAI
@@ -374,7 +378,7 @@ class PgMemory(BaseStore):
         metadata: dict[str, Any] | None = None,
     ) -> None:
         tenant = self._tenant_of(namespace)
-        ns = _NS_SEP.join(namespace)
+        ns = _flatten_namespace(namespace)
         content = _content_for(value)
         emb = await self._vector(tenant, content)
         pool = await self._get_pool()
@@ -399,7 +403,7 @@ class PgMemory(BaseStore):
 
     async def get(self, namespace: tuple[str, ...], key: str) -> Any | None:
         tenant = self._tenant_of(namespace)
-        ns = _NS_SEP.join(namespace)
+        ns = _flatten_namespace(namespace)
         pool = await self._get_pool()
         async with pool.acquire() as conn, conn.transaction():
             await self._scoped(conn, tenant)
@@ -413,7 +417,7 @@ class PgMemory(BaseStore):
 
     async def delete(self, namespace: tuple[str, ...], key: str) -> bool:
         tenant = self._tenant_of(namespace)
-        ns = _NS_SEP.join(namespace)
+        ns = _flatten_namespace(namespace)
         pool = await self._get_pool()
         async with pool.acquire() as conn, conn.transaction():
             await self._scoped(conn, tenant)
@@ -428,7 +432,7 @@ class PgMemory(BaseStore):
 
     async def list_keys(self, namespace: tuple[str, ...], limit: int = 100) -> list[str]:
         tenant = self._tenant_of(namespace)
-        ns = _NS_SEP.join(namespace)
+        ns = _flatten_namespace(namespace)
         pool = await self._get_pool()
         async with pool.acquire() as conn, conn.transaction():
             await self._scoped(conn, tenant)
@@ -445,7 +449,7 @@ class PgMemory(BaseStore):
         self, namespace: tuple[str, ...], query: str | None = None, limit: int = 10
     ) -> list[StoreItem]:
         tenant = self._tenant_of(namespace)
-        ns = _NS_SEP.join(namespace)
+        ns = _flatten_namespace(namespace)
         cols = "key, value, metadata, created_at, updated_at, version"
         pool = await self._get_pool()
         async with pool.acquire() as conn, conn.transaction():
@@ -510,7 +514,7 @@ class PgMemory(BaseStore):
                 "call must share namespace[0], the tenant"
             )
         tenant = tenants.pop()
-        names = [_NS_SEP.join(ns) for ns in namespaces]
+        names = [_flatten_namespace(ns) for ns in namespaces]
         cols = "key, value, metadata, created_at, updated_at, version"
         where = f"FROM {self._table} WHERE tenant=$1 AND ns=n.ns"
         args: list[Any] = [tenant, names]
