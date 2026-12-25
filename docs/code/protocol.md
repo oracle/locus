@@ -40,7 +40,7 @@ must be ignored when received.
 {"protocolVersion": 1,
  "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false,
                         "_meta": {"locus": {"askUser": true, "secretInput": true, "wake": true}}},
- "clientInfo": {"name": "locus-code-cli", "title": "Locus Code", "version": "1.1.0"}}
+ "clientInfo": {"name": "locus-code-cli", "title": "Locus Code", "version": "1.2.0"}}
 ```
 
 The engine answers with `protocolVersion: 1`, `agentInfo`
@@ -313,7 +313,7 @@ The status object:
  "vision": true,
  "costUsd": 0.0123, "tokens": {"input": 0, "output": 0, "cached": 0, "total": 0},
  "tools": ["read", "..."], "instructions": ["AGENTS.md"], "skills": ["..."],
- "title": "...", "sessionId": "...", "engine": "1.1.0", "problems": [],
+ "title": "...", "sessionId": "...", "engine": "1.2.0", "problems": [],
  "administrator": null, "effort": "medium",
  "autoCheck": "on, oci:meta.llama-3.3-70b-instruct · 12 looked at, 1 held, 0.14 s each",
  "answerCheck": "on, oci:meta.llama-3.3-70b-instruct · 9 checked, 1 flagged, 1.4 s each · says so under the answer",
