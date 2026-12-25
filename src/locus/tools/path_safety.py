@@ -34,6 +34,12 @@ Guarantees:
   is raised.
 * Absolute user paths that happen to coincide with ``base`` are
   accepted; any other absolute path is rejected.
+* A path whose first part starts with ``~`` is rejected before anything
+  else. Code that expands ``~`` reads it as a home folder and this
+  function would read it as a folder name under ``base``, so a host
+  that weighs a rule on the path and a tool that opens it could mean
+  two locations. A file whose name starts with ``~`` is reached by its
+  absolute path inside ``base``.
 * Missing intermediate components are tolerated — the caller is
   responsible for asserting the target exists (``.exists()``) if that
   matters. This matches ``open()``'s semantics and avoids a
@@ -50,7 +56,7 @@ Not handled here (out of scope):
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from locus.core.errors import ValidationError
 
@@ -69,18 +75,30 @@ def safe_resolve(base: Path | str, user_path: str) -> Path:
         user_path: The untrusted, model- or user-supplied path. May be
             relative, contain ``..`` components, or be absolute. Will
             be rejected if the final resolved location lies outside
-            ``base``.
+            ``base``, or if its first part starts with ``~``.
 
     Returns:
         A fully resolved :class:`~pathlib.Path` inside ``base``.
 
     Raises:
-        ValidationError: The resolved target is outside ``base``, or
-            the input is not a string (tool schemas may pass through
-            bytes or ``None``).
+        ValidationError: The resolved target is outside ``base``, the
+            path's first part starts with ``~``, or the input is not a
+            string (tool schemas may pass through bytes or ``None``).
     """
     if not isinstance(user_path, str):
         raise ValidationError(f"path must be a string, got {type(user_path).__name__}")
+
+    # Judged on the path's first part, as ``Path.expanduser`` judges it: a
+    # leading "./" is not a part, so "./~/x" is the same path as "~/x". The
+    # check runs before containment because "~/../x" stays inside ``base``
+    # when ``~`` is read as a folder name.
+    first_part = PurePath(user_path).parts[:1]
+    if first_part and first_part[0].startswith("~"):
+        raise ValidationError(
+            f"path {user_path!r} starts with '~', which is not expanded to a home folder "
+            "here: give the path relative to the base directory, or as an absolute path "
+            "inside it"
+        )
 
     base_resolved = Path(base).resolve(strict=False)
     # ``Path("/abs") / "/other"`` silently drops ``/abs`` on POSIX and
