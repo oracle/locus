@@ -21,6 +21,7 @@ from locus_code.engine.sandbox.linux import (
     _note,
     absent,
     linux_arguments,
+    unheld,
 )
 from locus_code.engine.sandbox.mac import mac_profile
 from locus_code.engine.sandbox.paths import _shell
@@ -82,9 +83,10 @@ def wrap(
             env = _proxy_environment(RELAY_PORT)
             inner = [sys.executable, "-I", "-c", _RELAY, str(socket_path), str(RELAY_PORT), *inner]
         held = absent(layout)
-        _note(policy.home, held)
+        taken = unheld(layout)
+        _note(policy.home, held, taken)
         run = " ".join(_shell(part) for part in (*arguments, *inner))
-        line = _linux_line(run, held, policy.home)
+        line = _linux_line(run, held, policy.home, taken=taken)
         return Wrapped(command=command, line=line, env=env, layout=layout, cwd=cwd, at=time.time())
     else:
         raise SandboxError(f"no sandbox called {how!r}")

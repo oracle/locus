@@ -22,7 +22,7 @@ PROBE_SECONDS = 30
 
 
 #: Bumped when the way a profile is built changes, so a machine is probed again.
-VERSION = 2
+VERSION = 3
 
 
 #: Where credentials are kept, under the person's home folder. Not readable
@@ -145,12 +145,67 @@ RUN_BY_THEMSELVES = (
 PROJECT_PROTECTED = (".locus/settings.json", ".locus/settings.local.json")
 
 
-GIT_PROTECTED = ("hooks", "config", "config.worktree")
+#: Where the engine makes the worktrees of a project. Each has settings of
+#: its own, which the engine reads when a session moves there.
+WORKTREES = ".locus/worktrees"
 
 
-#: Which of those are files. Anything else that has to be held in place while
-#: it does not exist is held as a folder.
-PROTECTED_FILES = frozenset({"config", "config.worktree", "settings.json", "settings.local.json"})
+#: In a git folder, what decides which programs git runs and where it looks
+#: for them: the hooks, the configuration, the two files that name another
+#: folder to take those from, and the attributes that name a filter.
+GIT_PROTECTED = ("hooks", "config", "config.worktree", "commondir", "gitdir", "info/attributes")
+
+
+#: The same for the folder git keeps for one worktree, ``worktrees/<name>``.
+GIT_WORKTREE_PROTECTED = ("config.worktree", "commondir", "gitdir")
+
+
+#: Of those, the ones that cannot be held by something empty in their place:
+#: git stops on an empty one.
+GIT_NEVER_EMPTY = frozenset({"commondir", "gitdir"})
+
+
+#: In a git folder, what a command writes: git's own store and state. The
+#: rest of a git folder is closed.
+GIT_OPEN_FOLDERS = (
+    "objects",
+    "refs",
+    "logs",
+    "rebase-merge",
+    "rebase-apply",
+    "sequencer",
+    "rr-cache",
+    "lfs",
+    "reftable",
+)
+
+
+#: The index and the like, and the state files git names in capitals
+#: (``HEAD``, ``ORIG_HEAD``, ``MERGE_MSG``, ``COMMIT_EDITMSG``), each with
+#: its lock file. The names are spelled out: the system sandbox of macOS
+#: matches a pattern without regard to case, so "any name in capitals"
+#: would be any name at all.
+GIT_OPEN_FILES = (
+    "(index|sharedindex|next-index|packed-refs|shallow|gc|locked"
+    "|([A-Z_]+_)?HEAD|MERGE_[A-Z]+|AUTO_MERGE|SQUASH_MSG|[A-Z]+_EDITMSG"
+    "|EDIT_DESCRIPTION|ADD_EDIT|BISECT_[A-Z_]+|NOTES_[A-Z_]+|RENAMED-REF)"
+    "([-.][-A-Za-z0-9_.]*)?"
+)
+
+
+GIT_OPEN_INFO = ("refs", "exclude", "sparse-checkout")
+
+
+#: How many git folders of submodules and worktrees are looked for inside
+#: one git folder. Past that, the rest is closed as a whole.
+MAX_GIT_FOLDERS = 256
+
+
+#: Which of the protected names are files. Anything else that has to be held
+#: in place while it does not exist is held as a folder.
+PROTECTED_FILES = frozenset(
+    {"config", "config.worktree", "attributes", "settings.json", "settings.local.json"}
+)
 
 
 #: The system services a command line tool needs on macOS. Everything else a

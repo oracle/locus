@@ -36,7 +36,7 @@ machine.
 | A command can | A command cannot |
 |---|---|
 | read the project and the system | read where credentials are kept (the list below) |
-| write in the project folder and the temp folders | write anywhere else, or change `.locus/settings.json`, `.git/hooks` and `.git/config` |
+| write in the project folder and the temp folders | write anywhere else, change `.locus/settings.json`, or write in a [git folder](#git-folders) anything but git's own store |
 | reach the hosts you list | reach any other host, or a service on this machine |
 
 Closed for reading are the stored sign-ins of Locus Code and, under your
@@ -78,6 +78,38 @@ home folder, the places a tool keeps a sign-in:
 - When the sandbox is on in the settings and the machine has none, no
   command runs until that is fixed or the setting is turned off.
 
+## Git folders
+
+A git folder holds files that decide which programs git runs and where it
+looks for them. A sandboxed command writes there only what git itself keeps.
+
+| In a git folder | |
+|---|---|
+| Written | `objects`, `refs`, `logs`, the index, `HEAD` and the other state files, their lock files, `info/exclude` |
+| Closed | `hooks`, `config`, `config.worktree`, `commondir`, `gitdir`, `info/attributes`, and everything else |
+
+- The same holds in the git folder of a submodule (`.git/modules/...`) and
+  of a worktree (`.git/worktrees/...`).
+- Commit, fetch, merge, rebase, checkout and stash run inside. A command
+  that changes the configuration does not: `git config`, `git remote add`,
+  setting an upstream. The agent asks to run it outside.
+- No `.git` is made, moved or removed further down in the project. So
+  `git init`, `git clone` and `git submodule add` there run outside, and so
+  does `git worktree add` to a folder in the project.
+- A worktree added in a temp folder is made inside. Removing one runs
+  outside.
+- `.locus/settings.json` and `.locus/settings.local.json` are closed in the
+  project and in each of its worktrees under `.locus/worktrees`.
+- A `.git` file that names a folder elsewhere opens that folder only when
+  the folder names this checkout back, as the folders git makes for a
+  worktree and a submodule do.
+- `"allowWrite": [".git/lfs-cache"]` opens a folder in a git folder again,
+  short of the closed names.
+
+A folder that a command makes in a temp folder and then moves into the
+project is not looked into. A repository made that way keeps its own hooks,
+which run only if git is later used in that folder outside the sandbox.
+
 ## Settings
 
 | Setting | Effect |
@@ -118,13 +150,21 @@ until the folder is trusted.
 
 ## On Linux
 
-On Linux the sandbox is made of mounts, and three things differ:
+On Linux the sandbox is made of mounts. A mount holds what is there when a
+command starts, so some things differ:
 
 - A protected file or folder that does not exist yet is held by an empty one
   in its place while a command runs, and taken away afterwards. An empty
-  `.locus` or `.git` can therefore appear in the project for that time.
-- A git repository that a command creates itself further down in the project
-  can have hooks. They run only if git is later used in that folder outside
+  `.locus`, `.git`, `.git/config.worktree` or `.git/info/attributes` can
+  therefore appear in the project for that time.
+- A git folder stays open apart from the closed names in the table above:
+  git makes its lock files next to them, which a closed folder would refuse.
+- `commondir` cannot be held by an empty file, because git stops on one. A
+  `commondir` that appears in a git folder while a command runs is taken
+  away when the command ends.
+- A `.git` that a command makes itself further down in the project is not
+  stopped. Its hooks run only if git is later used in that folder outside
   the sandbox.
+- A protected name that is a link closes the folder the link is in.
 - `"network": true` is the machine's whole network, its own services
   included, and `local` cannot open single ports.

@@ -14,12 +14,18 @@ What a sandboxed command can do:
 
 - **Write** in the project folder and the temp folders, and in the folders the
   settings add (``allowWrite``). A few places stay closed even there: the
-  project's ``.locus/settings.json`` and ``.git/hooks`` and ``.git/config``
-  (each can make the engine or git run something outside the sandbox later),
-  the hooks and configuration of any other git folder in the project, Locus
-  Code's own folder, and the files a shell or a login runs by itself. The
-  folders that hold those are not renamed or removed, and neither are the
-  folders above the project when a command could otherwise move them aside.
+  project's ``.locus/settings.json`` and the same file in each of its
+  worktrees (the engine reads them), Locus Code's own folder, and the files a
+  shell or a login runs by itself. A git folder is closed except for what git
+  itself keeps there: objects, refs, logs, the index, the state files and
+  their lock files. So the hooks, the configuration, ``commondir`` and
+  ``gitdir`` (which name another folder to take those from) and
+  ``info/attributes`` are not written, in the project's git folder or in the
+  one of a submodule or a worktree, and no ``.git`` is made further down in
+  the project. The folders that hold those are not renamed or removed, and
+  neither are the folders above the project when a command could otherwise
+  move them aside. A ``.git`` file that names a folder opens that folder
+  only when the folder names this checkout back.
 - **Read** everything except the places credentials are kept (``~/.ssh``,
   ``~/.aws``, the stored sign-ins of Locus Code, the keychains and the rest of
   :data:`DENY_READ`), plus ``denyRead``.
@@ -34,11 +40,16 @@ What a sandboxed command can do:
   let out of the sandbox, so the ones macOS installs to run as root (``ps``,
   ``top``) do not run. On Linux it has its own process list.
 
-What it does not hold: a repository a command sets up under another name and
-points a ``.git`` file at is not known to be one, so git run there later,
-outside the sandbox, would use its hooks. With the network open, a service
-of this machine is still reached through the machine's address on its
-network. On Linux a protected file that does not exist yet cannot be held.
+What it does not hold: a folder a command makes in a temp folder and then
+moves into the project is not looked into, so a repository made that way
+keeps the hooks it was made with, and git run there later, outside the
+sandbox, would use them. With the network open, a service of this machine is
+still reached through the machine's address on its network. On Linux the
+sandbox is mounts, which cover what exists when a command starts: a git
+folder stays open apart from the protected names that are there or can be
+held by an empty file, a ``commondir`` that appears is taken away when the
+command ends rather than refused, and a ``.git`` made further down is not
+stopped.
 
 ``excluded`` names commands that run outside (``docker``, which needs its
 socket), and a single call can ask to run outside, which the gate always asks

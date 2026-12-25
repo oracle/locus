@@ -14,7 +14,12 @@ import sys
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
-from locus_code.engine.sandbox.base import LINUX_SOCKETS, MAX_SOCKETS, PROTECTED_FILES
+from locus_code.engine.sandbox.base import (
+    GIT_NEVER_EMPTY,
+    LINUX_SOCKETS,
+    MAX_SOCKETS,
+    PROTECTED_FILES,
+)
 from locus_code.engine.sandbox.paths import _folder, _real, _shell, _there, _within
 from locus_code.engine.sandbox.policy import Layout, Policy
 
@@ -97,6 +102,11 @@ def _sockets(folders: Iterable[Path], *, depth: int) -> list[Path]:
     return found[:MAX_SOCKETS]
 
 
+def _never_empty(path: Path) -> bool:
+    """Whether ``path`` is a file git stops on when it is empty."""
+    return path.name in GIT_NEVER_EMPTY
+
+
 def absent(layout: Layout) -> list[tuple[Path, bool]]:
     """What Linux has to hold in place although it is not there yet.
 
@@ -109,6 +119,8 @@ def absent(layout: Layout) -> list[tuple[Path, bool]]:
 
     ``bwrap`` makes them on the real file system. They are taken away when the
     command ends (:func:`_linux_line`), or later (:func:`sweep`).
+
+    Not every name can be held this way: see :func:`unheld`.
     """
     found: dict[Path, bool] = {}
     for path in layout.protected:
@@ -119,9 +131,33 @@ def absent(layout: Layout) -> list[tuple[Path, bool]]:
             first = first.parent
         if not any(_within(first, folder) for folder in layout.writable):
             continue
+        if first == path and _never_empty(path):
+            continue
+        # Inside something that is closed as a whole, nothing needs a place.
+        if any(shut != path and _within(path, shut) and _there(shut) for shut in layout.protected):
+            continue
         folder = first != path or path.name not in PROTECTED_FILES
         found[first] = found.get(first, False) or folder
     return sorted(found.items(), key=lambda item: str(item[0]))
+
+
+def unheld(layout: Layout) -> list[Path]:
+    """The files in a git folder that a mount cannot hold while they do not exist.
+
+    ``commondir`` names the folder git takes its hooks and its settings
+    from. An empty file in its place would stop git, in the sandbox and
+    outside it, for as long as a command runs. So nothing is put there: one
+    that appears while a command runs is taken away when the command ends
+    (:func:`_linux_line`), or later (:func:`sweep`).
+    """
+    return sorted(
+        path
+        for path in layout.protected
+        if path.name == "commondir"
+        and not os.path.lexists(path)
+        and os.path.lexists(path.parent)
+        and any(_within(path, folder) for folder in layout.writable)
+    )
 
 
 def _running(home: Path) -> Path:
@@ -133,20 +169,30 @@ def _ledger(home: Path) -> Path:
     return home / "sandbox" / "put-in-place.json"
 
 
-def _noted(home: Path) -> dict[str, bool]:
+#: In the ledger, a file that was not there and is removed whatever it holds.
+TAKEN = "taken"
+
+
+def _noted(home: Path) -> dict[str, bool | str]:
     with contextlib.suppress(OSError, ValueError):
         kept = json.loads(_ledger(home).read_text(encoding="utf-8"))
         if isinstance(kept, dict):
-            return {str(path): bool(folder) for path, folder in kept.items()}
+            return {
+                str(path): TAKEN if kind == TAKEN else bool(kind) for path, kind in kept.items()
+            }
     return {}
 
 
-def _note(home: Path, held: Sequence[tuple[Path, bool]]) -> None:
-    """Remember what is about to be put in place, for a command that never gets to take it away."""
-    if not held:
+def _note(home: Path, held: Sequence[tuple[Path, bool]], taken: Sequence[Path] = ()) -> None:
+    """Remember what is about to be put in place, for a command that never gets to take it away.
+
+    And what is to be taken away if it appears (:func:`unheld`).
+    """
+    if not held and not taken:
         return
     known = _noted(home)
     known.update({str(path): folder for path, folder in held})
+    known.update({str(path): TAKEN for path in taken})
     ledger = _ledger(home)
     with contextlib.suppress(OSError):
         ledger.parent.mkdir(parents=True, exist_ok=True)
@@ -160,7 +206,7 @@ def sweep(home: Path) -> None:
 
     Nothing is touched while a sandboxed command still runs: taking a mount's
     place away from outside lets go of the mount inside. Only what is still
-    empty is removed.
+    empty is removed, and a file noted as one to take away if it appears.
     """
     known = _noted(home)
     if not known:
@@ -179,10 +225,13 @@ def sweep(home: Path) -> None:
             return
         else:
             return
-    for text, folder in known.items():
+    for text, kind in known.items():
         path = Path(text)
         with contextlib.suppress(OSError):
-            if folder:
+            if kind == TAKEN:
+                if path.is_file() or path.is_symlink():
+                    path.unlink()
+            elif kind:
                 path.rmdir()
             elif path.is_file() and not path.is_symlink() and path.stat().st_size == 0:
                 path.unlink()
@@ -190,11 +239,15 @@ def sweep(home: Path) -> None:
         _ledger(home).unlink()
 
 
-def _linux_line(run: str, held: Sequence[tuple[Path, bool]], home: Path) -> str:
+def _linux_line(
+    run: str, held: Sequence[tuple[Path, bool]], home: Path, *, taken: Sequence[Path] = ()
+) -> str:
     """The line that runs ``run`` and then takes away what was put in place for it.
 
     The shell that runs the line stays, leaves its process number while the
     command runs, and tidies only when no other sandboxed command is running.
+    What is in ``taken`` was not there before and no mount holds it: it is
+    removed as soon as the command ends, whatever else runs.
     """
     undo = []
     for path, folder in held:
@@ -203,11 +256,12 @@ def _linux_line(run: str, held: Sequence[tuple[Path, bool]], home: Path) -> str:
             undo.append(f"rmdir {name} 2>/dev/null")
         else:
             undo.append(f"{{ [ -f {name} ] && [ ! -s {name} ] && rm -f {name}; }}")
+    gone = "".join(f"rm -f {_shell(str(path))} 2>/dev/null; " for path in taken)
     return (
         f"m={_shell(str(_running(home)))}; "
         'mkdir -p "$m" 2>/dev/null && : > "$m/$$"; '
         f"{run}; "
-        's=$?; rm -f "$m/$$"; b=; '
+        f's=$?; {gone}rm -f "$m/$$"; b=; '
         'for f in "$m"/*; do [ -e "$f" ] || continue; '
         'if kill -0 "${f##*/}" 2>/dev/null; then b=1; else rm -f "$f"; fi; done; '
         f'[ -n "$b" ] || {{ {"; ".join(undo) or ":"}; }}; '
@@ -269,7 +323,7 @@ def linux_arguments(
         if _folder(pin) and pin not in first:
             arguments += ["--bind", str(pin), str(pin)]
     for shut in layout.protected:
-        if _there(shut):
+        if _there(shut) and not os.path.islink(shut):
             arguments += ["--ro-bind", str(shut), str(shut)]
     # What is protected and not there yet: something empty in its place.
     for missing, as_folder in absent(layout):
@@ -277,6 +331,12 @@ def linux_arguments(
             arguments += ["--tmpfs", str(missing), "--remount-ro", str(missing)]
         else:
             arguments += ["--ro-bind", "/dev/null", str(missing)]
+    # A protected name that is a link: a mount covers what the link leads
+    # to, and the link itself is a name in its folder. That folder is closed
+    # as a whole, after everything that is put in place inside it.
+    for folder in dict.fromkeys(shut.parent for shut in layout.protected if os.path.islink(shut)):
+        if _folder(folder):
+            arguments += ["--ro-bind", str(folder), str(folder)]
     for shut in layout.unreadable:
         if _folder(shut):
             arguments += ["--tmpfs", str(shut)]

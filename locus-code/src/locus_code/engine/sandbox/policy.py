@@ -8,6 +8,7 @@ from it for one project.
 
 from __future__ import annotations
 
+import os
 import re
 import stat
 import sys
@@ -20,21 +21,33 @@ from locus_code.engine.sandbox.base import (
     DENY_READ,
     DENY_READ_NAMED,
     GIT_PROTECTED,
+    GIT_WORKTREE_PROTECTED,
     LINUX,
+    MAX_GIT_FOLDERS,
     PROJECT_PROTECTED,
     RUN_BY_THEMSELVES,
+    WORKTREES,
 )
 from locus_code.engine.sandbox.paths import (
     _git_folders,
-    _git_internal,
+    _git_held,
+    _git_once,
+    _git_open,
+    _git_rest,
     _hooks_path,
+    _inner_git_folders,
+    _is_file,
     _listed,
+    _pointers,
     _real,
     _sentence,
     _short,
+    _spelled,
     _temp_folders,
     _unique,
     _within,
+    _worktree_held,
+    _worktree_pinned,
 )
 from locus_code.engine.settings import home as locus_home
 
@@ -57,6 +70,19 @@ class Network:
         return "no network"
 
 
+#: Why a write is refused, in words.
+_FILES = "it is one of the files the sandbox never lets a command change"
+
+
+_HOLDS = "it holds files the sandbox never lets a command change"
+
+
+_GIT = (
+    "it is in a git folder, where a command writes only what git itself keeps there "
+    "(its objects, refs and index), or it is a .git the sandbox does not let a command make"
+)
+
+
 @dataclass(frozen=True)
 class Layout:
     """A policy applied to one project folder: the concrete paths."""
@@ -76,16 +102,47 @@ class Layout:
     unreadable: tuple[Path, ...]
     #: Read although inside :attr:`unreadable`.
     readable: tuple[Path, ...]
+    #: The git folders the project is kept in, and those of its submodules.
+    #: In each, a command writes git's own store and state and nothing else.
+    git: tuple[Path, ...] = ()
+    #: Folders the settings open although they lie in a git folder.
+    reopened: tuple[Path, ...] = ()
+
+    def _git_rests(self, target: Path) -> list[str]:
+        """For each git folder ``target`` is in, the path from that folder to it."""
+        rests = [
+            "" if target == folder else target.relative_to(folder).as_posix()
+            for folder in self.git
+            if _within(target, folder)
+        ]
+        if _within(target, self.root):
+            rests += _git_rest(target.relative_to(self.root).parts)
+        return rests
+
+    def in_git(self, path: Path) -> bool:
+        """Whether ``path`` is a git folder or lies in one."""
+        return bool(self._git_rests(_real(path)))
 
     def blocks_write(self, path: Path) -> str | None:
         """Why a command cannot write ``path``, or ``None`` when it can."""
         target = _real(path)
-        if any(_within(target, shut) for shut in self.protected) or (
-            _within(target, self.root) and _git_internal(target.relative_to(self.root).parts)
+        inside = target.relative_to(self.root).parts if _within(target, self.root) else ()
+        rests = self._git_rests(target)
+        if (
+            any(_within(target, shut) for shut in self.protected)
+            or any(_git_held(rest) for rest in rests)
+            or _worktree_held(inside)
         ):
-            return "it is one of the files the sandbox never lets a command change"
-        if any(target == pin for pin in self.pinned):
-            return "it holds files the sandbox never lets a command change"
+            return _FILES
+        if any(target == pin for pin in self.pinned) or _worktree_pinned(inside):
+            return _HOLDS
+        if rests and not any(_within(target, open_) for open_ in self.reopened):
+            # What is made once is not written again, under any spelling.
+            if any(_git_once(rest) for rest in rests):
+                if os.path.lexists(target):
+                    return _GIT
+            elif not any(_git_open(rest) for rest in rests):
+                return _GIT
         if any(_within(target, shut) for shut in self.never) and not any(
             _within(target, open_) for open_ in self.kept
         ):
@@ -272,12 +329,28 @@ class Policy:
 
         protected = [root / name for name in PROJECT_PROTECTED]
         pinned = [root / ".locus"]
+        known = list(git)
         for folder in git:
-            protected += [folder / name for name in GIT_PROTECTED]
+            # The folder git keeps for one worktree holds no store of its own.
+            shared = folder.parent.name != "worktrees"
+            protected += [folder / name for name in GIT_PROTECTED if shared or "/" not in name]
             hooks = _hooks_path(folder, root)
             if hooks is not None:
                 protected.append(hooks)
-            pinned.append(folder)
+            pinned += [folder, folder / "info"] if shared else [folder]
+            # Inside it, the git folders of its submodules and its worktrees:
+            # git follows the same files there.
+            worktrees, modules, complete = _inner_git_folders(folder)
+            for inner in modules:
+                protected += [inner / name for name in GIT_PROTECTED]
+                pinned += [inner, inner / "info"]
+                known.append(inner)
+            for inner in worktrees:
+                protected += [inner / name for name in GIT_WORKTREE_PROTECTED]
+                pinned.append(inner)
+            if not complete:
+                # More of them than are looked for: closed as a whole.
+                protected += [folder / "modules", folder / "worktrees"]
         # The project folder's own ``.git``, whatever it is. A file there
         # names the git folder (a worktree, a submodule), so rewriting it
         # would name another one. Nothing there, also when the repository
@@ -294,6 +367,31 @@ class Policy:
                 protected.append(marker)
             elif stat.S_ISLNK(mode):
                 pinned.append(marker)
+        protected += _pointers(root)
+        # The worktrees the engine made of this project. A session that moves
+        # into one reads the settings there, so they are held like the
+        # project's own.
+        held = root / WORKTREES
+        try:
+            there = sorted(entry for entry in held.iterdir() if entry.is_dir())
+        except OSError:
+            there = []
+        for worktree in there[:MAX_GIT_FOLDERS]:
+            protected += [worktree / name for name in PROJECT_PROTECTED]
+            pinned += [worktree / ".locus", worktree]
+            if _is_file(worktree / ".git"):
+                protected.append(worktree / ".git")
+        if there:
+            pinned.append(held)
+        # A folder the settings or the engine chose inside a git folder is
+        # written as it was asked for, short of the files above.
+        asked = [*extra, *(self._path(text, root) for text in self.allow_write)]
+        reopened = [
+            path
+            for path in asked
+            if any(_within(path, folder) for folder in known)
+            or (_within(path, root) and _git_rest(path.relative_to(root).parts))
+        ]
         # A folder above one of those, when a command could rename it: with
         # the folder moved aside, the same paths would lead to files of the
         # command's own making. That is the case for a project inside a temp
@@ -310,10 +408,14 @@ class Policy:
             writable=open_,
             never=_unique(never),
             kept=_unique(kept),
-            protected=_unique(_real(path) for path in protected),
+            # A name that is a link is held where it is, and so is what it
+            # leads to.
+            protected=_unique(held for path in protected for held in (_spelled(path), _real(path))),
             pinned=_unique([*pinned, *above]),
             unreadable=_unique(unreadable),
             readable=_unique(readable),
+            git=_unique(known),
+            reopened=_unique(reopened),
         )
 
     # ------------------------------------------------------------ in words --
@@ -335,8 +437,13 @@ class Policy:
                 "everything you own: a project in a folder of its own is confined far better."
             )
         lines.append(
-            "They cannot change .locus/settings.json, .git/hooks or .git/config, and cannot "
-            "read where credentials are kept ("
+            "In a git folder they write what git itself keeps there (objects, refs, the "
+            "index) and nothing else: not .git/hooks, .git/config or the files that name "
+            "another folder for them. They cannot make a .git further down in the project."
+        )
+        lines.append(
+            "They cannot change .locus/settings.json, here or in a worktree of the project, "
+            "and cannot read where credentials are kept ("
             + _listed(f"~/{name}" for name in DENY_READ_NAMED)
             + " and the like)."
         )
@@ -357,9 +464,12 @@ class Policy:
         )
         if how == LINUX or (how is None and sys.platform.startswith("linux")):
             lines.append(
-                "On Linux a command can still make a git repository of its own further down "
-                "in the project, with hooks in it. They run only if git is used in that "
-                "folder outside the sandbox."
+                "On Linux the sandbox is made of mounts, which hold what is there when a "
+                "command starts. A git folder stays open apart from the files named above, "
+                "a commondir file that appears in one is taken away when the command ends, "
+                "and a command can still make a .git of its own further down in the "
+                "project. Its hooks run only if git is used in that folder outside the "
+                "sandbox."
             )
             if self.network.mode == "all":
                 lines.append("On Linux an open network includes the services of this machine.")

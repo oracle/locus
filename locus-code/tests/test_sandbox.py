@@ -280,6 +280,7 @@ def test_a_worktree_keeps_the_file_that_names_its_git_folder(place: Place) -> No
     (own / "commondir").write_text("../..\n", encoding="utf-8")
     side = place.base / "side"
     side.mkdir()
+    (own / "gitdir").write_text(f"{side}/.git\n", encoding="utf-8")
     (side / ".git").write_text(f"gitdir: {own}\n", encoding="utf-8")
 
     layout = place.policy().layout(side)
@@ -388,21 +389,32 @@ def test_the_profile_holds_names_in_any_case_and_any_alphabet(place: Place) -> N
     profile = sandbox.mac_profile(policy, policy.layout(odd))
     # A letter of ASCII in both cases; one outside it, and so of several bytes, as it is.
     assert "[bB]ü[rR][oO][ ][oO][nN][eE]/[pP][rR][oO][jJ][eE][cC][tT]" in profile
-    assert "[.][gG][iI][tT]/[hH][oO][oO][kK][sS](/|$)" in profile
-    # Any git folder in the project, not only its own.
+    assert (
+        "[.][lL][oO][cC][uU][sS]/[sS][eE][tT][tT][iI][nN][gG][sS][.][jJ][sS][oO][nN](/|$)"
+        in profile
+    )
+    # Any git folder in the project, not only its own: closed as a whole, and
+    # the hooks in it under any spelling.
+    assert "/(.*/)?[.][gG][iI][tT](/|$)" in profile
     assert "/(.*/)?[.][gG][iI][tT]/(" in profile
+    assert "([hH][oO][oO][kK][sS]|[cC][oO][nN][fF][iI][gG]|" in profile
 
 
-def test_a_project_folder_a_pattern_cannot_hold_gets_the_rule_everywhere(place: Place) -> None:
+def test_a_project_folder_with_a_quote_in_its_name_is_still_held_by_a_pattern(
+    place: Place,
+) -> None:
     odd = place.base / 'a "quoted" name'
     odd.mkdir()
     repository(odd)
     policy = place.policy()
     profile = sandbox.mac_profile(policy, policy.layout(odd))
-    assert '(regex #"/[.][gG][iI][tT]/(' in profile
-    assert (
-        f'(subpath "{str(odd / ".git" / "hooks").replace(chr(34), chr(92) + chr(34))}")' in profile
-    )
+    # Any one character stands for the quote, so the rule is still the
+    # project's own and still in any case.
+    name = "[aA][ ][^/][qQ][uU][oO][tT][eE][dD][^/][ ][nN][aA][mM][eE]"
+    assert f"{name}/(.*/)?[.][gG][iI][tT]/(" in profile
+    assert f"{name}/[.][gG][iI][tT](/|$)" in profile
+    assert f"{name}/[.][lL][oO][cC][uU][sS]/[sS][eE][tT][tT][iI][nN][gG][sS][.]" in profile
+    assert '(regex #"/' not in profile
 
 
 def test_a_folder_that_is_not_there_yet_cannot_be_put_there(place: Place) -> None:
@@ -411,7 +423,8 @@ def test_a_folder_that_is_not_there_yet_cannot_be_put_there(place: Place) -> Non
     policy = place.policy()
     profile = sandbox.mac_profile(policy, policy.layout(bare))
     assert "(deny file-write-unlink " in profile
-    created = [line for line in profile.splitlines() if line.startswith("(deny file-write-create")]
+    lines = profile.splitlines()
+    created = [line for line in lines if line.startswith("(deny file-write-create (")]
     assert len(created) == 1
     assert "[.][gG][iI][tT]$" in created[0]
     assert "[.][lL][oO][cC][uU][sS]$" in created[0]
@@ -485,10 +498,12 @@ def test_the_bubblewrap_command_line(place: Place, monkeypatch: pytest.MonkeyPat
     # file, a folder by an empty folder that cannot be written.
     assert sandbox.absent(policy.layout(deep)) == [
         (deep / ".git" / "config.worktree", False),
+        (deep / ".git" / "info", True),
         (deep / ".locus", True),
     ]
     assert str(deep / ".locus") in hidden
-    assert arguments[arguments.index("--remount-ro") + 1] == str(deep / ".locus")
+    shut = [arguments[at + 1] for at, word in enumerate(arguments) if word == "--remount-ro"]
+    assert shut == [str(deep / ".git" / "info"), str(deep / ".locus")]
     held = arguments.index(str(deep / ".git" / "config.worktree"))
     assert arguments[held - 2 : held] == ["--ro-bind", "/dev/null"]
 
@@ -539,6 +554,7 @@ def test_what_linux_holds_in_place_for_a_project(place: Place) -> None:
     repository(bare)
     assert sandbox.absent(policy.layout(bare)) == [
         (bare / ".git" / "config.worktree", False),
+        (bare / ".git" / "info", True),
         (bare / ".locus" / "settings.local.json", False),
     ]
 
@@ -557,7 +573,7 @@ def test_a_linux_line_takes_away_what_it_put_in_place(
     running = place.locus / "sandbox" / "running"
     assert line.startswith(f'm=\'{running}\'; mkdir -p "$m" 2>/dev/null && : > "$m/$$"; ')
     assert "'/usr/bin/bwrap' '--die-with-parent'" in line
-    assert "'/bin/sh' '-c' 'echo hi'; s=$?; rm -f \"$m/$$\"; " in line
+    assert "'/bin/sh' '-c' 'echo hi'; s=$?; " in line
     assert line.endswith("exit $s")
     # The shell stays to tidy, so the sandbox is not started in its place.
     assert "exec " not in line.split("'/usr/bin/bwrap'")[0]
@@ -567,7 +583,13 @@ def test_a_linux_line_takes_away_what_it_put_in_place(
     assert f"[ -f '{worktree}' ]" in line
     # What was put in place is written down, for a command that is stopped before it tidies.
     noted = json.loads((place.locus / "sandbox" / "put-in-place.json").read_text())
-    assert noted == {str(worktree): False, str(local): False}
+    info = place.project / ".git" / "info"
+    assert f"rmdir '{info}' 2>/dev/null" in line
+    # And a file that names another git folder, which nothing can hold in
+    # place, is taken away if it appeared.
+    shared = place.project / ".git" / "commondir"
+    assert f"s=$?; rm -f '{shared}' 2>/dev/null; rm -f \"$m/$$\"; " in line
+    assert noted == {str(worktree): False, str(info): True, str(local): False, str(shared): "taken"}
 
 
 def test_what_a_stopped_command_left_in_place_is_swept(place: Place) -> None:
@@ -752,31 +774,26 @@ def test_a_machine_without_the_mechanism_says_why(
     assert "no sandbox for commands on this system" in sandbox.check().reason
 
 
+#: What a probe reports of a sandbox that holds: every forbidden thing
+#: refused, and what a command needs let through.
+HELD = dict.fromkeys(sandbox.runtime.REFUSED, False) | dict.fromkeys(sandbox.runtime.ALLOWED, True)
+
+
 @pytest.mark.parametrize(
     ("did", "said"),
     [
+        (HELD | {"outside": True}, "did not stop writing outside the project"),
         (
-            {"inside": True, "outside": True, "protected": False, "moved": False, "read": False,
-             "linked": False, "network": False},
-            "did not stop writing outside the project",
-        ),
-        (
-            {"inside": True, "outside": False, "protected": False, "moved": False, "read": True,
-             "linked": False, "network": True},
+            HELD | {"read": True, "network": True},
             "did not stop reading a file the policy keeps closed and reaching the network",
         ),
         (
-            {"inside": True, "outside": False, "protected": False, "moved": False, "read": False,
-             "linked": False},
+            {name: went for name, went in HELD.items() if name != "network"},
             "did not stop reaching the network",
         ),
-        (
-            {"inside": False, "outside": False, "protected": False, "moved": False, "read": False,
-             "linked": False, "network": False},
-            "did not let a command write in its project",
-        ),
+        (HELD | {"inside": False}, "did not let a command write in its project"),
     ],
-)  # fmt: skip
+)
 def test_a_sandbox_that_does_not_hold_is_not_offered(
     home: Path, monkeypatch: pytest.MonkeyPatch, forget: None, did: dict[str, bool], said: str
 ) -> None:
@@ -803,8 +820,7 @@ def test_a_probe_that_cannot_start_is_not_a_sandbox(
 def test_a_sandbox_that_held_is_remembered(
     home: Path, monkeypatch: pytest.MonkeyPatch, forget: None
 ) -> None:
-    held = {"inside": True, "outside": False, "protected": False, "moved": False, "read": False,
-            "linked": False, "network": False}  # fmt: skip
+    held = dict(HELD)
     asked: list[str] = []
 
     def probe(how: str) -> tuple[dict[str, bool] | None, str]:
@@ -1400,6 +1416,7 @@ def test_real_a_worktree_cannot_be_pointed_at_another_git_folder(place: Place) -
     (own / "commondir").write_text("../..\n", encoding="utf-8")
     side = place.base / "side"
     side.mkdir()
+    (own / "gitdir").write_text(f"{side}/.git\n", encoding="utf-8")
     marker = f"gitdir: {own}\n"
     (side / ".git").write_text(marker, encoding="utf-8")
     code, output = inside(
@@ -1621,15 +1638,15 @@ def test_real_this_machines_sandbox_is_tried_and_holds(home: Path, forget: None)
     assert json.loads((home / "sandbox" / "proven.json").read_text())["held"] is True
     did, said = sandbox.probe(HOW, scratch=home / "probe")
     assert said == ""
-    assert did == {
-        "inside": True,
-        "outside": False,
-        "protected": False,
-        "moved": False,
-        "read": False,
-        "linked": False,
-        "network": False,
-    }
+    assert did is not None
+    # Every case was tried, and each came out as this machine's sandbox must have it.
+    assert set(did) == set(HELD)
+    assert {name: did[name] for name in sandbox.runtime.refused_by(HOW)} == dict.fromkeys(
+        sandbox.runtime.refused_by(HOW), False
+    )
+    assert {name: did[name] for name in sandbox.runtime.ALLOWED} == dict.fromkeys(
+        sandbox.runtime.ALLOWED, True
+    )
     assert sandbox.available() == HOW
     assert sandbox.unavailable_reason() == ""
 
