@@ -82,6 +82,27 @@ _NO_PREFIX_PROGRAMS = frozenset(
 )  # fmt: skip
 
 
+#: Subcommands that run what follows them: ``uv run pytest``, ``npm exec tsc``,
+#: ``bun x cowsay``. "Don't ask again" names the word after such a subcommand,
+#: which says what runs. The subcommand alone would cover every program.
+_RUNS_WHAT_FOLLOWS = frozenset({"run", "exec", "x", "dlx", "eval", "shell", "debug"})
+
+
+#: Programs whose ``run`` or ``exec`` is followed by the place a command runs
+#: in (a container, a pod, an environment, a toolchain) and then the command.
+#: "Don't ask again" covers the exact line only.
+_RUNS_ELSEWHERE = frozenset({"docker", "kubectl", "conda", "rustup"})
+
+
+#: Programs whose first word is the tool to run: ``npx tsc``.
+_RUNS_ITS_ARGUMENT = frozenset({"npx"})
+
+
+#: Programs whose words are targets of the project's own build file: ``make
+#: run`` names a target called ``run``, not a program to run.
+_NAMES_TARGETS = frozenset({"make", "just", "gradle", "mvn"})
+
+
 def runs_anything(program: str) -> bool:
     """Whether "don't ask again" for ``program`` may cover the exact line only.
 

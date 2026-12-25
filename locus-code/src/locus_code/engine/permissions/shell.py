@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import shlex
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
@@ -25,6 +26,10 @@ from locus.harness import labels as sdk_labels
 from locus_code.engine import render, sandbox, shellguard, shells
 from locus_code.engine.permissions import signins
 from locus_code.engine.permissions.base import (
+    _NAMES_TARGETS,
+    _RUNS_ELSEWHERE,
+    _RUNS_ITS_ARGUMENT,
+    _RUNS_WHAT_FOLLOWS,
     _SUBCOMMAND_PROGRAMS,
     FILE_TOOLS,
     HIDES_TEXT,
@@ -186,6 +191,34 @@ def _exact_rule(command: str) -> tuple[str, str] | None:
     return rule, "this exact command"
 
 
+def _subcommand_prefix(program: str, arguments: Sequence[str]) -> str | None:
+    """The first words of a line that stand for a kind of command, for a program with
+    subcommands. ``None`` when only the exact line can be a rule.
+
+    ``git status`` is the program and its subcommand. A subcommand that runs
+    what follows it (``uv run``, ``npm exec``, ``bun x``) is named with the
+    word after it, which says what runs: ``uv run pytest``. No prefix stands
+    for the line when that word is missing or is an option, when it is a
+    program that runs whatever it is handed (``uv run python``), or when it
+    is the place a command runs in and not the command (``docker exec``).
+    """
+    if not arguments or arguments[0].startswith("-") or "*" in arguments[0]:
+        return None
+    name = program.lower()
+    subcommand = arguments[0]
+    prefix = f"{program} {subcommand}"
+    if name in _RUNS_ITS_ARGUMENT:
+        return None if runs_anything(subcommand.lower()) else prefix
+    if subcommand not in _RUNS_WHAT_FOLLOWS or name in _NAMES_TARGETS:
+        return prefix
+    if name in _RUNS_ELSEWHERE or len(arguments) < 2:
+        return None
+    named = arguments[1]
+    if named.startswith("-") or "*" in named or runs_anything(named.lower()):
+        return None
+    return f"{prefix} {named}"
+
+
 def _powershell_rule(reading: _Reading, exact: tuple[str, str] | None) -> tuple[str, str] | None:
     """The "don't ask again" rule for a line that PowerShell runs."""
     line = reading.line
@@ -196,9 +229,10 @@ def _powershell_rule(reading: _Reading, exact: tuple[str, str] | None) -> tuple[
     if any(mark in program for mark in "/\\=*:") or runs_anything(program.lower()):
         return exact
     if program.lower() in _SUBCOMMAND_PROGRAMS:
-        if not arguments or arguments[0].startswith("-") or "*" in arguments[0]:
+        prefix = _subcommand_prefix(program, arguments)
+        if prefix is None:
             return exact
-        return f"Bash({program} {arguments[0]}:*)", f"{program} {arguments[0]} commands"
+        return f"Bash({prefix}:*)", f"{prefix} commands"
     return f"Bash({program}:*)", f"{program} commands"
 
 
@@ -229,13 +263,8 @@ def always_rule_for_command(command: str, language: str = shells.BASH) -> tuple[
     if "/" in program or runs_anything(program) or "=" in program or "*" in program:
         return exact
     if program in _SUBCOMMAND_PROGRAMS:
-        if len(argv) < 2 or argv[1].startswith("-"):
-            return exact
-        prefix = f"{program} {argv[1]}"
-        # ``npm run build`` and ``uv run pytest`` name what runs one word later.
-        if argv[1] in ("run", "exec", "x") and len(argv) > 2 and not argv[2].startswith("-"):
-            prefix = f"{prefix} {argv[2]}"
-        if "*" in prefix:
+        prefix = _subcommand_prefix(program, argv[1:])
+        if prefix is None:
             return exact
         return f"Bash({prefix}:*)", f"{prefix} commands"
     return f"Bash({program}:*)", f"{program} commands"
