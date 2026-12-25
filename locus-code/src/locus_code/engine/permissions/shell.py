@@ -43,6 +43,8 @@ from locus_code.engine.permissions.base import (
 )
 from locus_code.engine.permissions.rulesets import _strictest, _Views
 from locus_code.engine.shellguard import powershell as powershell_guard
+from locus_code.engine.shellguard.reading import shows_only_dull
+from locus_code.engine.shellguard.readonly import reaches_another_machine
 
 if TYPE_CHECKING:
     from locus_code.engine.permissions.core import PermissionGate
@@ -131,6 +133,10 @@ def _only_reads(line: shellguard.Line, parsed: Any) -> bool:
     """
     theirs = [c for c in parsed.commands if not getattr(c, "origin", "")]
     if not line.programs or len(theirs) != len(line.programs):
+        return False
+    # What a line is fed, with ``<`` or ``<<<``, is held to the rules of an
+    # argument: a command may print what it reads.
+    if not shows_only_dull(line.inputs) or reaches_another_machine(line.inputs):
         return False
     for simple, (name, arguments) in zip(theirs, line.programs, strict=True):
         if shellguard.harmless(name, arguments):
