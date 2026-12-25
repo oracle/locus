@@ -16,7 +16,12 @@ from collections.abc import Callable, Sequence
 
 from locus_code.engine.shellguard.options import only, taken, uses
 from locus_code.engine.shellguard.reading import Line
-from locus_code.engine.shellguard.readonly import REF_FILTERS, git_acts, reads
+from locus_code.engine.shellguard.readonly import (
+    REF_FILTERS,
+    git_acts,
+    reaches_another_machine,
+    reads,
+)
 
 #: Variables whose value may be printed: none of them holds a secret.
 _SHOWN_VARIABLES = frozenset(
@@ -317,7 +322,12 @@ def _asks_version(name: str, arguments: Sequence[str]) -> bool:
 
 
 def harmless(name: str, arguments: Sequence[str]) -> bool:
-    """Whether a command changes nothing and starts nothing, on this module's word alone."""
+    """Whether a command changes nothing and starts nothing, on this module's word alone.
+
+    A command handed, on Windows, a path on another machine is not harmless.
+    """
+    if reaches_another_machine(arguments):
+        return False
     if _asks_version(name, arguments):
         return True
     if name not in _HARMLESS:
@@ -329,9 +339,13 @@ def harmless(name: str, arguments: Sequence[str]) -> bool:
 def reads_only(line: Line) -> bool:
     """Whether every command on a plain line only reads, as this module reads it.
 
-    For the programs the SDK lists as well, the gate also asks the SDK.
+    For the programs the SDK lists as well, the gate also asks the SDK. What
+    a command is fed through ``<`` or ``<<<`` is held to the same rules as
+    what it is handed as an argument.
     """
     if not line.plain or not line.programs:
+        return False
+    if reaches_another_machine(line.inputs):
         return False
     return all(
         harmless(name, arguments) or reads(name, arguments) for name, arguments in line.programs

@@ -427,16 +427,20 @@ def _reaches_out(arguments: Sequence[str]) -> bool:
 
 
 def _other_machine(argument: str) -> bool:
-    r"""Whether ``argument`` is a path that starts at another machine.
+    r"""Whether ``argument`` holds a path that starts at another machine.
 
     Windows reads ``/`` as ``\``, so the two leading separators may be mixed.
-    A parameter may carry the path after a colon (``-Path:\\host\share``), and
-    the path may name its provider first (``FileSystem::\\host\share``).
+    A parameter may carry the path after a colon (``-Path:\\host\share``), the
+    path may name its provider first (``FileSystem::\\host\share``), and an
+    argument may be a list of paths set apart by commas: each one is tested.
     """
     if argument.startswith("-") and ":" in argument:
         argument = argument.split(":", 1)[1]
-    path = argument.rsplit("::", 1)[-1]
-    return len(path) > 1 and path[0] in "\\/" and path[1] in "\\/"
+    for element in argument.split(","):
+        path = element.rsplit("::", 1)[-1]
+        if len(path) > 1 and path[0] in "\\/" and path[1] in "\\/":
+            return True
+    return False
 
 
 def reads(word: str, arguments: Sequence[str]) -> bool:
@@ -457,8 +461,12 @@ def reads(word: str, arguments: Sequence[str]) -> bool:
 
 
 def reads_only(line: Line) -> bool:
-    """Whether every command on a plain line only reads."""
-    if not line.plain:
+    """Whether every command on a plain line only reads.
+
+    A line on which no program was found is not vouched for: there is
+    nothing on it that the lists of reading commands speak for.
+    """
+    if not line.plain or not line.programs:
         return False
     return all(reads(word, arguments) for word, arguments in written(line))
 

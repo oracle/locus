@@ -91,6 +91,19 @@ _SPECIAL_IN_DOUBLE = re.compile(r'["\\$`]')
 _PLACEHOLDER = "\x00substitution\x00"
 
 
+#: Two separators and then a name: where a path on another machine begins.
+_OTHER_MACHINE = re.compile(r"[\\/]{2}[^\\/\s]")
+
+
+def names_another_machine(word: str) -> bool:
+    r"""Whether a word of a POSIX line names a path on another machine: ``//host/share``.
+
+    On Windows such a path is a share, and reading it signs this person in
+    to that machine. The path may stand after an ``=`` or after a comma.
+    """
+    return any(_OTHER_MACHINE.match(part) for part in re.split(r"[=,]", word))
+
+
 @dataclass(frozen=True)
 class Line:
     """What the scan can say about one command line."""

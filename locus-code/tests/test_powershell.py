@@ -61,10 +61,6 @@ def on(monkeypatch: pytest.MonkeyPatch, windows: bool) -> None:
         "Get-Content a.txt | Select-String foo | Measure-Object",
         "git status 2>$null",
         "git log 2>&1 | Select-Object -First 3",
-        "$env:PATH",
-        "$env:PATH -split ';'",
-        '"hello"',
-        "42",
         "cd src; Get-Location",
         "python --version",
         "echo hi",
@@ -112,6 +108,11 @@ def test_a_plain_line_that_only_reads_is_vouched_for(line: str) -> None:
         # They read a file that may send the reader somewhere else.
         "Select-Xml -Path a.xml -XPath /",
         "Test-Json -Path a.json -SchemaFile s.json",
+        # A value written out starts no program: nothing on the line is on a list of reads.
+        "$env:PATH",
+        "$env:PATH -split ';'",
+        '"hello"',
+        "42",
     ],
 )
 def test_a_plain_line_that_does_more_than_read_is_not_a_read(line: str) -> None:
