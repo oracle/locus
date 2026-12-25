@@ -213,7 +213,7 @@ class _Scan:
             word.globs = True
         if "{" in run:
             word.braces = True
-        word.add(run)
+        word.add_plain(run)
         return stop
 
     # -------------------------------------------------------- operators --
@@ -366,7 +366,7 @@ class _Scan:
             inner = s[i + 2 : end]
             if not _SIMPLE_PARAMETER.fullmatch(inner):
                 self._opaque("a parameter expansion that does more than read a variable")
-            word.add(s[i : end + 1])
+            word.add_variable(inner, s[i : end + 1])
             return end + 1
         if nxt == "[":
             self._opaque("an arithmetic expansion")
@@ -396,11 +396,11 @@ class _Scan:
         name = _NAME.match(s, i + 1)
         if name is not None:
             word.expands = True
-            word.add(s[i : name.end()])
+            word.add_variable(name.group(), s[i : name.end()])
             return name.end()
         if nxt and (nxt.isdigit() or nxt in "@*#?$!-"):
             word.expands = True
-            word.add(s[i : i + 2])
+            word.add_variable(nxt, s[i : i + 2])
             return i + 2
         word.add("$")
         return i + 1
@@ -481,7 +481,7 @@ class _Scan:
         if op == "<" and text.startswith(("/dev/tcp/", "/dev/udp/")):
             self._bar("it opens a network connection through a redirection")
         if op in ("<", "<>", "<<<"):
-            self.inputs.append(text)
+            self.inputs.append(target.argument)
         if op in ("<", "<<<", "<&"):
             return
         if op == ">&" and target.bare and (text.isdigit() or text == "-"):
@@ -524,7 +524,9 @@ class _Scan:
             base = self._on_windows(name, base)
         if base in REDEFINING:
             self._opaque(f"{base}, which evaluates text or redefines commands")
-        arguments = tuple(w.text for w in rest[1:])
+        # Each argument as the read-only check is to read it: a word the
+        # shell rewrites before the program sees it is marked as one.
+        arguments = tuple(w.argument for w in rest[1:])
         self.programs.append((name, arguments))
         if base and _PLACEHOLDER not in base:
             self._candidate([base, *arguments])

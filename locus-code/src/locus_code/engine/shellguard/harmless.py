@@ -5,7 +5,9 @@
 """Commands that change nothing and show nothing private: they run without asking.
 
 A command is here on this module's word alone: no second reader is asked. So
-each entry says what the command's arguments must look like. No program
+each entry says what the command's arguments must look like, and an entry
+that reads arguments as text is not asked about a word the shell rewrites
+first (:class:`~locus_code.engine.shellguard.reading.Unsettled`). No program
 that starts another program is on the list.
 """
 
@@ -15,7 +17,7 @@ import re
 from collections.abc import Callable, Sequence
 
 from locus_code.engine.shellguard.options import only, taken, uses
-from locus_code.engine.shellguard.reading import Line
+from locus_code.engine.shellguard.reading import Line, Unsettled, settled
 from locus_code.engine.shellguard.readonly import (
     REF_FILTERS,
     git_acts,
@@ -42,6 +44,18 @@ def _prints_no_secret(arguments: Sequence[str]) -> bool:
         if "$" in _VARIABLE.sub("", argument):
             return False
     return True
+
+
+def _printf_prints(arguments: Sequence[str]) -> bool:
+    """``printf`` that prints. Its first word is the format, written out.
+
+    An option in that place keeps the text in a variable of the shell instead
+    of printing it, and a later command on the line reads what this one set.
+    A first word the shell rewrites may become that option.
+    """
+    if arguments and (isinstance(arguments[0], Unsettled) or arguments[0].startswith("-")):
+        return False
+    return _prints_no_secret(arguments)
 
 
 def _only_options(allowed: frozenset[str]) -> Callable[[Sequence[str]], bool]:
@@ -213,7 +227,7 @@ def _base64_prints(arguments: Sequence[str]) -> bool:
 _HARMLESS: dict[str, Callable[[Sequence[str]], bool] | None] = {
     # The shell itself: print, move within the line, succeed, fail, test a file.
     "echo": _prints_no_secret,
-    "printf": _prints_no_secret,
+    "printf": _printf_prints,
     "cd": None,
     "true": None,
     "false": None,
@@ -282,6 +296,11 @@ _HARMLESS: dict[str, Callable[[Sequence[str]], bool] | None] = {
 }
 
 
+#: Commands whose check reads the words the shell rewrites for itself: what
+#: `echo` and `printf` print holds whatever the shell makes of a word.
+_JUDGE_REWRITTEN = frozenset({"echo", "printf"})
+
+
 #: Tools that may be asked which version they are, or for their help text.
 #:
 #: Only tools that answer before they read anything the project chose. A
@@ -315,7 +334,7 @@ _VERSION_SPELLINGS: dict[str, frozenset[str]] = {
 
 
 def _asks_version(name: str, arguments: Sequence[str]) -> bool:
-    if name not in _VERSIONED or len(arguments) != 1:
+    if name not in _VERSIONED or len(arguments) != 1 or not settled(arguments):
         return False
     word = arguments[0]
     return word in _VERSION_WORDS or word in _VERSION_SPELLINGS.get(name, frozenset())
@@ -325,6 +344,8 @@ def harmless(name: str, arguments: Sequence[str]) -> bool:
     """Whether a command changes nothing and starts nothing, on this module's word alone.
 
     A command handed, on Windows, a path on another machine is not harmless.
+    An entry with a check reads its arguments as text, so each has to reach
+    the command as it is written.
     """
     if reaches_another_machine(arguments):
         return False
@@ -333,7 +354,9 @@ def harmless(name: str, arguments: Sequence[str]) -> bool:
     if name not in _HARMLESS:
         return False
     check = _HARMLESS[name]
-    return check is None or check(arguments)
+    if check is None:
+        return True
+    return (name in _JUDGE_REWRITTEN or settled(arguments)) and check(arguments)
 
 
 def reads_only(line: Line) -> bool:

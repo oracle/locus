@@ -9,7 +9,12 @@ SDK as well and both have to agree. Where they run in PowerShell this module
 is the only reader of a program of the system, so nothing here leans on a
 second opinion.
 
-On Windows, an argument that names a path on another machine is not a read.
+Two rules hold for every program on the list:
+
+- Where a program's arguments decide whether it only reads, an argument the
+  shell rewrites first (:class:`~locus_code.engine.shellguard.reading.Unsettled`)
+  is not a read: the check would be reading words the program never sees.
+- On Windows, an argument that names a path on another machine is not a read.
 """
 
 from __future__ import annotations
@@ -18,7 +23,7 @@ import re
 from collections.abc import Callable, Sequence
 
 from locus_code.engine.shellguard.options import taken, uses
-from locus_code.engine.shellguard.reading import names_another_machine
+from locus_code.engine.shellguard.reading import names_another_machine, settled
 from locus_code.engine.winpaths import on_windows
 
 #: Programs that only read, by their exact name. ``ls-backup`` and ``cat.sh``
@@ -314,10 +319,15 @@ def reads(name: str, arguments: Sequence[str]) -> bool:
 
     These are the programs the SDK lists too. Where commands run in ``sh``
     the gate asks the SDK about each of them as well, and both have to agree.
+
+    A program with a check is one whose arguments decide whether it reads.
+    Its check reads them as text, so each has to reach the program as it is
+    written. The other programs only read whatever they are handed: a
+    pattern or a variable among their arguments changes nothing.
     """
     if name not in READ_ONLY:
         return False
     if reaches_another_machine(arguments):
         return False
     check = _CHECKS.get(name)
-    return check is None or check(arguments)
+    return check is None or (settled(arguments) and check(arguments))

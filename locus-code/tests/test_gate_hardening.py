@@ -484,6 +484,11 @@ STILL_ASKS = [
     "pip list -i https://packages.example.invalid/simple",
     "git tag --sort=refname v1",
     "git tag -ld v1",
+    # A word the shell rewrites, handed to a program whose arguments decide what it does.
+    "find . {-name,README.md}",
+    "sort *.txt",
+    "find . $HOME",
+    "printf -v marker '%s' hi",
     # A version question to a program that loads the project before it answers.
     "pytest --version",
     "yarn --version",

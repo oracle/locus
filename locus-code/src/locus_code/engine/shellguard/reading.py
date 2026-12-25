@@ -9,6 +9,7 @@ found.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 #: Longer than this, a line is not read: parsing cost grows faster than the
@@ -91,6 +92,34 @@ _SPECIAL_IN_DOUBLE = re.compile(r'["\\$`]')
 _PLACEHOLDER = "\x00substitution\x00"
 
 
+class Unsettled(str):
+    """A word the shell rewrites before a program is handed it.
+
+    A scan marks a word this way when it reads a variable, or holds a
+    file-name pattern or a brace group outside quotes. What the program
+    receives is then not the text on the line: one word may arrive as none or
+    as several, and any of them may begin with a dash. A check that reads an
+    argument as text cannot vouch for such a word.
+
+    A leading ``~`` is not marked: the shell makes one path of it.
+    """
+
+    __slots__ = ("variables",)
+
+    #: The variables the word reads, by name, where the scan knows them.
+    variables: tuple[str, ...]
+
+    def __new__(cls, text: str, variables: Iterable[str] = ()) -> Unsettled:
+        word = super().__new__(cls, text)
+        word.variables = tuple(variables)
+        return word
+
+
+def settled(words: Iterable[str]) -> bool:
+    """Whether every word reaches its program as it is written."""
+    return not any(isinstance(word, Unsettled) for word in words)
+
+
 #: Two separators and then a name: where a path on another machine begins.
 _OTHER_MACHINE = re.compile(r"[\\/]{2}[^\\/\s]")
 
@@ -119,9 +148,11 @@ class Line:
     #: Each command found, as a line of its own: bare program name first.
     candidates: tuple[str, ...] = ()
     #: ``(program, arguments)`` of each command: what the read-only check reads.
+    #: An argument the shell rewrites first is an :class:`Unsettled`.
     programs: tuple[tuple[str, tuple[str, ...]], ...] = ()
     #: What the commands on the line are fed: the file each ``<`` reads from and
-    #: the text each ``<<<`` hands over, as written, quotes removed.
+    #: the text each ``<<<`` hands over, as written, quotes removed. One that
+    #: reads a variable is an :class:`Unsettled`.
     inputs: tuple[str, ...] = ()
 
     @property

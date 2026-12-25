@@ -35,7 +35,13 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 
 from locus_code.engine.shellguard.harmless import harmless as _posix_harmless
-from locus_code.engine.shellguard.reading import MAX_COMMANDS, MAX_LINE, UNREAD_LANGUAGE, Line
+from locus_code.engine.shellguard.reading import (
+    MAX_COMMANDS,
+    MAX_LINE,
+    UNREAD_LANGUAGE,
+    Line,
+    Unsettled,
+)
 from locus_code.engine.shellguard.readonly import reads as _posix_reads
 from locus_code.engine.winpaths import on_windows
 
@@ -232,6 +238,9 @@ class _Scan:
     #: The pipelines of the line, each a list of commands, each a list of words.
     pipelines: list[list[list[str]]] = field(default_factory=lambda: [[[]]])
     word: str | None = None
+    #: Whether the word being read holds a variable, or a wildcard outside quotes:
+    #: a program of the system is handed something other than the text written.
+    unsettled: bool = False
     #: The commands that begin with a quoted string: a value written out, not a program.
     values: list[list[str]] = field(default_factory=list)
 
@@ -243,10 +252,16 @@ class _Scan:
     def add(self, text: str) -> None:
         self.word = (self.word or "") + text
 
+    def drop_word(self) -> None:
+        """Forget the word being read: it was not an argument."""
+        self.word = None
+        self.unsettled = False
+
     def end_word(self) -> None:
         if self.word is not None:
-            self.pipelines[-1][-1].append(self.word)
-            self.word = None
+            word = Unsettled(self.word) if self.unsettled else self.word
+            self.pipelines[-1][-1].append(word)
+        self.drop_word()
 
     def end_command(self) -> None:
         self.end_word()
@@ -276,6 +291,8 @@ def _quoted(source: str, at: int, scan: _Scan) -> int:
         fills = quote == '"' and char in "`$"
         if fills and (char == "`" or not _plain_variable(source, i)):
             scan.note("something PowerShell fills in inside a string")
+        if fills:
+            scan.unsettled = True
         text.append(char)
         i += 1
     scan.note("an unbalanced quote")
@@ -302,7 +319,7 @@ def _redirection(source: str, at: int, scan: _Scan) -> int:
     stream = scan.word or ""
     discards = _DISCARDS.match(source, at + 1)
     if stream in ("", "1", "2", "3", "4", "5", "6", "*") and discards is not None:
-        scan.word = None  # the stream number belongs to the redirection
+        scan.drop_word()  # the stream number belongs to the redirection
         return discards.end()
     scan.note("a redirection, which writes a file", bars=True)
     scan.end_word()
@@ -340,13 +357,17 @@ def _scan(source: str) -> _Scan:
         elif char in _OPAQUE_CHARACTERS and not (char in "#@" and scan.word):
             scan.note(_OPAQUE_CHARACTERS[char])
             scan.end_command()
-        elif char == "$" and not _plain_variable(source, i):
-            scan.note("a variable this check does not know the value of")
+        elif char == "$":
+            if not _plain_variable(source, i):
+                scan.note("a variable this check does not know the value of")
+            scan.unsettled = True
             scan.add(char)
         elif not " " < char < "\x7f":
             scan.note("a character outside plain ASCII, which PowerShell may read as a quote")
             scan.end_word()
         else:
+            if char in "*?":
+                scan.unsettled = True
             scan.add(char)
         i += 1
     scan.end_word()
