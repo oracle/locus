@@ -323,9 +323,10 @@ class ApprovalPendingError(LocusError):
     """``Agent.resume()`` was called before the held action was decided.
 
     Raised when ``resume(..., perform_dangling=True)`` re-invokes a gated call
-    and the gate interrupts again — the approval is still pending. The thread
-    is left paused exactly as it was: nothing is folded into the conversation
-    and no checkpoint is written, so a later ``resume`` (once the decision is
+    and the gate interrupts again — the approval is still pending. The
+    first gate request after a hook approval replaces the hook pause in
+    the checkpoint. Retrying the same pending gate leaves it untouched,
+    so a later ``resume`` (once the decision is
     recorded) performs the action normally.
 
     Attributes:

@@ -75,6 +75,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+
+# The hook has already been answered for this specific gate request.
+_HOOK_APPROVED_FOR = "_locus_hook_approved_for"
+
 #: Kept under their old names for code that imported them from here.
 _VALID_STOP_REASONS: frozenset[str] = frozenset(STOP_REASONS)
 _normalize_stop_reason = normalize_stop_reason
@@ -1027,7 +1031,8 @@ class Agent(AgentRuntimeMixin, BaseModel):
         Raises:
             ApprovalPendingError: ``perform_dangling=True`` and the held call
                 interrupted again — its approval has not been decided yet. The
-                thread stays paused and nothing is folded or checkpointed.
+                thread stays paused. A new gate behind an approved hook is
+                checkpointed so a later resume waits on the gate alone.
             RuntimeError: Nothing to resume (no paused run for the thread and
                 no checkpoint), or ``thread_id`` omitted while several runs
                 are paused.
@@ -1612,6 +1617,16 @@ class Agent(AgentRuntimeMixin, BaseModel):
                 break
         if dangling is not None:
             folded: ToolResult | None = None
+            # A gate decision never approves a hook. Carry only the hook
+            # decision recorded for this very request. That person approved
+            # the call through the hook, which performs it with or without
+            # ``perform_dangling``; the gate behind it is the same approval
+            # finishing, so it is performed alike, never folded as text.
+            approved_for = state.metadata.get(_HOOK_APPROVED_FOR)
+            hook_approved = approved_for is not None and any(
+                h.tool_call_id == dangling.id and h.approval_id == approved_for
+                for h in holds_of(state)
+            )
             if hook_held_id is not None and dangling.id == hook_held_id:
                 # A hook held this call for a person and it has not run. The
                 # response decides, here and not in the model's reading of it:
@@ -1649,16 +1664,23 @@ class Agent(AgentRuntimeMixin, BaseModel):
                         state, rc, dangling, out_events, approved=True
                     )
                     if still_held is not None:
-                        # The tool itself holds the call (a gate behind the
-                        # hook): that approval is still undecided.
-                        self._interrupts[rc.thread_id] = pending or PendingInterrupt(
-                            state=state,
-                            prompt=rc.prompt,
-                            thread_id=rc.thread_id,
-                            metadata=rc.metadata,
-                            ephemeral=rc.ephemeral,
-                            scope=rc.scope,
+                        # The hook is answered. If the tool now waits on a gate,
+                        # park that hold instead, even across a process restart.
+                        from locus.agent.runtime_loop import _with_pending_hold  # noqa: PLC0415
+
+                        parked = _with_pending_hold(state, folded, still_held)
+                        gate = next(
+                            (h for h in holds_of(parked) if h.tool_call_id == dangling.id), None
                         )
+                        if gate is not None:
+                            parked = parked.with_metadata(_HOOK_APPROVED_FOR, gate.approval_id)
+                            self._park_interrupt(rc, parked)
+                            if self.config.checkpointer and rc.thread_id:
+                                await self._checkpoint_interrupt(rc, parked, rc.thread_id)
+                        elif pending is not None:
+                            self._interrupts[rc.thread_id] = pending
+                        else:
+                            self._park_interrupt(rc, state)
                         raise ApprovalPendingError(
                             f"{dangling.name!r} on thread {rc.thread_id!r} is still "
                             "awaiting a decision; record it before resuming.",
@@ -1667,7 +1689,7 @@ class Agent(AgentRuntimeMixin, BaseModel):
                             question=str(still_held.get("question", "")),
                             metadata=still_held.get("metadata") or {},
                         )
-            elif perform_dangling and dangling.name != "ask_user":
+            elif (perform_dangling or hook_approved) and dangling.name != "ask_user":
                 # Re-invoke the held call itself — same tool, same arguments,
                 # through the normal executor so error handling and result
                 # stringification are exactly the loop's. A gated wrapper
@@ -1679,7 +1701,7 @@ class Agent(AgentRuntimeMixin, BaseModel):
                 self._initialize()
                 if self._tool_registry.get(dangling.name) is not None:
                     folded, still_held = await self._perform_paused_call(
-                        state, rc, dangling, out_events
+                        state, rc, dangling, out_events, approved=hook_approved
                     )
                     if still_held is not None:
                         # The gate interrupted AGAIN: nobody has decided
@@ -1710,14 +1732,11 @@ class Agent(AgentRuntimeMixin, BaseModel):
             from locus.control.holds import without_hold  # noqa: PLC0415
 
             state = without_hold(state, dangling.id)
-            if PAUSED_CALL_KEY in state.metadata or HOOK_HOLD_KEY in state.metadata:
+            pause_keys = (PAUSED_CALL_KEY, HOOK_HOLD_KEY, _HOOK_APPROVED_FOR)
+            if any(key in state.metadata for key in pause_keys):
                 state = state.model_copy(
                     update={
-                        "metadata": {
-                            k: v
-                            for k, v in state.metadata.items()
-                            if k not in (PAUSED_CALL_KEY, HOOK_HOLD_KEY)
-                        }
+                        "metadata": {k: v for k, v in state.metadata.items() if k not in pause_keys}
                     }
                 )
             state = state.with_message(Message.tool(folded))
