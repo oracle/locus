@@ -11,6 +11,7 @@ The live behaviour against real Chromium is in
 from __future__ import annotations
 
 import json
+import socket
 import sys
 from typing import Any
 
@@ -25,6 +26,20 @@ from locus.tools.browser import (
     BrowserSession,
     browser_toolset,
 )
+
+
+@pytest.fixture(autouse=True)
+def _made_up_hosts_resolve(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Answer every name lookup with one public address, with no network.
+
+    The session's address guard resolves a name before the page may go there,
+    and the hosts in these tests are made up.
+    """
+
+    def lookup(host: str, port: Any, *args: Any, **kwargs: Any) -> list[Any]:
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
 
 
 class _Page:
