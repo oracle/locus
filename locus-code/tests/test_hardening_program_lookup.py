@@ -296,6 +296,71 @@ def test_with_the_sandbox_on_no_program_comes_from_a_folder_commands_write(
     assert machine.started() == []
 
 
+# The search tools start ripgrep by the full path the workspace hands them, so
+# that path follows the same rule as the search path above.
+
+
+@posix_only
+def test_the_search_tools_are_handed_no_program_from_the_project(machine: Machine) -> None:
+    assert workspace.Workspace(machine.project).rg_program is None
+
+    machine.install("rg")
+    assert workspace.Workspace(machine.project).rg_program == str(machine.elsewhere / "rg")
+
+
+@posix_only
+def test_the_search_tools_are_handed_no_program_from_the_repository_around_the_session(
+    machine: Machine,
+) -> None:
+    # The session works in a folder of a clone; the program lies in another folder of it.
+    (machine.project / ".git").mkdir()
+    folder = machine.project / "service"
+    folder.mkdir()
+
+    assert workspace.Workspace(folder).rg_program is None
+
+
+@posix_only
+def test_the_program_handed_to_the_search_tools_follows_the_session_when_it_moves(
+    machine: Machine,
+) -> None:
+    other = machine.project.parent / "other"
+    stand_in(other / "tools", "rg")
+    machine.path(str(other / "tools"))
+    space = workspace.Workspace(machine.project)
+    assert space.rg_program == str(other / "tools" / "rg")
+
+    space.move(other)
+
+    assert space.rg_program is None
+    assert space.capabilities.has_rg is False
+
+
+@posix_only
+def test_with_the_sandbox_on_the_search_tools_are_handed_no_program_commands_could_write(
+    machine: Machine,
+) -> None:
+    machine.install("rg")
+    space = workspace.Workspace(machine.project)
+    assert space.rg_program == str(machine.elsewhere / "rg")
+
+    class Layout:
+        writable = (machine.elsewhere,)
+
+    class Policy:
+        def layout(self, root: Path) -> Layout:
+            return Layout()
+
+    class Box:
+        on = True
+        policy = Policy()
+
+    # A session gets its sandbox after its workspace is made.
+    space.box = Box()  # type: ignore[assignment]
+
+    assert space.rg_program is None
+
+
 # ------------------------------------------------------------ the resolver --
 
 

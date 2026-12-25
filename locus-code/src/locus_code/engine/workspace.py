@@ -174,9 +174,18 @@ class Workspace(LocalBackend):
                 folders += [str(path) for path in box.policy.layout(self._root).writable]
         return folders
 
+    @property
+    def rg_program(self) -> str | None:
+        """The ``rg`` the search tools start: one installed where the agent's commands do not write.
+
+        Looked for each time it is asked. A session moves into a worktree,
+        and gets its sandbox after this is made: either changes the answer.
+        """
+        return onpath.find("rg", outside=self._kept_out(), environ=self._merged(None))
+
     def _has_rg(self) -> bool:
-        """Whether a ``rg`` is installed where the agent's commands do not write."""
-        return onpath.find("rg", outside=self._kept_out(), environ=self._merged(None)) is not None
+        """Whether there is such a ``rg``."""
+        return self.rg_program is not None
 
     def exec(
         self,
