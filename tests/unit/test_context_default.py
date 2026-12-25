@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 from locus.agent import Agent
+from locus.control.holds import allow_pause
 from locus.core.events import InterruptEvent, TerminateEvent
 from locus.core.messages import Message, Role, ToolCall
 from locus.memory.compaction import ContextCompactor
@@ -45,6 +46,7 @@ def fetch_log(part: int) -> str:
     return _OUTPUT
 
 
+@allow_pause
 @tool
 def needs_approval() -> str:
     """Ask a person before continuing."""

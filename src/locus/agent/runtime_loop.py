@@ -501,26 +501,40 @@ HOOK_HOLD_APPROVALS: frozenset[str] = frozenset({"approve", "approved", "yes", "
 
 
 def _hook_hold(tool_call_id: str, name: str, event: Any) -> ToolResult | None:
-    """The interrupt marker for a call a before-hook held, as a tool result.
+    """The pause for a call a before-hook held, as a tool result.
 
-    ``None`` when no hook held it. The marker is the one a tool that pauses
-    the turn returns, so the loop's pause path treats both alike.
+    ``None`` when no hook held it. The result carries the hold as a typed
+    :class:`~locus.control.holds.PauseRequest`, so the loop's pause path
+    treats it like a tool that pauses the turn, whatever tool was called. Its
+    text is the interrupt marker, for anything that reads the result as text.
     """
+    from locus.control.holds import PAUSE_KEY, PauseRequest  # noqa: PLC0415
+
     payload_of = getattr(event, "hold_payload", None)
     payload = payload_of() if callable(payload_of) else None
     if payload is None:
         return None
+    request = PauseRequest(
+        question=payload.get("question", ""),
+        options=payload.get("options"),
+        fields=payload.get("fields"),
+        metadata=payload.get("metadata") or {},
+    )
     return ToolResult(
         tool_call_id=tool_call_id,
         name=name,
         content=json.dumps(payload, default=str),
         error=None,
         duration_ms=0.0,
+        structured_content={PAUSE_KEY: request},
     )
 
 
 def _with_pending_hold(
-    state: AgentState, result: ToolResult, payload: dict[str, Any]
+    state: AgentState,
+    result: ToolResult,
+    payload: dict[str, Any],
+    called_with: dict[str, Any] | None = None,
 ) -> AgentState:
     """``state`` naming the call it pauses on, and carrying its approval hold if it is one.
 
@@ -528,7 +542,9 @@ def _with_pending_hold(
     The hold rides in the checkpoint, so the process that resumes the thread
     can find what it waits on (:mod:`locus.control.holds`); the paused call's
     id rides there too, for every kind of pause. A call a hook held is named
-    under :data:`HOOK_HOLD_KEY` as well.
+    under :data:`HOOK_HOLD_KEY` as well. ``called_with`` is the arguments the
+    tool was called with: the hold keeps their digest, so whoever decides the
+    approval can check its record is for this call.
     """
     from locus.control.holds import hold_from_interrupt, with_hold  # noqa: PLC0415
 
@@ -539,7 +555,7 @@ def _with_pending_hold(
     else:
         paused.pop(HOOK_HOLD_KEY, None)
     state = state.model_copy(update={"metadata": paused})
-    hold = hold_from_interrupt(result.tool_call_id, result.name, payload)
+    hold = hold_from_interrupt(result.tool_call_id, result.name, payload, called_with=called_with)
     return with_hold(state, hold) if hold is not None else state
 
 
@@ -735,6 +751,17 @@ class AgentRuntimeMixin:
             return True
         legacy = self._cancel_signal
         return legacy is not None and legacy.is_set()
+
+    def _pause_of(self, result: ToolResult) -> dict[str, Any] | None:
+        """The pause ``result`` asks for, or ``None`` for an ordinary result.
+
+        Decided by the tool that produced the result, never by its text alone
+        (:func:`locus.control.holds.pause_of`): a result that only reads like
+        an interrupt marker is text for the model.
+        """
+        from locus.control.holds import pause_of  # noqa: PLC0415
+
+        return pause_of(result, self._tool_registry.get(result.name))
 
     def _park_interrupt(self, rc: RunContext, state: AgentState) -> None:
         """Hold a paused run in memory, keyed strictly by its thread id."""
@@ -1792,10 +1819,7 @@ class AgentRuntimeMixin:
                             # Phase 3 will run the InterruptEvent emission
                             # path on the interrupting slot exactly like the
                             # pre-streaming code did.
-                            if (
-                                batched_result.content
-                                and '"__interrupt__": true' in batched_result.content
-                            ):
+                            if self._pause_of(batched_result) is not None:
                                 # A call that pauses the turn (a question, a
                                 # hold for approval) does not stop the calls
                                 # already running beside it: one cancelled
@@ -1861,6 +1885,7 @@ class AgentRuntimeMixin:
 
                 # Phase 3 — per-result fold, in tool_call order.
                 paused_on: tuple[ToolResult, dict[str, Any]] | None = None
+                paused_arguments: dict[str, Any] | None = None
                 for slot in slots:
                     tool_call = slot["tool_call"]
                     modified_args = slot["arguments"]
@@ -1920,17 +1945,15 @@ class AgentRuntimeMixin:
                     # ones before it in order, and a sibling ran twice or
                     # never. A second interrupt in the same batch is left
                     # unanswered and is paused on in its turn by ``resume``.
-                    if result.content and '"__interrupt__": true' in result.content:
-                        import json as _json
-
-                        try:
-                            interrupt_data = _json.loads(result.content)
-                        except ValueError:
-                            interrupt_data = None
-                        if isinstance(interrupt_data, dict) and interrupt_data.get("__interrupt__"):
-                            if paused_on is None:
-                                paused_on = (result, interrupt_data)
-                            continue
+                    # Whether a result is a pause is decided by the tool that
+                    # produced it (``_pause_of``): text that only reads like
+                    # the marker is folded below as an ordinary result.
+                    interrupt_data = self._pause_of(result)
+                    if interrupt_data is not None:
+                        if paused_on is None:
+                            paused_on = (result, interrupt_data)
+                            paused_arguments = slot.get("invoke_arguments", modified_args)
+                        continue
 
                     # Cap oversized tool results so they don't blow the
                     # model's context window. When ``tool_result_store`` is
@@ -2076,7 +2099,7 @@ class AgentRuntimeMixin:
 
                 if paused_on is not None:
                     held_result, interrupt_data = paused_on
-                    state = _with_pending_hold(state, held_result, interrupt_data)
+                    state = _with_pending_hold(state, held_result, interrupt_data, paused_arguments)
                     self._park_interrupt(rc, state)
                     # Checkpoint BEFORE yielding: a consumer that stops
                     # iterating on the interrupt (an HTTP layer parking the
@@ -2504,7 +2527,7 @@ class AgentRuntimeMixin:
                     # for the resume.
                     held = _hook_hold(tc.id, tc.name, tool_event)
                     if held is not None:
-                        held_payload = json.loads(held.content)
+                        held_payload = self._pause_of(held) or {}
                         state = _with_pending_hold(state, held, held_payload)
                         self._park_interrupt(rc, state)
                         if self.config.checkpointer and thread_id:
@@ -2620,34 +2643,29 @@ class AgentRuntimeMixin:
                         rc.integrity.raise_pending_abort()
 
                     # Interrupt marker from a marker-returning tool (``ask_user``)
-                    # on the RESUME path. The first-pass loop catches this at the
-                    # ``'"__interrupt__": true'`` site above; this resume loop
+                    # on the RESUME path. The first-pass loop catches this at its
+                    # own pause check above; this resume loop
                     # otherwise only pauses on ``InterruptException`` — so a
                     # SECOND clarification would fold in as an ordinary tool
                     # result and the run would carry on instead of pausing.
                     # Mirror the first-pass handling (pause BEFORE folding, same
                     # dangling-call semantics) so ask → answer → ask-again works
-                    # for N turns, not just one.
-                    if result.content and '"__interrupt__": true' in result.content:
-                        import json as _json
-
-                        try:
-                            interrupt_data = _json.loads(result.content)
-                        except (ValueError, KeyError):
-                            interrupt_data = None
-                        if interrupt_data and interrupt_data.get("__interrupt__"):
-                            state = _with_pending_hold(state, result, interrupt_data)
-                            self._park_interrupt(rc, state)
-                            if self.config.checkpointer and thread_id:
-                                await self._checkpoint_interrupt(rc, state, thread_id)
-                            yield InterruptEvent(
-                                question=interrupt_data.get("question", ""),
-                                options=interrupt_data.get("options"),
-                                fields=interrupt_data.get("fields"),
-                                interrupt_id=result.tool_call_id,
-                                metadata=interrupt_data.get("metadata") or {},
-                            )
-                            return
+                    # for N turns, not just one. As there, the tool that
+                    # produced the result decides whether it is a pause.
+                    interrupt_data = self._pause_of(result)
+                    if interrupt_data is not None:
+                        state = _with_pending_hold(state, result, interrupt_data, invoke_args)
+                        self._park_interrupt(rc, state)
+                        if self.config.checkpointer and thread_id:
+                            await self._checkpoint_interrupt(rc, state, thread_id)
+                        yield InterruptEvent(
+                            question=interrupt_data.get("question", ""),
+                            options=interrupt_data.get("options"),
+                            fields=interrupt_data.get("fields"),
+                            interrupt_id=result.tool_call_id,
+                            metadata=interrupt_data.get("metadata") or {},
+                        )
+                        return
 
                     after_tool_event = await self._run_after_tool_hooks(
                         result.name,

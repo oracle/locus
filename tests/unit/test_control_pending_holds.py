@@ -29,7 +29,7 @@ from locus.control import (
     holds_of,
     pending_holds,
 )
-from locus.control.holds import HOLDS_KEY, hold_from_interrupt, with_hold, without_hold
+from locus.control.holds import HOLDS_KEY, allow_pause, hold_from_interrupt, with_hold, without_hold
 from locus.core.errors import ApprovalPendingError
 from locus.core.events import InterruptEvent, TerminateEvent
 from locus.core.state import AgentState
@@ -475,6 +475,7 @@ def _asking(effect: list[str], *, note_takes: float, ask_takes: float) -> list[T
         effect.append(f"end {line}")
         return f"noted {line}"
 
+    @allow_pause
     @tool
     async def ask(question: str) -> str:
         """Ask the person a question and wait for the answer."""

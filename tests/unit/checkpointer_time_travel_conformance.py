@@ -33,6 +33,7 @@ from typing import Any
 import pytest
 
 from locus.agent import Agent
+from locus.control.holds import allow_pause
 from locus.core.events import InterruptEvent
 from locus.core.messages import Message, Role, ToolCall, ToolResult
 from locus.core.state import AgentState
@@ -60,6 +61,7 @@ def _tool_texts(messages: list[Message]) -> list[str]:
     return [str(m.content) for m in messages if m.role == Role.TOOL]
 
 
+@allow_pause
 @tool
 def ask(question: str) -> str:
     """Pause the run on a question (the interrupt marker ``ask_user`` returns)."""

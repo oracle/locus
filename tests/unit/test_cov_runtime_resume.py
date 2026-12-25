@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 
 from locus.agent import Agent
+from locus.control.holds import allow_pause
 from locus.core.events import InterruptEvent, TerminateEvent, ToolCompleteEvent
 from locus.core.interrupt import InterruptException, InterruptValue
 from locus.core.messages import Message, Role, ToolCall
@@ -75,6 +76,7 @@ def trivial() -> str:
     return "ok"
 
 
+@allow_pause
 @tool
 def needs_input() -> str:
     """Return the runtime's interrupt marker (like ask_user does)."""
@@ -600,6 +602,7 @@ async def test_interrupt_fields_survive_park_and_repark() -> None:
 
     from locus.tools.decorator import tool as _tool
 
+    @allow_pause
     @_tool(name="ask_form")
     def ask_form(question: str) -> str:
         """Ask with a structured field spec."""
@@ -729,6 +732,7 @@ async def test_perform_dangling_reinvokes_the_held_call_and_folds_its_real_resul
     calls: list[dict[str, Any]] = []
     primed: dict[str, str] = {}
 
+    @allow_pause
     @tool
     def refund_customer(amount: float, order_id: str) -> str:
         """Gated like the gateway wraps it: hold first, act only when primed."""
@@ -847,6 +851,7 @@ async def test_perform_dangling_dispatches_tool_hooks_around_the_performed_call(
 
     primed: dict[str, str] = {}
 
+    @allow_pause
     @tool
     def issue_refund(amount: float) -> str:
         """Gated action: hold first, act when primed."""
@@ -898,6 +903,7 @@ async def test_perform_dangling_honours_a_before_hook_veto() -> None:
     calls: list[float] = []
     primed: dict[str, str] = {}
 
+    @allow_pause
     @tool
     def gated_refund(amount: float) -> str:
         """Hold first, act when primed."""
@@ -959,6 +965,7 @@ async def test_perform_dangling_applies_after_hook_result_replacement() -> None:
 
     primed: dict[str, str] = {}
 
+    @allow_pause
     @tool
     def export_data(table: str) -> str:
         """Hold first, act when primed."""

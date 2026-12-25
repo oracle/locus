@@ -21,11 +21,13 @@ from locus.a2a import A2AClient, A2AClientError, A2AServer, Message, TaskState, 
 from locus.a2a.spec import INVALID_PARAMS, UNSUPPORTED_OPERATION
 from locus.agent import Agent
 from locus.control import Action, ControlPolicy, InMemoryApprovals, gate_tool
+from locus.control.holds import allow_pause
 from locus.core.messages import Role
 from locus.testing import FunctionModel, text, tool_call
 from locus.tools.decorator import tool
 
 
+@allow_pause
 @tool
 def ask_region(question: str, options: str | None = None) -> str:
     """Pause the run for a person: the interrupt marker any tool may return."""

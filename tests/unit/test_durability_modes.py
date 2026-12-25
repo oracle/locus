@@ -22,6 +22,7 @@ import pytest
 
 from locus.agent import Agent
 from locus.agent.durability import CheckpointWriter, check_durability
+from locus.control.holds import allow_pause
 from locus.core.events import InterruptEvent, TerminateEvent, ToolCompleteEvent, ToolStartEvent
 from locus.core.messages import Message, Role, ToolCall
 from locus.core.state import AgentState
@@ -115,6 +116,7 @@ def lookup(order_id: str) -> str:
     return f"order {order_id}: open"
 
 
+@allow_pause
 @tool
 def ask(question: str) -> str:
     """Pause the run on a question (the interrupt marker ``ask_user`` returns)."""

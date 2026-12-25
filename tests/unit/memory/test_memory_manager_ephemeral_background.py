@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 
 from locus.agent import Agent
+from locus.control.holds import allow_pause
 from locus.core.events import InterruptEvent, TerminateEvent
 from locus.core.messages import Message, Role, ToolCall
 from locus.memory.backends import MemoryCheckpointer
@@ -114,6 +115,7 @@ async def test_checkpoint_never_carries_the_memory_block() -> None:
     assert all(_blocks(msgs) == 0 for msgs in seen_by_extractor)
 
 
+@allow_pause
 @tool
 def needs_input() -> str:
     """Return the runtime's interrupt marker (like ask_user does)."""
