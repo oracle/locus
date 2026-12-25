@@ -101,12 +101,17 @@ def guard(
     kind: str | Callable[[dict[str, Any]], str],
     asset: Callable[[dict[str, Any]], str],
     tags: frozenset[str] | Callable[[dict[str, Any]], frozenset[str]] = frozenset(),
+    shows: Callable[[dict[str, Any]], str | None] | None = None,
 ) -> Tool:
     """Gate a tool that is not the harness's: a fetch, an MCP tool.
 
     ``kind`` and ``tags`` may depend on the call: a tool that starts
     something the first time and only reads afterwards is two kinds of call.
+    ``shows`` is for a tool whose arguments only name what runs: it gives
+    the text a person is shown when they are asked about a call.
     """
+    if shows is not None:
+        self._shows[tool.name] = shows
 
     def describe(arguments: dict[str, Any]) -> Pending:
         return Pending(

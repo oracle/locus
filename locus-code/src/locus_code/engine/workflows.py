@@ -216,8 +216,8 @@ class Workflow:
     source: str
     path: Path
 
-    def program(self, args: str = "") -> str:
-        """The program to run: the helpers, the arguments, then the file.
+    def code(self) -> str:
+        """The file as it is now.
 
         Raises:
             OSError: The file cannot be read any more.
@@ -226,7 +226,30 @@ class Workflow:
         code = self.path.read_text(encoding="utf-8")
         if len(code) > MAX_SOURCE:
             raise ValueError(f"it is longer than {MAX_SOURCE:,} characters")
-        return f"{PRELUDE}args = {str(args)!r}\n{code}"
+        return code
+
+    def program(self, args: str = "", code: str | None = None) -> str:
+        """The program to run: the helpers, the arguments, then the file.
+
+        ``code`` is the file's text when it was read already.
+
+        Raises:
+            OSError: The file cannot be read any more.
+            ValueError: It is too long to be a workflow.
+        """
+        return f"{PRELUDE}args = {str(args)!r}\n{self.code() if code is None else code}"
+
+    def shown(self, args: str = "", code: str | None = None) -> str:
+        """What a person is shown before the workflow runs: where it is, what it is
+        given, and the file itself.
+
+        Raises:
+            OSError: The file cannot be read any more.
+            ValueError: It is too long to be a workflow.
+        """
+        given = args if args.strip() else "(none)"
+        text = self.code() if code is None else code
+        return f"Saved workflow {self.name}: {self.path}\nArguments: {given}\n\n{text}"
 
 
 def valid(name: str) -> bool:
@@ -314,12 +337,16 @@ def make_tool(
     *,
     find: Callable[[], tuple[dict[str, Workflow], int]],
     runner: Tool,
+    approved: Callable[[], str | None] | None = None,
 ) -> Tool:
     """The ``run_workflow`` tool.
 
     ``find`` reads the saved workflows at each call, so one written a moment
     ago runs. ``runner`` is a ``run_code`` tool made for workflows: the same
-    confinement, and a reach that includes subagents.
+    confinement, and a reach that includes subagents. ``approved`` gives what
+    the person was shown (:meth:`Workflow.shown`) when they were asked about
+    the running call, and ``None`` when nobody was asked. A file that has
+    changed since is not run: what a person approves is what runs.
     """
 
     async def run_workflow(name: str = "", args: str = "") -> str:
@@ -337,10 +364,17 @@ def make_tool(
         if workflow is None:
             return f"Error: no saved workflow {wanted!r}.\n{listing(found, held)}"
         try:
-            code = workflow.program(args)
+            code = workflow.code()
         except (OSError, ValueError) as exc:
             return f"Error: {workflow.path} cannot be run: {exc}"
-        return str(await runner.execute(ctx=current_tool_context(), code=code))
+        agreed = approved() if approved is not None else None
+        if agreed is not None and agreed != workflow.shown(args, code):
+            return (
+                f"Error: {workflow.path} changed after it was shown to the user, so it was "
+                "not run. Call run_workflow again: the user is shown the file as it is now."
+            )
+        program = workflow.program(args, code)
+        return str(await runner.execute(ctx=current_tool_context(), code=program))
 
     made = tool(name=NAME)(run_workflow)
     found, _ = find()

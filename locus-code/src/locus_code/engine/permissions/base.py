@@ -214,6 +214,9 @@ class CallRecord:
     #: How long the call waited before it ran, for the person's answer or for the look
     #: automatic mode takes. It is not part of how long the call took.
     waited_ms: float = 0.0
+    #: What the person was shown the call would run, when that is not in its
+    #: arguments: the file of a saved workflow. The tool runs that and nothing else.
+    shown: str | None = None
 
 
 def _rule_text(match: Any) -> str:

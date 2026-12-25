@@ -76,6 +76,9 @@ class PermissionGate:
         self._records: dict[str, CallRecord] = {}
         #: What a PreToolUse hook said about a call that is about to arrive.
         self._hooked: dict[tuple[str, str], tuple[str, str]] = {}
+        #: By tool: what a call would run, as text for the person, when the
+        #: arguments only name it. ``None`` from one means the usual view.
+        self._shows: dict[str, Callable[[dict[str, Any]], str | None]] = {}
         #: Set when the person declines without a reason: the turn is over, and
         #: calls still queued in the same step are not offered.
         self.halted = False
@@ -196,6 +199,7 @@ class _Follower(PermissionGate):
         self._lock = leader._lock
         self._records = leader._records
         self._hooked = leader._hooked
+        self._shows = leader._shows
         self.box = leader.box
         self.language = leader.language
         self.lasting = leader.lasting

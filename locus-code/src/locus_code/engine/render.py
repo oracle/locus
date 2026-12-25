@@ -224,6 +224,15 @@ def _one_line(text: str, limit: int = 120) -> str:
 one_line = _one_line
 
 
+def _whole_line(text: object, limit: int = 0) -> str:
+    """``text`` on one line with nothing cut: ``limit`` is what a row would cut it to.
+
+    For the title of a dialog, where a person judges the call by what they
+    read. The client wraps it.
+    """
+    return " ".join(marked(str(text)).split())
+
+
 def patch_paths(patch: str) -> list[str]:
     """The files an ``apply_patch`` envelope names, in order."""
     paths: list[str] = []
@@ -238,13 +247,18 @@ def patch_paths(patch: str) -> list[str]:
 
 # A switch on the tool's name, one flat branch for each: its length is not complexity.
 # (The client's limit counts a switch once, for the same reason.)
-def _subject(tool: str, args: Mapping[str, Any]) -> str:  # noqa: C901
-    """What the call is about, for the title's parentheses."""
+def _subject(tool: str, args: Mapping[str, Any], whole: bool = False) -> str:  # noqa: C901
+    """What the call is about, for the title's parentheses.
+
+    A row in the transcript gets it cut to a line. ``whole`` leaves nothing
+    out: the title of a dialog is read to decide on the call.
+    """
+    brief = _whole_line if whole else _one_line
     if tool == "bash":
         # What the agent says the command does, when it says so: a person
         # should not have to read a one-line program to follow along. The
         # command itself is shown under the title, and in full when asked for.
-        return said(args) or _one_line(args.get("command", ""), 160)
+        return said(args, whole) or brief(args.get("command", ""), 160)
     if tool in ("read", "edit", "multi_edit", "write", "notebook_edit"):
         return str(args.get("path", ""))
     if tool == "apply_patch":
@@ -257,13 +271,13 @@ def _subject(tool: str, args: Mapping[str, Any]) -> str:  # noqa: C901
         return f"{args.get('pattern', '')}" + (f" in {where}" if where else "")
     if tool == "grep":
         where = args.get("path") or args.get("glob_filter")
-        return f'"{_one_line(args.get("pattern", ""), 80)}"' + (f" in {where}" if where else "")
+        return f'"{brief(args.get("pattern", ""), 80)}"' + (f" in {where}" if where else "")
     if tool in ("bash_output", "kill_shell", "write_stdin", "wait_shell"):
         return str(args.get("handle", ""))
     if tool in ("task_output", "task_stop"):
         return str(args.get("task_id", ""))
     if tool == "task_send":
-        return f"{args.get('task_id', '')}: {_one_line(args.get('message', ''), 90)}"
+        return f"{args.get('task_id', '')}: {brief(args.get('message', ''), 90)}"
     if tool == "enter_worktree":
         return str(args.get("name") or "")
     if tool == "exit_worktree":
@@ -274,16 +288,16 @@ def _subject(tool: str, args: Mapping[str, Any]) -> str:  # noqa: C901
     if tool == dropped.NAME:
         return str(args.get("call_id") or "")
     if tool in media.TOOLS:
-        return _one_line(args.get("prompt") or args.get("text") or "", 100)
+        return brief(args.get("prompt") or args.get("text") or "", 100)
     if tool == mcpres.LIST:
         return str(args.get("server") or "")
     if tool == mcpres.READ:
-        return f"{args.get('server', '')}: {_one_line(args.get('uri', ''), 100)}"
+        return f"{args.get('server', '')}: {brief(args.get('uri', ''), 100)}"
     if tool == "run_code":
         lines = [line for line in str(args.get("code", "")).splitlines() if line.strip()]
-        return said(args) or _count(len(lines), "line")
+        return said(args, whole) or _count(len(lines), "line")
     if tool == "run_workflow":
-        given = _one_line(args.get("args") or "", 80)
+        given = brief(args.get("args") or "", 80)
         name = str(args.get("name") or "")
         return (f"{name}: {given}" if given else name) or "saved workflows"
     if tool == "team":
@@ -296,41 +310,47 @@ def _subject(tool: str, args: Mapping[str, Any]) -> str:  # noqa: C901
         subject = " ".join(part for part in (str(args.get("operation", "")), about) if part)
         return f"{subject} in {where}" if where else subject
     if tool == "advisor":
-        return _one_line(args.get("question", ""), 100)
+        return brief(args.get("question", ""), 100)
     if tool == "web_fetch":
-        return _one_line(args.get("url", ""), 120)
+        return brief(args.get("url", ""), 120)
     if tool == "web_search":
-        return _one_line(args.get("query", ""), 120)
+        return brief(args.get("query", ""), 120)
     if tool == "task":
-        return _one_line(args.get("description") or args.get("prompt", ""), 100)
+        return brief(args.get("description") or args.get("prompt", ""), 100)
     if tool == "skills":
         return str(args.get("skill_name", ""))
     if tool == "skill_file":
         where = f"{args.get('skill_name', '')}/{args.get('path') or ''}".rstrip("/")
         looked = args.get("pattern")
-        return f'"{_one_line(looked, 60)}" in {where}' if looked else where
+        return f'"{brief(looked, 60)}" in {where}' if looked else where
     if tool in ("todo_write", "todo_read", "ask_user", "exit_plan_mode", "report_findings"):
         return ""
     if tool in ("record_artifact", "record_source"):
-        return _one_line(args.get("title", ""), 100)
+        return brief(args.get("title", ""), 100)
     if tool == "enter_plan_mode":
-        return _one_line(args.get("reason", ""), 100)
+        return brief(args.get("reason", ""), 100)
     # An unknown tool (MCP, a plugin): its first short string argument.
     for value in args.values():
         if isinstance(value, str) and value.strip():
-            return _one_line(value, 80)
+            return brief(value, 80)
     return ""
 
 
-def said(args: Mapping[str, Any]) -> str:
+def said(args: Mapping[str, Any], whole: bool = False) -> str:
     """The plain-words description a call came with, on one line; empty when it has none."""
     value = args.get("description")
-    return _one_line(value, 100) if isinstance(value, str) and value.strip() else ""
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    return _whole_line(value) if whole else _one_line(value, 100)
 
 
-def tool_title(tool: str, args: Mapping[str, Any]) -> str:
+def tool_title(tool: str, args: Mapping[str, Any], *, whole: bool = False) -> str:
+    """The title of a call: its name and what it is about.
+
+    ``whole`` is for a dialog: what the call is about is not cut.
+    """
     name = display_name(tool)
-    subject = _subject(tool, args)
+    subject = _subject(tool, args, whole)
     return f"{name}({subject})" if subject else name
 
 
