@@ -194,6 +194,27 @@ class ToolEffectLedger:
         data = await self._get(thread_id, effect_key(thread_id, step, tool, arguments))
         return LedgerEntry.from_dict(data) if data is not None else None
 
+    async def performed(
+        self, thread_id: str, invocation_id: str, step: int, tool_call: ToolCall
+    ) -> LedgerEntry | None:
+        """The record this very call left: the same run, step and call id; else ``None``.
+
+        For a run that recovers a turn from its checkpoint. The checkpoint
+        holds the call without a result, and the record says whether a
+        process that has since died already performed it. :meth:`lookup`
+        answers for any call with these arguments at this step; this one
+        answers for ``tool_call`` alone, so a record another call wrote under
+        the same key is not taken for its result.
+        """
+        entry = await self.lookup(thread_id, step, tool_call.name, tool_call.arguments)
+        if (
+            entry is None
+            or entry.invocation_id != invocation_id
+            or entry.tool_call_id != tool_call.id
+        ):
+            return None
+        return entry
+
     async def write_manifest(self, manifest: LedgerManifest) -> None:
         await self._put(manifest.thread_id, MANIFEST_ID, manifest.to_dict())
 
