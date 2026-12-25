@@ -65,13 +65,16 @@ jobs:
       engine: ${{ steps.diff.outputs.engine }}
     steps:
       # The default checkout: for a pull request, its merge with the base
-      # branch. The script is read from there, so a branch cut before the
-      # script existed still has it, and both ends of the diff are in the
-      # history of that merge.
+      # branch, so both ends of the diff are in the history of that merge.
       # actions/checkout@v6.0.2
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           fetch-depth: 0
+      # The script decides which jobs a pull request may skip, and a skipped
+      # job counts as passed. So a pull request is judged by the base branch's
+      # copy of the script, never by its own: a change to the script runs
+      # everything, because the base copy says so. A base branch that has no
+      # script skips nothing.
       - name: Did Locus Code change, or only what its engine's tests read?
         id: diff
         env:
@@ -83,7 +86,13 @@ jobs:
         run: |
           set -eu
           case "$EVENT" in
-            pull_request) python3 scripts/ci_changes.py --diff "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/needs" ;;
+            pull_request)
+              if git show "$BASE_SHA:scripts/ci_changes.py" > "$RUNNER_TEMP/ci_changes.py" 2> /dev/null; then
+                python3 -I "$RUNNER_TEMP/ci_changes.py" --diff "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/needs"
+              else
+                printf '%s\n' sdk=true code=true engine=true > "$RUNNER_TEMP/needs"
+              fi
+              ;;
             push) python3 scripts/ci_changes.py --diff "$BEFORE..$AFTER" > "$RUNNER_TEMP/needs" ;;
             *) python3 scripts/ci_changes.py --all > "$RUNNER_TEMP/needs" ;;
           esac
