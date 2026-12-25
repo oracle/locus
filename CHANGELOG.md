@@ -100,6 +100,12 @@ policy.
 
 ### Fixed
 
+- **The check on automatic mode still reads what you asked for after
+  "continue" and "go".** It read your last six messages, so six short ones
+  pushed out the request they followed, and the pushes and pull requests
+  you had asked for were put to you one by one. It now reads your latest
+  messages that fit in about 3,600 characters, the most it read before.
+
 - **`ls` names the directories it does not open.** At the depth asked for, a
   directory was left out of the listing instead of being named, so `ls` with
   `depth=1` over a workspace holding only directories answered `(empty)`, and

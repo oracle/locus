@@ -721,6 +721,35 @@ async def test_what_the_person_typed_is_kept_short_and_recent() -> None:
 
     assert len(heard) == autocheck.HEARD and heard[0] == "message 4"
     assert heard[-1] == "y" * autocheck.HEARD_CHARS
+    assert sum(map(len, heard)) <= autocheck.HEARD_TOTAL
+
+
+async def test_short_messages_do_not_push_out_what_the_person_asked_for() -> None:
+    check = reviewer(Scripted())
+    check.hear("push the branches and open the pull requests")
+    for said in (
+        "continue",
+        "go",
+        "keep going",
+        "go for it",
+        "continue",
+        "gogogo",
+        "you do it all",
+    ):
+        check.hear(said)
+
+    assert check._heard[0] == "push the branches and open the pull requests"
+
+
+async def test_long_messages_leave_room_for_the_newest_only() -> None:
+    check = reviewer(Scripted())
+    for letter in "abcdefgh":
+        check.hear(letter * autocheck.HEARD_CHARS)
+
+    heard = list(check._heard)
+
+    assert sum(map(len, heard)) <= autocheck.HEARD_TOTAL
+    assert heard[-1][0] == "h" and heard[0][0] == "c"
 
 
 async def test_the_tokens_of_a_look_go_to_the_session() -> None:
