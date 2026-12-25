@@ -131,8 +131,10 @@ class BackendCapabilities:
             outright; the prompt says it either way.
         label: Names the workspace in evidence records and in the prompt
             (``"UNISOLATED: host shell"``, ``"openshell:team/sbx-1"``).
-        has_rg: Whether ripgrep is on the workspace's ``PATH``. With it,
-            ``glob`` and ``grep`` honour ``.gitignore`` and stop early.
+        has_rg: Whether the workspace has a ripgrep for the search tools to
+            start. The local backend counts one found on ``PATH`` outside
+            the workspace root, never one inside it. With it, ``glob``
+            and ``grep`` honour ``.gitignore`` and stop early.
         root: The directory relative paths resolve against, in the
             workspace's own namespace.
         can_exec: Whether :meth:`WorkspaceBackend.exec` and the background

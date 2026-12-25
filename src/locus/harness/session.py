@@ -50,6 +50,7 @@ import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import PurePosixPath
 from typing import Protocol, runtime_checkable
 
 from locus.deepagent.backends.protocol import BackendError, ErrorCode, FileInfo, Match
@@ -69,6 +70,7 @@ from locus.harness.backend import (
 )
 from locus.harness.local import HEAD_KEEP, MAX_BACKGROUND, TAIL_KEEP, glob_match
 from locus.harness.sandbox import SandboxMixin
+from locus.tools.path_safety import starts_with_home_mark
 
 
 __all__ = ["SessionBackend", "SessionLike"]
@@ -254,6 +256,10 @@ class SessionBackend(SandboxMixin, WorkspaceTextMixin):
     def resolve(self, path: str) -> str:
         if not isinstance(path, str) or "\0" in path:
             raise BackendError("invalid_path", str(path))
+        # No workspace expands ``~``; read as a folder name, "~/../x" would
+        # pass the containment check below. Refused as the local one does.
+        if starts_with_home_mark(path, PurePosixPath):
+            raise BackendError("invalid_path", path)
         joined = posixpath.normpath(posixpath.join(self._root, path or "."))
         if self._root in ("/", joined) or joined.startswith(self._root + "/"):
             return joined

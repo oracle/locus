@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import posixpath
 from collections.abc import Callable, Mapping
+from pathlib import PurePosixPath
 
 from locus.deepagent.backends.protocol import BackendError, FileInfo, Match
 from locus.deepagent.backends.state import StateBackend
@@ -39,6 +40,7 @@ from locus.harness.backend import (
 )
 from locus.harness.local import glob_match
 from locus.harness.sandbox import SandboxMixin
+from locus.tools.path_safety import starts_with_home_mark
 
 
 __all__ = ["MemoryBackend"]
@@ -85,6 +87,10 @@ class MemoryBackend(SandboxMixin, StateBackend):
     def resolve(self, path: str) -> str:
         if not isinstance(path, str):
             raise BackendError("invalid_path", str(path))
+        # No workspace expands ``~``: refused here as the other backends do,
+        # so one spelling gets one answer wherever the files live.
+        if starts_with_home_mark(path, PurePosixPath):
+            raise BackendError("invalid_path", path)
         # Relative paths resolve against the root; ``..`` cannot climb above
         # ``/`` in a normalized absolute path, so nothing escapes.
         return posixpath.normpath(posixpath.join("/", path or "."))

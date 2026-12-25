@@ -61,7 +61,24 @@ from pathlib import Path, PurePath
 from locus.core.errors import ValidationError
 
 
-__all__ = ["safe_resolve"]
+__all__ = ["safe_resolve", "starts_with_home_mark"]
+
+
+def starts_with_home_mark(user_path: str, flavour: type[PurePath] = PurePath) -> bool:
+    """Whether the first part of ``user_path`` starts with ``~``.
+
+    Judged as ``Path.expanduser`` judges it: a leading ``./`` is not a part,
+    so ``./~/x`` is the same path as ``~/x``. A tilde anywhere else is part of
+    a name.
+
+    Args:
+        user_path: The path as it was written.
+        flavour: The kind of path the workspace speaks:
+            :class:`~pathlib.PurePosixPath` for a workspace on another
+            machine, the default for one on this machine.
+    """
+    first_part = flavour(user_path).parts[:1]
+    return bool(first_part) and first_part[0].startswith("~")
 
 
 def safe_resolve(base: Path | str, user_path: str) -> Path:
@@ -88,12 +105,9 @@ def safe_resolve(base: Path | str, user_path: str) -> Path:
     if not isinstance(user_path, str):
         raise ValidationError(f"path must be a string, got {type(user_path).__name__}")
 
-    # Judged on the path's first part, as ``Path.expanduser`` judges it: a
-    # leading "./" is not a part, so "./~/x" is the same path as "~/x". The
-    # check runs before containment because "~/../x" stays inside ``base``
-    # when ``~`` is read as a folder name.
-    first_part = PurePath(user_path).parts[:1]
-    if first_part and first_part[0].startswith("~"):
+    # The check runs before containment because "~/../x" stays inside
+    # ``base`` when ``~`` is read as a folder name.
+    if starts_with_home_mark(user_path):
         raise ValidationError(
             f"path {user_path!r} starts with '~', which is not expanded to a home folder "
             "here: give the path relative to the base directory, or as an absolute path "
