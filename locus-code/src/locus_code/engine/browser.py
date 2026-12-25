@@ -118,6 +118,10 @@ class Browser:
         allowed = [d for d in domains if isinstance(d, str)] if isinstance(domains, list) else None
         self.session = BrowserSession(
             allowed_domains=allowed or None,
+            # The browser is the tool for a page web_fetch refuses: one on this
+            # machine or on an internal site. Each address goes through the
+            # permission gate, and allowedDomains narrows it further.
+            block_private=False,
             headless=config.get("headless") is not False,
             timeout_ms=ACTION_MS,
             max_text_chars=PAGE_CHARS,
