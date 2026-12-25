@@ -170,6 +170,11 @@ A Container Instance opened to `0.0.0.0/0` this way is an agent anyone can
 call, so `plan` and `apply` also refuse it until `server_api_key_secret_id`
 or `allow_unauthenticated` is set.
 
+`plan` and `apply` run the copy of `terraform/` and `helm/` in the deployment
+directory. A copy that does not know `allow_public_http` opens the port by
+default, so both commands stop until `init` has run on the directory again.
+`init` refreshes the two folders and keeps `locus-deploy.yaml` and `app/`.
+
 ## Identity
 
 The container never holds a credential. It authenticates to OCI services with

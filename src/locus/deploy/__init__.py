@@ -138,6 +138,19 @@ _PLAIN_HTTP_COST = (
 #: Targets whose root gives the server an address of its own, so the variable means something.
 _PUBLIC_HTTP_TARGETS = ("container-instances", "oke")
 
+#: Per target, the files of a deployment directory that apply the variable, and
+#: how each names it. ``init`` copies them in; a copy from before the variable
+#: existed opens the port by default whatever the values file says.
+_PUBLIC_HTTP_FILES: dict[str, tuple[tuple[str, str], ...]] = {
+    "container-instances": (
+        ("terraform/container-instances/variables.tf", 'variable "allow_public_http"'),
+    ),
+    "oke": (
+        ("terraform/oke/variables.tf", 'variable "allow_public_http"'),
+        ("helm/locus-agent/templates/service.yaml", "allowPublicHttp"),
+    ),
+}
+
 #: ``init`` appends what is missing of these under the marker; an existing ``.gitignore`` is kept.
 _GITIGNORE_MARKER = "# locus deploy"
 _GITIGNORE_LINES = (
@@ -688,6 +701,24 @@ def target_steps(values: DeployValues, action: str) -> list[Step]:
     return steps
 
 
+def _refuse_roots_older_than_the_opt_in(dest: Path, target: str) -> None:
+    """Refuse a deployment directory whose copy of the roots predates ``allow_public_http``.
+
+    ``plan`` and ``apply`` run the copy ``init`` wrote into the directory, not
+    the bundled templates. A copy that does not know the variable serves plain
+    HTTP to the internet by default, so it is refreshed before anything runs.
+    """
+    for relative, name in _PUBLIC_HTTP_FILES.get(target, ()):
+        path = dest / relative
+        if not path.is_file() or name not in path.read_text(encoding="utf-8"):
+            raise DeployError(
+                f"{path.as_posix()} was written by an earlier `locus deploy init`: it does not "
+                f"know {_PUBLIC_HTTP_VARIABLE} and would serve plain HTTP to the internet by "
+                f"default. Run `locus deploy init` on {dest} again, with the options it was "
+                f"created with, to refresh terraform/ and helm/; {VALUES_FILE} and app/ are kept."
+            )
+
+
 def _write_tfvars(dest: Path, root: str, variables: Mapping[str, Any]) -> Path:
     path = dest / root / "locus.auto.tfvars.json"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -731,6 +762,8 @@ def run(
         raise DeployError(
             f"{dest / values.terraform_root} is missing; run `locus deploy init {dest}`"
         )
+    if action != "destroy":
+        _refuse_roots_older_than_the_opt_in(dest, values.target)
 
     def perform(steps: Sequence[Step]) -> None:
         for step in steps:

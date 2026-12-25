@@ -191,6 +191,75 @@ def test_a_dry_run_of_the_defaults_hands_terraform_no_public_shape(
     assert "ingress_cidr" not in tfvars
 
 
+# ── a deployment directory written before the opt-in existed ────────────────
+
+
+def _forget_the_opt_in(path: Path) -> None:
+    """Make ``path`` read like the copy an earlier ``init`` wrote: no opt-in in it."""
+    text = path.read_text()
+    assert "allow_public_http" in text or "allowPublicHttp" in text
+    path.write_text(
+        text.replace("allow_public_http", "another_name").replace("allowPublicHttp", "anotherName")
+    )
+
+
+@pytest.mark.parametrize(
+    ("target", "stale"),
+    [
+        ("container-instances", "terraform/container-instances/variables.tf"),
+        ("oke", "terraform/oke/variables.tf"),
+        ("oke", "helm/locus-agent/templates/service.yaml"),
+    ],
+)
+@pytest.mark.parametrize("action", ["plan", "apply"])
+def test_a_directory_whose_roots_predate_the_opt_in_is_refreshed_first(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], target: str, stale: str, action: str
+) -> None:
+    """``plan`` and ``apply`` run the directory's copy of the roots: an old copy is public."""
+    assert _init(tmp_path, "--target", target) == 0
+    dest = tmp_path / "deploy"
+    values = dest / deploy.VALUES_FILE
+    values.write_text(values.read_text().replace("cluster_id: null", "cluster_id: ocid1.cluster"))
+    _forget_the_opt_in(dest / stale)
+    capsys.readouterr()
+
+    assert main(["deploy", action, str(dest), "--dry-run"]) == 2
+
+    printed = capsys.readouterr()
+    assert "locus deploy init" in printed.err
+    assert stale in printed.err
+    assert "terraform" not in printed.out, "no command was printed, so none would have run"
+    assert not (dest / "terraform" / target / "locus.auto.tfvars.json").exists()
+
+
+def test_a_directory_whose_roots_predate_the_opt_in_can_still_be_destroyed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _init(tmp_path) == 0
+    dest = tmp_path / "deploy"
+    _forget_the_opt_in(dest / "terraform" / "container-instances" / "variables.tf")
+    assert main(["deploy", "destroy", str(dest), "--dry-run"]) == 0
+    assert "destroy" in capsys.readouterr().out
+
+
+def test_a_refreshed_directory_plans_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Running ``init`` again brings the roots back and keeps the values file."""
+    assert _init(tmp_path) == 0
+    dest = tmp_path / "deploy"
+    values = dest / deploy.VALUES_FILE
+    values.write_text(values.read_text().replace("memory_gbs: 4", "memory_gbs: 8"))
+    _forget_the_opt_in(dest / "terraform" / "container-instances" / "variables.tf")
+    assert main(["deploy", "plan", str(dest), "--dry-run"]) == 2
+
+    assert _init(tmp_path) == 0
+    capsys.readouterr()
+
+    assert main(["deploy", "plan", str(dest), "--dry-run"]) == 0
+    assert "memory_gbs: 8" in values.read_text()
+
+
 # ── the Container Instances root ─────────────────────────────────────────────
 
 
