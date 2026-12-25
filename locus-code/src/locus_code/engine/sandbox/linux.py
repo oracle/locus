@@ -676,6 +676,11 @@ def _mounts(
     if _emptied(cwd, layout, private):
         # The folder the command starts in, when it is one that is not shown.
         arguments += ["--dir", str(cwd)]
+    for folder in private:
+        # Given empty, and no more the command's to write than it was: closed
+        # again, after everything that is mounted into it.
+        if not any(_within(folder, open_) for open_ in layout.writable):
+            arguments += ["--remount-ro", str(folder)]
     arguments += ["--chdir", str(cwd), "--"]
     if len(arguments) > MAX_ARGUMENTS:
         raise SandboxError(

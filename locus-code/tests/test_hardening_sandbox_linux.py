@@ -13,6 +13,7 @@ a Linux machine that has it.
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import re
 import socket
@@ -618,6 +619,29 @@ def test_a_temp_folder_of_its_own_holds_what_has_rules_of_its_own(
     assert line[-3:] == ["--chdir", str(elsewhere), "--"]
 
 
+def test_a_temp_folder_given_empty_is_no_more_written_than_it_was(
+    place: Place, services: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = place.scratch / "work" / "project"
+    project.mkdir(parents=True)
+    _crowd(place.scratch, 60)
+    monkeypatch.setattr(sandbox.linux, "MAX_SCANNED", 12)
+    monkeypatch.setattr(sandbox.linux, "MAX_HIDDEN", 8)
+    policy = place.policy()
+    layout = policy.layout(project)
+    scratch = str(place.scratch)
+    # A temp folder a command writes stays the command's to write.
+    line = sandbox.linux_arguments(policy, layout, bwrap="/usr/bin/bwrap", cwd=project)
+    assert scratch in _after(line, "--tmpfs") and scratch not in _after(line, "--remount-ro")
+    # The check of a machine's sandbox lets a command write its project and
+    # nothing else: the emptied folder is closed again, after everything
+    # that is mounted into it.
+    only = dataclasses.replace(layout, writable=(layout.root,))
+    line = sandbox.linux_arguments(policy, only, bwrap="/usr/bin/bwrap", cwd=project)
+    assert scratch in _after(line, "--tmpfs")
+    assert line[-5:] == ["--remount-ro", scratch, "--chdir", str(project), "--"]
+
+
 def test_a_command_that_misses_a_file_in_an_emptied_temp_folder_is_told_why(
     place: Place, services: Path, on_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -813,6 +837,23 @@ def test_real_the_probe_holds_beside_a_crowded_temp_folder(
     _crowd(place.scratch, 3000)
     monkeypatch.setattr(sandbox.linux, "MAX_SCANNED", 500)
     did, said = runtime.probe(sandbox.LINUX, scratch=place.base / "probe")
+    assert said == "", said
+    assert did is not None
+    refused = runtime.refused_by(sandbox.LINUX)
+    assert {name: did[name] for name in refused} == dict.fromkeys(refused, False)
+    assert {name: did[name] for name in runtime.ALLOWED} == dict.fromkeys(runtime.ALLOWED, True)
+
+
+@linux_only
+def test_real_the_probe_holds_when_locus_codes_folder_is_in_a_crowded_temp_folder(
+    place: Place, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Where a test run keeps it, and a machine whose home folder is a temp
+    # folder: the file the probe tries to write outside its project is in
+    # the folder that is given empty.
+    _crowd(place.scratch, 3000)
+    monkeypatch.setattr(sandbox.linux, "MAX_SCANNED", 500)
+    did, said = runtime.probe(sandbox.LINUX, scratch=place.scratch / "locus-home" / "sandbox")
     assert said == "", said
     assert did is not None
     refused = runtime.refused_by(sandbox.LINUX)
