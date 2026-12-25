@@ -272,7 +272,9 @@ class ObservationPackConfig(BaseModel):
         default=None,
         description=(
             "Where per-session archives live, as <directory>/<session>/observation-pack/. "
-            "None uses $TMPDIR/locus-observation-pack."
+            "None uses a folder of the current user's own in the system temp folder: "
+            "locus-observation-pack-<uid>, mode 0700 (no suffix on Windows). The archive "
+            "is plain text on disk, whatever encryption the checkpointer uses."
         ),
     )
     threshold_bytes: int = Field(default=10 * 1024, ge=0)
