@@ -4,7 +4,9 @@
     client -> bearer check       every route except /health takes auth_dep (app.py:433, :473, :504, :584, :618).
                                  With an api_key, _require_auth() wants "Authorization: Bearer <key>" and compares it
                                  with hmac.compare_digest (:289-319); with none, the dependency is the fixed principal
-                                 "anon" (:361-371), and run() refuses a non-loopback bind unless allow_unauthenticated (:654-661)
+                                 "anon" (:361-371), and run() refuses a non-loopback bind unless allow_unauthenticated (:654-661);
+                                 an app with no key answers callers on its own machine only and refuses the rest with 403
+                                 (LocalOnlyMiddleware, server/local.py), unless allow_unauthenticated
     bearer check -> 401          missing or wrong token: HTTPException 401, WWW-Authenticate: Bearer (:304-316)
     bearer check -> routes       a valid token becomes the principal sha256(token)[:12] (:70-81, :317)
     client -> GET /health        no dependency; returns {"status": "ok"} (:425-427)
@@ -18,8 +20,8 @@
                                  is a 409 approval_pending, and an unknown thread (no paused run in memory and no
                                  checkpoint under that id: agent/agent.py:862-882) is a 404 (:547-569); then the same
                                  SSE stream (:571-579). A finished thread that still has a checkpoint is NOT refused:
-                                 it is rehydrated (agent.py:880-883), the response is folded as a system message when
-                                 no tool call is dangling (:1193-1194) and the loop runs again as a new segment
+                                 it is rehydrated (agent.py:880-883), the response is folded as a user message when
+                                 no tool call is dangling (agent/agent.py:1690-1693) and the loop runs again as a new segment
                                  (:897-916). 404 when the runnable has no resume() (:516-518), 400 when a decision is
                                  sent without a decision_handler (:521-526)
     SSE frames                   "data: {json}\n\n" per event (:388-389; shapes in _event_payload :124-176), one
@@ -37,7 +39,7 @@
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 420" role="img" aria-labelledby="title desc">
   <title id="title">A request through the agent server</title>
-  <desc id="desc">A client sends an HTTP request. GET /health answers without a token. Every other route sits behind the bearer check: a missing or wrong Authorization: Bearer token is denied with 401 Unauthorized, and a valid one becomes the caller's principal. POST /invoke, POST /stream and POST /resume reach the Agent: invoke and stream call agent.run with the prompt, resume calls agent.resume to continue one paused thread. The Agent loads and saves its state in the thread store, its checkpointer, under the key principal:thread_id. GET and DELETE /threads/{thread_id} read or drop that stored state directly, without running the agent. /invoke returns an InvokeResponse as JSON; /stream and /resume return a Server-Sent Events stream of data: {json} frames that ends with data: [DONE]. /resume answers 409 while the thread's held approval is still undecided, and 404 for an unknown thread: no paused run and no checkpoint under that id. A finished thread that still has a checkpoint is continued, not refused. Without an api_key there is no token check and every caller is the principal anon.</desc>
+  <desc id="desc">A client sends an HTTP request. GET /health answers without a token. Every other route sits behind the bearer check: a missing or wrong Authorization: Bearer token is denied with 401 Unauthorized, and a valid one becomes the caller's principal. POST /invoke, POST /stream and POST /resume reach the Agent: invoke and stream call agent.run with the prompt, resume calls agent.resume to continue one paused thread. The Agent loads and saves its state in the thread store, its checkpointer, under the key principal:thread_id. GET and DELETE /threads/{thread_id} read or drop that stored state directly, without running the agent. /invoke returns an InvokeResponse as JSON; /stream and /resume return a Server-Sent Events stream of data: {json} frames that ends with data: [DONE]. /resume answers 409 while the thread's held approval is still undecided, and 404 for an unknown thread: no paused run and no checkpoint under that id. A finished thread that still has a checkpoint is continued, not refused. Without an api_key there is no token check: the server answers callers on its own machine only, refuses every other caller with 403 unless allow_unauthenticated is set, and each caller it answers is the principal anon.</desc>
   <defs>
     <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
@@ -128,7 +130,7 @@
     <text class="sub" x="850" y="216">/stream · /resume</text>
   </g>
 
-  <text class="note" x="470" y="362">/health needs no token; every other route runs behind the bearer check, and without an api_key the caller is the principal anon.</text>
+  <text class="note" x="470" y="362">/health needs no token; every other route runs behind the bearer check. With no api_key only callers on the same machine are answered.</text>
   <text class="note" x="470" y="382">SSE frames are data: {json}, closed by data: [DONE]. /resume: 409 while the held approval is undecided, 404 for an unknown thread.</text>
   <text class="note" x="470" y="402">An unknown thread has no paused run and no checkpoint under that id; a finished thread that still has a checkpoint is continued, not refused.</text>
 </svg>
