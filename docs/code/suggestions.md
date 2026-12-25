@@ -1,5 +1,5 @@
 ---
-description: "Locus Code suggests your next message: examples from git before the first, then a guess after each turn by a small model of your provider or one you choose, at a stated cost."
+description: "Locus Code suggests your next message: examples from git before the first, then a guess after each turn by a small model, at a stated cost."
 ---
 
 # Suggested next message
