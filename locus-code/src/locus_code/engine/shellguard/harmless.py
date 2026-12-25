@@ -212,13 +212,17 @@ _HARMLESS: dict[str, Callable[[Sequence[str]], bool] | None] = {
 
 
 #: Tools that may be asked which version they are, or for their help text.
+#:
+#: Only tools that answer before they read anything the project chose. A
+#: test runner that loads the project's plugins first, a package manager
+#: that hands over to the copy the project names, and a launcher that picks
+#: its toolchain or its options from a file of the project are not here.
 _VERSIONED = frozenset(
     {
-        "python", "python3", "node", "npm", "npx", "pnpm", "yarn", "bun", "deno", "git", "go",
-        "cargo", "rustc", "rustup", "java", "javac", "mvn", "gradle", "ruby", "gem", "php",
-        "pip", "pip3", "uv", "poetry", "docker", "kubectl", "helm", "terraform", "gh", "make",
-        "cmake", "gcc", "g++", "cc", "clang", "tsc", "pytest", "ruff", "mypy", "jq", "rg", "oci",
-        "aws", "gcloud", "az", "brew", "swift", "dotnet", "perl", "bash", "zsh", "sqlite3",
+        "python", "python3", "node", "npm", "npx", "bun", "deno", "git", "go", "java", "javac",
+        "ruby", "gem", "php", "pip", "pip3", "uv", "docker", "kubectl", "helm", "terraform",
+        "gh", "make", "cmake", "gcc", "g++", "cc", "clang", "tsc", "ruff", "mypy", "jq", "rg",
+        "oci", "aws", "gcloud", "az", "brew", "swift", "perl", "bash", "zsh", "sqlite3",
     }
 )  # fmt: skip
 
@@ -235,8 +239,6 @@ _VERSION_SPELLINGS: dict[str, frozenset[str]] = {
     "go": frozenset({"version"}),
     "java": frozenset({"-version"}),
     "javac": frozenset({"-version"}),
-    "rustc": frozenset({"-V"}),
-    "cargo": frozenset({"-V"}),
     "docker": frozenset({"-v"}),
 }
 

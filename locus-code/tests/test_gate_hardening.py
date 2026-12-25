@@ -471,6 +471,9 @@ STILL_ASKS = [
     "wc -l $(ls)",
     # A program that starts another one, whatever it is handed.
     "arch echo hi",
+    # A version question to a program that loads the project before it answers.
+    "pytest --version",
+    "yarn --version",
 ]
 
 
