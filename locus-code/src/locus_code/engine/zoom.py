@@ -46,8 +46,8 @@ from pathlib import Path
 from locus.core import media
 from locus.tools.decorator import Tool, tool
 
-from locus_code.engine import onpath, pictures
-from locus_code.engine.winpaths import odd_name, on_windows, program_name
+from locus_code.engine import inproject, onpath, pictures
+from locus_code.engine.winpaths import on_windows, program_name
 
 NAME = "zoom_image"
 
@@ -351,35 +351,18 @@ def zoomed(
 def in_project(path: str, project: Path) -> Path:
     """The file ``path`` leads to, when ``zoom_image`` may read a picture from it.
 
-    The rule of the other read tools. A path is followed through its links,
-    and what it leads to has to lie in the project: a link in the project
-    that leads out of it counts as out. Where the sign-ins are stored is
-    never read, also by a project that holds that folder.
+    The rule of the other read tools (:mod:`~locus_code.engine.inproject`):
+    inside the project once its links are followed, and never where the
+    sign-ins are stored.
 
     Raises:
         ZoomError: The path may not be read. The message goes after the path
             as the model wrote it.
     """
-    named = Path(path).expanduser()
-    if on_windows():
-        odd = odd_name(str(named if named.is_absolute() else project / named))
-        if odd:
-            raise ZoomError(f"is {odd}: name the file itself")
     try:
-        root = project.resolve()
-        target = (named if named.is_absolute() else root / named).resolve()
-    except (OSError, RuntimeError, ValueError):
-        raise ZoomError("is not a path a picture can be read from") from None
-    if target != root and root not in target.parents:
-        raise ZoomError(
-            f"is outside the project folder ({root}): zoom_image reads the pictures inside it"
-        )
-    # Asked here and not at import: the gate's modules read this one.
-    from locus_code.engine.permissions import signins
-
-    if signins.which(target) is not None:
-        raise ZoomError("is where the person's sign-ins are stored, and is not read")
-    return target
+        return inproject.readable(path, project)
+    except inproject.NotReadable as exc:
+        raise ZoomError(str(exc)) from None
 
 
 def make_tool(cwd: Callable[[], Path], sees: Callable[[], bool], how: str) -> Tool:

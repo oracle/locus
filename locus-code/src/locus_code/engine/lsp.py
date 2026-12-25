@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any
 
 from locus.tools import tool
 
-from locus_code.engine import onpath
+from locus_code.engine import inproject, onpath
 from locus_code.engine.winpaths import uri_path
 
 if TYPE_CHECKING:
@@ -478,8 +478,14 @@ def _line_of(path: str, number: int, cache: dict[str, list[str]]) -> str:
     lines = cache.get(path)
     if lines is None:
         try:
-            lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
+            # A server names the file. No line is shown from where the sign-ins are.
+            held = inproject.holds_sign_ins(Path(path))
+            lines = (
+                []
+                if held
+                else Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+            )
+        except (OSError, ValueError):
             lines = []
         cache[path] = lines
     return lines[number].strip()[:160] if 0 <= number < len(lines) else ""
@@ -626,7 +632,11 @@ def make_tool(servers: Servers, cwd: Path) -> Tool:
             if not path:
                 return f"Error: give the path of a file, to tell which server to ask ({languages})."
             return f"Error: no language server serves {path} (there is one for: {languages})."
-        target = (cwd / path).resolve() if path else None
+        try:
+            # Read and handed to a server: a file of the project, as for the read tools.
+            target = inproject.readable(path, cwd) if path else None
+        except inproject.NotReadable as exc:
+            return f"Error: {path} {exc}."
         if target is not None and not target.is_file():
             return f"Error: {path} is not a file."
         if target is None and operation != "workspace_symbols":
