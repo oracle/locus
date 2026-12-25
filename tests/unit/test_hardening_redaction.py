@@ -175,3 +175,17 @@ class TestItStaysFastOnLongText:
 
         assert out == text
         assert time.monotonic() - started < 10.0
+
+
+class TestTextWithNothingToReadIsLeftAlone:
+    def test_empty_text_comes_back_empty(self) -> None:
+        assert redact_sensitive_text("") == ""
+
+    def test_a_query_part_with_no_value_is_kept_as_written(self) -> None:
+        text = f"GET https://api.example.test/v1?verbose&token={_PASSWORD}&page=2"
+
+        out = redact_sensitive_text(text)
+
+        assert _PASSWORD not in out
+        assert "?verbose&" in out
+        assert out.endswith("&page=2")

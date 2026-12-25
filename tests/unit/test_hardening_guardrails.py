@@ -259,3 +259,33 @@ class TestAResultIsRedactedLikeAnArgument:
 
         assert event.result == "x" * 200
         assert [v.rule_name for v in hook.violations] == ["max_tool_result_length"]
+
+
+class TestEveryShapeOfArgumentIsRead:
+    async def test_a_pattern_written_as_bytes_is_still_found(self) -> None:
+        hook = GuardrailsHook()
+
+        with pytest.raises(GuardrailError) as blocked:
+            await hook.on_before_tool_call(_before("query", {"sql": b"DROP TABLE orders"}))
+
+        assert blocked.value.rule == "blocked_sql_injection"
+
+    async def test_arguments_that_hold_themselves_are_read_once(self) -> None:
+        hook = GuardrailsHook()
+        arguments: dict[str, Any] = {"sql": "DROP TABLE orders"}
+        arguments["again"] = arguments
+        arguments["rows"] = [arguments]
+
+        with pytest.raises(GuardrailError) as blocked:
+            await hook.on_before_tool_call(_before("query", arguments))
+
+        assert blocked.value.rule == "blocked_sql_injection"
+
+    async def test_harmless_arguments_that_hold_themselves_go_through(self) -> None:
+        hook = GuardrailsHook()
+        arguments: dict[str, Any] = {"note": "plain words"}
+        arguments["again"] = arguments
+
+        await hook.on_before_tool_call(_before("lookup", arguments))
+
+        assert hook.violations == []

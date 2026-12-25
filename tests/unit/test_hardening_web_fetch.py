@@ -420,3 +420,20 @@ class TestOneDeadlineCoversTheWholeFetch:
         page = await HTTPXWebFetcher(timeout_seconds=5).fetch(f"http://{_FIRST}/")
 
         assert page.text == "quick"
+
+
+class TestWhatIsNotTheDeadlineIsNotReportedAsIt:
+    async def test_a_name_with_no_address_is_refused(self, names: Any) -> None:
+        names({"nowhere.example": [[]]})
+
+        with pytest.raises(WebFetchError, match="cannot resolve host"):
+            await HTTPXWebFetcher().fetch("http://nowhere.example/")
+
+    @respx.mock
+    async def test_a_timeout_of_another_kind_keeps_its_own_name(self) -> None:
+        respx.route().mock(side_effect=TimeoutError("the socket gave up"))
+
+        with pytest.raises(TimeoutError, match="the socket gave up") as raised:
+            await HTTPXWebFetcher(timeout_seconds=5).fetch(f"http://{_FIRST}/")
+
+        assert not isinstance(raised.value, WebFetchError)
