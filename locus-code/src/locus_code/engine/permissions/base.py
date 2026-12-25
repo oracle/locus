@@ -145,6 +145,12 @@ KIND_SERVER = "server.start"
 KIND_MEDIA = "media.generate"
 
 
+#: A note kept for the person and not for one project: it is listed at the
+#: start of every later session, wherever that session is. The person is asked
+#: in every mode but the one that takes the questions away.
+KIND_NOTE = "memory.user"
+
+
 PLAN_REFUSAL = (
     "Refused: plan mode is on, so nothing is changed or run yet. Keep researching with the "
     "read-only tools. When the plan is ready, call exit_plan_mode with it and wait for the "

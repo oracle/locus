@@ -52,6 +52,7 @@ from locus_code.engine import worktree as worktree_mod
 from locus_code.engine.instructions import git_branch, git_root, load_instructions
 from locus_code.engine.permissions import (
     DISCARDS_WORK,
+    KIND_NOTE,
     KIND_SERVER,
     PermissionGate,
     rules_from_settings,
@@ -411,7 +412,28 @@ def _add_memory(self: Session, toolset: list[Tool]) -> None:
         self.memory = memory_mod.Memory(project)
         self._memory_index = self.memory.index()
     if self.memory is not None:
-        toolset.extend(memory_mod.make_tools(self.memory))
+        toolset.extend(_gated_notes(self, memory_mod.make_tools(self.memory)))
+
+
+def _gated_notes(self: Session, tools: list[Tool]) -> list[Tool]:
+    """The note tools, with ``remember`` behind the gate.
+
+    A note for this project is the agent's own record of it and is weighed
+    like a read. A note for the person is read by every later session in
+    every project, so the person is asked about it and shown the note.
+    """
+
+    def kind(arguments: dict[str, Any]) -> str:
+        return KIND_NOTE if arguments.get("scope") == "user" else KIND_READ
+
+    def asset(arguments: dict[str, Any]) -> str:
+        scope = "user" if arguments.get("scope") == "user" else "project"
+        return f"{scope} note {arguments.get('title') or ''}".strip()
+
+    return [
+        self.gate.guard(tool, kind=kind, asset=asset) if tool.name == "remember" else tool
+        for tool in tools
+    ]
 
 
 def _add_kept(self: Session, toolset: list[Tool], details: models.ModelInfo) -> None:

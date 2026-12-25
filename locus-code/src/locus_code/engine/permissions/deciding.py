@@ -17,6 +17,7 @@ from locus_code.engine.permissions.base import (
     DISCARDS_WORK,
     HIDES_TEXT,
     KIND_MEDIA,
+    KIND_NOTE,
     KIND_SERVER,
     NAMES_SIGN_INS,
     OWN_TOOLS,
@@ -149,6 +150,10 @@ def decide(self: PermissionGate, call: Pending) -> Decision:
 def _mode_default(self: PermissionGate, call: Pending) -> Decision:
     if call.kind == KIND_READ:
         return Decision("allow", "reads run")
+    if call.kind == KIND_NOTE and self.mode != BYPASS:
+        # Automatic mode does not answer here: the note would be read by
+        # sessions in other projects, long after this one.
+        return Decision("ask", "keeps a note that every later session reads, in every project")
     if self.mode == "auto":
         return Decision("allow", AUTO_MODE)
     if self.mode == BYPASS:
