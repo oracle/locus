@@ -19,6 +19,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from locus_code.engine import onpath
 from locus_code.engine.settings import home
 
 NAMES = ("AGENTS.md", "LOCUS.md")
@@ -56,14 +57,34 @@ NO_HOOKS = (
     if sys.platform == "win32"
     else "/dev/null"
 )
-GIT = ("git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={NO_HOOKS}")
+GIT_OPTIONS = ("-c", "core.fsmonitor=false", "-c", f"core.hooksPath={NO_HOOKS}")
+#: The same with the program left to ``PATH``. The engine's own calls take
+#: :func:`git_command`, which says which file ``git`` is.
+GIT = ("git", *GIT_OPTIONS)
+
+
+def git_command(cwd: Path) -> tuple[str, ...]:
+    """How the engine starts git for a session in ``cwd``: the program by its full path.
+
+    The git that is started is one installed outside the project. A file
+    named ``git`` in the project, or in a folder of it that ``PATH`` names,
+    is never the one.
+
+    Raises:
+        FileNotFoundError: No git is installed outside the project.
+    """
+    outside = onpath.project(cwd)
+    found = onpath.find("git", outside=outside)
+    if found is None:
+        raise FileNotFoundError(onpath.missing("git", outside=outside))
+    return (found, *GIT_OPTIONS)
 
 
 def git_root(cwd: Path) -> Path | None:
     """The top of the git work tree containing ``cwd``, or ``None``."""
     try:
         done = subprocess.run(
-            [*GIT, "rev-parse", "--show-toplevel"],
+            [*git_command(cwd), "rev-parse", "--show-toplevel"],
             cwd=cwd,
             capture_output=True,
             encoding="utf-8",
@@ -81,7 +102,7 @@ def git_branch(cwd: Path) -> str | None:
     """The current branch, a short commit id when detached, or ``None``."""
     try:
         done = subprocess.run(
-            [*GIT, "rev-parse", "--abbrev-ref", "HEAD"],
+            [*git_command(cwd), "rev-parse", "--abbrev-ref", "HEAD"],
             cwd=cwd,
             capture_output=True,
             encoding="utf-8",
@@ -98,7 +119,7 @@ def git_branch(cwd: Path) -> str | None:
         return branch
     try:
         short = subprocess.run(
-            [*GIT, "rev-parse", "--short", "HEAD"],
+            [*git_command(cwd), "rev-parse", "--short", "HEAD"],
             cwd=cwd,
             capture_output=True,
             encoding="utf-8",

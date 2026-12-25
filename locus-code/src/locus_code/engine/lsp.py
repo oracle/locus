@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Any
 
 from locus.tools import tool
 
+from locus_code.engine import onpath
 from locus_code.engine.winpaths import uri_path
 
 if TYPE_CHECKING:
@@ -115,12 +116,29 @@ class ServerSpec:
 
 
 def find_servers(
-    settings: Settings, which: Callable[[str], str | None] = shutil.which
+    settings: Settings,
+    which: Callable[[str], str | None] | None = None,
+    *,
+    project: str | os.PathLike[str] | None = None,
 ) -> dict[str, ServerSpec]:
-    """The language servers this machine has, by language."""
+    """The language servers this machine has, by language.
+
+    A server named without a folder is one installed on ``PATH`` outside
+    ``project``, the folder the session works in (left out: the folder the
+    engine was started in). A command the settings spell out with its folder
+    is taken as written.
+    """
     configured = settings.lsp
     if configured.get("enabled") is False:
         return {}
+    if which is None:
+        outside = None if project is None else onpath.project(project)
+
+        def which(name: str) -> str | None:
+            if onpath.names_folder(name):
+                return shutil.which(name)
+            return onpath.find(name, outside=outside)
+
     found: dict[str, ServerSpec] = {}
     for language, candidates in DEFAULT_SERVERS.items():
         chosen = configured.get(language)
@@ -166,9 +184,20 @@ class Client:
 
     async def start(self) -> None:
         # Started by the path it is found at: Windows adds ``.exe`` to a bare name
-        # and nothing else, and a server that npm installed is a ``.cmd``.
+        # and nothing else, and a server that npm installed is a ``.cmd``. And
+        # found outside the project: a server is a program run on the project,
+        # not one the project brings.
         named = self.spec.command[0]
-        program = shutil.which(named, path=self._env.get("PATH")) or named
+        if onpath.names_folder(named):
+            # The settings say which file: that one, as it is written.
+            program = shutil.which(named, path=self._env.get("PATH")) or named
+        else:
+            outside = onpath.project(self.root)
+            found = onpath.find(named, outside=outside, environ=self._env)
+            if found is None:
+                missing = onpath.missing(named, outside=outside, environ=self._env)
+                raise LspError(f"{named} could not be started: {missing}")
+            program = found
         try:
             self._proc = await asyncio.create_subprocess_exec(
                 program,

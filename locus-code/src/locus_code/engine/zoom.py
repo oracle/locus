@@ -24,8 +24,8 @@ have the size that was asked for before it is sent.
 from __future__ import annotations
 
 import asyncio
+import os
 import re
-import shutil
 import struct
 import subprocess
 import sys
@@ -36,7 +36,7 @@ from pathlib import Path
 from locus.core import media
 from locus.tools.decorator import Tool, tool
 
-from locus_code.engine import pictures
+from locus_code.engine import onpath, pictures
 from locus_code.engine.winpaths import on_windows, program_name
 
 NAME = "zoom_image"
@@ -57,11 +57,23 @@ class ZoomError(Exception):
     """The region could not be cut; the message says why."""
 
 
-def cutter() -> str | None:
-    """The program that cuts pictures on this machine: its path, or ``None``."""
+def _outside(project: str | os.PathLike[str] | None) -> list[str] | None:
+    """The folders a picture program is never taken from: the project's, when it is known."""
+    return None if project is None else onpath.project(project)
+
+
+def cutter(project: str | os.PathLike[str] | None = None) -> str | None:
+    """The program that cuts pictures on this machine: its full path, or ``None``.
+
+    Found on ``PATH`` outside ``project``, the folder the session works in.
+    Left out, that is the folder the engine was started in.
+    """
+    outside = _outside(project)
     # On Windows ``convert`` is the system's own tool for changing a disk's
     # file system, not ImageMagick's: only ``magick`` is taken there.
-    found = shutil.which("magick") or (None if on_windows() else shutil.which("convert"))
+    found = onpath.find("magick", outside=outside) or (
+        None if on_windows() else onpath.find("convert", outside=outside)
+    )
     if found:
         return found
     if sys.platform == "darwin" and Path(SIPS).is_file():
@@ -115,8 +127,10 @@ def size_of(how: str, path: Path) -> tuple[int, int]:
         if "Width" not in found or "Height" not in found:
             raise ZoomError("its size could not be read")
         return int(found["Width"]), int(found["Height"])
-    identify = [how, "identify"] if _is_magick(how) else [shutil.which("identify") or ""]
-    if not identify[0]:
+    # The ``identify`` that came with this ``convert``: the one in its folder.
+    beside = "" if _is_magick(how) else str(Path(how).with_name("identify"))
+    identify = [how, "identify"] if _is_magick(how) else [beside]
+    if beside and not Path(beside).is_file():
         raise ZoomError("ImageMagick's identify is not installed")
     # The first frame: an animation is cut where it starts.
     said = _run([*identify, "-format", "%w %h", f"{path}[0]"]).split()
@@ -256,6 +270,13 @@ def make_tool(cwd: Callable[[], Path], sees: Callable[[], bool], how: str) -> To
         """
         if not sees():
             return "Error: the model in use cannot see pictures."
+        if how != SIPS and onpath.inside(how, onpath.project(cwd())):
+            # The session may work in another folder than the one the program
+            # was looked up from: it is weighed again against this one.
+            return (
+                "Error: the only program that cuts pictures on this machine lies inside "
+                "the project folder, and is not started from there."
+            )
         if not str(path or "").strip():
             return "Error: name the picture file."
         if not pictures.is_picture_file(str(path)):

@@ -36,7 +36,7 @@ from locus.tools import tool
 from locus.tools.decorator import Tool
 
 from locus_code.engine import oslock
-from locus_code.engine.instructions import GIT
+from locus_code.engine.instructions import git_command
 from locus_code.engine.winpaths import device_name, on_windows
 
 #: Where worktrees are made, under the top folder of the main checkout.
@@ -105,8 +105,12 @@ class State:
 
 def _run(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     try:
+        command = git_command(cwd)
+    except FileNotFoundError as exc:
+        raise WorktreeError(str(exc)) from exc
+    try:
         return subprocess.run(
-            [*GIT, *args],
+            [*command, *args],
             cwd=cwd,
             capture_output=True,
             encoding="utf-8",
@@ -114,8 +118,6 @@ def _run(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
             timeout=60,
             check=False,
         )
-    except FileNotFoundError as exc:
-        raise WorktreeError("git was not found on PATH") from exc
     except (OSError, subprocess.SubprocessError) as exc:
         raise WorktreeError(f"git {args[0]} did not run: {exc}") from exc
 

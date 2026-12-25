@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import functools
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 from locus_code.cli.base import MIN_NODE
+from locus_code.engine import onpath
 
 
 def client_path() -> Path:
@@ -63,8 +63,13 @@ def keeps_keys(version: tuple[int, int] | None) -> bool:
 
 
 def find_node() -> tuple[str | None, int | None]:
-    """The ``node`` to use and its major version, or ``(None, None)``."""
-    node = os.environ.get("LOCUS_CODE_NODE") or shutil.which("node")
+    """The ``node`` to use and its major version, or ``(None, None)``.
+
+    The one ``LOCUS_CODE_NODE`` names, or the one on ``PATH`` outside the
+    folder Locus Code was started in: that folder may be a project nobody has
+    trusted yet, and the interface is started before the question is asked.
+    """
+    node = os.environ.get("LOCUS_CODE_NODE") or onpath.find("node")
     if not node:
         return None, None
     version = node_version(node)
@@ -84,6 +89,16 @@ def interface() -> tuple[str, str]:
         )
     node, major = find_node()
     if node is None:
+        kept_out = onpath.passed_over("node")
+        if kept_out is not None:
+            return "", (
+                f"locus: the only Node.js on PATH is {kept_out}, inside the folder locus was "
+                "started in.\n"
+                "  A program in that folder is not started by its name. Set LOCUS_CODE_NODE to "
+                "the node binary to use it,\n"
+                "  or install Node.js outside the folder.\n"
+                '  Without it you can still run one prompt:  locus -p "..."'
+            )
         return "", (
             f"locus: Node.js {MIN_NODE} or newer is needed for the terminal interface and "
             "was not found on PATH.\n"

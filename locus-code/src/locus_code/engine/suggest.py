@@ -52,7 +52,7 @@ from typing import Any
 
 from locus_code.engine import autocheck, models
 from locus_code.engine.effort import PREFERENCES_FILE
-from locus_code.engine.instructions import GIT
+from locus_code.engine.instructions import git_command
 from locus_code.engine.settings import Settings, home
 
 log = logging.getLogger("locus_code.suggest")
@@ -287,7 +287,12 @@ def _git(cwd: Path, *args: str) -> str:
     """What a read-only git command prints in ``cwd``; ``""`` when it fails."""
     try:
         done = subprocess.run(
-            [*GIT, *args], cwd=cwd, capture_output=True, text=True, timeout=5, check=False
+            [*git_command(cwd), *args],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return ""

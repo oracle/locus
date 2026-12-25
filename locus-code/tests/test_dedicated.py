@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import types
 from pathlib import Path
 from typing import Any
@@ -25,6 +24,7 @@ from locus_code.engine import (
     dedicated,
     login,
     models,
+    onpath,
     websearch,
 )
 from locus_code.engine.connections import Connection, Endpoint
@@ -67,7 +67,7 @@ def clean_machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         encoding="utf-8",
     )
     monkeypatch.setenv("OCI_CONFIG_FILE", str(config))
-    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/oci")
+    monkeypatch.setattr(onpath, "find", lambda name, **_: "/usr/bin/oci")
 
     async def valid(profile: str) -> bool:
         return True

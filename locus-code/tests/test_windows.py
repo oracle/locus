@@ -37,7 +37,17 @@ from locus.harness.backend import ExecUnsupportedError
 
 from conftest import SRC, RecordingHost, Wire
 from locus_code.cli import entry, node
-from locus_code.engine import evals, headless, instructions, lsp, prompt, winpaths, winproc, zoom
+from locus_code.engine import (
+    evals,
+    headless,
+    instructions,
+    lsp,
+    onpath,
+    prompt,
+    winpaths,
+    winproc,
+    zoom,
+)
 from locus_code.engine import worktree as worktrees
 from locus_code.engine.acp_agent import content, stdio
 from locus_code.engine.login import oci
@@ -597,6 +607,8 @@ def with_real_bash(
         return subprocess.Popen(argv, start_new_session=True, **options)
 
     patch.setattr(winproc, "git_bash", lambda: BASH)
+    # The search path stays as this machine writes it: it is not a Windows one.
+    patch.setattr(onpath, "without", lambda value, outside=None: value)
     patch.setattr(winproc, "_api", lambda: api)
     patch.setattr(winproc, "_popen", popen)
     patch.setattr(winproc, "_resume_refused", False)
@@ -1169,10 +1181,13 @@ def test_what_git_and_other_programs_print_is_read_as_utf8_and_never_fails(
     # Bytes that are no UTF-8, as a name in another code page is.
     program(tmp_path, "git", b"topic\xe9-branch\n")
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    # The project is another folder than the one git is installed in.
+    project = tmp_path / "project"
+    project.mkdir()
 
-    assert instructions.git_branch(tmp_path) == "topic\ufffd-branch"
-    assert instructions.git_root(tmp_path) == Path("topic\ufffd-branch")
-    assert worktrees._run(tmp_path, "status").stdout == "topic\ufffd-branch\n"
+    assert instructions.git_branch(project) == "topic\ufffd-branch"
+    assert instructions.git_root(project) == Path("topic\ufffd-branch")
+    assert worktrees._run(project, "status").stdout == "topic\ufffd-branch\n"
 
     node.node_version.cache_clear()
     assert node.node_version(program(tmp_path, "node", b"v22.14.0 \xff\n")) == (22, 14)
@@ -1270,14 +1285,14 @@ async def test_the_oci_program_is_started_by_the_path_it_was_found_at(
         return Done()
 
     shim = r"C:\Users\me\AppData\Roaming\Python\Scripts\oci.cmd"
-    monkeypatch.setattr(oci.shutil, "which", lambda name: shim if name == "oci" else None)
+    monkeypatch.setattr(onpath, "find", lambda name, **_: shim if name == "oci" else None)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
 
     assert await oci.oci_session_valid("WORK") is True
     assert started[0][0] == shim and started[0][1:3] == ("session", "validate")
-    # A program that is not on PATH is started by the name given, and fails as before.
-    assert await oci._run(["oci-missing", "x"], 5) == (0, "ok")
-    assert started[1][0] == "oci-missing"
+    # A program that is not on PATH is not started by its name alone.
+    assert await oci._run(["oci-missing", "x"], 5) == (127, "oci-missing was not found on PATH")
+    assert len(started) == 1
 
 
 # ------------------------------------------------- 9: what the model is told --

@@ -31,8 +31,8 @@ from locus.harness import SKIP_DIRS, JobError, JobStatus, LocalBackend
 from locus.harness.backend import ExecResult, ExecUnsupportedError
 from locus.harness.local import Shell
 
-from locus_code.engine import powershell, shells, winproc
-from locus_code.engine.instructions import GIT
+from locus_code.engine import onpath, powershell, shells, winproc
+from locus_code.engine.instructions import git_command
 from locus_code.engine.sandbox import Sandbox, SandboxError, Wrapped
 from locus_code.engine.winpaths import on_windows
 
@@ -108,6 +108,12 @@ class Workspace(LocalBackend):
     command it starts runs inside it, unless :data:`CALL` says this one runs
     outside. The harness's own file search goes through ``exec`` and is not
     confined: it reads, and the gate has weighed where.
+
+    Because it is not confined, the program that search names (``rg``) is
+    never one the agent's commands could have written. ``exec`` looks for it
+    on a ``PATH`` without the project and, with the sandbox on, without any
+    folder a command may write. Where no ``rg`` is installed elsewhere the
+    harness searches by itself.
     """
 
     #: The sandbox commands run in, when the session has one.
@@ -128,6 +134,7 @@ class Workspace(LocalBackend):
             base_env=command_environment(),
             label="your machine, in the project directory",
         )
+        self._capabilities = dataclasses.replace(self._capabilities, has_rg=self._has_rg())
         self._foreground: set[str] = set()
         #: The same commands with what the agent wrote, in the order they started.
         self._waited: dict[str, str] = {}
@@ -144,11 +151,50 @@ class Workspace(LocalBackend):
         background goes on where it was started.
         """
         self._root = Path(root).resolve()
-        self._capabilities = dataclasses.replace(self._capabilities, root=str(self._root))
+        self._capabilities = dataclasses.replace(
+            self._capabilities, root=str(self._root), has_rg=self._has_rg()
+        )
 
     @property
     def root(self) -> Path:
         return self._root
+
+    def _kept_out(self) -> list[str]:
+        """The folders none of the harness's own programs is taken from."""
+        folders = onpath.project(self._root)
+        box = self.box
+        if box is not None and box.on:
+            # What a confined command may write: the temp folders, and the
+            # folders the settings open to it.
+            with contextlib.suppress(OSError, ValueError, SandboxError):
+                folders += [str(path) for path in box.policy.layout(self._root).writable]
+        return folders
+
+    def _has_rg(self) -> bool:
+        """Whether a ``rg`` is installed where the agent's commands do not write."""
+        return onpath.find("rg", outside=self._kept_out(), environ=self._merged(None)) is not None
+
+    def exec(
+        self,
+        command: str,
+        *,
+        timeout: float,
+        env: Mapping[str, str] | None = None,
+        cwd: str | None = None,
+        on_output: Callable[[bytes], None] | None = None,
+    ) -> ExecResult:
+        """Run a command of the harness's own: its file search. Not confined.
+
+        The agent's commands do not come this way: they are started in the
+        background and waited on. So the names in this one are looked for on
+        a ``PATH`` that holds no folder those commands write.
+        """
+        kept = self._kept_out()
+        own = dict(env or {})
+        for name, value in self._merged(env).items():
+            if onpath.names_path(name):
+                own[name] = onpath.without(value, kept)
+        return super().exec(command, timeout=timeout, env=own, cwd=cwd, on_output=on_output)
 
     def _spawn(
         self,
@@ -432,10 +478,11 @@ class FileIndex:
 
     def _git(self) -> list[str] | None:
         try:
+            git = git_command(self._root)
             done = subprocess.run(
                 # -z: names as they are. Without it git quotes and escapes any
                 # name that is not plain ASCII.
-                [*GIT, "ls-files", "-z", "-co", "--exclude-standard"],
+                [*git, "ls-files", "-z", "-co", "--exclude-standard"],
                 cwd=self._root,
                 capture_output=True,
                 timeout=10,
@@ -443,7 +490,7 @@ class FileIndex:
             )
             # Tracked files that are gone from disk are still listed above.
             gone = subprocess.run(
-                [*GIT, "ls-files", "-z", "-d"],
+                [*git, "ls-files", "-z", "-d"],
                 cwd=self._root,
                 capture_output=True,
                 timeout=10,

@@ -11,7 +11,6 @@ Windows itself does with the same is asked in ``test_on_windows.py``.
 
 from __future__ import annotations
 
-import shutil
 import sys
 from pathlib import Path
 from typing import Any
@@ -19,7 +18,16 @@ from typing import Any
 import pytest
 
 from conftest import RecordingHost
-from locus_code.engine import connections, instructions, media, winacl, winpaths, winstdin, zoom
+from locus_code.engine import (
+    connections,
+    instructions,
+    media,
+    onpath,
+    winacl,
+    winpaths,
+    winstdin,
+    zoom,
+)
 from locus_code.engine import settings as settings_mod
 from locus_code.engine import worktree as worktrees
 from locus_code.engine.connections import Connection
@@ -233,7 +241,7 @@ def test_the_administrators_file_is_under_program_files_on_windows(
 
 def test_convert_is_not_taken_for_imagemagick_on_windows(windows: pytest.MonkeyPatch) -> None:
     found = {"convert": "C:\\Windows\\System32\\convert.exe"}
-    windows.setattr(shutil, "which", lambda name, **_: found.get(name))
+    windows.setattr(onpath, "find", lambda name, **_: found.get(name))
     assert zoom.cutter() is None, "that one changes the file system of a disk"
 
     found["magick"] = "C:\\Program Files\\ImageMagick\\magick.EXE"
@@ -245,7 +253,7 @@ def test_convert_is_not_taken_for_imagemagick_on_windows(windows: pytest.MonkeyP
 def test_elsewhere_convert_is_imagemagick_s_as_before(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(
-        shutil, "which", lambda name, **_: "/usr/bin/convert" if name == "convert" else None
+        onpath, "find", lambda name, **_: "/usr/bin/convert" if name == "convert" else None
     )
     assert zoom.cutter() == "/usr/bin/convert"
     assert zoom._is_magick("/usr/bin/magick") and not zoom._is_magick("/usr/bin/convert")
