@@ -171,6 +171,10 @@ command starts, so some things differ:
   a temp folder is not used, and no command runs.
 - `"network": true` is the machine's whole network, its own services
   included, and `local` cannot open single ports.
+- The mounts are handed to `bwrap` in a file under Locus Code's folder,
+  which is removed when the command ends. `bwrap` takes a limited number of
+  them: a project with more git folders and worktrees to hold in place than
+  that is not run in the sandbox, and the result says so.
 
 ### Services of the machine
 
@@ -186,7 +190,13 @@ rules do not cover it, so the sandbox hides the places sockets are kept:
   The search looks at a limited number of entries, nearest first. A folder
   it does not get to is empty and read-only inside the sandbox; the project
   and the folders in `allowWrite` never are.
-- A folder in `allowWrite` is searched two levels down.
+- A temp folder with more than a few hundred places to hide is given to the
+  command empty instead. The project and the folders in `allowWrite` are in
+  it, nothing else of it is shown, and what the command writes there is gone
+  when it ends. A command that misses a file there is told so in its result.
+- A folder in `allowWrite` is searched two levels down. One that holds more
+  sockets than are hidden one by one stops the sandbox, and the result says
+  so.
 - Under your home folder and under `/var`, the sockets of the container
   runtimes that keep theirs there are hidden.
 

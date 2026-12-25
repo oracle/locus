@@ -23,10 +23,13 @@ from locus_code.engine.sandbox.base import (
     LINUX_RUNTIME,
     LINUX_RUNTIME_KEPT,
     LINUX_SOCKETS,
+    MAX_ARGUMENTS,
+    MAX_HIDDEN,
     MAX_SCANNED,
     PROTECTED_FILES,
     SandboxError,
 )
+from locus_code.engine.sandbox.handover import forget
 from locus_code.engine.sandbox.paths import _folder, _program, _real, _shell, _there, _within
 from locus_code.engine.sandbox.policy import Layout, Policy
 
@@ -339,6 +342,7 @@ def sweep(home: Path) -> None:
     place away from outside lets go of the mount inside. Only what is still
     empty is removed, and a file noted as one to take away if it appears.
     """
+    forget(home)
     known = _noted(home)
     if not known:
         return
@@ -412,13 +416,15 @@ def _linux_line(
     *,
     programs: Mapping[str, str],
     taken: Sequence[Path] = (),
+    handed: Path | None = None,
 ) -> str:
     """The line that runs ``run`` and then takes away what was put in place for it.
 
     The shell that runs the line stays, leaves its process number while the
     command runs, and tidies only when no other sandboxed command is running.
     What is in ``taken`` was not there before and no mount holds it: it is
-    removed as soon as the command ends, whatever else runs.
+    removed as soon as the command ends, whatever else runs. So is
+    ``handed``, the file ``run`` reads its mounts from.
 
     ``programs`` names :data:`TIDY` by full path (:func:`programs`): the line
     looks nothing up by its bare name.
@@ -431,7 +437,8 @@ def _linux_line(
             undo.append(f"{rmdir} {name} 2>/dev/null")
         else:
             undo.append(f"{{ [ -f {name} ] && [ ! -s {name} ] && {rm} -f {name}; }}")
-    gone = "".join(f"{rm} -f {_shell(str(path))} 2>/dev/null; " for path in taken)
+    spent = [*taken, handed] if handed is not None else taken
+    gone = "".join(f"{rm} -f {_shell(str(path))} 2>/dev/null; " for path in spent)
     return (
         f"m={_shell(str(_running(home)))}; "
         f'{mkdir} -p "$m" 2>/dev/null && : > "$m/$$"; '
@@ -444,8 +451,19 @@ def _linux_line(
     )
 
 
-def _written(layout: Layout) -> list[str]:
-    """The mounts for what a command writes, and for what it never writes inside that."""
+def _emptied(path: Path, layout: Layout, private: Sequence[Path]) -> bool:
+    """Whether ``path`` is in a temp folder given empty, outside every folder mounted into it."""
+    around = [folder for folder in (*layout.writable, *private) if _within(path, folder)]
+    return bool(around) and max(around, key=lambda folder: len(folder.parts)) in private
+
+
+def _written(layout: Layout, private: Sequence[Path] = ()) -> list[str]:
+    """The mounts for what a command writes, and for what it never writes inside that.
+
+    A folder in ``private`` is a temp folder given to the command empty
+    (:func:`_unreached`): what has rules of its own is mounted into it, and
+    nothing else of it is shown.
+    """
     arguments: list[str] = []
     # From the outside in: a mount made later covers what is below it. A
     # folder held in place above a writable one is mounted too, which is
@@ -456,11 +474,18 @@ def _written(layout: Layout) -> list[str]:
         if _folder(pin) and any(_within(folder, pin) for folder in layout.writable)
     ]
     first = sorted(
-        {folder for folder in (*layout.writable, *outer) if _there(folder)},
+        {folder for folder in (*layout.writable, *outer, *private) if _there(folder)},
         key=lambda folder: (len(folder.parts), str(folder)),
     )
     for folder in first:
-        arguments += ["--bind", str(folder), str(folder)]
+        if folder in private:
+            # Empty, and the command's own: what it writes there is gone
+            # when it ends.
+            arguments += ["--tmpfs", str(folder)]
+        elif folder in layout.writable or not _emptied(folder, layout, private):
+            # Not a folder between such a temp folder and the project: it
+            # would bring along what is beside the project.
+            arguments += ["--bind", str(folder), str(folder)]
     # A mount cannot be renamed or removed, which holds a folder in place.
     # These come before what is never written, so that a folder which is
     # both held and never written ends up closed, and from the outside in,
@@ -469,6 +494,7 @@ def _written(layout: Layout) -> list[str]:
         (pin for pin in layout.pinned if _folder(pin) and pin not in first),
         key=lambda pin: (len(pin.parts), str(pin)),
     )
+    held = [pin for pin in held if not _emptied(pin, layout, private)]
     for pin in held:
         arguments += ["--bind", str(pin), str(pin)]
     for shut in layout.never:
@@ -476,7 +502,7 @@ def _written(layout: Layout) -> list[str]:
         # leads to, and that is among these by its own name.
         if os.path.islink(shut):
             continue
-        if _there(shut) and any(_within(shut, folder) for folder in layout.writable):
+        if _there(shut) and any(_within(shut, folder) for folder in (*layout.writable, *private)):
             arguments += ["--ro-bind", str(shut), str(shut)]
     for folder in layout.kept:
         if _there(folder):
@@ -512,12 +538,22 @@ def _in_place(layout: Layout) -> list[str]:
 
 def _unreached(
     policy: Policy, layout: Layout, *, cwd: Path, proxy_socket: Path | None, hidden: Sequence[Path]
-) -> list[str]:
+) -> tuple[list[str], list[Path]]:
     """The mounts that hide sockets outside the folders of system services.
 
-    ``hidden`` are the folders already hidden as a whole.
+    ``hidden`` are the folders already hidden as a whole. No more than
+    :data:`MAX_HIDDEN` places are hidden one by one. A temp folder that
+    holds more is returned with the mounts: it is given to the command
+    empty, which hides all of it with one mount (:func:`_written`).
+
+    Raises:
+        SandboxError: The folders the settings add hold more sockets than
+            that. Such a folder is not emptied, so nothing is run.
     """
-    arguments: list[str] = []
+
+    def to_hide(path: Path) -> bool:
+        return path != proxy_socket and not any(_within(path, folder) for folder in hidden)
+
     # A socket is a file here, and the way to a service outside the sandbox.
     # The ones known by name, and those in the temp folders, where agents
     # and desktop programs keep theirs.
@@ -534,20 +570,42 @@ def _unreached(
     spare = [*apart, *temp, cwd]
     if proxy_socket is not None:
         spare.append(proxy_socket)
-    found, unseen = _sockets(temp, apart=apart, spare=spare)
-    sockets += found
     # A folder the settings add is the person's choice: searched near its
     # top, and never emptied for not having been searched further.
     sockets += _sockets(chosen, depth=CHOSEN_DEPTH)[0]
-    for socket_ in dict.fromkeys(sockets):
-        if socket_ == proxy_socket or any(_within(socket_, folder) for folder in hidden):
+    sockets = [path for path in dict.fromkeys(sockets) if to_hide(path)]
+    if len(sockets) > MAX_HIDDEN:
+        raise SandboxError(
+            f"there are {len(sockets)} sockets to hide in the folders the settings add, more "
+            f"sockets than the sandbox hides one by one ({MAX_HIDDEN}), and a folder the "
+            "settings add is not emptied"
+        )
+    found, unseen = _sockets(temp, apart=apart, spare=spare)
+    closed = _whole(unseen, temp, spare)
+    private: list[Path] = []
+    folders: list[Path] = []
+    for top in temp:
+        mine = [path for path in dict.fromkeys(found) if _top(path, temp) == top and to_hide(path)]
+        whole = [folder for folder in closed if _top(folder, temp) == top]
+        if len(sockets) + len(folders) + len(mine) + len(whole) > MAX_HIDDEN:
+            private.append(top)
             continue
+        sockets += [path for path in mine if path not in sockets]
+        folders += whole
+    arguments: list[str] = []
+    for socket_ in sockets:
         arguments += ["--ro-bind", "/dev/null", str(socket_)]
     # Empty and closed: a command that writes there is told so, where an
     # open one would take the file and lose it when the command ends.
-    for folder in _whole(unseen, temp, spare):
+    for folder in folders:
         arguments += ["--tmpfs", str(folder), "--remount-ro", str(folder)]
-    return arguments
+    return arguments, private
+
+
+def _top(path: Path, temp: Sequence[Path]) -> Path | None:
+    """The temp folder ``path`` is in: the innermost, when one lies in another."""
+    around = [folder for folder in temp if _within(path, folder)]
+    return max(around, key=lambda folder: len(folder.parts)) if around else None
 
 
 def linux_arguments(
@@ -558,7 +616,23 @@ def linux_arguments(
     cwd: Path,
     proxy_socket: Path | None = None,
 ) -> list[str]:
-    """The ``bwrap`` command line, up to the program it starts."""
+    """The ``bwrap`` command line, up to the program it starts.
+
+    Raises:
+        SandboxError: It would be longer than ``bwrap`` takes.
+    """
+    return _mounts(policy, layout, bwrap=bwrap, cwd=cwd, proxy_socket=proxy_socket)[0]
+
+
+def _mounts(
+    policy: Policy,
+    layout: Layout,
+    *,
+    bwrap: str,
+    cwd: Path,
+    proxy_socket: Path | None = None,
+) -> tuple[list[str], list[Path]]:
+    """:func:`linux_arguments`, and the temp folders the command is given empty."""
     arguments = [
         bwrap,
         "--die-with-parent",
@@ -587,7 +661,8 @@ def linux_arguments(
     if runtime and _folder(Path(runtime)):
         hidden.append(_real(runtime))
         arguments += ["--tmpfs", str(_real(runtime))]
-    arguments += _written(layout)
+    hides, private = _unreached(policy, layout, cwd=cwd, proxy_socket=proxy_socket, hidden=hidden)
+    arguments += _written(layout, private)
     arguments += _in_place(layout)
     for shut in layout.unreadable:
         if _folder(shut):
@@ -597,6 +672,15 @@ def linux_arguments(
     for open_ in layout.readable:
         if _there(open_):
             arguments += ["--ro-bind", str(open_), str(open_)]
-    arguments += _unreached(policy, layout, cwd=cwd, proxy_socket=proxy_socket, hidden=hidden)
+    arguments += hides
+    if _emptied(cwd, layout, private):
+        # The folder the command starts in, when it is one that is not shown.
+        arguments += ["--dir", str(cwd)]
     arguments += ["--chdir", str(cwd), "--"]
-    return arguments
+    if len(arguments) > MAX_ARGUMENTS:
+        raise SandboxError(
+            f"the sandbox needs {len(arguments)} arguments for the mounts of this project, "
+            f"more than bubblewrap takes ({MAX_ARGUMENTS}): it holds too many git folders, "
+            "worktrees or closed places to keep each in place"
+        )
+    return arguments, private

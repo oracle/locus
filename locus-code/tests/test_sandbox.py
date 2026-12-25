@@ -580,8 +580,13 @@ def test_a_linux_line_takes_away_what_it_put_in_place(
     running = place.locus / "sandbox" / "running"
     made = f'\'{system}/mkdir\' -p "$m" 2>/dev/null && : > "$m/$$"; '
     assert line.startswith(f"m='{running}'; {made}")
-    assert f"'{system}/bwrap' '--die-with-parent'" in line
-    assert "'/bin/sh' '-c' 'echo hi'; s=$?; " in line
+    # The mounts are in a file that bwrap reads, and not on the line: the
+    # line is no longer for having more of them.
+    (handed,) = (place.locus / "sandbox" / "args").iterdir()
+    started = f"'{system}/bwrap' '--args' '9' '--' '/bin/sh' '-c' 'echo hi' 9<'{handed}'"
+    assert f"{started}; s=$?; " in line
+    assert "--die-with-parent" in handed.read_bytes().decode().split("\0")
+    assert "--die-with-parent" not in line
     assert line.endswith("exit $s")
     # The shell stays to tidy, so the sandbox is not started in its place.
     assert "exec " not in line.split(f"'{system}/bwrap'")[0]
@@ -597,7 +602,9 @@ def test_a_linux_line_takes_away_what_it_put_in_place(
     # And a file that names another git folder, which nothing can hold in
     # place, is taken away if it appeared.
     shared = place.project / ".git" / "commondir"
-    assert f"s=$?; {gone} '{shared}' 2>/dev/null; {gone} \"$m/$$\"; " in line
+    # So is the file of mounts, which was read when the command started.
+    taken = f"{gone} '{shared}' 2>/dev/null; {gone} '{handed}' 2>/dev/null; "
+    assert f's=$?; {taken}{gone} "$m/$$"; ' in line
     assert noted == {str(worktree): False, str(info): True, str(local): False, str(shared): "taken"}
 
 
@@ -1630,10 +1637,20 @@ def test_real_other_programs_are_out_of_reach(place: Place) -> None:
     else:
         if shutil.which("ps"):
             assert inside(place, "ps -o comm= -p $$")[0] == 0
-        # On Linux the command sees its own processes and no others: this
-        # test's process is not among the few it can count.
-        code, output = inside(place, f"ls -d /proc/[0-9]* | wc -l; kill -0 {os.getppid()}")
-        assert code != 0 and refused(output)
+        # On Linux the command sees its own processes and no others. A
+        # program this test starts is told apart by what it was started
+        # with, not by its number: a number means another process inside.
+        mark = f"locus-code-test-{os.getpid()}-{time.time_ns()}"
+        listed = f"cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' ' | grep -c '[l]{mark[1:]}'"
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", mark])
+        try:
+            seen = subprocess.run(listed, shell=True, capture_output=True, text=True, check=False)
+            assert seen.stdout.split() == ["1"], "outside the sandbox the program is listed"
+            code, output = inside(place, f"ls -d /proc/[0-9]* | wc -l; {listed}")
+        finally:
+            other.kill()
+            other.wait()
+        assert output.split() == [output.split()[0], "0"], output
         assert int(output.split()[0]) < 10
     # Its own children it may stop.
     code, output = inside(place, "sleep 30 & kill $! && wait; echo stopped")

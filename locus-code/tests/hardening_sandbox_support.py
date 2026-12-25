@@ -140,6 +140,7 @@ real = pytest.mark.skipif(
     not HOW, reason="no sandbox (sandbox-exec, bwrap) can be started on this machine"
 )
 mac_only = pytest.mark.skipif(HOW != sandbox.MAC, reason="a run in the macOS sandbox")
+linux_only = pytest.mark.skipif(HOW != sandbox.LINUX, reason="a run in bubblewrap on Linux")
 
 #: What a step that was refused prints. macOS says the same thing each time;
 #: Linux says what the mount is: read-only, in use, or not there.

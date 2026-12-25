@@ -52,6 +52,9 @@ held by an empty file, a ``commondir`` that appears is taken away when the
 command ends rather than refused, and a ``.git`` made further down is not
 stopped. Sockets in the temp folders are hidden as they are found when a
 command starts, so one that a program outside makes there later is reached.
+A temp folder with more to hide than is hidden one by one is given to the
+command empty, and the mounts reach ``bwrap`` in a file, so the line that
+starts a command is no longer for a crowded temp folder.
 When the project is the home folder, a ``.bash_profile`` that appears is
 taken away the same way, and a file a shell runs that is a link is closed
 only through what it leads to.

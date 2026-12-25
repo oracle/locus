@@ -5,9 +5,10 @@
 """The Linux sandbox, read from what is generated for it: the ``bwrap`` command line and the
 shell line around it.
 
-None of these starts ``bwrap``: they hold on any system that has a POSIX
+Most of these start no ``bwrap``: they hold on any system that has a POSIX
 shell, and say what the line and the mounts are, not what Linux does with
-them.
+them. The ones named ``test_real_`` run a harmless command in ``bwrap``, on
+a Linux machine that has it.
 """
 
 from __future__ import annotations
@@ -22,7 +23,16 @@ from pathlib import Path
 
 import pytest
 
-from hardening_sandbox_support import NO_SANDBOX_ON_WINDOWS, Place, make_place
+from hardening_sandbox_support import (
+    NO_SANDBOX_ON_WINDOWS,
+    Place,
+    inside,
+    linux_only,
+    make_place,
+    profile,
+    real,
+    refused,
+)
 from locus_code.engine import confine, sandbox
 from locus_code.engine.sandbox import SandboxError, runtime
 
@@ -64,7 +74,7 @@ def test_the_line_starts_no_program_from_a_folder_a_command_can_write(
     system = _stand_ins(place.base / "system" / "bin")
     monkeypatch.setenv("PATH", os.pathsep.join([str(mine), str(temp), str(system)]))
     line = _line(place)
-    assert f"'{system}/bwrap' '--die-with-parent'" in line
+    assert f"'{system}/bwrap' '--args'" in line
     assert str(mine) not in line and str(temp) not in line
     # Every program the line starts is named by its full path.
     for name in ("mkdir", "rm", "rmdir"):
@@ -454,3 +464,357 @@ def test_a_project_of_its_own_puts_nothing_in_the_home_folder(place: Place, serv
     put = [path for path, _ in sandbox.absent(layout)]
     assert not [path for path in put if place.person in path.parents]
     assert not [path for path in sandbox.linux.unheld(layout) if place.person in path.parents]
+
+
+# ------------------------------------ a temp folder with very many entries --
+
+#: Linux takes no single argument longer than this, however long all of them
+#: together may be. The line is one argument to the shell that runs it.
+LONGEST_ARGUMENT = 128 * 1024
+
+#: bubblewrap takes no more arguments than this, on its line and from a file together.
+MOST_ARGUMENTS = 9000
+
+
+def _crowd(folder: Path, count: int) -> None:
+    """``count`` folders in ``folder``, each with one folder in it."""
+    for number in range(count):
+        (folder / f"crowd-{number}" / "inner").mkdir(parents=True)
+
+
+@pytest.fixture
+def on_path(place: Place, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A stand-in for ``bwrap`` where no sandboxed command writes, before the system's programs."""
+    folder = _stand_ins(place.base / "system", ("bwrap",))
+    monkeypatch.setenv("PATH", f"{folder}{os.pathsep}/usr/bin{os.pathsep}/bin")
+    return folder
+
+
+def _wrap(place: Place, raw: object = True, root: Path | None = None) -> sandbox.Wrapped:
+    policy = place.policy(raw)
+    layout = policy.layout(root or place.project)
+    return sandbox.wrap("echo hi", policy, layout, how=sandbox.LINUX, cwd=layout.root)
+
+
+def _handed_over(place: Place) -> list[str]:
+    """What the one file of mounts under Locus Code's folder holds."""
+    (only,) = (place.locus / "sandbox" / "args").iterdir()
+    return only.read_bytes().decode().split("\0")[:-1]
+
+
+def test_the_line_is_no_longer_beside_a_crowded_temp_folder(
+    place: Place, services: Path, on_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    quiet = len(_wrap(place).line.encode())
+    _crowd(place.scratch, 1500)
+    monkeypatch.setattr(sandbox.linux, "MAX_SCANNED", 100)
+    crowded = len(_wrap(place).line.encode())
+    assert crowded < LONGEST_ARGUMENT
+    # The line names the command and one file, whatever the temp folders hold.
+    assert abs(crowded - quiet) < 512
+
+
+def test_the_mounts_reach_bubblewrap_through_a_file(
+    place: Place, services: Path, on_path: Path
+) -> None:
+    hidden = _socket(place.scratch / "agent" / "agent.1")
+    wrapped = _wrap(place)
+    handed = _handed_over(place)
+    policy = place.policy()
+    line = sandbox.linux_arguments(
+        policy, policy.layout(place.project), bwrap=str(on_path / "bwrap"), cwd=place.project
+    )
+    # Everything between the program and the command it starts.
+    assert handed == line[1:-1]
+    assert str(hidden) in handed
+    (only,) = (place.locus / "sandbox" / "args").iterdir()
+    assert only.stat().st_mode & 0o077 == 0
+    assert f"'{on_path / 'bwrap'}' '--args' '9' '--' " in wrapped.line
+    assert f" 9<'{only}'; " in wrapped.line
+    for option in ("--ro-bind", "--bind", "--tmpfs", str(hidden)):
+        assert option not in wrapped.line, option
+
+
+def test_the_file_of_mounts_is_taken_away_when_the_command_ends(
+    place: Place, services: Path, on_path: Path
+) -> None:
+    wrapped = _wrap(place)
+    folder = place.locus / "sandbox" / "args"
+    assert len(list(folder.iterdir())) == 1
+    done = subprocess.run(
+        ["/bin/sh", "-c", wrapped.line], capture_output=True, text=True, check=False, timeout=60
+    )
+    assert done.returncode == 0, done.stderr
+    assert list(folder.iterdir()) == []
+
+
+def test_a_file_of_mounts_whose_writer_is_gone_is_swept(place: Place) -> None:
+    folder = place.locus / "sandbox" / "args"
+    folder.mkdir(parents=True)
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    left = folder / f"{gone.pid}-left"
+    fresh = folder / f"{os.getpid()}-fresh"
+    old = folder / f"{os.getpid()}-old"
+    for path in (left, fresh, old):
+        path.write_bytes(b"--die-with-parent\0")
+    long_ago = os.stat(old).st_mtime - 2 * sandbox.base.ARGS_KEPT
+    os.utime(old, (long_ago, long_ago))
+    sandbox.sweep(place.locus)
+    # The one a running program wrote just now is still to be read.
+    assert sorted(path.name for path in folder.iterdir()) == [fresh.name]
+
+
+def test_more_to_hide_than_is_listed_gives_the_command_a_temp_folder_of_its_own(
+    place: Place, services: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = place.scratch / "work" / "project"
+    project.mkdir(parents=True)
+    _crowd(place.scratch, 60)
+    _socket(place.scratch / "crowd-7" / "inner" / "service.sock")
+    monkeypatch.setattr(sandbox.linux, "MAX_SCANNED", 12)
+    monkeypatch.setattr(sandbox.linux, "MAX_HIDDEN", 8)
+    line = _arguments(place, root=project)
+    scratch = str(place.scratch)
+    # One mount for the temp folder: empty, and the command's to write.
+    assert scratch in _after(line, "--tmpfs")
+    assert scratch not in _after(line, "--remount-ro")
+    assert (scratch, scratch) not in _pairs(line, "--bind")
+    # Nothing in it is named one by one.
+    assert not [word for word in line if "crowd-" in word]
+    # The project is mounted into it, and no folder between the two: such a
+    # folder would bring along what is beside the project.
+    assert (str(project), str(project)) in _pairs(line, "--bind")
+    assert line.index(scratch) < line.index(str(project))
+    assert str(project.parent) not in line
+
+
+def test_a_temp_folder_of_its_own_holds_what_has_rules_of_its_own(
+    place: Place, services: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs_from = place.scratch / "venv"
+    (runs_from / "bin").mkdir(parents=True)
+    place.locus = place.scratch / "locus-home"
+    place.locus.mkdir()
+    cache = place.scratch / "cache"
+    cache.mkdir()
+    _crowd(place.scratch, 60)
+    monkeypatch.setattr(sys, "prefix", str(runs_from))
+    monkeypatch.setattr(sandbox.linux, "MAX_SCANNED", 12)
+    monkeypatch.setattr(sandbox.linux, "MAX_HIDDEN", 8)
+    policy = place.policy({"enabled": True, "allowWrite": [str(cache)]})
+    layout = policy.layout(place.project)
+    elsewhere = place.scratch / "crowd-3"
+    line = sandbox.linux_arguments(policy, layout, bwrap="/usr/bin/bwrap", cwd=elsewhere)
+    emptied = line.index(str(place.scratch))
+    assert line[emptied - 1] == "--tmpfs"
+    for shut in (runs_from, place.locus):
+        assert (str(shut), str(shut)) in _pairs(line, "--ro-bind")
+        assert line.index(str(shut)) > emptied
+    assert (str(cache), str(cache)) in _pairs(line, "--bind")
+    assert line.index(str(cache)) > emptied
+    # The folder the command starts in is there, and empty.
+    assert str(elsewhere) in _after(line, "--dir")
+    assert line[-3:] == ["--chdir", str(elsewhere), "--"]
+
+
+def test_a_command_that_misses_a_file_in_an_emptied_temp_folder_is_told_why(
+    place: Place, services: Path, on_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _crowd(place.scratch, 60)
+    monkeypatch.setattr(sandbox.linux, "MAX_SCANNED", 12)
+    monkeypatch.setattr(sandbox.linux, "MAX_HIDDEN", 8)
+    wrapped = _wrap(place)
+    assert wrapped.emptied == (place.scratch,)
+    said = sandbox.explain(
+        f"cat: {place.scratch}/note: No such file or directory",
+        wrapped,
+        place.policy(),
+        exit_code=1,
+    )
+    assert said is not None
+    assert f"an empty {place.scratch} of its own" in said
+    assert "Keep a file that has to last in the project folder." in said
+    # A file missed elsewhere is not put down to that.
+    assert (
+        sandbox.explain(
+            f"cat: {place.project}/note: No such file or directory",
+            wrapped,
+            place.policy(),
+            exit_code=1,
+        )
+        is None
+    )
+    # With little in the temp folder, none is emptied.
+    quiet = place.base / "quiet"
+    quiet.mkdir()
+    monkeypatch.setattr(sandbox.policy, "_temp_folders", lambda: [quiet])
+    assert _wrap(place).emptied == ()
+
+
+def test_the_arguments_stay_under_what_bubblewrap_takes(
+    place: Place, services: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _crowd(place.scratch, 2500)
+    monkeypatch.setattr(sandbox.linux, "MAX_SCANNED", 100)
+    assert len(_arguments(place)) < MOST_ARGUMENTS
+
+
+def test_mounts_beyond_what_bubblewrap_takes_are_refused_and_the_reason_says_so(
+    place: Place, services: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert sandbox.linux.MAX_ARGUMENTS < MOST_ARGUMENTS
+    monkeypatch.setattr(sandbox.linux, "MAX_ARGUMENTS", 40)
+    with pytest.raises(SandboxError, match="more than bubblewrap takes"):
+        _arguments(place)
+
+
+def test_more_sockets_than_are_hidden_in_a_folder_the_settings_add_is_refused(
+    place: Place, services: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = place.person / ".cache" / "tool"
+    for number in range(12):
+        _socket(cache / f"daemon-{number}.sock")
+    monkeypatch.setattr(sandbox.linux, "MAX_HIDDEN", 8)
+    with pytest.raises(SandboxError, match="more sockets than the sandbox hides"):
+        _arguments(place, {"enabled": True, "allowWrite": ["~/.cache/tool"]})
+
+
+# ------------------------------------------------ the sandbox's own notes --
+
+
+def test_the_sandboxs_own_notes_are_closed_when_locus_codes_folder_is_the_project(
+    place: Place, services: Path
+) -> None:
+    # The mounts of a command about to start are read from there: a command
+    # that runs beside it must not be the one that writes them.
+    notes = place.locus / "sandbox"
+    (notes / "args").mkdir(parents=True)
+    layout = place.policy().layout(place.locus)
+    assert layout.blocks_write(notes / "args" / "mine") is not None
+    assert layout.blocks_write(notes / "put-in-place.json") is not None
+    # The rest of the folder is the project, and written.
+    assert layout.blocks_write(place.locus / "notes.txt") is None
+    line = _arguments(place, root=place.locus)
+    shut = len(line) - 1 - line[::-1].index(str(notes))
+    assert line[shut - 2] == "--ro-bind"
+    opened = [at for at, word in enumerate(line) if word == "--bind"]
+    assert shut > max(opened), "after every mount that opens a folder"
+    assert sandbox.mac._any_case(str(notes)) in profile(place, root=place.locus)
+
+
+@real
+def test_real_the_sandboxs_own_notes_are_not_written_from_inside(place: Place) -> None:
+    (place.locus / "sandbox" / "args").mkdir(parents=True)
+    code, output = inside(place, "echo mine > sandbox/args/mine", root=place.locus)
+    assert code != 0 and refused(output), output
+    assert not (place.locus / "sandbox" / "args" / "mine").exists()
+    code, output = inside(place, "echo mine > notes.txt && echo written", root=place.locus)
+    assert code == 0 and "written" in output, output
+
+
+# ------------------------------------------------- the same, in bubblewrap --
+
+
+def _listening(path: Path) -> socket.socket:
+    """A Unix socket at ``path`` that answers. The caller closes it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    made = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    before = os.getcwd()
+    os.chdir(path.parent)
+    try:
+        made.bind(path.name)
+    finally:
+        os.chdir(before)
+    made.listen(4)
+    return made
+
+
+def _reach(path: Path) -> str:
+    """A command that prints ``reached`` when the socket at ``path`` answers it."""
+    connect = "import socket; s = socket.socket(socket.AF_UNIX); s.connect(%r); print('reached')"
+    return (
+        f'cd {path.parent} 2>/dev/null && {sys.executable} -c "{connect % path.name}" 2>&1; '
+        "echo tried"
+    )
+
+
+@linux_only
+def test_real_a_command_starts_beside_thousands_of_entries_in_the_temp_folder(
+    place: Place, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _crowd(place.scratch, 3000)
+    (place.scratch / "note").write_text("of another program\n", encoding="utf-8")
+    monkeypatch.setattr(sandbox.linux, "MAX_SCANNED", 500)
+    answering = _listening(place.scratch / "crowd-7" / "inner" / "s.sock")
+    try:
+        # Outside the sandbox the socket answers.
+        outside = subprocess.run(
+            _reach(place.scratch / "crowd-7" / "inner" / "s.sock"),
+            shell=True,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        assert "reached" in outside.stdout
+        code, output = inside(place, "echo ran > made.txt && echo started")
+        assert code == 0 and "started" in output, output
+        assert (place.project / "made.txt").read_text(encoding="utf-8") == "ran\n"
+        code, output = inside(place, _reach(place.scratch / "crowd-7" / "inner" / "s.sock"))
+        assert "tried" in output and "reached" not in output, output
+        # The temp folder is the command's own: empty, written, and gone afterwards.
+        code, output = inside(
+            place, f"ls -A {place.scratch} | wc -l; : > {place.scratch}/mine && echo written"
+        )
+        assert output.split()[0] == "0" and "written" in output, output
+        assert not (place.scratch / "mine").exists()
+    finally:
+        answering.close()
+
+
+@linux_only
+def test_real_what_a_search_did_not_reach_is_empty_and_closed(
+    place: Place, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _crowd(place.scratch, 40)
+    (place.scratch / "note").write_text("of another program\n", encoding="utf-8")
+    monkeypatch.setattr(sandbox.linux, "MAX_SCANNED", 12)
+    answering = _listening(place.scratch / "crowd-7" / "inner" / "s.sock")
+    try:
+        code, output = inside(place, _reach(place.scratch / "crowd-7" / "inner" / "s.sock"))
+        assert "tried" in output and "reached" not in output, output
+        # Few enough to name: the temp folder itself is the machine's.
+        code, output = inside(place, f"cat {place.scratch}/note")
+        assert code == 0 and "of another program" in output, output
+        code, output = inside(place, f": > {place.scratch}/crowd-7/mine")
+        assert code != 0 and "Read-only file system" in output, output
+        code, output = inside(place, f": > {place.scratch}/mine && echo written")
+        assert "written" in output and (place.scratch / "mine").exists()
+    finally:
+        answering.close()
+
+
+@linux_only
+def test_real_a_socket_deep_in_the_temp_folder_does_not_answer(place: Place) -> None:
+    deep = place.scratch / "a" / "b" / "c" / "d" / "e" / "s.sock"
+    answering = _listening(deep)
+    try:
+        _, output = inside(place, _reach(deep))
+        assert "tried" in output and "reached" not in output, output
+    finally:
+        answering.close()
+
+
+@linux_only
+def test_real_the_probe_holds_beside_a_crowded_temp_folder(
+    place: Place, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _crowd(place.scratch, 3000)
+    monkeypatch.setattr(sandbox.linux, "MAX_SCANNED", 500)
+    did, said = runtime.probe(sandbox.LINUX, scratch=place.base / "probe")
+    assert said == "", said
+    assert did is not None
+    refused = runtime.refused_by(sandbox.LINUX)
+    assert {name: did[name] for name in refused} == dict.fromkeys(refused, False)
+    assert {name: did[name] for name in runtime.ALLOWED} == dict.fromkeys(runtime.ALLOWED, True)

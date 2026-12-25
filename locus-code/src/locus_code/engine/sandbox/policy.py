@@ -343,6 +343,10 @@ class Policy:
             readable.append(root)
 
         protected, pinned, known = _held_in(root, git)
+        # The sandbox's own notes: what it put in place, the mounts of a
+        # command about to start. Closed also when Locus Code's folder is
+        # the project.
+        protected.append(self.home / "sandbox")
         # A folder the settings or the engine chose inside a git folder is
         # written as it was asked for, short of the files above.
         asked = [*extra, *(self._path(text, root) for text in self.allow_write)]
@@ -431,7 +435,8 @@ class Policy:
                 "a commondir file that appears in one is taken away when the command ends, "
                 "and a command can still make a .git of its own further down in the "
                 "project. Its hooks run only if git is used in that folder outside the "
-                "sandbox."
+                "sandbox. A temp folder that holds more than is searched for sockets and "
+                "hidden one by one is given to a command empty."
             )
             if self.network.mode == "all":
                 lines.append("On Linux an open network includes the services of this machine.")

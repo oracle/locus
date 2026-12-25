@@ -21,8 +21,9 @@ SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 PROBE_SECONDS = 30
 
 
-#: Bumped when the way a profile is built changes, so a machine is probed again.
-VERSION = 3
+#: Bumped when the way a profile is built or a command is started changes, so
+#: a machine is probed again.
+VERSION = 4
 
 
 #: Where credentials are kept, under the person's home folder. Not readable
@@ -344,6 +345,27 @@ MAX_SCANNED = 20_000
 #: How far down a folder the settings add is searched. Nothing in it is
 #: hidden for not having been searched: the person chose the folder.
 CHOSEN_DEPTH = 2
+
+
+#: How many places are hidden one by one: a socket, or a folder of a temp
+#: folder that the search did not get to. Each is a mount, and ``bwrap``
+#: takes longer to start with every one. A temp folder that holds more is
+#: given to the command empty instead, which is one mount.
+MAX_HIDDEN = 512
+
+
+#: ``bwrap`` takes 9000 arguments, on its line and from a file together.
+#: The sandbox asks for no more than this, which leaves room for the command.
+MAX_ARGUMENTS = 8800
+
+
+#: The descriptor ``bwrap`` reads its mounts from.
+ARGS_FD = 9
+
+
+#: How long a file of mounts stays when the line that takes it away never
+#: ran, in seconds. It is read once, when the command starts.
+ARGS_KEPT = 3600
 
 
 PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "FTP_PROXY")

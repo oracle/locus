@@ -15,6 +15,7 @@ from pathlib import Path
 
 from locus_code.engine import netproxy
 from locus_code.engine.sandbox.base import ESCAPE
+from locus_code.engine.sandbox.linux import _emptied
 from locus_code.engine.sandbox.paths import _listed, _real, _there
 from locus_code.engine.sandbox.policy import Policy
 from locus_code.engine.sandbox.wrapping import Wrapped
@@ -92,6 +93,8 @@ class _Signs:
     seen: set[Path] = field(default_factory=set)
     #: Programs that were not started: the system runs them as another user.
     not_started: list[Path] = field(default_factory=list)
+    #: Temp folders the command was given empty, where it missed something.
+    emptied: list[Path] = field(default_factory=list)
     signalled: bool = False
     vague: bool = False
     unread: bool = False
@@ -115,6 +118,10 @@ class _Signs:
                 matched = True
                 self.found.append(f"reading {path} (the sandbox keeps credentials closed)")
                 self.unread = True
+            elif _emptied(path, layout, wrapped.emptied):
+                self.seen.add(path)
+                matched = True
+                self.emptied += [top for top in wrapped.emptied if top in path.parents]
             elif denied and _runs_as_another(path):
                 self.seen.add(path)
                 matched = True
@@ -166,6 +173,14 @@ def _blocked(signs: _Signs, hosts: list[str], wrapped: Wrapped, policy: Policy) 
                 "Git signs with a key kept there, so a signed commit cannot be made inside "
                 "the sandbox. Do not turn signing off to get around it."
             )
+    if signs.emptied:
+        folders = _listed(list(dict.fromkeys(signs.emptied))[:MAX_NOTED])
+        sentences.append(
+            f"The sandbox gave this command an empty {folders} of its own: the folder holds "
+            "more than the sandbox searches for sockets and hides one by one. Nothing else in "
+            "it is shown, and what a command writes there is gone when the command ends. Keep "
+            "a file that has to last in the project folder."
+        )
     if signs.not_started:
         sentences.append(
             f"The sandbox did not start {_listed(signs.not_started[:MAX_NOTED])}: the system "

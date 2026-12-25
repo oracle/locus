@@ -12,14 +12,22 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from locus_code.engine import netproxy
-from locus_code.engine.sandbox.base import LINUX, MAC, PROXY_VARIABLES, SANDBOX_EXEC, SandboxError
+from locus_code.engine.sandbox.base import (
+    ARGS_FD,
+    LINUX,
+    MAC,
+    PROXY_VARIABLES,
+    SANDBOX_EXEC,
+    SandboxError,
+)
+from locus_code.engine.sandbox.handover import hand_over, ready
 from locus_code.engine.sandbox.linux import (
     _RELAY,
     RELAY_PORT,
     _linux_line,
+    _mounts,
     _note,
     absent,
-    linux_arguments,
     programs,
     unheld,
 )
@@ -42,6 +50,9 @@ class Wrapped:
     cwd: Path
     #: When it was made ready (``time.time()``).
     at: float
+    #: Temp folders the command is given empty: each holds more than the
+    #: sandbox hides one by one (Linux).
+    emptied: tuple[Path, ...] = ()
 
 
 def _proxy_environment(port: int) -> dict[str, str]:
@@ -75,8 +86,9 @@ def wrap(
         parts = [SANDBOX_EXEC, "-p", profile, *inner]
     elif how == LINUX:
         found = programs(layout)
+        ready(policy.home)
         socket_path = proxy.unix_path if proxy is not None else None
-        arguments = linux_arguments(
+        arguments, emptied = _mounts(
             policy, layout, bwrap=found["bwrap"], cwd=cwd, proxy_socket=socket_path
         )
         if socket_path is not None:
@@ -84,10 +96,22 @@ def wrap(
             inner = [sys.executable, "-I", "-c", _RELAY, str(socket_path), str(RELAY_PORT), *inner]
         held = absent(layout)
         taken = unheld(layout)
+        # The mounts go in a file: the line is no longer for having more of
+        # them. On the line are the program, the file and the command.
+        handed = hand_over(policy.home, arguments[1:-1])
         _note(policy.home, held, taken)
-        run = " ".join(_shell(part) for part in (*arguments, *inner))
-        line = _linux_line(run, held, policy.home, programs=found, taken=taken)
-        return Wrapped(command=command, line=line, env=env, layout=layout, cwd=cwd, at=time.time())
+        start = (arguments[0], "--args", str(ARGS_FD), "--", *inner)
+        run = " ".join(_shell(part) for part in start) + f" {ARGS_FD}<{_shell(str(handed))}"
+        line = _linux_line(run, held, policy.home, programs=found, taken=taken, handed=handed)
+        return Wrapped(
+            command=command,
+            line=line,
+            env=env,
+            layout=layout,
+            cwd=cwd,
+            at=time.time(),
+            emptied=tuple(emptied),
+        )
     else:
         raise SandboxError(f"no sandbox called {how!r}")
     line = "exec " + " ".join(_shell(part) for part in parts)
