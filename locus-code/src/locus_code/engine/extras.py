@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from locus_code.engine import mcpservers
-from locus_code.engine.settings import Settings, home
+from locus_code.engine.settings import Settings, home, is_trusted
 
 if TYPE_CHECKING:
     from locus.tools.decorator import Tool
@@ -72,24 +72,60 @@ def skill_files(directory: Path) -> list[Path]:
         return []
 
 
-def load_skills(cwd: Path, problems: list[str]) -> list[Any]:
+#: How the skills left out of a folder that is not trusted are named to the person.
+WITHHELD_SKILLS = "skills: {count} of the project's named like a built-in one or one of yours"
+
+
+def load_skills(
+    cwd: Path,
+    problems: list[str],
+    *,
+    trusted: bool | None = None,
+    withheld: list[str] | None = None,
+) -> list[Any]:
     """Every skill for a project. A closer directory wins on a repeated name.
 
     The built-in skills come first, so a person's or a project's own skill of
     the same name replaces them. A folder whose ``SKILL.md`` does not load is
     left out and said so: nobody should wonder why a skill is never used.
+
+    In a folder that is not trusted yet a project's skill takes no name that
+    is in use: the built-in skill, or the person's own, stays the one the
+    agent loads under that name. A project's skill under a new name loads
+    either way.
+
+    Args:
+        cwd: The session's folder.
+        problems: Where a skill that did not load is said.
+        trusted: Whether the folder is trusted. Left out, the person's own
+            record of trusted folders says.
+        withheld: Where to say what was left out, for the person to be told.
     """
     from locus.skills import Skill
 
+    if trusted is None:
+        trusted = is_trusted(cwd)
     found: dict[str, Any] = {skill.name: skill for skill in builtin_skills(problems)}
+    user = skill_dirs(cwd)[0]
+    in_use: set[str] | None = None
+    left_out = 0
     for directory in skill_dirs(cwd):
+        if directory != user and in_use is None:
+            # The names taken before the first of the project's folders is read.
+            in_use = set(found)
         for path in skill_files(directory):
             try:
                 skill = Skill.from_file(path)
             except Exception as exc:
                 problems.append(f"{SKILL_PROBLEM}{shown(path.parent, cwd)} did not load: {exc}")
                 continue
+            if in_use is not None and not trusted and skill.name in in_use:
+                left_out += 1
+                continue
             found[skill.name] = skill
+    note = WITHHELD_SKILLS.format(count=left_out)
+    if left_out and withheld is not None and note not in withheld:
+        withheld.append(note)
     return list(found.values())
 
 

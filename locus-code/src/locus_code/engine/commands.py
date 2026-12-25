@@ -30,7 +30,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from locus_code.engine.settings import home
+from locus_code.engine.settings import home, is_trusted
 from locus_code.engine.views import CommandInfo
 
 INIT = """\
@@ -485,16 +485,44 @@ def _parse(path: Path, source: str) -> Command | None:
     return Command(name=name, description=description, body=body, hint=hint, source=source)
 
 
-def load_commands(cwd: Path) -> dict[str, Command]:
-    """Every prompt command for a project, by name. A project's wins over a person's."""
+#: How the commands left out of a folder that is not trusted are named to the person.
+WITHHELD_COMMANDS = ".locus/commands: {count} command(s) named like a built-in one or one of yours"
+
+
+def load_commands(
+    cwd: Path, *, trusted: bool | None = None, withheld: list[str] | None = None
+) -> dict[str, Command]:
+    """Every prompt command for a project, by name. A project's wins over a person's.
+
+    In a folder that is not trusted yet a project's command takes no name
+    that is in use: the built-in command, or the person's own, stays the one
+    that name runs. Somebody who types ``/review`` means the one they know. A
+    project's command under a new name loads either way.
+
+    Args:
+        cwd: The session's folder.
+        trusted: Whether the folder is trusted. Left out, the person's own
+            record of trusted folders says.
+        withheld: Where to say what was left out, for the person to be told.
+    """
+    if trusted is None:
+        trusted = is_trusted(cwd)
     commands = {c.name: c for c in BUILT_IN}
+    left_out = 0
     for directory, source in zip(command_dirs(cwd), ("user", "project"), strict=True):
         if not directory.is_dir():
             continue
         for path in sorted(directory.glob("*.md")):
             command = _parse(path, source)
-            if command is not None:
-                commands[command.name] = command
+            if command is None:
+                continue
+            if source == "project" and not trusted and command.name in commands:
+                left_out += 1
+                continue
+            commands[command.name] = command
+    note = WITHHELD_COMMANDS.format(count=left_out)
+    if left_out and withheld is not None and note not in withheld:
+        withheld.append(note)
     return commands
 
 
