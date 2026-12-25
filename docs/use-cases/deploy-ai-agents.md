@@ -87,6 +87,10 @@ audit anchors and OCI Application Performance Monitoring for traces. Put
 `LOCUS_MODEL: mock` in the environment for a first deployment that proves the
 path before a model is connected.
 
+The deployed address is private: it answers inside its own network only.
+`locus deploy init --allow-public-http` opens it to the internet over plain
+HTTP, which is for a demonstration, not for a service that holds a key.
+
 ## Go further
 
 - [Agent server](../concepts/server.md): every route, streaming events and

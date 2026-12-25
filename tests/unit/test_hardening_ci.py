@@ -377,8 +377,9 @@ def test_every_image_a_workflow_starts_is_named_by_digest() -> None:
     assert {name: images for name, images in by_tag.items() if images} == {}
 
 
-def test_the_build_backend_is_one_version() -> None:
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+@pytest.mark.parametrize("project_file", ["pyproject.toml", "locus-code/pyproject.toml"])
+def test_the_build_backend_is_one_version(project_file: str) -> None:
+    project = tomllib.loads((ROOT / project_file).read_text(encoding="utf-8"))
     requires = project["build-system"]["requires"]
     assert requires, "no build backend is named"
     for requirement in requires:

@@ -246,10 +246,10 @@ def test_the_sdk_s_workflow_skips_only_what_is_made_from_the_sdk() -> None:
 
 
 @pytest.mark.parametrize("name", ["ci.yml", "locus-code.yml"])
-def test_the_script_is_read_from_the_merge_with_the_base_branch(name: str) -> None:
-    """Not from the pull request's own branch: one cut before the script existed lacks it.
+def test_the_job_that_decides_checks_out_the_whole_history(name: str) -> None:
+    """With no ref of its own, so the merge with the base branch is what is checked out.
 
-    Checked out there, the job that decides would fail, and every job behind it be skipped.
+    The base branch's commit is in that history, and the job reads the script from it.
     """
     steps = _workflow(name)["jobs"]["changes"]["steps"]
     checkout = next(
