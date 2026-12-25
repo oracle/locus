@@ -8,6 +8,21 @@ policy.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The prompt of Locus Code no longer flashes while the agent works.** Each
+  frame erased every row under the transcript and wrote them back, the
+  prompt among them, some thirty times a second. A terminal that shows a
+  frame in pieces, as one inside tmux does, showed the erased rows. A frame
+  now writes only the rows that changed.
+
+- **An opened subagent shows a call wherever it is scrolled to.** In a short
+  window with two rows for the calls, scrolling to the middle left the two
+  counts and no call. One row now counts the calls before and after, the
+  other holds the call, and Up and Down walk every call.
+
+## [6.13.1] - 2026-12-25
+
 ### Changed
 
 - **Locus Code suggests your next message without a model being chosen
@@ -81,6 +96,19 @@ policy.
   the ledger enabled, a call completed while answering a pause and the
   remaining calls of its turn now record their results before the final
   checkpoint clears the ledger.
+- **A turn recovered after a crash answers a performed call from its
+  record.** With the ledger enabled, a call that `resume` performed before
+  the process died was still shown as waiting by the checkpoint. Answering
+  the pause again ran the tool a second time, and `continue_turn` and
+  `resume(invocation_id=...)` told the model its outcome was unknown. Every
+  recovery path now reads the record of that very call (same run, step and
+  call id): the tool runs once and the model reads the result it produced,
+  for the answered call and for the other calls of its batch. A recorded
+  pause is not a result, so a gate nobody has decided is still asked.
+- **The ledger files a call under the arguments the run records.** What a
+  hook hands a tool through `secret_arguments` is in neither the key nor
+  the entry, so a replay whose hook hands the tool a new value still finds
+  the record.
 - **An integrity abort keeps the results of its batch.** With
   `tool_call_integrity="abort"`, the run raised `ToolCallIntegrityError`
   before the batch's results were added to the state, so the final

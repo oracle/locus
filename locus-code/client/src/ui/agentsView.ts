@@ -98,7 +98,9 @@ export function agentRows(
 /**
  * The calls of one subagent, newest last, in at most `room` rows: what Enter
  * on its row opens, in place of the transcript's last rows. With one row it
- * is the head alone, with two the head and the newest call.
+ * is the head alone, with two the head and the newest call. Wherever it is
+ * scrolled to, a call is among the rows: the counts of what is out of sight
+ * never take them all.
  */
 export function agentTranscript(
   agent: ToolItem,
@@ -126,6 +128,19 @@ export function agentTranscript(
   const gap = room >= 3 ? 1 : 0;
   const space = room - 1 - gap;
   if (space < 1) return [head];
+  const top = [...(gap ? [BLANK] : []), head];
+  // Two rows that cannot hold every call are one call and one row of counts.
+  // A count above and a count below would leave no call between them.
+  if (space === 2 && calls.length > space) {
+    const at = calls.length - 1 - Math.max(0, Math.min(scroll, calls.length - 1));
+    const counts = [
+      ...(at > 0 ? [`↑ ${at} earlier`] : []),
+      ...(at < calls.length - 1 ? [`↓ ${calls.length - 1 - at} later`] : []),
+    ];
+    const count: Line = [{ text: `  ${counts.join(" · ")}`, style: S.dim }];
+    const call = calls[at] ?? [];
+    return [...top, ...(at > 0 ? [count, call] : [call, count])];
+  }
   const last = calls.length - Math.max(0, Math.min(scroll, Math.max(0, calls.length - space)));
   const first = Math.max(0, last - space);
   const shown = calls.slice(first, last);
@@ -133,5 +148,5 @@ export function agentTranscript(
     shown[0] = [{ text: `  ↑ ${first + 1} earlier`, style: S.dim }];
   if (last < calls.length && shown.length > 1)
     shown[shown.length - 1] = [{ text: `  ↓ ${calls.length - last + 1} later`, style: S.dim }];
-  return [...(gap ? [BLANK] : []), head, ...shown];
+  return [...top, ...shown];
 }

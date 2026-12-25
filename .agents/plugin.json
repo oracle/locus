@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "locus-sdk",
-  "version": "6.13.0",
+  "version": "6.13.1",
   "description": "Build, govern, test and run AI agents with the Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK, the locus-sdk Python package.",
   "author": {
     "name": "Oracle and/or its affiliates"

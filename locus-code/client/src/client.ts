@@ -243,6 +243,12 @@ export class Client {
         exitOnCtrlC: false,
         patchConsole: false,
         maxFps: 30,
+        // Only the rows that changed are written again. Without it every
+        // frame erases the rows under the transcript and writes them back,
+        // the prompt among them. A terminal that shows a frame before it is
+        // whole (tmux hands it on a piece at a time) shows the erased rows:
+        // the prompt flashes for as long as the agent works.
+        incrementalRendering: true,
         kittyKeyboard: { mode: "auto", flags: ["disambiguateEscapeCodes"] },
       },
     );

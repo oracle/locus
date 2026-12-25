@@ -96,11 +96,15 @@ each until it reports, so several at once leave the conversation on screen.
 
 - Down, at the end of the prompt, moves onto the rows, and Up and Down
   choose one.
-- Enter shows the calls of the one chosen, newest last. Up and Down scroll
-  them. In a short window the rows give way to the calls, down to the row
-  of the subagent shown.
+- Enter shows the calls of the one chosen, newest last: the tool and what
+  it was called on. Up and Down scroll them.
+- In a short window the rows give way to the calls, down to the row of the
+  subagent shown. With room for one call, the row beside it counts the calls
+  before and after.
 - Esc goes back: from the calls to the rows, and from the rows to the
   prompt. Typing goes back to the prompt too.
 - A subagent's row goes when it reports, and its report is printed in the
   transcript with the count of its tool calls.
-- Ctrl+O lists every call of every subagent in the transcript instead.
+- What a call wrote or changed is in the transcript, in the detail view.
+  Ctrl+O turns it on for what is printed from then on, and Ctrl+L prints
+  what is already there again, with every call of every subagent.
