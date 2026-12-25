@@ -601,7 +601,39 @@ class AgentConfig(BaseModel):
             "round-tripping each result through the conversation. Every "
             "in-program call still clears the hook seam and any gate_tool "
             "wrapper — deferral of the transcript, never of the policy. "
+            "The hooks and gates govern those calls, not the program itself: "
+            "Python can open files, use the network and start processes with "
+            "no tool in between, so code mode must be told where the program "
+            "runs. Set ``code_mode_sandbox`` to run it inside a sandbox, or "
+            "``code_mode_runs_on_host=True`` to run it on this machine. With "
+            "neither, the agent refuses to start. "
             "See locus.tools.code_mode (#176)."
+        ),
+    )
+    code_mode_sandbox: Any = Field(
+        default=None,
+        description=(
+            "The sandbox the code-mode program runs in: a provider that can "
+            "hold a Python interpreter open while the agent answers its tool "
+            "calls (``locus.tools.sandbox.DockerSandbox()``, or any object "
+            "with the ``interpreter(args)`` method of "
+            "``locus.tools.sandbox.InterpreterSandbox``), or the name of one "
+            "(``'docker'``, or a name registered under the "
+            "``locus.sandbox_providers`` entry-point group). The subprocess "
+            "provider is refused here: it runs on this machine and is not a "
+            "boundary for a program."
+        ),
+    )
+    code_mode_runs_on_host: bool = Field(
+        default=False,
+        description=(
+            "Run the code-mode program on this machine, outside any sandbox: "
+            "``python -I`` with a scrubbed environment. The program can read "
+            "and write files, use the network and start processes as the "
+            "user the agent runs as, whatever tools are registered. Only for "
+            "a machine that is itself the boundary (a container or virtual "
+            "machine made for the agent) or for programs you would run "
+            "yourself. Cannot be combined with ``code_mode_sandbox``."
         ),
     )
 
@@ -1145,6 +1177,28 @@ class AgentConfig(BaseModel):
             raise ValueError(
                 "hold_tool_step_text needs hold_final_answer_tokens=True (and a "
                 "final_answer_verifier): only held text can be dropped."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def code_mode_says_where_the_program_runs(self) -> AgentConfig:
+        """``code_mode`` needs a sandbox, or the opt-in that names the host.
+
+        The program the model writes is ordinary Python. Refusing here, with
+        both choices in the message, keeps an agent from running it on the
+        machine because nobody said otherwise.
+        """
+        if not self.code_mode:
+            return self
+        from locus.tools.code_mode import WHERE_THE_PROGRAM_RUNS  # noqa: PLC0415
+
+        if self.code_mode_sandbox is None and not self.code_mode_runs_on_host:
+            raise ValueError(WHERE_THE_PROGRAM_RUNS)
+        if self.code_mode_sandbox is not None and self.code_mode_runs_on_host:
+            raise ValueError(
+                "code_mode_sandbox and code_mode_runs_on_host=True contradict each other: "
+                "pass one of them. With a sandbox the program runs inside it; with the "
+                "other it runs on this machine."
             )
         return self
 

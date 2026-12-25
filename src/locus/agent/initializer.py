@@ -32,6 +32,19 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _live_run(agent: Agent, run_id: str) -> Any | None:
+    """The agent's run in flight with this id, as the loop hands it to hooks.
+
+    A tool that dispatches hook events of its own (``run_code`` for the calls
+    a program makes) binds them to this, so a hook that keeps state per run
+    finds the same run inside the program as in the loop.
+    """
+    for run in list(agent._active_runs.values()):
+        if run.run_id == run_id:
+            return run
+    return None
+
+
 def initialize_agent(agent: Agent) -> None:
     """Resolve the model, tools, executor, hooks, plugins, and skills.
 
@@ -193,16 +206,36 @@ def initialize_agent(agent: Agent) -> None:
 
     # --- Code mode → run_code ----------------------------------------------
     # After every registration path so in-program calls can reach them all.
-    # The tool is bound to this agent's registry AND hook orchestrator: the
-    # whole point is that an in-sandbox call clears the same seam a
-    # loop-issued call does (#176).
+    # The tool is bound to this agent's registry, hook orchestrator, tool
+    # executor AND live runs: the whole point is that an in-sandbox call
+    # clears the same seam, for the same run, a loop-issued call does (#176).
     if agent.config.code_mode and "run_code" not in agent._tool_registry:
         from locus.agent.hook_orchestrator import HookOrchestrator
-        from locus.tools.code_mode import create_code_tool
+        from locus.tools.code_mode import (
+            WHERE_THE_PROGRAM_RUNS,
+            create_code_tool,
+            resolve_code_mode_sandbox,
+        )
+
+        # Where the program runs is the developer's stated choice, never a
+        # default: a sandbox, or the opt-in that names this machine. Checked
+        # here as well as on the config, which can be changed after it was
+        # validated.
+        code_sandbox = None
+        if agent.config.code_mode_sandbox is not None:
+            code_sandbox = resolve_code_mode_sandbox(agent.config.code_mode_sandbox)
+        elif not agent.config.code_mode_runs_on_host:
+            raise ValueError(WHERE_THE_PROGRAM_RUNS)
 
         agent._hook_orchestrator = agent._hook_orchestrator or HookOrchestrator(agent._hooks)
         agent._tool_registry.register(
-            create_code_tool(agent._tool_registry, agent._hook_orchestrator)
+            create_code_tool(
+                agent._tool_registry,
+                agent._hook_orchestrator,
+                sandbox=code_sandbox,
+                executor=agent._executor,
+                run_lookup=lambda run_id: _live_run(agent, run_id),
+            )
         )
 
     # --- Memory manager ---------------------------------------------------

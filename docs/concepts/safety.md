@@ -261,6 +261,46 @@ doesn't trust your code at all —
 If the gate is ever bypassed, the backstop still refuses. Neither layer trusts
 the model — and the backstop doesn't trust the gate either.
 
+## Code mode — say where the program runs
+
+With `code_mode=True` the model writes a Python program that calls the
+agent's tools. Each of those calls passes the same hooks and gates as a call
+from the loop, for the same run.
+
+The program itself is ordinary Python: it can open a file, use the network or
+start a process with no tool in between. Hooks and gates do not see that.
+What limits it is where the interpreter runs, so the agent has to be told:
+
+```python
+from locus.agent import Agent
+from locus.tools.sandbox import DockerSandbox
+
+# Inside a sandbox: no network, read-only root, no folder of this machine.
+agent = Agent(
+    model="{{ locus_example_model }}",
+    tools=[query_siem, summarise],
+    code_mode=True,
+    code_mode_sandbox=DockerSandbox(),
+)
+
+# Or on this machine, by name: the program has the agent user's files,
+# network and processes.
+agent = Agent(
+    model="{{ locus_example_model }}",
+    tools=[query_siem, summarise],
+    code_mode=True,
+    code_mode_runs_on_host=True,
+)
+```
+
+`code_mode=True` with neither is refused when the agent is built, and the
+error names both choices. Use `code_mode_runs_on_host=True` only where the
+machine is itself the boundary, such as a container made for the agent.
+
+`code_mode_sandbox` takes any provider with the `interpreter(args)` method of
+`locus.tools.sandbox.InterpreterSandbox`. The subprocess provider is refused:
+it runs on this machine.
+
 ## Common gotchas
 
 | Symptom | Likely cause |
