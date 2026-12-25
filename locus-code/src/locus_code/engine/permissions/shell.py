@@ -22,10 +22,11 @@ from locus.control import (
 from locus.harness import KIND_EXEC, KIND_READ, classify_command
 from locus.harness import labels as sdk_labels
 
-from locus_code.engine import sandbox, shellguard, shells
+from locus_code.engine import render, sandbox, shellguard, shells
 from locus_code.engine.permissions import signins
 from locus_code.engine.permissions.base import (
     _SUBCOMMAND_PROGRAMS,
+    HIDES_TEXT,
     LINE_TOOLS,
     NAMES_SIGN_INS,
     RUNS_OUTSIDE,
@@ -272,6 +273,8 @@ def _weighed(self: PermissionGate, call: Pending) -> Pending:
         tags = tags | {RUNS_OUTSIDE}
     if NAMES_SIGN_INS not in tags and self._names_sign_ins(call, reading):
         tags = tags | {NAMES_SIGN_INS}
+    if HIDES_TEXT not in tags and render.hidden_characters(line_of(call) or ""):
+        tags = tags | {HIDES_TEXT}
     if NAMES_SIGN_INS in tags and kind == KIND_READ:
         # A read that shows nothing private runs unasked. This is not one.
         kind = KIND_EXEC
@@ -300,6 +303,8 @@ def _weighed_input(self: PermissionGate, call: Pending) -> Pending:
         reasons = tuple(dict.fromkeys((*reasons, *never)))
     if NAMES_SIGN_INS not in tags and self._names_sign_ins(call, reading):
         tags = tags | {NAMES_SIGN_INS}
+    if HIDES_TEXT not in tags and render.hidden_characters(text):
+        tags = tags | {HIDES_TEXT}
     if tags == call.tags:
         return call
     return replace(call, tags=tags, reasons=reasons)

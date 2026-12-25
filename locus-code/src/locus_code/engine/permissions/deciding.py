@@ -10,10 +10,12 @@ from typing import TYPE_CHECKING
 
 from locus.harness import KIND_EXEC, KIND_NETWORK, KIND_READ, KIND_WRITE
 
+from locus_code.engine import render
 from locus_code.engine.permissions.base import (
     ACTS_AS_THE_PERSON,
     AUTO_MODE,
     DISCARDS_WORK,
+    HIDES_TEXT,
     KIND_MEDIA,
     KIND_SERVER,
     NAMES_SIGN_INS,
@@ -58,6 +60,23 @@ def decide(self: PermissionGate, call: Pending) -> Decision:
     unsafe = self._unsafe_target(call)
     if unsafe is not None:
         return unsafe
+    hidden = ", ".join(render.hidden_characters(line or "")) if HIDES_TEXT in call.tags else ""
+    if hidden and call.tool == "bash":
+        # What the person is shown of the line could be less than what the
+        # shell is given. A shell can produce any character from an escape,
+        # so the line is refused in every mode and written again without it.
+        return Decision(
+            "deny",
+            f"the command holds characters a terminal does not show as written ({hidden})",
+            by="guard",
+            say=(
+                "Refused: the command holds characters a terminal does not show as written "
+                f"({hidden}), so a person could not read all of what would run. Nothing was "
+                "run. Write the command without them: end each line with a plain newline, "
+                "and where a program needs such a character let the shell produce it, for "
+                "example with printf '\\r'."
+            ),
+        )
     if self.mode == "plan" and call.kind in (KIND_WRITE, KIND_EXEC, KIND_MEDIA):
         return Decision("deny", "plan mode is on", by="plan")
     if RUNS_OUTSIDE in call.tags:
@@ -81,6 +100,14 @@ def decide(self: PermissionGate, call: Pending) -> Decision:
         # the person's to allow, and only theirs: no mode, rule or hook
         # answers for them, and what it prints is scrubbed all the same.
         return Decision("ask", "it names where your sign-ins are stored", by="guard")
+    if hidden:
+        # Text typed into a background command cannot be written another
+        # way, so it is the person's to allow, with the characters named.
+        return Decision(
+            "ask",
+            f"the text holds characters a terminal does not show as written ({hidden})",
+            by="guard",
+        )
     if match is not None and match.outcome == "ask":
         return Decision("ask", "a permission rule asks for it", _rule_text(match), by="rule")
     hooked = self._hooked.get(self._hook_key(call.tool, call.arguments))

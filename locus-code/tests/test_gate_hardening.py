@@ -573,7 +573,8 @@ async def test_what_is_not_surely_a_read_asks_and_plan_mode_refuses_it(
         ("echo <(printf x > m19)", "ask"),
         ("if echo a; then printf x > m31; fi", "ask"),
         ("echo() { printf x > m33; }; echo a", "ask"),
-        ("echo a\rprintf x > m36", "ask"),
+        # Refused before any rule is weighed: a carriage return could hide part of the line.
+        ("echo a\rprintf x > m36", "deny"),
         (ANSI_C, "ask"),
         ("echo $'x' ; printf x > m45", "ask"),
         (HEREDOC, "ask"),

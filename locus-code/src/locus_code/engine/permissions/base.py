@@ -119,7 +119,17 @@ RUNS_OUTSIDE = "exec:unsandboxed"
 NAMES_SIGN_INS = "names-sign-ins"
 
 
-_EVERY_TIME = frozenset({DISCARDS_WORK, UNCONFINED_PROGRAM, RUNS_OUTSIDE, NAMES_SIGN_INS})
+#: A command line, or text typed into a background command, that holds a
+#: character a terminal does not draw as written (a carriage return, an escape
+#: character): what a person is shown of it could be less than what runs. A
+#: command is refused, since a shell can produce the character from an escape.
+#: Typed text has no such way, so it is the person's to allow, each time.
+HIDES_TEXT = "hides-text"
+
+
+_EVERY_TIME = frozenset(
+    {DISCARDS_WORK, UNCONFINED_PROGRAM, RUNS_OUTSIDE, NAMES_SIGN_INS, HIDES_TEXT}
+)
 
 
 #: The kind of a call that starts a language server in the project: a program

@@ -9,10 +9,12 @@ notifications, and its questions become requests to the client.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from acp import schema as s
 
+from locus_code.engine import render
 from locus_code.engine.acp_agent.base import TYPED_SECONDS, log
 from locus_code.engine.acp_agent.content import _locations, _text, _tool_content, _tool_meta
 from locus_code.engine.acp_agent.options import config_options
@@ -29,6 +31,23 @@ from locus_code.engine.views import (
 
 if TYPE_CHECKING:
     from locus_code.engine.acp_agent.agent import LocusCodeAgent
+
+
+def _as_shown(value: Any) -> Any:
+    """What a call was given, as it is sent for a person to read.
+
+    Every string in it has the characters a terminal would not draw shown
+    as visible marks (:func:`render.marked`), so that no client can show
+    less of a command than the shell would be given. The session keeps
+    the arguments as they are: this is a copy for the wire.
+    """
+    if isinstance(value, str):
+        return render.marked(value)
+    if isinstance(value, dict):
+        return {key: _as_shown(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_as_shown(item) for item in value]
+    return value
 
 
 class AcpHost:
@@ -95,10 +114,10 @@ class AcpHost:
                 s.ToolCallStart(
                     session_update="tool_call",
                     tool_call_id=view.id,
-                    title=view.title,
+                    title=render.marked(view.title),
                     kind=view.kind,
                     status=view.status,
-                    raw_input=view.raw_input,
+                    raw_input=_as_shown(view.raw_input),
                     locations=_locations(view),
                     content=_tool_content(view),
                     field_meta=_tool_meta(view),
@@ -109,7 +128,7 @@ class AcpHost:
             s.ToolCallProgress(
                 session_update="tool_call_update",
                 tool_call_id=view.id,
-                title=view.title,
+                title=render.marked(view.title),
                 status=view.status,
                 content=_tool_content(view),
                 locations=_locations(view),
@@ -197,14 +216,17 @@ class AcpHost:
 
     async def permission(self, request: PermissionRequest) -> PermissionReply:
         view = request.view
+        # The text of a request is what is about to run, not what a command
+        # printed: it is sent marked, like the arguments.
+        asked = replace(view, text=render.marked(view.text)) if view.text else view
         call = s.ToolCallUpdate(
             tool_call_id=view.id,
-            title=view.title,
+            title=render.marked(view.title),
             kind=view.kind,
             status="pending",
-            raw_input=view.raw_input,
+            raw_input=_as_shown(view.raw_input),
             locations=_locations(view),
-            content=_tool_content(view),
+            content=_tool_content(asked),
             field_meta=_tool_meta(view, reason=request.reason or None, rule=request.rule),
         )
         options = [

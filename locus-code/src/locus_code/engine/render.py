@@ -145,6 +145,30 @@ _NAMES: dict[str, str] = {
 
 _TASK_FOOTER = re.compile(r"\n*\[task_id=[^\]]*\]\s*\Z")
 
+#: The characters a terminal does not draw as they are written: the control
+#: characters other than tab and newline, and the bidirectional controls,
+#: which reorder the text after them. A carriage return puts what follows
+#: over what came before, so a line can read as less than it is.
+_UNDRAWN = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+
+#: The same, without a carriage return that only ends a line the way Windows
+#: ends one: nothing on such a line is drawn over.
+_HIDES_TEXT = re.compile(
+    r"\r(?!\n)|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]"
+)
+
+#: What the common ones are called. The others are named by their code point.
+_CONTROL_NAMES = {
+    0x00: "null character",
+    0x07: "bell character",
+    0x08: "backspace",
+    0x0B: "vertical tab",
+    0x0C: "form feed",
+    0x0D: "carriage return",
+    0x1B: "escape character",
+    0x7F: "delete character",
+}
+
 
 def tool_kind(tool: str) -> ToolKind:
     return _KINDS.get(tool, "other")
@@ -159,8 +183,41 @@ def display_name(tool: str) -> str:
     return tool
 
 
+def _mark(found: re.Match[str]) -> str:
+    code = ord(found.group())
+    if code < 0x20:
+        return chr(0x2400 + code)  # the control pictures: ␍ for a carriage return
+    if code == 0x7F:
+        return "\u2421"
+    return f"<U+{code:04X}>"
+
+
+def marked(text: str) -> str:
+    """``text`` with each character a terminal would not draw shown as a visible mark.
+
+    Nothing is dropped: a person reads all of what a shell would be given.
+    Tabs and newlines stay as they are.
+    """
+    return _UNDRAWN.sub(_mark, text)
+
+
+def hidden_characters(text: str) -> list[str]:
+    """The characters in ``text`` that could keep part of it from showing, by name.
+
+    Each is named once, in the order found. A carriage return directly
+    before a newline is a Windows line end and is not listed.
+    """
+    names: list[str] = []
+    for found in _HIDES_TEXT.finditer(text):
+        code = ord(found.group())
+        name = _CONTROL_NAMES.get(code, f"U+{code:04X}")
+        if name not in names:
+            names.append(name)
+    return names
+
+
 def _one_line(text: str, limit: int = 120) -> str:
-    flat = " ".join(str(text).split())
+    flat = " ".join(marked(str(text)).split())
     return flat if len(flat) <= limit else flat[: limit - 1] + "…"
 
 
