@@ -379,7 +379,9 @@ def hold_from_interrupt(
     )
 
 
-def verify_hold_record(hold: PendingHold, record: ApprovalRecord | None) -> ApprovalRecord:
+def verify_hold_record(
+    hold: PendingHold, record: ApprovalRecord | None, *, pending: bool = True
+) -> ApprovalRecord:
     """``record``, once it is shown to be the approval the held call waits on.
 
     Whoever records a verdict for a paused thread calls this first, with the
@@ -387,6 +389,9 @@ def verify_hold_record(hold: PendingHold, record: ApprovalRecord | None) -> Appr
     hold's approval id. It passes when the record is still pending and names
     the same tool and the same arguments as the held call, so a verdict can
     only ever land on the call the thread is paused on.
+
+    ``pending=False`` leaves the status out: it asks only whether the record
+    is the held call's, for a caller that shows the hold and decides nothing.
 
     Raises:
         HoldMismatchError: There is no such record, it is no longer pending,
@@ -398,7 +403,7 @@ def verify_hold_record(hold: PendingHold, record: ApprovalRecord | None) -> Appr
         raise HoldMismatchError(
             f"approval {record.approval_id} is not the one the held call waits on"
         )
-    if record.status != "pending":
+    if pending and record.status != "pending":
         raise HoldMismatchError(f"approval {record.approval_id} is already {record.status}")
     if record.tool != hold.tool:
         raise HoldMismatchError(

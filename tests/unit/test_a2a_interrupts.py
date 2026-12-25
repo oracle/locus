@@ -6,7 +6,8 @@
 
 Two kinds of pause: a question (a tool that returns the interrupt marker, as ``ask_user`` does) and an approval hold from
 ``gate_tool(on_refusal="interrupt")``. The remote peer answers by sending a
-message on the same task; for a hold the first word decides it.
+message on the same task; for a hold, the first word of a reply from another
+authenticated caller is the verdict the server's decision handler records.
 """
 
 from __future__ import annotations
@@ -35,9 +36,35 @@ def ask_region(question: str, options: str | None = None) -> str:
     return json.dumps({"__interrupt__": True, "question": question, "options": option_list})
 
 
+REQUESTER_KEY = "key-of-the-requester"
+APPROVER_KEY = "key-of-the-approver"
+
+
 def _http(server: A2AServer) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app=server.app), base_url="http://testserver"
+    )
+
+
+def _deciding_server(store: InMemoryApprovals, performed: list[str]) -> A2AServer:
+    """A server with two callers and a handler that records a decision as its caller."""
+
+    def record(decision: Any) -> None:
+        store.decide(decision.approval_id, decision.verdict, by=decision.principal)
+
+    return A2AServer(
+        agent=_held_agent(store, performed),
+        api_keys={REQUESTER_KEY: "requester", APPROVER_KEY: "approver"},
+        approvals=store,
+        decision_handler=record,
+    )
+
+
+def _clients(http: httpx.AsyncClient, binding: str = "jsonrpc") -> tuple[A2AClient, A2AClient]:
+    """The caller that starts the task, and the one that decides its hold."""
+    return (
+        A2AClient("http://testserver", api_key=REQUESTER_KEY, binding=binding, http_client=http),
+        A2AClient("http://testserver", api_key=APPROVER_KEY, binding=binding, http_client=http),
     )
 
 
@@ -161,11 +188,9 @@ class TestApprovalHold:
     async def test_approve_performs_the_held_call_once(self) -> None:
         store = InMemoryApprovals()
         performed: list[str] = []
-        server = A2AServer(
-            agent=_held_agent(store, performed), allow_unauthenticated=True, approvals=store
-        )
+        server = _deciding_server(store, performed)
         async with _http(server) as http:
-            client = A2AClient("http://testserver", http_client=http)
+            client, approver = _clients(http)
             task = await client.send_message(_message("refund order o1"))
             assert task.status.state == TaskState.input_required
             meta = (task.status.message.metadata if task.status.message else None) or {}
@@ -179,35 +204,36 @@ class TestApprovalHold:
             assert performed == []
 
             with pytest.raises(A2AClientError) as unclear:
-                await client.send_message(_message("maybe later", task_id=task.id))
+                await approver.send_message(_message("maybe later", task_id=task.id))
             assert unclear.value.code == INVALID_PARAMS
             assert (await client.get_task(task.id)).status.state == TaskState.input_required
 
-            done = await client.send_message(
+            decided = await approver.send_message(
                 _message("approve", task_id=task.id, metadata={"decidedBy": "alice@example.com"})
             )
-            assert done.status.state == TaskState.completed
+            assert decided.status.state == TaskState.completed
+            done = await client.get_task(task.id)
             assert done.artifacts[-1].parts[0].text == "refund issued"  # type: ignore[union-attr]
             assert performed == ["o1"]
             record = store.get(approval_id)
             assert record is not None
             assert record.status == "consumed"
-            assert record.decided_by == "alice@example.com"
+            # The decider is the authenticated caller, not the name in the reply.
+            assert record.decided_by == "approver"
 
     async def test_deny_ends_the_task_rejected_without_performing(self) -> None:
         store = InMemoryApprovals()
         performed: list[str] = []
-        server = A2AServer(
-            agent=_held_agent(store, performed), allow_unauthenticated=True, approvals=store
-        )
+        server = _deciding_server(store, performed)
         async with _http(server) as http:
-            client = A2AClient("http://testserver", binding="http+json", http_client=http)
+            client, approver = _clients(http, "http+json")
             task = await client.send_message(_message("refund order o1"))
             approval_id = (task.status.message.metadata or {})["approvalId"]  # type: ignore[union-attr]
-            denied = await client.send_message(_message("deny, too large", task_id=task.id))
+            await approver.send_message(_message("deny, too large", task_id=task.id))
+            denied = await client.get_task(task.id)
             assert denied.status.state == TaskState.rejected
             assert denied.status.message is not None
-            assert denied.status.message.parts[0].text.startswith("Denied by a2a:")  # type: ignore[union-attr]
+            assert denied.status.message.parts[0].text.startswith("Denied by approver")  # type: ignore[union-attr]
             assert performed == []
             assert denied.artifacts[-1].parts[0].text == "refund was not performed"  # type: ignore[union-attr]
             record = store.get(approval_id)
@@ -238,16 +264,14 @@ class TestApprovalHold:
     async def test_a_refused_decision_keeps_the_task_paused(self) -> None:
         store = InMemoryApprovals()
         performed: list[str] = []
-        server = A2AServer(
-            agent=_held_agent(store, performed), allow_unauthenticated=True, approvals=store
-        )
+        server = _deciding_server(store, performed)
         async with _http(server) as http:
-            client = A2AClient("http://testserver", http_client=http)
+            client, approver = _clients(http)
             task = await client.send_message(_message("refund order o1"))
             approval_id = (task.status.message.metadata or {})["approvalId"]  # type: ignore[union-attr]
             store.decide(approval_id, "denied", by="someone-else")
             with pytest.raises(A2AClientError) as refused:
-                await client.send_message(_message("approve", task_id=task.id))
+                await approver.send_message(_message("approve", task_id=task.id))
             assert refused.value.code == UNSUPPORTED_OPERATION
             assert "could not be decided" in refused.value.message
             assert (await client.get_task(task.id)).status.state == TaskState.input_required
