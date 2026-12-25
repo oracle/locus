@@ -15,10 +15,13 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field, SecretStr
 
+from locus.memory.backends._redact import repr_args_without_credentials
 from locus.memory.backends.checkpoint_index import index_key
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from asyncpg import Pool
 
     from locus.memory.scope import CheckpointScope
@@ -83,6 +86,10 @@ class PostgreSQLConfig(BaseModel):
         """Validate SQL identifiers to prevent injection."""
         _validate_sql_identifier(self.table_name, "table_name")
         _validate_sql_identifier(self.schema_name, "schema_name")
+
+    def __repr_args__(self) -> Iterator[tuple[str | None, Any]]:
+        """What ``repr`` and ``str`` show: the DSN without the credentials written into it."""
+        return repr_args_without_credentials(super().__repr_args__(), {"dsn"})
 
 
 class PostgreSQLBackend(BaseModel):

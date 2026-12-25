@@ -19,11 +19,12 @@ from urllib.parse import parse_qsl, unquote, urlparse
 from pydantic import BaseModel, Field, SecretStr
 
 from locus.core.loop_bound import loop_bound_async
+from locus.memory.backends._redact import repr_args_without_credentials
 from locus.memory.backends.checkpoint_index import index_key
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Iterator
 
     from mysql.connector.aio.abstracts import MySQLCursorAbstract
 
@@ -189,6 +190,10 @@ class MySQLConfig(BaseModel):
         _validate_sql_identifier(self.table_name, "table_name")
         _validate_sql_identifier(self.charset, "charset")
         _validate_sql_identifier(self.collation, "collation")
+
+    def __repr_args__(self) -> Iterator[tuple[str | None, Any]]:
+        """What ``repr`` and ``str`` show: the DSN without the credentials written into it."""
+        return repr_args_without_credentials(super().__repr_args__(), {"dsn"})
 
 
 class _MySQLConnectionPool:

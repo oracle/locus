@@ -8,18 +8,29 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
+from locus.memory.backends._redact import repr_args_without_credentials
 from locus.memory.backends.checkpoint_index import index_key
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from opensearchpy._async.client import AsyncOpenSearch
 
     from locus.memory.scope import CheckpointScope
+
+#: What an index name may not hold or start with. Every request names the
+#: index, and the service reads ``*`` and ``?`` as wildcards, ``,`` as a
+#: list, a leading ``-`` as an exclusion, ``_all`` as every index, ``<…>``
+#: as date math and ``:`` as another cluster. The name here is one index.
+_INDEX_NAME_FORBIDDEN = re.compile(r'[*?,<>"\\/|#:\s]')
+_INDEX_NAME_FORBIDDEN_START = ("-", "_", "+")
 
 
 #: How many times the service retries a scripted index update that lost a
@@ -90,13 +101,32 @@ class OpenSearchConfig(BaseModel):
     hosts: list[str] = Field(default_factory=lambda: ["localhost:9200"])
     index_name: str = "locus-checkpoints"
     username: str | None = None
-    password: str | None = None
+    # A ``SecretStr`` (a plain string is accepted and wrapped): never printed.
+    password: SecretStr | None = None
     # Secure by default: assume the deployment terminates TLS. Flip to False
     # only for explicit local-dev / docker-compose setups (see
     # examples/docker-compose.yaml).
     use_ssl: bool = True
     verify_certs: bool = True
     ca_certs: str | None = None
+
+    def model_post_init(self, __context: Any) -> None:
+        """Check that ``index_name`` names one index, not a pattern or a list."""
+        name = self.index_name
+        if (
+            not name
+            or name in {".", ".."}
+            or name.startswith(_INDEX_NAME_FORBIDDEN_START)
+            or _INDEX_NAME_FORBIDDEN.search(name)
+        ):
+            raise ValueError(
+                f"Invalid index_name: {name!r}. It must name one index: no wildcard, list, "
+                "exclusion, date math or cluster prefix, and no leading '-', '_' or '+'."
+            )
+
+    def __repr_args__(self) -> Iterator[tuple[str | None, Any]]:
+        """What ``repr`` and ``str`` show: the hosts without credentials written into them."""
+        return repr_args_without_credentials(super().__repr_args__(), {"hosts"})
 
 
 class OpenSearchBackend(BaseModel):
@@ -135,14 +165,14 @@ class OpenSearchBackend(BaseModel):
         hosts: list[str] | None = None,
         index_name: str = "locus-checkpoints",
         username: str | None = None,
-        password: str | None = None,
+        password: str | SecretStr | None = None,
         **kwargs: Any,
     ) -> None:
         config = OpenSearchConfig(
             hosts=hosts or ["localhost:9200"],
             index_name=index_name,
             username=username,
-            password=password,
+            password=SecretStr(password) if isinstance(password, str) else password,
             **kwargs,
         )
         super().__init__(config=config)
@@ -167,8 +197,9 @@ class OpenSearchBackend(BaseModel):
                 ) from e
 
             auth = None
-            if self.config.username and self.config.password:
-                auth = (self.config.username, self.config.password)
+            password = self.config.password
+            if self.config.username and password is not None and password.get_secret_value():
+                auth = (self.config.username, password.get_secret_value())
 
             self._client_loop = loop
             self._initialized = False

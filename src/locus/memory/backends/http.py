@@ -20,6 +20,7 @@ from urllib.parse import quote
 from uuid import uuid4
 
 from locus.core.loop_bound import loop_bound_async
+from locus.memory.backends._redact import url_without_credentials
 from locus.memory.checkpointer import (
     BaseCheckpointer,
     has_dot_segment,
@@ -361,7 +362,8 @@ class HTTPCheckpointer(BaseCheckpointer):
             return False
 
     def __repr__(self) -> str:
-        return f"HTTPCheckpointer(base_url={self.base_url!r})"
+        # A base URL may carry ``user:password@``; that part is never shown.
+        return f"HTTPCheckpointer(base_url={url_without_credentials(self.base_url)!r})"
 
     async def __aenter__(self) -> Self:
         """Enter async context manager."""

@@ -23,6 +23,7 @@ from locus.memory.backends._oracle_config import (
     OracleConfig,
     connect_params,
 )
+from locus.memory.backends._redact import oracle_dsn_without_credentials
 from locus.memory.backends.checkpoint_index import index_key, newest_first
 
 
@@ -808,7 +809,9 @@ class OracleBackend(BaseModel):
 
     def __repr__(self) -> str:
         if self.config.dsn:
-            return f"OracleBackend(dsn={self.config.dsn!r})"
+            # A DSN may carry ``user/password@``; that part is never shown.
+            shown_dsn = oracle_dsn_without_credentials(self.config.dsn)
+            return f"OracleBackend(dsn={shown_dsn!r})"
         if self.config.host:
             return f"OracleBackend(host={self.config.host!r}, service={self.config.service_name!r})"
         return "OracleBackend()"
