@@ -150,21 +150,26 @@ def test_required_variables_per_target() -> None:
 
 
 def test_a_public_open_container_instance_needs_a_key_or_an_explicit_opt_out() -> None:
-    """The default Container Instance is public on 0.0.0.0/0: not without a bearer key."""
+    """A Container Instance opened to 0.0.0.0/0 is public by request: not without a bearer key."""
     message = r"variables\.server_api_key_secret_id .* or variables\.allow_unauthenticated: true"
+    public = {"allow_public_http": True}
     with pytest.raises(DeployError, match=message):
-        _values().check_required_variables()
+        _values(variables=public).check_required_variables()
     with pytest.raises(DeployError, match=message):
         _values(
-            variables={"assign_public_ip": True, "ingress_cidr": "0.0.0.0/0"}
+            variables={**public, "assign_public_ip": True, "ingress_cidr": "0.0.0.0/0"}
         ).check_required_variables()
     with pytest.raises(DeployError, match=message):
-        _values(variables={"allow_unauthenticated": False}).check_required_variables()
+        _values(variables={**public, "allow_unauthenticated": False}).check_required_variables()
     # Any one of these makes it acceptable.
-    _values(variables={"server_api_key_secret_id": SERVER_KEY_SECRET}).check_required_variables()
-    _values(variables={"allow_unauthenticated": True}).check_required_variables()
-    _values(variables={"assign_public_ip": False}).check_required_variables()
-    _values(variables={"ingress_cidr": "10.0.0.0/8"}).check_required_variables()
+    _values(
+        variables={**public, "server_api_key_secret_id": SERVER_KEY_SECRET}
+    ).check_required_variables()
+    _values(variables={**public, "allow_unauthenticated": True}).check_required_variables()
+    _values(variables={**public, "assign_public_ip": False}).check_required_variables()
+    _values(variables={**public, "ingress_cidr": "10.0.0.0/8"}).check_required_variables()
+    # The defaults keep the port inside the VCN, so they need neither.
+    _values().check_required_variables()
     # Only Container Instances get a public IP from the root.
     _values(
         target="functions", variables={"subnet_id": "ocid1.subnet.oc1..x"}

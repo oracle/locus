@@ -94,10 +94,13 @@ _REQUIRED_VARIABLES: dict[str, tuple[tuple[str, ...], ...]] = {
 }
 
 #: Starting ``variables:`` per target, with the knobs a first deployment touches.
+#: ``allow_public_http`` starts false on the targets that have an address of
+#: their own: the server speaks plain HTTP, so its port stays inside the network.
 _DEFAULT_VARIABLES: dict[str, dict[str, Any]] = {
     "container-instances": {
         "create_network": True,
-        "ingress_cidr": "0.0.0.0/0",
+        "allow_public_http": False,
+        "ingress_cidr": None,
         "ocpus": 1,
         "memory_gbs": 4,
         "server_api_key_secret_id": None,
@@ -109,6 +112,7 @@ _DEFAULT_VARIABLES: dict[str, dict[str, Any]] = {
         "replicas": 2,
         "max_replicas": 2,
         "workload_identity": True,
+        "allow_public_http": False,
         "server_api_key_secret_id": None,
     },
     "functions": {
@@ -119,8 +123,20 @@ _DEFAULT_VARIABLES: dict[str, dict[str, Any]] = {
     },
 }
 
-#: The open-to-everyone ingress CIDR, the Container Instances root's default.
+#: The open-to-everyone ingress CIDR: what ``allow_public_http`` admits when no range is given.
 _ANY_CIDR = "0.0.0.0/0"
+
+#: The variable that lets callers outside the network reach the plain-HTTP port.
+_PUBLIC_HTTP_VARIABLE = "allow_public_http"
+
+#: What that variable costs, said the same way in every refusal.
+_PLAIN_HTTP_COST = (
+    "The server speaks plain HTTP, so the bearer key and every request would cross the network "
+    "unencrypted."
+)
+
+#: Targets whose root gives the server an address of its own, so the variable means something.
+_PUBLIC_HTTP_TARGETS = ("container-instances", "oke")
 
 #: ``init`` appends what is missing of these under the marker; an existing ``.gitignore`` is kept.
 _GITIGNORE_MARKER = "# locus deploy"
@@ -348,17 +364,23 @@ class DeployValues:
         return base
 
     def check_required_variables(self) -> None:
-        """Refuse a target whose required variables are still unset.
+        """Refuse a target whose required variables are still unset, or that is public unasked.
 
-        A Container Instance with a public IP open to ``0.0.0.0/0`` is an
-        agent anyone can call: it needs ``server_api_key_secret_id`` (the
-        bearer key in OCI Vault) or an explicit ``allow_unauthenticated``.
+        The server speaks plain HTTP. A Container Instance whose port callers
+        outside the VCN can reach therefore needs ``allow_public_http: true``,
+        said in so many words. With it, an instance open to ``0.0.0.0/0`` is
+        an agent anyone can call: it also needs ``server_api_key_secret_id``
+        (the bearer key in OCI Vault) or an explicit ``allow_unauthenticated``.
         """
         for alternatives in _REQUIRED_VARIABLES[self.target]:
             if not any(self.variables.get(name) for name in alternatives):
                 names = " or ".join(f"variables.{name}" for name in alternatives)
                 raise DeployError(f"the {self.target} target needs {names} in {VALUES_FILE}")
-        if self.target == "container-instances" and self._public_and_open():
+        if self.target != "container-instances":
+            return
+        if not self._public_http_allowed():
+            self._refuse_public_shape()
+        elif self._public_and_open():
             variables = self.variables
             if not variables.get("server_api_key_secret_id") and (
                 variables.get("allow_unauthenticated") is not True
@@ -368,6 +390,36 @@ class DeployValues:
                     "variables.server_api_key_secret_id (the Vault secret holding the bearer "
                     f"key) or variables.allow_unauthenticated: true in {VALUES_FILE}"
                 )
+
+    def _public_http_allowed(self) -> bool:
+        """Whether the values file opts in: the boolean ``true``, nothing that merely reads like it."""
+        return self.variables.get(_PUBLIC_HTTP_VARIABLE) is True
+
+    def _refuse_public_shape(self) -> None:
+        """Refuse the values that put the port outside the VCN without ``allow_public_http``.
+
+        Two do. An ``ingress_cidr`` of its own: the network the root creates
+        routes to the internet and nowhere else, so any range named there is
+        a range of internet addresses. And a public IP on an existing subnet,
+        whose rules the root does not write.
+        """
+        variables = self.variables
+        if variables.get("ingress_cidr") is not None:
+            raise DeployError(
+                f"variables.ingress_cidr ({variables['ingress_cidr']}) admits callers from outside "
+                f"the VCN. {_PLAIN_HTTP_COST} Set variables.{_PUBLIC_HTTP_VARIABLE}: true in "
+                f"{VALUES_FILE} to accept that, or remove variables.ingress_cidr to admit the VCN "
+                "only."
+            )
+        on_existing_subnet = variables.get("create_network") is False
+        if on_existing_subnet and variables.get("assign_public_ip") is True:
+            raise DeployError(
+                "variables.assign_public_ip: true on an existing subnet gives the server an "
+                f"address whoever that subnet admits can call. {_PLAIN_HTTP_COST} Set "
+                f"variables.{_PUBLIC_HTTP_VARIABLE}: true in {VALUES_FILE} to accept that, or "
+                "remove variables.assign_public_ip and put a load balancer or an API Gateway "
+                "with TLS in front."
+            )
 
     def _public_and_open(self) -> bool:
         assign_public_ip = self.variables.get("assign_public_ip")
