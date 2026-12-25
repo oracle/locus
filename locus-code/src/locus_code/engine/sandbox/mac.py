@@ -14,7 +14,6 @@ from locus_code.engine.sandbox.base import (
     MAC_DEVICES,
     MAC_NAME_SERVICE,
     MAC_SERVICES,
-    MAC_UNCONFINED,
 )
 from locus_code.engine.sandbox.paths import _there
 from locus_code.engine.sandbox.policy import Layout, Policy
@@ -108,7 +107,6 @@ def mac_profile(policy: Policy, layout: Layout, *, proxy_port: int | None = None
         return " ".join(f"(subpath {_quoted(path)})" for path in paths)
 
     services = " ".join(f"(global-name {_quoted(name)})" for name in MAC_SERVICES)
-    unconfined = " ".join(f"(literal {_quoted(path)})" for path in MAC_UNCONFINED)
     devices = " ".join(f"(literal {_quoted(path)})" for path in MAC_DEVICES)
     lines = [
         "(version 1)",
@@ -116,15 +114,17 @@ def mac_profile(policy: Policy, layout: Layout, *, proxy_port: int | None = None
         "; Other programs and the system: only what a command line tool needs.",
         "(deny mach-lookup)",
         f"(allow mach-lookup {services})",
+        "; A preference is read and not changed: the system's own service would",
+        "; write it, outside the folders a command may write.",
+        "(deny user-preference-write)",
         "(deny appleevent-send)",
         "(deny job-creation)",
         "(deny signal)",
         "(allow signal (target same-sandbox))",
-        f"(allow process-exec {unconfined} (with no-sandbox))",
         "; Writing: nowhere, then the project and the temp folders.",
         '(deny file-write* (subpath "/"))',
         f"(allow file-write* {below(layout.writable)} {devices}",
-        '  (regex #"^/dev/fd/[0-9]+$") (regex #"^/dev/ttys[0-9]+$"))',
+        '  (regex #"^/dev/fd/[0-9]+$"))',
     ]
     if layout.never:
         lines += [

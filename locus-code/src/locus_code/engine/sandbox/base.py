@@ -85,7 +85,8 @@ PROTECTED_FILES = frozenset({"config", "config.worktree", "settings.json", "sett
 
 #: The system services a command line tool needs on macOS. Everything else a
 #: sandboxed command could ask the system for is refused: opening an
-#: application, the keychain, the clipboard, the window server.
+#: application, the keychain, the clipboard, the window server. The two
+#: preference services answer questions only: the profile refuses a change.
 MAC_SERVICES = (
     "com.apple.system.opendirectoryd.libinfo",
     "com.apple.system.opendirectoryd.membership",
@@ -106,12 +107,9 @@ MAC_SERVICES = (
 )
 
 
-#: Programs macOS installs to run as root. A sandbox cannot start one unless
-#: it leaves the sandbox, and this one only prints the process list. ``top``
-#: is not here: it can send a signal to any process, so it stays refused.
-MAC_UNCONFINED = ("/bin/ps",)
-
-
+#: The devices a command writes. ``/dev/tty`` is the command's own terminal
+#: when it has one. No terminal is opened by its number: every terminal
+#: window of the person has a device of that kind.
 MAC_DEVICES = (
     "/dev/null",
     "/dev/zero",

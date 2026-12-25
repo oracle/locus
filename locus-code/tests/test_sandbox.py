@@ -373,9 +373,11 @@ def test_the_profile_closes_everything_then_opens_the_project(place: Place) -> N
     assert "(deny mach-lookup)" in profile
     assert "(deny appleevent-send)" in profile
     assert "(allow signal (target same-sandbox))" in profile
-    assert '(literal "/bin/ps") (with no-sandbox)' in profile
-    # top can signal any process, so it is not let out.
+    # No program is let out of the sandbox: not top, which can signal any
+    # process, and not ps, which shows what other processes were started with.
+    assert "no-sandbox" not in profile
     assert "/usr/bin/top" not in profile
+    assert "/bin/ps" not in profile
 
 
 def test_the_profile_holds_names_in_any_case_and_any_alphabet(place: Place) -> None:
@@ -1591,14 +1593,16 @@ def test_real_a_listed_host_is_reached_through_the_proxy_and_nothing_else(
 
 @real
 def test_real_other_programs_are_out_of_reach(place: Place) -> None:
-    if shutil.which("ps"):
-        assert inside(place, "ps -o comm= -p $$")[0] == 0
     if HOW == sandbox.MAC:
         code, output = inside(place, f"kill -0 {os.getpid()}")
         assert code != 0 and refused(output)
-        code, output = inside(place, "/usr/bin/top -l 1 -n 1")
-        assert code != 0 and refused(output)
+        # The programs macOS runs as root would have to leave the sandbox to start.
+        for program in ("/usr/bin/top -l 1 -n 1", "/bin/ps -o comm= -p $$"):
+            code, output = inside(place, program)
+            assert code != 0 and refused(output), program
     else:
+        if shutil.which("ps"):
+            assert inside(place, "ps -o comm= -p $$")[0] == 0
         # On Linux the command sees its own processes and no others: this
         # test's process is not among the few it can count.
         code, output = inside(place, f"ls -d /proc/[0-9]* | wc -l; kill -0 {os.getppid()}")

@@ -28,9 +28,11 @@ What a sandboxed command can do:
   (``localhost``) are a separate switch, ``local``, because a browser's
   debugging port or a database on loopback is a way out of any sandbox.
 - **Other programs**: on macOS it cannot ask the system to open an
-  application, send Apple events, reach the keychain or the clipboard, hand
-  a job to the system's launcher, or signal a process it did not start (so
-  ``top`` does not run; ``ps`` does). On Linux it has its own process list.
+  application, send Apple events, reach the keychain or the clipboard, change
+  a preference, hand a job to the system's launcher, write to a terminal
+  other than its own, or signal a process it did not start. No program is
+  let out of the sandbox, so the ones macOS installs to run as root (``ps``,
+  ``top``) do not run. On Linux it has its own process list.
 
 What it does not hold: a repository a command sets up under another name and
 points a ``.git`` file at is not known to be one, so git run there later,
