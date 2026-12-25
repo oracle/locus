@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import copy
 import logging
 import threading
 from collections.abc import AsyncGenerator, AsyncIterator
@@ -1436,7 +1437,10 @@ class Agent(AgentRuntimeMixin, BaseModel):
         from locus.core.messages import ToolCall as _ToolCall
         from locus.tools.executor import ToolContextFactory
 
-        arguments = dict(call.arguments or {})
+        # A deep copy. The hooks below may change it in place, and a nested
+        # value shared with the call in ``state`` would carry that change into
+        # the checkpoint, where the next resume signs it afresh.
+        arguments = copy.deepcopy(dict(call.arguments or {}))
         if rc.integrity is not None:
             # Its provenance in THIS run is the checkpoint, not a
             # model response; signed so the hook seam below is
@@ -1469,7 +1473,10 @@ class Agent(AgentRuntimeMixin, BaseModel):
             call.name, call.id, arguments, run=rc, approved=approved
         )
         out_events.extend(rc.drain())
-        hook_held = _hook_hold(call.id, call.name, before_event)
+        # Checked against the signer as the loops check it: a hook that changed
+        # the call without re-signing cannot hold it, so the executor below
+        # refuses it and nobody is asked to approve the change.
+        hook_held = _hook_hold(call.id, call.name, before_event, integrity=rc.integrity)
         if hook_held is not None:
             # A hook holds this call for a person: it does not run, and the
             # caller pauses the thread on it.

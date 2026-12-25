@@ -18,7 +18,11 @@ policy.
   refused as a live call is: the model reads the integrity refusal, the
   audit trail records it, and in `"abort"` mode the run ends with
   `ToolCallIntegrityError`. Nobody is asked to approve it. A change the hook
-  re-signs is held as before.
+  re-signs is held as before. The same now holds for the calls of a paused
+  turn that `resume` performs after the answered one: a hook that changes
+  such a call without re-signing cannot hold it, and its hooks work on a deep
+  copy of the arguments, so a nested value changed in place no longer
+  reaches the checkpoint.
 - **A hook and a gate can review the same call in turn.** After the
   reviewer approved the hook, the checkpoint still asked for that decision
   when the gate had taken over. Resuming with an empty response now uses
