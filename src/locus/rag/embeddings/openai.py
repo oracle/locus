@@ -16,6 +16,7 @@ from pydantic import Field
 
 from locus.core.loop_bound import loop_bound, own_loop_http_client
 from locus.models._masking import MaskedReprModel
+from locus.models._openai_environment import account_headers
 from locus.rag.embeddings.base import (
     BaseEmbedding,
     EmbeddingCapabilities,
@@ -142,6 +143,9 @@ class OpenAIEmbeddings(BaseEmbedding):
             return AsyncOpenAI(
                 api_key=self._config_model.api_key,
                 base_url=self._config_model.base_url,
+                # What the client reads from the OpenAI environment about the
+                # account goes to that account's endpoint only.
+                default_headers=account_headers(openai, self._config_model.base_url),
                 http_client=own_loop_http_client(openai),
             )
 
