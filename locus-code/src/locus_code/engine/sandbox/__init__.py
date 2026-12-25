@@ -38,7 +38,8 @@ What a sandboxed command can do:
   a preference, hand a job to the system's launcher, write to a terminal
   other than its own, or signal a process it did not start. No program is
   let out of the sandbox, so the ones macOS installs to run as root (``ps``,
-  ``top``) do not run. On Linux it has its own process list.
+  ``top``) do not run. On Linux it has its own process list, and the
+  folders where the system's services keep their sockets are empty.
 
 What it does not hold: a folder a command makes in a temp folder and then
 moves into the project is not looked into, so a repository made that way
@@ -49,7 +50,11 @@ sandbox is mounts, which cover what exists when a command starts: a git
 folder stays open apart from the protected names that are there or can be
 held by an empty file, a ``commondir`` that appears is taken away when the
 command ends rather than refused, and a ``.git`` made further down is not
-stopped.
+stopped. Sockets in the temp folders are hidden as they are found when a
+command starts, so one that a program outside makes there later is reached.
+When the project is the home folder, a ``.bash_profile`` that appears is
+taken away the same way, and a file a shell runs that is a link is closed
+only through what it leads to.
 
 ``excluded`` names commands that run outside (``docker``, which needs its
 socket), and a single call can ask to run outside, which the gate always asks

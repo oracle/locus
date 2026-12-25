@@ -116,6 +116,41 @@ DENY_READ = (
 )
 
 
+#: Which of those are files. The rest are folders. Linux needs to know which
+#: to put where one is not there yet (:func:`~.linux.absent`).
+DENY_READ_FILES = frozenset(
+    {
+        ".vault-token",
+        ".netrc",
+        ".pulumi/credentials.json",
+        ".boto",
+        ".s3cfg",
+        ".databrickscfg",
+        ".git-credentials",
+        ".config/git/credentials",
+        ".pypirc",
+        ".config/pypoetry/auth.toml",
+        "Library/Application Support/pypoetry/auth.toml",
+        ".cargo/credentials.toml",
+        ".cargo/credentials",
+        ".gem/credentials",
+        ".composer/auth.json",
+        ".config/composer/auth.json",
+        ".m2/settings-security.xml",
+        ".sbt/.credentials",
+        ".ivy2/.credentials",
+        ".docker/config.json",
+        ".config/containers/auth.json",
+        ".config/helm/registry/config.json",
+        ".pgpass",
+        ".mylogin.cnf",
+        ".claude.json",
+        ".cache/huggingface/token",
+        ".cache/huggingface/stored_tokens",
+    }
+)
+
+
 #: The ones a description names, for all of them.
 DENY_READ_NAMED = (".ssh", ".aws", ".oci", ".claude")
 
@@ -139,6 +174,18 @@ RUN_BY_THEMSELVES = (
     ".config/autostart",
     "Library/LaunchAgents",
 )
+
+
+#: Which of those are folders. The rest are files.
+RUN_BY_THEMSELVES_FOLDERS = frozenset(
+    {".config/git", ".config/fish", ".config/systemd", ".config/autostart", "Library/LaunchAgents"}
+)
+
+
+#: A login shell reads the first of these that is there, and no other. An
+#: empty one put in place would hide the person's own, so Linux puts none
+#: there: one that appears while a command runs is taken away afterwards.
+READ_FIRST = frozenset({".bash_profile", ".bash_login"})
 
 
 #: Inside the project, never written by a sandboxed command.
@@ -251,21 +298,52 @@ MAC_DEVICES = (
 MAC_NAME_SERVICE = "/private/var/run/mDNSResponder"
 
 
-#: Sockets of services that hand out the whole machine. Hidden on Linux,
-#: where a socket is a file and the network rules do not cover it.
+#: Where a Linux system keeps the sockets of its services: the container
+#: runtimes, the system bus, the service manager, and under ``user`` each
+#: person's own. A socket is a file there, and the network rules do not
+#: cover it. These folders are hidden as a whole, so that no service is
+#: reached through one: not one that is there, not one that starts later.
+LINUX_RUNTIME = ("/run", "/var/run")
+
+
+#: What a command still reads there: drives a person mounted.
+LINUX_RUNTIME_KEPT = ("media", "mount")
+
+
+#: The file that names the resolver. On many systems it is a link into
+#: :data:`LINUX_RUNTIME`, and what it leads to is put back.
+LINUX_RESOLVER = "/etc/resolv.conf"
+
+
+#: Sockets of such services kept elsewhere, each hidden when it is there.
 LINUX_SOCKETS = (
-    "/run/docker.sock",
-    "/var/run/docker.sock",
-    "/run/containerd/containerd.sock",
-    "/run/podman/podman.sock",
-    "/run/dbus/system_bus_socket",
-    "/var/run/dbus/system_bus_socket",
-    "/run/snapd.socket",
-    "/run/systemd/private",
+    "/var/lib/lxd/unix.socket",
+    "/var/snap/lxd/common/lxd/unix.socket",
+    "/var/lib/incus/unix.socket",
 )
 
 
-MAX_SOCKETS = 128
+#: The same under the person's home folder: container runtimes that run as
+#: the person.
+LINUX_HOME_SOCKETS = (
+    ".docker/run/docker.sock",
+    ".docker/desktop/docker.sock",
+    ".colima/default/docker.sock",
+    ".rd/docker.sock",
+    ".lima/default/sock/docker.sock",
+    ".local/share/containers/podman/machine/podman.sock",
+)
+
+
+#: How many entries of the temp folders are looked at for sockets before a
+#: command, nearest first. What the search does not get to is hidden as a
+#: whole.
+MAX_SCANNED = 20_000
+
+
+#: How far down a folder the settings add is searched. Nothing in it is
+#: hidden for not having been searched: the person chose the folder.
+CHOSEN_DEPTH = 2
 
 
 PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "FTP_PROXY")

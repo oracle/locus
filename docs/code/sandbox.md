@@ -171,3 +171,39 @@ command starts, so some things differ:
   a temp folder is not used, and no command runs.
 - `"network": true` is the machine's whole network, its own services
   included, and `local` cannot open single ports.
+
+### Services of the machine
+
+A service is reached through a socket, which on Linux is a file. The network
+rules do not cover it, so the sandbox hides the places sockets are kept:
+
+- `/run` is empty inside the sandbox, so the container runtime, the system
+  bus and the service manager are not reached, whenever they start. Put back
+  are mounted drives (`/run/media`, `/run/mount`), the file
+  `/etc/resolv.conf` leads to, and the links at the top of `/run`.
+- Your runtime folder (`XDG_RUNTIME_DIR`) is there and empty.
+- In the temp folders, every socket found when a command starts is hidden.
+  The search looks at a limited number of entries, nearest first. A folder
+  it does not get to is empty and read-only inside the sandbox; the project
+  and the folders in `allowWrite` never are.
+- A folder in `allowWrite` is searched two levels down.
+- Under your home folder and under `/var`, the sockets of the container
+  runtimes that keep theirs there are hidden.
+
+A socket in the project is not hidden: a project's own servers keep theirs
+there. Neither is one that a program outside puts in a temp folder after the
+command started. `"excluded": ["docker"]` runs a command that needs a service
+outside.
+
+### The home folder as the project
+
+With `locus` started in your home folder, a command writes there. The files a
+shell runs by itself and the places credentials are kept stay closed:
+
+- One that is not there is held by an empty file or folder while a command
+  runs, like a protected file in the project.
+- `.bash_profile` and `.bash_login` are the exception: an empty one would
+  keep a login from reading your `.profile`. One that appears while a
+  command runs is removed when the command ends.
+- One that is a link is closed through the file it leads to. The link
+  itself is held on macOS and not on Linux.

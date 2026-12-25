@@ -19,13 +19,16 @@ from pathlib import Path
 from locus_code.engine import mcpservers, netproxy, shellguard
 from locus_code.engine.sandbox.base import (
     DENY_READ,
+    DENY_READ_FILES,
     DENY_READ_NAMED,
     GIT_PROTECTED,
     GIT_WORKTREE_PROTECTED,
     LINUX,
     MAX_GIT_FOLDERS,
     PROJECT_PROTECTED,
+    READ_FIRST,
     RUN_BY_THEMSELVES,
+    RUN_BY_THEMSELVES_FOLDERS,
     WORKTREES,
 )
 from locus_code.engine.sandbox.paths import (
@@ -107,6 +110,13 @@ class Layout:
     git: tuple[Path, ...] = ()
     #: Folders the settings open although they lie in a git folder.
     reopened: tuple[Path, ...] = ()
+    #: The temp folders among :attr:`writable`.
+    temp: tuple[Path, ...] = ()
+    #: Of :attr:`never`, what the sandbox itself names, each with what it is
+    #: when it is there: ``"file"``, ``"folder"``, or ``"first"`` for a file
+    #: a login reads in place of another. Linux, which can only hold what
+    #: exists, reads from this what to put where nothing is yet.
+    named: tuple[tuple[Path, str], ...] = ()
 
     def _git_rests(self, target: Path) -> list[str]:
         """For each git folder ``target`` is in, the path from that folder to it."""
@@ -302,7 +312,8 @@ class Policy:
         root = _real(root)
         git = _git_folders(root)
         extra = [_real(path) for path in extra_write]
-        writable = [root, *_temp_folders()]
+        temp = _temp_folders()
+        writable = [root, *temp]
         writable += extra
         writable += [self._path(text, root) for text in self.allow_write]
         # A worktree's git folder is outside it, and so is the git folder of
@@ -320,6 +331,27 @@ class Policy:
         never = [self.home, *unreadable]
         never += [_real(self.user_home / name) for name in RUN_BY_THEMSELVES]
         never.append(_real(Path(sys.prefix)))
+        # One of those names that is a link is held where it is as well:
+        # taking the link away would leave the name free for another file.
+        never += [_spelled(self.user_home / name) for name in (*DENY_READ, *RUN_BY_THEMSELVES)]
+        # The same places with what each is, apart from those another system
+        # keeps (a Mac's Library).
+        here = [(name, "file" if name in DENY_READ_FILES else "folder") for name in DENY_READ] + [
+            (
+                name,
+                "first"
+                if name in READ_FIRST
+                else "folder"
+                if name in RUN_BY_THEMSELVES_FOLDERS
+                else "file",
+            )
+            for name in RUN_BY_THEMSELVES
+        ]
+        named = [(self.home, "folder")] + [
+            (_real(self.user_home / name), kind)
+            for name, kind in here
+            if sys.platform == "darwin" or not name.startswith("Library/")
+        ]
         # A project that lies inside one of those is still the project, and
         # so is a folder the engine or the settings chose there.
         chosen = [root, *extra, *(self._path(text, root) for text in self.allow_write)]
@@ -416,6 +448,8 @@ class Policy:
             readable=_unique(readable),
             git=_unique(known),
             reopened=_unique(reopened),
+            temp=_unique(temp),
+            named=tuple(dict(named).items()),
         )
 
     # ------------------------------------------------------------ in words --

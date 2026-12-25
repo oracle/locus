@@ -11,13 +11,19 @@ import json
 import os
 import stat
 import sys
+from collections import deque
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 from locus_code.engine.sandbox.base import (
+    CHOSEN_DEPTH,
     GIT_NEVER_EMPTY,
+    LINUX_HOME_SOCKETS,
+    LINUX_RESOLVER,
+    LINUX_RUNTIME,
+    LINUX_RUNTIME_KEPT,
     LINUX_SOCKETS,
-    MAX_SOCKETS,
+    MAX_SCANNED,
     PROTECTED_FILES,
     SandboxError,
 )
@@ -77,30 +83,110 @@ os._exit(code if code >= 0 else 128 - code)
 RELAY_PORT = 3128
 
 
-def _sockets(folders: Iterable[Path], *, depth: int) -> list[Path]:
-    """The Unix sockets in ``folders``, a few levels down."""
+def _sockets(
+    folders: Iterable[Path],
+    *,
+    apart: Sequence[Path] = (),
+    spare: Sequence[Path] = (),
+    depth: int | None = None,
+    budget: int | None = None,
+) -> tuple[list[Path], list[Path]]:
+    """The Unix sockets under ``folders``, nearest first, and what was not looked into.
+
+    The search goes level by level and looks at ``budget`` entries
+    (:data:`MAX_SCANNED` when not given), or goes ``depth`` levels down. A
+    folder in ``apart`` is not entered: it is searched on terms of its own.
+
+    A folder the search did not get to is returned as well, to be hidden as
+    a whole: a search that is cut short leaves nothing open. Never a folder
+    that leads to one of ``spare``; such a folder is always looked into.
+    """
     found: list[Path] = []
-
-    def look(folder: Path, left: int) -> None:
-        if len(found) >= MAX_SOCKETS:
-            return
+    unseen: list[Path] = []
+    left = MAX_SCANNED if budget is None else budget
+    seen: set[Path] = set()
+    queue = deque((folder, 0) for folder in dict.fromkeys(folders))
+    while queue:
+        folder, level = queue.popleft()
+        if folder in seen:
+            continue
+        seen.add(folder)
+        if left <= 0 and not any(_within(path, folder) for path in spare):
+            unseen.append(folder)
+            continue
         try:
-            entries = list(os.scandir(folder))[:512]
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    left -= 1
+                    try:
+                        mode = entry.stat(follow_symlinks=False).st_mode
+                    except OSError:
+                        continue
+                    path = Path(entry.path)
+                    if stat.S_ISSOCK(mode):
+                        found.append(path)
+                    elif (
+                        stat.S_ISDIR(mode)
+                        and path not in apart
+                        and (depth is None or level < depth)
+                    ):
+                        queue.append((path, level + 1))
         except OSError:
-            return
-        for entry in entries:
-            try:
-                mode = entry.stat(follow_symlinks=False).st_mode
-            except OSError:
-                continue
-            if stat.S_ISSOCK(mode):
-                found.append(Path(entry.path))
-            elif stat.S_ISDIR(mode) and left > 0:
-                look(Path(entry.path), left - 1)
+            # A folder this user cannot look into: neither can a command.
+            continue
+    return found, unseen
 
-    for folder in folders:
-        look(folder, depth)
-    return found[:MAX_SOCKETS]
+
+def _whole(unseen: Sequence[Path], tops: Sequence[Path], spare: Sequence[Path]) -> list[Path]:
+    """The folders to hide for ``unseen``: each as high up as hides nothing that is spared.
+
+    Hiding a folder near the top of a temp folder takes fewer mounts than
+    hiding each folder inside it that the search did not get to.
+    """
+    hidden: dict[Path, None] = {}
+    for folder in unseen:
+        highest = folder
+        while (
+            highest.parent not in tops
+            and highest.parent != highest
+            and not any(_within(path, highest.parent) for path in spare)
+        ):
+            highest = highest.parent
+        hidden[highest] = None
+    return list(hidden)
+
+
+def _services() -> tuple[list[str], list[Path]]:
+    """The mounts that hide where system services keep their sockets, and those folders.
+
+    Each folder of :data:`LINUX_RUNTIME` is covered by an empty one. What a
+    command still reads there is put back: a link at its top (a name for
+    something kept elsewhere), the drives a person mounted, and the file
+    that names the resolver.
+    """
+    arguments: list[str] = []
+    hidden: list[Path] = []
+    resolver = _real(LINUX_RESOLVER)
+    for name in LINUX_RUNTIME:
+        folder = _real(name)
+        if folder in hidden or not _folder(folder):
+            continue
+        hidden.append(folder)
+        arguments += ["--tmpfs", str(folder)]
+        try:
+            with os.scandir(folder) as entries:
+                links = sorted(entry.path for entry in entries if entry.is_symlink())
+        except OSError:
+            links = []
+        for link in links:
+            with contextlib.suppress(OSError):
+                arguments += ["--symlink", os.readlink(link), link]
+        for kept in LINUX_RUNTIME_KEPT:
+            if _folder(folder / kept) and not os.path.islink(folder / kept):
+                arguments += ["--ro-bind", str(folder / kept), str(folder / kept)]
+        if _within(resolver, folder) and resolver != folder and os.path.isfile(resolver):
+            arguments += ["--ro-bind", str(resolver), str(resolver)]
+    return arguments, hidden
 
 
 def _never_empty(path: Path) -> bool:
@@ -134,30 +220,74 @@ def absent(layout: Layout) -> list[tuple[Path, bool]]:
             continue
         if first == path and _never_empty(path):
             continue
-        # Inside something that is closed as a whole, nothing needs a place.
-        if any(shut != path and _within(path, shut) and _there(shut) for shut in layout.protected):
+        if _closed(path, layout):
             continue
         folder = first != path or path.name not in PROTECTED_FILES
+        found[first] = found.get(first, False) or folder
+    # What is never written, wherever it is: the files a shell runs by
+    # itself, the places credentials are kept. Only inside a folder a command
+    # writes, which is the case when the project is the home folder.
+    for path, kind in layout.named:
+        if kind == "first" or os.path.lexists(path) or _kept(path, layout):
+            continue
+        if _closed(path, layout):
+            continue
+        first = path
+        while first.parent != first and not os.path.lexists(first.parent):
+            first = first.parent
+        if not any(_within(first, folder) for folder in layout.writable):
+            continue
+        folder = first != path or kind == "folder"
         found[first] = found.get(first, False) or folder
     return sorted(found.items(), key=lambda item: str(item[0]))
 
 
+def _closed(path: Path, layout: Layout) -> bool:
+    """Whether ``path`` lies in a folder that is mounted read-only as a whole.
+
+    Nothing inside such a folder needs a place of its own, and none could be
+    made there: the folder is closed by the time a place would be made.
+    """
+    if any(shut != path and _within(path, shut) and _there(shut) for shut in layout.protected):
+        return True
+    return any(
+        shut != path
+        and _within(path, shut)
+        and _there(shut)
+        # A project inside it is open again, and what it holds with it.
+        and not any(_within(path, folder) and _within(folder, shut) for folder in layout.kept)
+        for shut in layout.never
+    )
+
+
+def _kept(path: Path, layout: Layout) -> bool:
+    """Whether ``path`` is in a folder that is written although it is among the never written."""
+    return any(_within(path, folder) or _within(folder, path) for folder in layout.kept)
+
+
 def unheld(layout: Layout) -> list[Path]:
-    """The files in a git folder that a mount cannot hold while they do not exist.
+    """The files that a mount cannot hold while they do not exist.
 
     ``commondir`` names the folder git takes its hooks and its settings
     from. An empty file in its place would stop git, in the sandbox and
     outside it, for as long as a command runs. So nothing is put there: one
     that appears while a command runs is taken away when the command ends
     (:func:`_linux_line`), or later (:func:`sweep`).
+
+    The same goes for the files of :data:`READ_FIRST` when the home folder
+    is one a command writes.
     """
+    shared = [path for path in layout.protected if path.name == "commondir"]
+    # A file a login reads in place of another: an empty one would hide the
+    # person's own, so it is treated the same way.
+    first = [path for path, kind in layout.named if kind == "first" and not _kept(path, layout)]
     return sorted(
         path
-        for path in layout.protected
-        if path.name == "commondir"
-        and not os.path.lexists(path)
+        for path in (*shared, *first)
+        if not os.path.lexists(path)
         and os.path.lexists(path.parent)
         and any(_within(path, folder) for folder in layout.writable)
+        and not _closed(path, layout)
     )
 
 
@@ -314,6 +444,112 @@ def _linux_line(
     )
 
 
+def _written(layout: Layout) -> list[str]:
+    """The mounts for what a command writes, and for what it never writes inside that."""
+    arguments: list[str] = []
+    # From the outside in: a mount made later covers what is below it. A
+    # folder held in place above a writable one is mounted too, which is
+    # what keeps it from being renamed.
+    outer = [
+        pin
+        for pin in layout.pinned
+        if _folder(pin) and any(_within(folder, pin) for folder in layout.writable)
+    ]
+    first = sorted(
+        {folder for folder in (*layout.writable, *outer) if _there(folder)},
+        key=lambda folder: (len(folder.parts), str(folder)),
+    )
+    for folder in first:
+        arguments += ["--bind", str(folder), str(folder)]
+    # A mount cannot be renamed or removed, which holds a folder in place.
+    # These come before what is never written, so that a folder which is
+    # both held and never written ends up closed, and from the outside in,
+    # so that none covers one inside it.
+    held = sorted(
+        (pin for pin in layout.pinned if _folder(pin) and pin not in first),
+        key=lambda pin: (len(pin.parts), str(pin)),
+    )
+    for pin in held:
+        arguments += ["--bind", str(pin), str(pin)]
+    for shut in layout.never:
+        # A name that is a link is not mounted: a mount covers what the link
+        # leads to, and that is among these by its own name.
+        if os.path.islink(shut):
+            continue
+        if _there(shut) and any(_within(shut, folder) for folder in layout.writable):
+            arguments += ["--ro-bind", str(shut), str(shut)]
+    for folder in layout.kept:
+        if _there(folder):
+            arguments += ["--bind", str(folder), str(folder)]
+    # A project that lies among the never written was mounted just now, over
+    # the folders held in place inside it: those are held again.
+    for pin in held:
+        if any(pin != folder and _within(pin, folder) for folder in layout.kept):
+            arguments += ["--bind", str(pin), str(pin)]
+    return arguments
+
+
+def _in_place(layout: Layout) -> list[str]:
+    """The mounts for the protected files, and for what stands in for one that is not there."""
+    arguments: list[str] = []
+    for shut in layout.protected:
+        if _there(shut) and not os.path.islink(shut):
+            arguments += ["--ro-bind", str(shut), str(shut)]
+    # What is protected and not there yet: something empty in its place.
+    for missing, as_folder in absent(layout):
+        if as_folder:
+            arguments += ["--tmpfs", str(missing), "--remount-ro", str(missing)]
+        else:
+            arguments += ["--ro-bind", "/dev/null", str(missing)]
+    # A protected name that is a link: a mount covers what the link leads
+    # to, and the link itself is a name in its folder. That folder is closed
+    # as a whole, after everything that is put in place inside it.
+    for folder in dict.fromkeys(shut.parent for shut in layout.protected if os.path.islink(shut)):
+        if _folder(folder):
+            arguments += ["--ro-bind", str(folder), str(folder)]
+    return arguments
+
+
+def _unreached(
+    policy: Policy, layout: Layout, *, cwd: Path, proxy_socket: Path | None, hidden: Sequence[Path]
+) -> list[str]:
+    """The mounts that hide sockets outside the folders of system services.
+
+    ``hidden`` are the folders already hidden as a whole.
+    """
+    arguments: list[str] = []
+    # A socket is a file here, and the way to a service outside the sandbox.
+    # The ones known by name, and those in the temp folders, where agents
+    # and desktop programs keep theirs.
+    known = [Path(path) for path in LINUX_SOCKETS]
+    known += [policy.user_home / name for name in LINUX_HOME_SOCKETS]
+    sockets = [_real(path) for path in known if _there(path)]
+    temp = [folder for folder in layout.temp if folder != layout.root]
+    chosen = [path for path in layout.writable if path != layout.root and path not in temp]
+    # Inside the temp folders, what has rules of its own is left as it is:
+    # the project, a folder the settings name, the folder this program runs
+    # from when that is a temp folder.
+    named = [*chosen, *layout.never, *layout.readable]
+    apart = [layout.root, *(path for path in named if any(_within(path, top) for top in temp))]
+    spare = [*apart, *temp, cwd]
+    if proxy_socket is not None:
+        spare.append(proxy_socket)
+    found, unseen = _sockets(temp, apart=apart, spare=spare)
+    sockets += found
+    # A folder the settings add is the person's choice: searched near its
+    # top, and never emptied for not having been searched further.
+    sockets += _sockets(chosen, depth=CHOSEN_DEPTH)[0]
+    for socket_ in dict.fromkeys(sockets):
+        if socket_ == proxy_socket or any(_within(socket_, folder) for folder in hidden):
+            continue
+        arguments += ["--ro-bind", "/dev/null", str(socket_)]
+    # Empty and closed: a command that writes there is told so, where an
+    # open one would take the file and lose it when the command ends.
+    for folder in _whole(unseen, temp, spare):
+        arguments += ["--tmpfs", str(folder), "--remount-ro", str(folder)]
+    return arguments
+
+
 def linux_arguments(
     policy: Policy,
     layout: Layout,
@@ -343,45 +579,16 @@ def linux_arguments(
         arguments += ["--cap-drop", "ALL"]
     if policy.network.mode != "all":
         arguments.append("--unshare-net")
-    # From the outside in: a mount made later covers what is below it. A
-    # folder held in place above a writable one is mounted too, which is
-    # what keeps it from being renamed.
-    outer = [
-        pin
-        for pin in layout.pinned
-        if _folder(pin) and any(_within(folder, pin) for folder in layout.writable)
-    ]
-    first = sorted(
-        {folder for folder in (*layout.writable, *outer) if _there(folder)},
-        key=lambda folder: (len(folder.parts), str(folder)),
-    )
-    for folder in first:
-        arguments += ["--bind", str(folder), str(folder)]
-    for shut in layout.never:
-        if _there(shut) and any(_within(shut, folder) for folder in layout.writable):
-            arguments += ["--ro-bind", str(shut), str(shut)]
-    for folder in layout.kept:
-        if _there(folder):
-            arguments += ["--bind", str(folder), str(folder)]
-    # A mount cannot be renamed or removed, which holds the folder in place.
-    for pin in layout.pinned:
-        if _folder(pin) and pin not in first:
-            arguments += ["--bind", str(pin), str(pin)]
-    for shut in layout.protected:
-        if _there(shut) and not os.path.islink(shut):
-            arguments += ["--ro-bind", str(shut), str(shut)]
-    # What is protected and not there yet: something empty in its place.
-    for missing, as_folder in absent(layout):
-        if as_folder:
-            arguments += ["--tmpfs", str(missing), "--remount-ro", str(missing)]
-        else:
-            arguments += ["--ro-bind", "/dev/null", str(missing)]
-    # A protected name that is a link: a mount covers what the link leads
-    # to, and the link itself is a name in its folder. That folder is closed
-    # as a whole, after everything that is put in place inside it.
-    for folder in dict.fromkeys(shut.parent for shut in layout.protected if os.path.islink(shut)):
-        if _folder(folder):
-            arguments += ["--ro-bind", str(folder), str(folder)]
+    # Where services keep their sockets: hidden first, so that a project or
+    # a folder the settings name there is mounted over it afterwards.
+    services, hidden = _services()
+    arguments += services
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if runtime and _folder(Path(runtime)):
+        hidden.append(_real(runtime))
+        arguments += ["--tmpfs", str(_real(runtime))]
+    arguments += _written(layout)
+    arguments += _in_place(layout)
     for shut in layout.unreadable:
         if _folder(shut):
             arguments += ["--tmpfs", str(shut)]
@@ -390,18 +597,6 @@ def linux_arguments(
     for open_ in layout.readable:
         if _there(open_):
             arguments += ["--ro-bind", str(open_), str(open_)]
-    # A socket is a file here, and the way to a service outside the sandbox.
-    runtime = os.environ.get("XDG_RUNTIME_DIR")
-    hidden: list[Path] = []
-    if runtime and _folder(Path(runtime)):
-        hidden.append(_real(runtime))
-        arguments += ["--tmpfs", str(_real(runtime))]
-    sockets = [_real(path) for path in LINUX_SOCKETS if _there(Path(path))]
-    sockets += _sockets([Path("/run")], depth=2)
-    sockets += _sockets([path for path in layout.writable if path != layout.root], depth=2)
-    for found in dict.fromkeys(sockets):
-        if found == proxy_socket or any(_within(found, folder) for folder in hidden):
-            continue
-        arguments += ["--ro-bind", "/dev/null", str(found)]
+    arguments += _unreached(policy, layout, cwd=cwd, proxy_socket=proxy_socket, hidden=hidden)
     arguments += ["--chdir", str(cwd), "--"]
     return arguments

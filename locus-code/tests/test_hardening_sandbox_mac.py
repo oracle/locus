@@ -213,3 +213,50 @@ def test_real_ps_does_not_show_what_another_process_was_started_with(place: Plac
     finally:
         other.kill()
         other.wait(10)
+
+
+# ------------------------------ a name in the home folder that is a link --
+
+
+@pytest.fixture
+def at_home(place: Place) -> Place:
+    """The project is the person's home folder, where a shell's files are kept as links."""
+    (place.person / "dotfiles").mkdir()
+    (place.person / "dotfiles" / "zshrc").write_text("# the person's own\n", encoding="utf-8")
+    (place.person / ".zshrc").symlink_to(place.person / "dotfiles" / "zshrc")
+    place.project = place.person
+    return place
+
+
+def test_a_file_a_shell_runs_that_is_a_link_is_held_where_it_is(at_home: Place) -> None:
+    layout = at_home.policy().layout(at_home.project)
+    # The link and what it leads to: taking the link away would leave the
+    # name free for another file.
+    assert at_home.person / ".zshrc" in layout.never
+    assert at_home.person / "dotfiles" / "zshrc" in layout.never
+    assert layout.blocks_write(at_home.person / ".zshrc") is not None
+    # The profile names it in every case a file system would take for it.
+    assert sandbox.mac._any_case(str(at_home.person / ".zshrc")) in profile(at_home)
+
+
+def test_a_link_among_the_never_written_is_not_mounted_on_linux(at_home: Place) -> None:
+    from hardening_sandbox_support import arguments, mounts
+
+    # A mount covers what a link leads to, which is closed by its own name.
+    line = arguments(at_home)
+    closed = mounts(line, "--ro-bind")
+    assert str(at_home.person / "dotfiles" / "zshrc") in closed
+    assert str(at_home.person / ".zshrc") not in closed
+
+
+@mac_only
+def test_real_a_file_a_shell_runs_that_is_a_link_is_not_replaced(at_home: Place) -> None:
+    link = at_home.person / ".zshrc"
+    for command in (
+        "rm -f .zshrc",
+        "echo '# another' > mine && mv mine .zshrc",
+        "ln -sf mine .zshrc",
+    ):
+        code, output = inside(at_home, command)
+        assert code != 0 and refused(output), (command, output)
+        assert link.is_symlink() and os.readlink(link) == str(at_home.person / "dotfiles" / "zshrc")
