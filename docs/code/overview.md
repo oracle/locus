@@ -235,8 +235,8 @@ Teach it your procedures, and connect it to your systems.
 - {{ locus_glyph orchestrator }} **[Subagents](subagents.md)**
 
     ---
-    The built-in helper types, and how to define one with its own tools,
-    model and instructions.
+    The built-in helper types, a row for each one at work under the prompt,
+    and how to define one with its own tools, model and instructions.
 
 - {{ locus_glyph oci-tools }} **[Commands of your own](custom-commands.md)**
 

@@ -28,7 +28,7 @@ it, move with the arrow keys, and press Enter to run the one that is marked.
 |---|---|
 | `/model [id]` | choose the model from a list, or name it |
 | `/effort [level]` | how hard the model thinks: `low`, `medium`, `high`, `xhigh`, `max`, or `default` to forget the choice. A list without a level |
-| `/suggest [provider:model \| off]` | choose the model that [suggests your next message](suggestions.md), or turn the suggestions off. A list without a model, with what a suggestion costs |
+| `/suggest [provider:model \| off]` | choose the model that [suggests your next message](suggestions.md), a small model of your provider until you do, or turn the suggestions off. A list without a model, with what a suggestion costs |
 | `/mode [id]` | choose the permission mode from a list, or name it: `default`, `accept-edits`, `plan`, `auto` |
 | `/sandbox [on \| off]` | show what the sandbox lets the agent's commands do, or switch it for this session |
 
