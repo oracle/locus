@@ -8,6 +8,19 @@ policy.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The prompt of Locus Code no longer flashes while the agent works.** Each
+  frame erased every row under the transcript and wrote them back, the
+  prompt among them, some thirty times a second. A terminal that shows a
+  frame in pieces, as one inside tmux does, showed the erased rows. A frame
+  now writes only the rows that changed.
+
+- **An opened subagent shows a call wherever it is scrolled to.** In a short
+  window with two rows for the calls, scrolling to the middle left the two
+  counts and no call. One row now counts the calls before and after, the
+  other holds the call, and Up and Down walk every call.
+
 ## [6.13.1] - 2026-12-25
 
 ### Changed
