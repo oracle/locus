@@ -27,6 +27,7 @@ from locus_code.engine import settings as settings_mod
 from locus_code.engine.permissions import later, signins
 from locus_code.engine.permissions.base import (
     FILE_TOOLS,
+    PATH_READERS,
     READ_TOOLS,
     RUNS_LATER,
     Decision,
@@ -207,6 +208,13 @@ def _match(self: PermissionGate, views: _Views, call: Pending) -> Any:
     tool, args = call.tool, call.arguments
     if tool in READ_TOOLS:
         return self._path_match(views.paths, "read", str(args.get("path") or "."))
+    if tool in PATH_READERS:
+        # A rule for the tool itself, and the rules for reading the file it
+        # is pointed at. A deny or an ask from either holds.
+        own = views.rules.match(tool)
+        named = str(args.get("path") or "")
+        read = self._path_match(views.paths, "read", os.path.expanduser(named)) if named else None
+        return _strictest((own, read)) or own or read
     if tool == "apply_patch":
         # A patch names several files; the strictest answer among them holds.
         paths = render.patch_paths(str(args.get("input", "")))
