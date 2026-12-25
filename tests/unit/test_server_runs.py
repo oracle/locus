@@ -505,7 +505,10 @@ def test_ag_ui_and_vercel_ai_request_endpoints() -> None:
         assert again.status_code == 409
         assert again.json()["code"] == "run_exists"
         assert client.post("/ag-ui", json={"threadId": "t3", "messages": []}).status_code == 422
-        assert client.post("/ag-ui", content=b"[]").status_code == 400
+        as_json = {"Content-Type": "application/json"}
+        assert client.post("/ag-ui", content=b"[]", headers=as_json).status_code == 400
+        # A body that is not declared as JSON is not read at all.
+        assert client.post("/ag-ui", content=b"[]").status_code == 415
 
         response = client.post(
             "/vercel-ai",

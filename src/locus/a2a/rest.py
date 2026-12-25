@@ -50,7 +50,13 @@ from locus.a2a.protocol_v1 import (
     error_mapping,
     http_error_body,
 )
-from locus.a2a.spec import INTERNAL_ERROR, INVALID_REQUEST, PARSE_ERROR, VERSION_NOT_SUPPORTED
+from locus.a2a.spec import (
+    CONTENT_TYPE_NOT_SUPPORTED,
+    INTERNAL_ERROR,
+    INVALID_REQUEST,
+    PARSE_ERROR,
+    VERSION_NOT_SUPPORTED,
+)
 from locus.a2a.spec_v1 import A2A_JSON_MEDIA_TYPE, A2A_V1_PROTOCOL_VERSION
 from locus.observability.propagation import trace_scope
 
@@ -92,6 +98,8 @@ def mount_http_json(app: FastAPI, server: A2AServer, auth_dep: Any) -> None:
     from fastapi import Header
     from fastapi.responses import JSONResponse, StreamingResponse
 
+    from locus.server.local import is_json_media_type  # noqa: PLC0415
+
     def error_response(code: int, message: str) -> JSONResponse:
         status, _, _ = error_mapping(code)
         return JSONResponse(
@@ -113,6 +121,14 @@ def mount_http_json(app: FastAPI, server: A2AServer, auth_dep: Any) -> None:
         raw = await request.body()
         if not raw.strip():
             return {}
+        # A body is read as JSON only when the request says it is JSON. A
+        # web page cannot send that media type to another site unasked, so
+        # the rule keeps a page from posting here on a person's behalf.
+        if not is_json_media_type(request.headers.get("content-type")):
+            raise A2AV1ProtocolError(
+                CONTENT_TYPE_NOT_SUPPORTED,
+                "send the request body as application/json (or application/a2a+json)",
+            )
         try:
             data = json.loads(raw)
         except json.JSONDecodeError as e:

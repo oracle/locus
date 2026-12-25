@@ -44,10 +44,14 @@ caller's own tasks. A reply never decides an approval hold on its own word:
 the decision goes to the ``decision_handler`` with the authenticated caller
 as the decider, and the caller that started a task cannot decide its hold.
 
-With no key, the server refuses to bind to anything other than loopback
-unless ``allow_unauthenticated=True`` is passed explicitly. The agent's tool
-inventory is exposed only via skills that the operator declared at
-construction time, never via tool reflection (CWE-306).
+With no key, the server answers callers on this machine only: ``run()``
+refuses to bind to anything other than loopback, and the application itself
+refuses a request that comes from another address or that names a ``Host``
+or ``Origin`` other than a loopback one (see :mod:`locus.server.local`).
+``allow_unauthenticated=True`` lifts both checks, for a server behind a
+proxy that authenticates. The agent's tool inventory is exposed only via
+skills that the operator declared at construction time, never via tool
+reflection (CWE-306).
 """
 
 from __future__ import annotations
@@ -423,7 +427,8 @@ class A2AServer(A2AV1ServerMixin):
             A task belongs to the principal that created it and no other
             principal can read, list, cancel, answer or attach a webhook
             to it. May be combined with ``api_key``.
-        allow_unauthenticated: Bind to non-loopback without a key.
+        allow_unauthenticated: Bind to non-loopback without a key, and
+            answer callers that are not on this machine.
             Use only behind an upstream proxy that terminates auth.
         public_card: Serve the Agent Card without the bearer token when
             ``api_key`` is set, so peers that resolve the card before
@@ -1554,9 +1559,10 @@ class A2AServer(A2AV1ServerMixin):
         local_only = not self.requires_auth and not self._allow_unauthenticated
         if local_only:
             _logger.warning(
-                "A2AServer: no api_key configured; will require "
-                "loopback-only binding. Set LOCUS_A2A_API_KEY or pass "
-                "allow_unauthenticated=True to override."
+                "A2AServer: no api_key configured; this app answers callers on "
+                "this machine only (a request from another address, or with a "
+                "Host or Origin that is not a loopback name, is refused). Set "
+                "LOCUS_A2A_API_KEY or pass allow_unauthenticated=True to override."
             )
 
         debug_docs = self._resolve_docs_enabled()
@@ -1566,6 +1572,13 @@ class A2AServer(A2AV1ServerMixin):
             redoc_url="/redoc" if debug_docs else None,
             openapi_url="/openapi.json" if debug_docs else None,
         )
+
+        if local_only:
+            # With no key the only thing that tells a caller apart from the
+            # rest of the network is where it calls from: see the module.
+            from locus.server.local import LocalOnlyMiddleware  # noqa: PLC0415
+
+            app.add_middleware(LocalOnlyMiddleware, server="A2AServer", key_env="LOCUS_A2A_API_KEY")
 
         if self.requires_auth:
             auth_dep = Depends(self._require_auth())
@@ -1956,6 +1969,8 @@ class A2AServer(A2AV1ServerMixin):
         chosen = self._grpc_port if port is None else port
         if chosen is None:
             raise ValueError("no gRPC port: pass port= or construct A2AServer(grpc_port=...)")
+        self._refuse_open_bind(host.strip("[]"))
+
         from locus.a2a.grpc_binding import build_grpc_server
 
         return build_grpc_server(self, host, chosen, credentials=credentials)

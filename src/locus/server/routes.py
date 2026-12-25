@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from locus.server.local import is_json_media_type
 from locus.server.protocols import (
     PROTOCOL_AG_UI,
     PROTOCOL_LOCUS,
@@ -493,6 +494,11 @@ def mount_run_routes(app: FastAPI, ctx: RouteContext) -> None:  # noqa: C901, PL
         )
 
     async def json_body(http_request: Request) -> dict[str, Any]:
+        # The body is read as JSON only when the request says it is JSON. A
+        # web page cannot send that media type to another site unasked, so
+        # the rule keeps a page from posting here on a person's behalf.
+        if not is_json_media_type(http_request.headers.get("content-type")):
+            raise HTTPException(status_code=415, detail="send the request body as application/json")
         try:
             body = await http_request.json()
         except ValueError:
