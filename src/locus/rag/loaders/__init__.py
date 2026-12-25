@@ -25,6 +25,7 @@ than floating free of its provenance.
 from __future__ import annotations
 
 import html.parser
+import logging
 import pathlib
 import re
 import uuid
@@ -32,6 +33,8 @@ from typing import Any
 
 from locus.rag.stores.base import Document
 
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "load_directory",
@@ -221,14 +224,29 @@ def load_pdf(path: str | pathlib.Path, *, per_page: bool = True) -> list[Documen
     return [_doc("\n\n".join(body for _, body in pages), p, pages=len(pages))]
 
 
+def _resolves_inside(file: pathlib.Path, root: pathlib.Path) -> bool:
+    """True when ``file``, with every link followed, is under the resolved ``root``."""
+    try:
+        return file.resolve().is_relative_to(root)
+    except (OSError, RuntimeError):
+        # A link that cannot be resolved (a loop) is not inside anything.
+        return False
+
+
 def load_directory(
     path: str | pathlib.Path,
     *,
     glob: str = "**/*",
     encoding: str = "utf-8",
     skip_errors: bool = True,
+    follow_symlinks: bool = False,
 ) -> list[Document]:
     """Load every matching file under a directory, dispatching by extension.
+
+    Only files that really live under ``path`` are loaded. A symbolic link
+    inside the directory that points somewhere else, or a ``glob`` that
+    climbs out with ``..``, would otherwise put a file the caller never
+    named into the corpus, where a search can return it.
 
     Args:
         path: Directory to walk.
@@ -238,16 +256,24 @@ def load_directory(
         skip_errors: Skip a file that fails to load — unreadable, or a PDF
             without ``pypdf`` — rather than aborting the corpus. Set
             ``False`` when a partial ingest would be worse than none.
+        follow_symlinks: Also load matching files that resolve outside
+            ``path``. Off by default; turn it on for a directory whose links
+            you trust.
 
     Returns:
         Every non-empty document, in sorted path order so a run is
         reproducible.
     """
     root = pathlib.Path(path)
+    resolved_root = root.resolve()
     documents: list[Document] = []
+    outside = 0
 
     for file in sorted(root.glob(glob)):
         if not file.is_file():
+            continue
+        if not follow_symlinks and not _resolves_inside(file, resolved_root):
+            outside += 1
             continue
         kind = _BY_SUFFIX.get(file.suffix.lower(), "text")
         try:
@@ -264,6 +290,13 @@ def load_directory(
                 raise
             continue
 
+    if outside:
+        logger.warning(
+            "load_directory(%s) skipped %d file(s) that resolve outside it; "
+            "pass follow_symlinks=True to load them",
+            root,
+            outside,
+        )
     return [d for d in documents if d.content.strip()]
 
 

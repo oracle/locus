@@ -25,6 +25,20 @@ from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 
+#: Pages of a scanned PDF the OCR fallback reads unless the caller raises it.
+#: Rendering and reading a page costs seconds of CPU, and a PDF can declare
+#: any number of pages, so the work one document may ask for has a ceiling.
+DEFAULT_MAX_OCR_PAGES = 100
+
+#: Largest PDF, in bytes, the OCR fallback accepts unless the caller raises it.
+DEFAULT_MAX_OCR_BYTES = 100 * 1024 * 1024
+
+#: Pages rendered to images in one go. Each rendered page is held in memory
+#: until it has been read, so the batch bounds memory the way the page limit
+#: bounds time.
+_OCR_BATCH_PAGES = 8
+
+
 class ContentType(str, Enum):
     """Supported content types."""
 
@@ -259,10 +273,38 @@ class PDFProcessor:
     Extracts text from PDFs using:
     - PyPDF2/pypdf for text extraction
     - OCR fallback for scanned PDFs
+
+    The OCR fallback is bounded. It reads at most ``max_ocr_pages`` pages,
+    a few at a time, and is skipped for a file larger than ``max_ocr_bytes``.
+    ``metadata`` says so when a bound applied: ``ocr_page_limit_reached`` is
+    ``True`` when the page limit was read in full (the document may go on),
+    and ``ocr_skipped`` gives the reason OCR did not run.
+
+    Args:
+        use_ocr_fallback: Run OCR when the PDF has no extractable text.
+        max_ocr_pages: Most pages OCR reads from one PDF. Raise it for long
+            scans you trust.
+        max_ocr_bytes: Largest PDF, in bytes, handed to OCR.
+
+    Both bounds can also be passed to :meth:`process` for a single call.
     """
 
-    def __init__(self, use_ocr_fallback: bool = True):
+    def __init__(
+        self,
+        use_ocr_fallback: bool = True,
+        max_ocr_pages: int = DEFAULT_MAX_OCR_PAGES,
+        max_ocr_bytes: int = DEFAULT_MAX_OCR_BYTES,
+    ):
         self.use_ocr_fallback = use_ocr_fallback
+        self.max_ocr_pages = self._checked_bound("max_ocr_pages", max_ocr_pages, minimum=1)
+        self.max_ocr_bytes = self._checked_bound("max_ocr_bytes", max_ocr_bytes, minimum=0)
+
+    @staticmethod
+    def _checked_bound(name: str, value: int, *, minimum: int) -> int:
+        """Return ``value`` if it is a whole number of at least ``minimum``."""
+        if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+            raise ValueError(f"{name} must be an integer >= {minimum}, got {value!r}")
+        return value
 
     def supports(self, content_type: ContentType) -> bool:
         return content_type == ContentType.PDF
@@ -272,7 +314,18 @@ class PDFProcessor:
         content: bytes | str | Path,
         **kwargs: Any,
     ) -> ProcessedContent:
-        """Process PDF and extract text."""
+        """Process PDF and extract text.
+
+        ``max_ocr_pages`` and ``max_ocr_bytes`` in ``kwargs`` replace the
+        processor's bounds for this call.
+        """
+        max_ocr_pages = self._checked_bound(
+            "max_ocr_pages", kwargs.get("max_ocr_pages", self.max_ocr_pages), minimum=1
+        )
+        max_ocr_bytes = self._checked_bound(
+            "max_ocr_bytes", kwargs.get("max_ocr_bytes", self.max_ocr_bytes), minimum=0
+        )
+
         # Load PDF bytes
         if isinstance(content, Path):
             pdf_bytes = content.read_bytes()
@@ -296,9 +349,13 @@ class PDFProcessor:
         if text:
             metadata["extraction_method"] = "pypdf"
             metadata["page_count"] = text.count("\n--- Page") + 1
+        elif self.use_ocr_fallback and len(pdf_bytes) > max_ocr_bytes:
+            metadata["ocr_skipped"] = (
+                f"the file is larger than max_ocr_bytes ({max_ocr_bytes} bytes)"
+            )
         elif self.use_ocr_fallback:
-            # Fallback to OCR
-            text = await self._extract_with_ocr(pdf_bytes)
+            # Fallback to OCR. It records how far it read in ``metadata``.
+            text = await self._extract_with_ocr(pdf_bytes, max_ocr_pages, metadata)
             if text:
                 metadata["extraction_method"] = "ocr"
 
@@ -346,20 +403,43 @@ class PDFProcessor:
         except Exception:  # noqa: BLE001 — best-effort extraction; return None on any failure
             return None
 
-    async def _extract_with_ocr(self, pdf_bytes: bytes) -> str | None:
-        """Extract text using OCR (for scanned PDFs)."""
+    async def _extract_with_ocr(
+        self,
+        pdf_bytes: bytes,
+        max_pages: int | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> str | None:
+        """Extract text using OCR (for scanned PDFs), reading at most ``max_pages`` pages.
+
+        Pages are rendered :data:`_OCR_BATCH_PAGES` at a time, so memory
+        does not grow with the length of the document. ``metadata``, when
+        given, receives ``ocr_pages`` (pages read) and
+        ``ocr_page_limit_reached`` when the limit was read in full.
+        """
+        limit = self.max_ocr_pages if max_pages is None else max_pages
         try:
             import pdf2image
             import pytesseract
 
-            images = pdf2image.convert_from_bytes(pdf_bytes)
             texts = []
+            pages_read = 0
+            first = 1
+            while first <= limit:
+                last = min(first + _OCR_BATCH_PAGES - 1, limit)
+                images = pdf2image.convert_from_bytes(pdf_bytes, first_page=first, last_page=last)
+                for offset, image in enumerate(images):
+                    text = pytesseract.image_to_string(image)
+                    if text.strip():
+                        texts.append(f"--- Page {first + offset} ---\n{text}")
+                pages_read += len(images)
+                if len(images) < last - first + 1:
+                    break  # fewer pages than asked for: the document ended
+                first = last + 1
 
-            for i, image in enumerate(images):
-                text = pytesseract.image_to_string(image)
-                if text.strip():
-                    texts.append(f"--- Page {i + 1} ---\n{text}")
-
+            if metadata is not None:
+                metadata["ocr_pages"] = pages_read
+                if pages_read >= limit:
+                    metadata["ocr_page_limit_reached"] = True
             return "\n\n".join(texts) if texts else None
         except ImportError:
             return None

@@ -475,23 +475,38 @@ class RAGRetriever(BaseModel):
         doc_id: str | None = None,
         metadata: dict[str, Any] | None = None,
         chunk: bool = True,
+        *,
+        max_ocr_pages: int | None = None,
+        max_ocr_bytes: int | None = None,
     ) -> list[str]:
         """
         Add a PDF document.
+
+        A PDF with no text layer is read by OCR, which is bounded: see
+        :class:`~locus.rag.multimodal.PDFProcessor`.
 
         Args:
             pdf: PDF bytes, base64 string, or file path
             doc_id: Optional document ID
             metadata: Optional metadata
             chunk: Whether to chunk the document
+            max_ocr_pages: Most pages OCR reads from this PDF; ``None`` keeps
+                the processor's default.
+            max_ocr_bytes: Largest PDF, in bytes, handed to OCR; ``None``
+                keeps the processor's default.
 
         Returns:
             List of document IDs (multiple if chunked)
         """
         from locus.rag.multimodal import ContentType, PDFProcessor
 
+        bounds: dict[str, int] = {}
+        if max_ocr_pages is not None:
+            bounds["max_ocr_pages"] = max_ocr_pages
+        if max_ocr_bytes is not None:
+            bounds["max_ocr_bytes"] = max_ocr_bytes
         processor = PDFProcessor(use_ocr_fallback=True)
-        result = await processor.process(pdf)
+        result = await processor.process(pdf, **bounds)
 
         return await self.add_document(
             result.text,
