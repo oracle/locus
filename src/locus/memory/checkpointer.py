@@ -29,6 +29,45 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: The parts of an id that a file system or a URL reads as "here" and "up".
+_DOT_SEGMENTS = frozenset({".", ".."})
+
+
+def require_thread_id(thread_id: str) -> None:
+    """Refuse an empty thread id before it names a directory, an object key or a URL path.
+
+    Takes the id as named or as stored. Under a scope the stored form of
+    an empty id is the scope's own prefix, so the id the caller named is
+    what is checked. A backend calls this where it builds the path: an
+    empty id would otherwise name the store itself, or the folder every
+    thread lives in.
+    """
+    named = thread_id.thread_id if isinstance(thread_id, StoredThreadId) else thread_id
+    if not isinstance(named, str) or not named or not thread_id:
+        raise ValueError("thread id must be a non-empty string")
+
+
+def require_checkpoint_id(checkpoint_id: str, *, forbidden: str = "") -> None:
+    """Refuse an empty checkpoint id, or one holding a character of ``forbidden``.
+
+    An object store passes its key separator: a checkpoint id with one in
+    it would be filed under another thread's key.
+    """
+    if not isinstance(checkpoint_id, str) or not checkpoint_id:
+        raise ValueError("checkpoint id must be a non-empty string")
+    for character in forbidden:
+        if character in checkpoint_id:
+            raise ValueError(f"checkpoint id must not contain {character!r}: {checkpoint_id!r}")
+
+
+def has_dot_segment(value: str) -> bool:
+    """Whether ``value``, read as a path, has a ``.`` or ``..`` part.
+
+    Split on both ``/`` and ``\\``: what receives the id may take either
+    as a separator.
+    """
+    return any(part in _DOT_SEGMENTS for part in value.replace("\\", "/").split("/"))
+
 
 class BaseCheckpointer(ABC):
     """
@@ -232,15 +271,20 @@ class BaseCheckpointer(ABC):
         self,
         query: str,
         limit: int = 10,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
         """
-        Full-text search across checkpoints.
+        Full-text search across the checkpoints of one scope.
 
         Requires: capabilities.search = True
 
         Args:
             query: Search query
             limit: Maximum results
+            scope: The scope to search. Default: the scope of the call (a
+                scoped run, or the one this instance was built with); the
+                unscoped threads when there is none.
 
         Returns:
             List of matching checkpoints with scores
@@ -256,9 +300,11 @@ class BaseCheckpointer(ABC):
         key: str,
         value: Any,
         limit: int = 100,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
         """
-        Query checkpoints by metadata field.
+        Query the checkpoints of one scope by metadata field.
 
         Requires: capabilities.metadata_query = True
 
@@ -266,6 +312,8 @@ class BaseCheckpointer(ABC):
             key: Metadata field name
             value: Value to match
             limit: Maximum results
+            scope: The scope to query. Default: the scope of the call; the
+                unscoped threads when there is none.
 
         Returns:
             List of matching checkpoints
@@ -296,14 +344,23 @@ class BaseCheckpointer(ABC):
     async def vacuum(
         self,
         older_than_days: int = 30,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> int:
         """
         Delete old checkpoints.
 
         Requires: capabilities.vacuum = True
 
+        Under a scope — the one given, a scoped run's, or the one this
+        instance was built with — only that scope's checkpoints are
+        removed. With no scope anywhere the sweep is the backend's own:
+        the whole store for most (see each backend).
+
         Args:
             older_than_days: Delete checkpoints older than this
+            scope: The scope to sweep; ``CheckpointScope()`` for the
+                unscoped threads only.
 
         Returns:
             Number of deleted checkpoints
@@ -369,14 +426,18 @@ class BaseCheckpointer(ABC):
     async def list_with_metadata(
         self,
         limit: int = 100,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
         """
-        List checkpoints with their metadata.
+        List the checkpoints of one scope with their metadata.
 
         Requires: capabilities.list_with_metadata = True
 
         Args:
             limit: Maximum results
+            scope: The scope to list. Default: the scope of the call; the
+                unscoped threads when there is none.
 
         Returns:
             List of {thread_id, checkpoint_id, metadata, ...} dicts
@@ -514,8 +575,21 @@ class BaseCheckpointer(ABC):
         return scope.key(thread_id)
 
     def _listing_scope(self, scope: CheckpointScope | None) -> CheckpointScope:
-        """The scope ``list_threads`` lists: the given one, else the call's, else none."""
+        """The one scope a listing, a search or a query answers for.
+
+        The given one, else the call's, else the unscoped namespace: a
+        read is never answered across scopes.
+        """
         return scope or self._effective_scope() or CheckpointScope()
+
+    def _sweep_scope(self, scope: CheckpointScope | None) -> CheckpointScope | None:
+        """The scope a ``vacuum`` is confined to: the given one, else the call's.
+
+        ``None`` only when no scope was given, none is active and the
+        instance has none: the maintenance sweep of a checkpointer that
+        was never scoped, which is the backend's own.
+        """
+        return scope if scope is not None else self._effective_scope()
 
     def _encode_state(
         self, state: AgentState, thread_key: str, checkpoint_id: str

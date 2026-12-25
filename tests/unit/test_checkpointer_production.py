@@ -938,14 +938,16 @@ class _Recording(BaseCheckpointer):
     async def close(self) -> None:
         self.calls.append(("close", ()))
 
-    async def search(self, query: str, limit: int = 10) -> list[dict[str, Any]]:
-        self.calls.append(("search", (query, limit)))
+    async def search(
+        self, query: str, limit: int = 10, *, scope: CheckpointScope | None = None
+    ) -> list[dict[str, Any]]:
+        self.calls.append(("search", (query, limit, scope)))
         return []
 
     async def query_by_metadata(
-        self, key: str, value: Any, limit: int = 100
+        self, key: str, value: Any, limit: int = 100, *, scope: CheckpointScope | None = None
     ) -> list[dict[str, Any]]:
-        self.calls.append(("query_by_metadata", (key, value, limit)))
+        self.calls.append(("query_by_metadata", (key, value, limit, scope)))
         return []
 
     async def get_metadata(
@@ -954,8 +956,10 @@ class _Recording(BaseCheckpointer):
         self.calls.append(("get_metadata", (thread_id, checkpoint_id)))
         return {}
 
-    async def vacuum(self, older_than_days: int = 30) -> int:
-        self.calls.append(("vacuum", (older_than_days,)))
+    async def vacuum(
+        self, older_than_days: int = 30, *, scope: CheckpointScope | None = None
+    ) -> int:
+        self.calls.append(("vacuum", (older_than_days, scope)))
         return 0
 
     async def copy_thread(self, source_thread_id: str, dest_thread_id: str) -> bool:
@@ -966,15 +970,18 @@ class _Recording(BaseCheckpointer):
         self.calls.append(("expire", ()))
         return 0
 
-    async def list_with_metadata(self, limit: int = 100) -> list[dict[str, Any]]:
-        self.calls.append(("list_with_metadata", (limit,)))
+    async def list_with_metadata(
+        self, limit: int = 100, *, scope: CheckpointScope | None = None
+    ) -> list[dict[str, Any]]:
+        self.calls.append(("list_with_metadata", (limit, scope)))
         return []
 
 
 class TestScopedViewForwarding:
     async def test_every_surface_method_forwards_with_the_stored_id(self) -> None:
         inner = _Recording()
-        view = inner.with_scope(CheckpointScope(app_id="a"))
+        scope = CheckpointScope(app_id="a")
+        view = inner.with_scope(scope)
         assert view.capabilities.search
         await view.search("q", limit=3)
         await view.query_by_metadata("k", "v", limit=4)
@@ -985,14 +992,15 @@ class TestScopedViewForwarding:
         assert await view.list_with_metadata(limit=9) == []
         assert await view.exists("t") is False, "the base default over the view's listing"
         await view.close()
+        # The calls that name no thread carry the view's scope instead.
         assert inner.calls == [
-            ("search", ("q", 3)),
-            ("query_by_metadata", ("k", "v", 4)),
+            ("search", ("q", 3, scope)),
+            ("query_by_metadata", ("k", "v", 4, scope)),
             ("get_metadata", ("app=a/t", "cp-0")),
-            ("vacuum", (7,)),
+            ("vacuum", (7, scope)),
             ("copy_thread", ("app=a/t", "app=a/u")),
             ("expire", ()),
-            ("list_with_metadata", (9,)),
+            ("list_with_metadata", (9, scope)),
             ("list_checkpoints", ("app=a/t",)),
             ("close", ()),
         ]

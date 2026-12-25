@@ -90,8 +90,10 @@ function again**. Defends against:
 
 - Models that re-emit the same call after seeing the result.
 - Network glitches where a call appears failed but actually succeeded.
-- Users re-prompting "do X" when X has already been done.
-- Replays after a checkpoint resume.
+
+The record covers one run. A new turn on a checkpointed thread starts with
+an empty record, and a run continued after a crash is covered by the
+[tool-effect ledger](idempotency.md#the-tool-effect-ledger) instead.
 
 Read the [idempotency concept page](idempotency.md) for the full
 picture and the matching notebook.
@@ -136,14 +138,15 @@ If your tools have side effects that must be ordered, switch to
 
 If a tool raises, the loop catches the exception and turns it into a `ToolResult` whose `error` is `f"{type(exc).__name__}: {message}"` — first line only, with common secret patterns redacted or masked on a best-effort basis — then feeds that back into the next model turn. The redacted patterns are:
 
-- `postgresql://`, `redis://`, `mongodb://` and `mysql://` URLs
-- `password=`/`api_key=`/`token=` assignments
+- connection strings to a database, cache or message broker, such as `postgres://`, `postgresql://`, `mysql://`, `mongodb://`, `redis://` and `amqp://`
+- the `user:password@` part and token-like query parameters of any other URL
+- `host=`/`password=`/`api_key=`/`token=` assignments
 - well-known vendor key prefixes
 - `Authorization: Bearer` values
 - JWTs
 - home-directory paths
 
-The redaction is pattern-based: a `postgres://` URL or an unrecognised key format passes through unchanged, so keep secrets out of exception messages. (`ToolResult.success` is a read-only property derived from `error` — it's `True` when `error is None`, not something you set.) The model sees the failure and can react: retry, try a different tool, or report to the user.
+The redaction is pattern-based: an unrecognised key format passes through unchanged, so keep secrets out of exception messages. (`ToolResult.success` is a read-only property derived from `error` — it's `True` when `error is None`, not something you set.) The model sees the failure and can react: retry, try a different tool, or report to the user.
 
 ```python
 @tool
@@ -204,6 +207,21 @@ If you've built a tool you want other agents to reach, expose it
 through `LocusMCPServer` — same `@tool`, no rewrite. See
 [MCP](mcp.md).
 
+### A tool that pauses the run for a person
+
+```python
+from locus.control.holds import pause_request
+from locus.tools import ToolOutput, tool
+
+@tool
+def confirm_shipment(order_id: str) -> ToolOutput:
+    """Ask a person before an order ships."""
+    return pause_request(f"Ship order {order_id} today?", options=["yes", "no"])
+```
+
+The run stops at the call and resumes with the person's answer as its
+result. See [Interrupts](interrupts.md#a-tool-of-your-own-that-pauses).
+
 ## Common gotchas
 
 | Symptom | Likely cause |
@@ -213,17 +231,19 @@ through `LocusMCPServer` — same `@tool`, no rewrite. See
 | `TypeError: lookup_order was called with the wrong arguments — missing required argument(s): …` in the tool result | Function signature has a parameter without a default that you didn't surface in the docstring; the model omitted it, and `sig.bind()` rejects the call before your function runs. Add a default or explain the parameter. |
 | Tool returns Python objects but the model echoes `<__main__.X object at 0x…>` | Tool return value isn't JSON-serialisable. Return a dict / Pydantic model / list of strings, not arbitrary objects. |
 | Async tool blocks the event loop | The "async" body is calling sync I/O. Wrap the blocking call in `asyncio.to_thread(...)` or use an async client. |
+| Tool returns the interrupt marker as text and the run does not pause | Only a tool that returns `pause_request(...)`, or is declared with `allow_pause`, pauses a run. From any other tool the marker is plain text the model reads. See [Interrupts](interrupts.md#a-tool-of-your-own-that-pauses). |
 
 ## Source
 
 - [`@tool` decorator and `Tool` class](https://github.com/oracle/locus/blob/main/src/locus/tools/decorator.py)
 - [`ToolRegistry`](https://github.com/oracle/locus/blob/main/src/locus/tools/registry.py)
-- [Built-in tools](https://github.com/oracle/locus/blob/main/src/locus/tools/builtins.py) — `get_today_date`. The agent also auto-injects `task_complete` and `ask_user` in explicit-completion mode.
+- [Built-in tools](https://github.com/oracle/locus/blob/main/src/locus/tools/builtins.py) — `get_today_date`, and the [OCI tools](oci-tools.md) `describe_oci` and `use_oci`. The agent also auto-injects `task_complete` and `ask_user` in explicit-completion mode.
 
 ## See also
 
 - [Idempotency](idempotency.md) — the full story on `idempotent=True`.
 - [Hooks](hooks.md) — for cross-cutting concerns (logging, retry, guardrails).
 - [Executors](executors.md) — how concurrent vs sequential tool execution works.
+- [OCI tools](oci-tools.md) — `describe_oci` and `use_oci`: the OCI control plane, discovered from the SDK's own schema.
 - [MCP](mcp.md) — expose your tools to other agents over the Model Context Protocol.
 - [Errors](errors.md) — how tool failures surface in the event stream.

@@ -7,7 +7,8 @@
 Evaluates tool calls and model responses using a separate LLM to decide:
 - Proceed: allow the action
 - Guide: cancel and inject corrective feedback
-- Interrupt: pause for human approval
+- Interrupt: pause the run for human approval; ``agent.resume("approve")``
+  performs the held call, any other response declines it
 
 This goes beyond regex guardrails — the steering LLM understands context
 and can make nuanced decisions about whether an action is appropriate.
@@ -32,7 +33,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from locus.hooks.provider import HookPriority, HookProvider
 
@@ -98,6 +99,14 @@ class SteeringHook(HookProvider):
     steering model decides whether to proceed, guide (cancel with feedback),
     or interrupt (pause for human).
 
+    An interrupt pauses the run on the call, which has not executed: the
+    agent yields an ``InterruptEvent`` whose question names the tool and the
+    reason, with the options ``["approve", "deny"]``, and ``run_sync``
+    returns with the thread paused. ``agent.resume("approve")`` performs the
+    held call and carries on; any other response declines it and is given to
+    the model as the reason. With a checkpointer and a ``thread_id`` the
+    pause survives the process, like any other interrupt.
+
     .. warning::
 
        ``policy`` is **advisory and can fail open.** It is a second model
@@ -126,12 +135,20 @@ class SteeringHook(HookProvider):
         model: LLM for steering decisions (can be smaller/cheaper than main model).
         policy: Natural language policy the agent must follow. **Advisory** —
             enforced by the judge model, and subject to the failure above.
-        evaluate_tools: If True, evaluate tool calls before execution.
+        evaluate_tools: If True, the judge evaluates tool calls before
+            execution. False switches the judge off for tool calls; the tools
+            in ``interrupt_tools`` are held either way.
         evaluate_responses: If True, evaluate model responses after generation.
         interrupt_tools: Tools that always require human approval. **Structural**
             — a set-membership check that never consults the judge, so unlike
-            ``policy`` it cannot fail open. Prefer it whenever the rule can be
+            ``policy`` it cannot fail open, and it holds with
+            ``evaluate_tools=False`` too. Prefer it whenever the rule can be
             expressed as "this named tool, always".
+        on_interrupt: What an interrupt does. ``"pause"`` (the default) holds
+            the call and pauses the run for a person. ``"cancel"`` skips the
+            call and tells the model it ``REQUIRES APPROVAL``, without
+            pausing: for a run nobody is watching, where a pause would never
+            be answered.
     """
 
     def __init__(
@@ -142,13 +159,18 @@ class SteeringHook(HookProvider):
         evaluate_responses: bool = False,
         interrupt_tools: set[str] | None = None,
         priority: int = HookPriority.SECURITY_DEFAULT,
+        on_interrupt: Literal["pause", "cancel"] = "pause",
     ) -> None:
+        if on_interrupt not in ("pause", "cancel"):
+            msg = f"on_interrupt must be 'pause' or 'cancel', not {on_interrupt!r}"
+            raise ValueError(msg)
         self._model = model
         self._policy = policy
         self._evaluate_tools = evaluate_tools
         self._evaluate_responses = evaluate_responses
         self._interrupt_tools = interrupt_tools or set()
         self._priority = priority
+        self._on_interrupt = on_interrupt
         self._context = SteeringContext(policy=policy)
         self.decisions: list[SteeringDecision] = []
 
@@ -210,9 +232,31 @@ class SteeringHook(HookProvider):
             logger.exception("Steering evaluation failed, defaulting to PROCEED")
             return SteeringDecision(action=SteeringAction.PROCEED)
 
+    def _interrupt(self, event: Any, reason: str) -> None:
+        """Hold ``event``'s call for a person, or refuse it, per ``on_interrupt``."""
+        if self._on_interrupt == "cancel":
+            event.cancel = f"REQUIRES APPROVAL: {reason}"
+            return
+        event.interrupt = {
+            "question": f"Approve the call to {event.tool_name}? {reason}".strip(),
+            "metadata": {"reason": reason, "source": self.name},
+        }
+
     async def on_before_tool_call(self, event: Any) -> None:
-        """Evaluate tool call before execution."""
-        if not self._evaluate_tools:
+        """Hold a tool that always needs a person, then let the judge look at the rest."""
+        # ``evaluate_tools`` switches the judge off. It does not switch off
+        # the tools named in ``interrupt_tools``: those wait for a person
+        # whether or not anything else is judged.
+        if not self._evaluate_tools and event.tool_name not in self._interrupt_tools:
+            return
+
+        # A person approved this call after it was held: it is not judged or
+        # held a second time.
+        if getattr(event, "approved", False):
+            self.decisions.append(
+                SteeringDecision(action=SteeringAction.PROCEED, reason="approved by a person")
+            )
+            self._context.record_tool_call(event.tool_name, event.arguments)
             return
 
         # Always interrupt for specified tools
@@ -222,7 +266,7 @@ class SteeringHook(HookProvider):
                 reason=f"Tool '{event.tool_name}' requires human approval",
             )
             self.decisions.append(decision)
-            event.cancel = f"REQUIRES APPROVAL: {event.tool_name} needs human approval"
+            self._interrupt(event, f"{event.tool_name} needs human approval")
             return
 
         # LLM evaluation
@@ -244,7 +288,7 @@ class SteeringHook(HookProvider):
             )
 
         elif decision.action == SteeringAction.INTERRUPT:
-            event.cancel = f"REQUIRES APPROVAL: {decision.reason}"
+            self._interrupt(event, decision.reason)
             logger.info("Steering INTERRUPT: %s — %s", event.tool_name, decision.reason)
             await emit(
                 EV_HOOK_STEERING_APPLIED,

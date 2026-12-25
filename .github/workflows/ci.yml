@@ -14,16 +14,69 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # What the pull request touches. Locus Code (locus-code/) has a pipeline of
+  # its own, locus-code.yml: its client, its engine and its downloads are
+  # checked there, not here. A pull request that changes only Locus Code,
+  # its pages on the site, the site's navigation or the changelog therefore
+  # skips the SDK's unit matrix, integration, notebooks and image: none of
+  # them is made from those files (scripts/ci_changes.py has the list).
+  # Lint, the secret scan, pre-commit, the sign-off check and the
+  # documentation tests run for every pull request, and a push to main or a
+  # manual run checks everything.
+  changes:
+    name: CI / changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sdk: ${{ steps.diff.outputs.sdk }}
+    steps:
+      # The default checkout: for a pull request, its merge with the base
+      # branch, so both ends of the diff are in the history of that merge.
+      # actions/checkout@v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+      # The script decides which jobs a pull request may skip, and a skipped
+      # job counts as passed. So a pull request is judged by the base branch's
+      # copy of the script, never by its own: a change to the script runs
+      # everything, because the base copy says so. A base branch that has no
+      # script skips nothing.
+      - name: Does this change anything the SDK's tests are made from?
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          if [ "$EVENT" != pull_request ]; then
+            python3 scripts/ci_changes.py --all > "$RUNNER_TEMP/needs"
+          elif git show "$BASE_SHA:scripts/ci_changes.py" > "$RUNNER_TEMP/ci_changes.py" 2> /dev/null; then
+            python3 -I "$RUNNER_TEMP/ci_changes.py" --diff "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/needs"
+          else
+            printf '%s\n' sdk=true code=true engine=true > "$RUNNER_TEMP/needs"
+          fi
+          cat "$RUNNER_TEMP/needs"
+          cat "$RUNNER_TEMP/needs" >> "$GITHUB_OUTPUT"
+
+  # For every pull request: next to the SDK's lint and type check, this job
+  # checks the release metadata against the changelog and every snippet of
+  # the README and the pages against the SDK.
   lint:
     name: Lint
     uses: ./.github/workflows/_lint.yml
 
   test:
     name: Test
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
     uses: ./.github/workflows/_test.yml
 
   integration:
     name: Integration
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
     uses: ./.github/workflows/_integration.yml
     secrets: inherit
 
@@ -84,6 +137,8 @@ jobs:
   # promote it into the aggregate gate once it has proven green on main.
   docker:
     name: Docker Build
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -95,7 +150,9 @@ jobs:
 
   # The documentation's own tests (tests/docs): the Codex skill names the
   # SDK's public surface and its snippets import, the mkdocs hooks behave,
-  # notebook pages and release notes render. They need the docs toolchain,
+  # notebook pages and release notes render. They run for every pull
+  # request, Locus Code's too: its reference pages are checked against its
+  # source here. They need the docs toolchain,
   # which the unit matrix does not install (mkdocs's watchdog has no 3.14
   # wheel), so they get one Python 3.12 job. The docs workflow cannot carry
   # them: its pull_request trigger ignores src/ and the skill directory,
@@ -139,6 +196,8 @@ jobs:
   # anything that tracebacks fails the job. About a minute end to end.
   notebooks:
     name: Notebooks
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -165,10 +224,11 @@ jobs:
 
   # Aggregate gate. Branch-protection should require this single status
   # check rather than each individual one — that lets us add / remove
-  # jobs without retouching protection rules.
+  # jobs without retouching protection rules. A job the pull request did
+  # not need (see ``changes``) is skipped, and counts as passed.
   ci-success:
     name: CI Success
-    needs: [lint, test, integration, secret-scan, precommit, dco, docs-tests, notebooks]
+    needs: [changes, lint, test, integration, secret-scan, precommit, dco, docs-tests, notebooks]
     if: always()
     runs-on: ubuntu-latest
     steps:

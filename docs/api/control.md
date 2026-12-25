@@ -1,3 +1,7 @@
+---
+description: "API reference for locus.control, the admission gate: admit an action, decide by policy, gate a tool, and record the decision on the audit trail."
+---
+
 # Control
 
 The admission gate: decide whether a consequential action may run, and
@@ -258,6 +262,12 @@ pending), and the hold leaves the checkpoint when the call is answered. A
 checkpoint written before holds existed carries none; resume falls back to the
 dangling tool call, as before.
 
+**Which tools pause a run.** A tool of your own pauses a run by returning
+`pause_request(...)`, or by being declared with `allow_pause`; both come from
+`locus.control.holds`. `ask_user` and a gated tool holding a call pause as
+before. The interrupt marker in any other tool's result is plain text the
+model reads.
+
 **Who may decide.** Without an `ApprovalAuthority`, any named principal can
 decide. With one, every decision is checked when it is made:
 
@@ -293,6 +303,8 @@ A `Delegation` lends an approver's authority to someone else until a deadline. A
 ::: locus.control.holds.PendingHold
 ::: locus.control.holds.pending_holds
 ::: locus.control.holds.holds_of
+::: locus.control.holds.pause_request
+::: locus.control.holds.allow_pause
 ::: locus.control.approvals.ApprovalRecord
 ::: locus.control.approvals.call_digest
 ::: locus.control.approvals.ApprovalAuthority

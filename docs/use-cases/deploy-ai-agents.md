@@ -29,7 +29,7 @@ import os
 from locus.agent import Agent
 from locus.server import AgentServer
 
-agent = Agent(model="oci:openai.gpt-5.5", system_prompt="Answer concisely.")
+agent = Agent(model="oci:openai.gpt-oss-120b", system_prompt="Answer concisely.")
 server = AgentServer(
     agent=agent,
     title="Booking concierge",
@@ -86,6 +86,10 @@ variables: Oracle AI Database for checkpoints, OCI Cache, Object Storage for
 audit anchors and OCI Application Performance Monitoring for traces. Put
 `LOCUS_MODEL: mock` in the environment for a first deployment that proves the
 path before a model is connected.
+
+The deployed address is private: it answers inside its own network only.
+`locus deploy init --allow-public-http` opens it to the internet over plain
+HTTP, which is for a demonstration, not for a service that holds a key.
 
 ## Go further
 

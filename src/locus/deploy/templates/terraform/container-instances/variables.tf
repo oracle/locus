@@ -83,6 +83,13 @@ variable "create_network" {
   description = "Create a VCN with one public subnet; set false and pass subnet_id to use an existing one."
 }
 
+variable "allow_public_http" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Let callers outside the VCN reach the agent port. The server speaks plain HTTP, so the bearer key and every request then cross the network unencrypted. False admits the VCN only: put a load balancer or an API Gateway with a TLS listener in front to serve other callers."
+}
+
 variable "subnet_id" {
   type        = string
   default     = null
@@ -103,14 +110,22 @@ variable "subnet_cidr" {
 
 variable "ingress_cidr" {
   type        = string
-  default     = "0.0.0.0/0"
-  description = "Source CIDR allowed to reach the agent port. Narrow it to your callers."
+  default     = null
+  description = "Source CIDR allowed to reach the agent port in the network this root creates. Null admits the VCN (vcn_cidr), or 0.0.0.0/0 with allow_public_http. That network routes to the internet and nowhere else, so a range of your own is a range of internet addresses: it needs allow_public_http = true. Narrow it to your callers."
+  validation {
+    condition     = var.allow_public_http || var.ingress_cidr == null
+    error_message = "ingress_cidr admits callers from outside the VCN, and the server speaks plain HTTP: the bearer key would cross the network unencrypted. Set allow_public_http = true to accept that, or leave ingress_cidr unset to admit the VCN only."
+  }
 }
 
 variable "assign_public_ip" {
   type        = bool
-  default     = true
-  description = "Give the instance a public IP. False keeps it private behind a load balancer or VPN."
+  default     = null
+  description = "Give the instance a public IP. Null decides: true in the network this root creates (it has no NAT gateway, so the instance pulls its image and reaches OCI services over that address; the security list still admits only ingress_cidr), and on an existing subnet only with allow_public_http."
+  validation {
+    condition     = var.allow_public_http || var.create_network || var.assign_public_ip != true
+    error_message = "A public IP on an existing subnet serves plain HTTP to whoever that subnet's rules admit. Set allow_public_http = true to accept that, or leave assign_public_ip unset and put a load balancer or an API Gateway with TLS in front."
+  }
 }
 
 variable "image_pull_secret_id" {
@@ -122,9 +137,9 @@ variable "image_pull_secret_id" {
 variable "server_api_key_secret_id" {
   type        = string
   default     = null
-  description = "Vault secret holding LOCUS_SERVER_API_KEY, the bearer key clients send. Required with a public IP open to 0.0.0.0/0 unless allow_unauthenticated is true."
+  description = "Vault secret holding LOCUS_SERVER_API_KEY, the bearer key clients send. Required with allow_public_http and a port open to 0.0.0.0/0 unless allow_unauthenticated is true."
   validation {
-    condition     = var.server_api_key_secret_id != null || var.allow_unauthenticated || !var.assign_public_ip || var.ingress_cidr != "0.0.0.0/0"
+    condition     = var.server_api_key_secret_id != null || var.allow_unauthenticated || !var.allow_public_http || var.assign_public_ip == false || (var.ingress_cidr != null && var.ingress_cidr != "0.0.0.0/0")
     error_message = "A public instance open to 0.0.0.0/0 is an agent anyone can call: set server_api_key_secret_id (the bearer key in Vault), or allow_unauthenticated = true if that is intended."
   }
 }

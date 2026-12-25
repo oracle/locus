@@ -104,6 +104,8 @@ resource "helm_release" "agent" {
     service = {
       type = var.service_type
       port = 80
+      # The chart marks the load balancer internal unless this is true.
+      allowPublicHttp = var.allow_public_http
       annotations = var.service_type == "LoadBalancer" ? {
         "oci.oraclecloud.com/load-balancer-type"                = "lb"
         "service.beta.kubernetes.io/oci-load-balancer-shape"    = "flexible"
@@ -135,7 +137,7 @@ output "release" {
 
 output "service" {
   value       = local.fullname
-  description = "Service name; `kubectl -n <namespace> get svc <service>` shows the load balancer address."
+  description = "Service name; `kubectl -n <namespace> get svc <service>` shows the load balancer address, private to the VCN unless allow_public_http is true."
 }
 
 output "service_account" {

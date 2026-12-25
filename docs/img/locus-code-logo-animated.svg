@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 140" role="img" aria-label="Locus Code" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, sans-serif">
+  <!-- Locus Code: the Locus mark and wordmark, with "code" as the name of the product. -->
+  <style>
+    .a, .b, .c, .d { transform-box: fill-box; transform-origin: 50% 50%; }
+    @keyframes a { from { transform: rotate(-180deg) scale(.4); opacity: 0; } 30% { opacity: 1; } }
+    @keyframes b { from { transform: rotate(225deg) scale(.4); opacity: 0; } 30% { opacity: 1; } }
+    @keyframes c { from { transform: scale(0); } }
+    @keyframes w { from { transform: translateX(-14px); } }
+    @keyframes f { from { fill-opacity: 0; } }
+    .a { animation: a .9s cubic-bezier(.2, .7, .2, 1) both; }
+    .b { animation: b .9s cubic-bezier(.2, .7, .2, 1) .12s both; }
+    .c { animation: c .5s cubic-bezier(.34, 1.56, .64, 1) .55s both; }
+    .d { animation: c .3s cubic-bezier(.34, 1.56, .64, 1) .85s both; }
+    .w { animation: w .6s cubic-bezier(.2, .7, .2, 1) .85s both; }
+    .l { animation: f .45s ease-out .85s both; }
+    .k { animation: f .45s ease-out 1.1s both; }
+    .t { animation: f .5s ease-out 1.4s both; }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  </style>
+  <g transform="translate(10 10) scale(1.2)">
+    <g class="a"><rect x="20" y="20" width="60" height="60" rx="4" fill="none" stroke="#312D2A" stroke-width="3" transform="rotate(45 50 50)"/></g>
+    <g class="b"><rect x="28" y="28" width="44" height="44" rx="3" fill="none" stroke="#C74634" stroke-width="3" transform="rotate(22.5 50 50)"/></g>
+    <g class="c"><rect x="38" y="38" width="24" height="24" rx="2" fill="#C74634"/></g>
+    <g class="d"><circle cx="50" cy="50" r="4" fill="#FAFAF9"/></g>
+  </g>
+  <g class="w">
+    <text x="135" y="84" font-size="52" letter-spacing="-0.04em"><tspan class="l" font-weight="700" fill="#312D2A">locus</tspan><tspan class="k" dx="10" font-weight="400" fill="#C74634">code</tspan></text>
+  </g>
+  <text class="t" x="138" y="110" font-size="10" font-weight="500" fill="#78716C" letter-spacing="0.16em">ORACLE GENERATIVE AI – MULTI-AGENT LOCUS SDK</text>
+</svg>

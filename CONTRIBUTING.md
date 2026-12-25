@@ -498,8 +498,11 @@ Every release follows this checklist. Do not skip steps.
    confirm a `LocusDeprecationWarning` has been in place for at least
    one prior minor release, or document the single-release migration
    path in the CHANGELOG entry.
-3. **Version bump.** Update `__version__` in `src/locus/__init__.py`
-   and the `version` field in `pyproject.toml`.
+3. **Version bump.** Update `__version__` in `src/locus/__init__.py`,
+   the `version` field in `pyproject.toml`, and `version` in
+   `.agents/plugin.json`: the Codex plugin states the release its skill
+   describes. `scripts/check_release_consistency.py` fails CI when the
+   three disagree.
 4. **Run the full suite.** `hatch run check` locally (plus
    `hatch run test-integration` with live services available); CI runs
    the 3.11–3.14 matrix on the release PR.

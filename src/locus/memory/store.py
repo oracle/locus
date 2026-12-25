@@ -555,7 +555,14 @@ class BaseStore(ABC):
         """Close any resources."""
 
     def _make_storage_key(self, namespace: tuple[str, ...], key: str) -> str:
-        """Create internal storage key from namespace and key."""
+        """Join namespace and key into one string (``"a/b:key"``).
+
+        Kept for subclasses that already call it. The result is not unique: a
+        part that contains ``/`` or ``:`` gives the same string as a different
+        ``(namespace, key)`` pair, so do not use it to address stored data.
+        Key on the pair itself, as :class:`InMemoryStore` does, or keep the
+        parts in separate columns.
+        """
         ns_str = "/".join(namespace)
         return f"{ns_str}:{key}"
 
@@ -592,9 +599,17 @@ class InMemoryStore(BaseStore):
     """
 
     def __init__(self) -> None:
-        self._data: dict[str, StoreItem] = {}
+        # Keyed on the (namespace, key) pair itself. A string joined from the
+        # parts would let two different pairs share one entry whenever a part
+        # contains the joining character.
+        self._data: dict[tuple[tuple[str, ...], str], StoreItem] = {}
         self._namespaces: set[tuple[str, ...]] = set()
         self._lock = asyncio.Lock()
+
+    @staticmethod
+    def _entry_key(namespace: tuple[str, ...], key: str) -> tuple[tuple[str, ...], str]:
+        """The dictionary key of one entry: the namespace tuple and the key, kept apart."""
+        return (tuple(namespace), key)
 
     @property
     def capabilities(self) -> StoreCapabilities:
@@ -612,7 +627,7 @@ class InMemoryStore(BaseStore):
         metadata: dict[str, Any] | None = None,
     ) -> None:
         async with self._lock:
-            storage_key = self._make_storage_key(namespace, key)
+            storage_key = self._entry_key(namespace, key)
             now = datetime.now(UTC)
 
             existing = self._data.get(storage_key)
@@ -646,7 +661,7 @@ class InMemoryStore(BaseStore):
         namespace: tuple[str, ...],
         key: str,
     ) -> Any | None:
-        storage_key = self._make_storage_key(namespace, key)
+        storage_key = self._entry_key(namespace, key)
         item = self._data.get(storage_key)
         return item.value if item else None
 
@@ -655,7 +670,7 @@ class InMemoryStore(BaseStore):
         namespace: tuple[str, ...],
         key: str,
     ) -> StoreItem | None:
-        storage_key = self._make_storage_key(namespace, key)
+        storage_key = self._entry_key(namespace, key)
         return self._data.get(storage_key)
 
     async def delete(
@@ -664,7 +679,7 @@ class InMemoryStore(BaseStore):
         key: str,
     ) -> bool:
         async with self._lock:
-            storage_key = self._make_storage_key(namespace, key)
+            storage_key = self._entry_key(namespace, key)
             if storage_key in self._data:
                 del self._data[storage_key]
                 return True
@@ -675,10 +690,10 @@ class InMemoryStore(BaseStore):
         namespace: tuple[str, ...],
         limit: int = 100,
     ) -> list[str]:
-        prefix = self._make_storage_key(namespace, "")
+        wanted = tuple(namespace)
         keys = []
-        for storage_key, item in self._data.items():
-            if storage_key.startswith(prefix):
+        for (item_namespace, _), item in self._data.items():
+            if item_namespace == wanted:
                 keys.append(item.key)
                 if len(keys) >= limit:
                     break
@@ -690,11 +705,11 @@ class InMemoryStore(BaseStore):
         query: str | None = None,
         limit: int = 10,
     ) -> list[StoreItem]:
-        prefix = self._make_storage_key(namespace, "")
+        wanted = tuple(namespace)
         results = []
 
-        for storage_key, item in self._data.items():
-            if not storage_key.startswith(prefix):
+        for (item_namespace, _), item in self._data.items():
+            if item_namespace != wanted:
                 continue
 
             if query:
@@ -730,7 +745,7 @@ class InMemoryStore(BaseStore):
         async with self._lock:
             now = datetime.now(UTC)
             for namespace, key, value, metadata in items:
-                storage_key = self._make_storage_key(namespace, key)
+                storage_key = self._entry_key(namespace, key)
                 existing = self._data.get(storage_key)
                 if existing:
                     self._data[storage_key] = StoreItem(

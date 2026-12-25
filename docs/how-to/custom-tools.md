@@ -1,3 +1,7 @@
+---
+description: "Build a custom tool for an agent: decorate a sync or async Python function with @tool, then add idempotency, custom names, context and error handling."
+---
+
 # Build a custom tool
 
 Write a Python function, decorate it, pass it to the agent. The
@@ -88,3 +92,24 @@ run crashing. The exception is not re-raised — execution continues with
 the error surfaced as the tool's result. See
 [Errors](../concepts/errors.md) for the exception types the rest of the
 SDK uses.
+
+## Pausing the run for a person
+
+A tool that needs a person's answer returns `pause_request(...)`. The run
+stops at that call and yields an `InterruptEvent` with the question;
+`agent.resume(answer)` hands the answer to the model as the call's result.
+
+```python
+from locus.control.holds import pause_request
+from locus.tools import ToolOutput, tool
+
+@tool
+def confirm_shipment(order_id: str) -> ToolOutput:
+    """Ask a person before an order ships."""
+    return pause_request(f"Ship order {order_id} today?", options=["yes", "no"])
+```
+
+Returning text that only reads like a pause does not pause the run: the
+model reads it as an ordinary result. A tool that builds the interrupt marker
+itself is declared with `@allow_pause`, also from `locus.control.holds`. See
+[Interrupts](../concepts/interrupts.md#a-tool-of-your-own-that-pauses).

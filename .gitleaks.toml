@@ -48,4 +48,18 @@ regexes = [
   # secret (tests/unit/test_decision.py, the invalid-auth_type case). A keyword
   # argument name is never a secret value; this allowlists that exact token.
   '''^compartment_id=$''',
+  # The made-up keys of the locus-code sign-in tests
+  # (locus-code/tests/test_login.py): ``sk-test-good-key-`` and
+  # ``sk-test-other-key-`` followed by the sixteen hex digits counted up and
+  # counted down. The file puts them together from parts; the last part alone
+  # trips generic-api-key. Anchored, so only a finding that is exactly one of
+  # these two strings is let through.
+  '''^0123456789abcdef$''',
+  '''^fedcba9876543210$''',
+  # The name of the environment variable an A2A server reads its key from,
+  # passed as ``key_env="LOCUS_A2A_API_KEY"`` (src/locus/a2a/protocol.py). The
+  # keyword puts the name under generic-api-key. The name of a variable is
+  # not its value; anchored, so only a finding that is exactly this name is
+  # let through.
+  '''^LOCUS_A2A_API_KEY$''',
 ]

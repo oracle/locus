@@ -32,7 +32,7 @@ from locus.memory.store import InMemoryStore
 
 store = InMemoryStore()  # use OracleStore or PgMemory in production
 agent = Agent(
-    model="oci:openai.gpt-5.5",
+    model="oci:openai.gpt-oss-120b",
     memory_manager=LLMMemoryManager(store=store, namespace_prefix=("acme", "users", "alice")),
 )
 
@@ -65,7 +65,7 @@ cp = oracle_checkpointer(
     password=os.environ["ORACLE_PASSWORD"],
     table_name="support_threads",
 )
-agent = Agent(model="oci:openai.gpt-5.5", checkpointer=cp)
+agent = Agent(model="oci:openai.gpt-oss-120b", checkpointer=cp)
 agent.run_sync("My name is Alice.", thread_id="case-100")
 # another process, same thread
 agent.run_sync("What is my name?", thread_id="case-100")

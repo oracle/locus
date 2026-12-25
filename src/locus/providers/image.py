@@ -11,6 +11,7 @@ from typing import Any, Protocol, runtime_checkable
 from pydantic import BaseModel, Field
 
 from locus.core.loop_bound import loop_bound, own_loop_http_client
+from locus.models._openai_environment import account_headers
 
 
 class ImageResult(BaseModel):
@@ -84,6 +85,9 @@ class OpenAIImageProvider:
             return openai.AsyncOpenAI(
                 api_key=self._api_key,
                 base_url=self._base_url,
+                # The account the OpenAI environment names is for OpenAI's own
+                # endpoint: another base_url gets none of it.
+                default_headers=account_headers(openai, self._base_url),
                 http_client=own_loop_http_client(openai),
             )
 

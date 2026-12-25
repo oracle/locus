@@ -28,6 +28,8 @@ Pick the target by how the agent is called:
 | **OKE** (Kubernetes Engine) | several agents, replicas, autoscaling, an existing platform team | workload identity (resource principal per service account) or the node's instance principal | Horizontal Pod Autoscaler on CPU | the cluster you already run |
 | **Functions** | bursty or event-driven calls, scale to zero | resource principal | per invocation, up to the application's concurrency | nothing; cold starts and a 300 s ceiling per call |
 
+{{ locus_diagram oci-deploy }}
+
 !!! example "Use case"
     [Deploy AI agents to production](../use-cases/deploy-ai-agents.md): how the OCI path compares with the other targets.
 
@@ -75,7 +77,9 @@ locus deploy apply                       # repository, image build + push, then 
 ```
 
 `apply` ends with the target's outputs. For Container Instances that is a
-`url`:
+`url`. The server speaks plain HTTP, so its port admits callers inside the
+deployment's VCN only and `url` is a private address: run the check from a
+host in that VCN.
 
 ```bash
 curl -sf "$URL/health"
@@ -84,6 +88,11 @@ curl -sS -X POST "$URL/invoke" \
   -H "Content-Type: application/json" \
   -d '{"prompt": "hello"}'
 ```
+
+To serve callers outside the VCN, put an OCI load balancer or an API Gateway
+with a TLS listener in front. Opening the plain-HTTP port to the internet
+instead is a choice you state, `--allow-public-http` at `init`: see
+[Who can reach the agent](#who-can-reach-the-agent).
 
 `locus deploy destroy` removes the target, then the repository and its
 images. `plan`, `apply` and `destroy` take `--dry-run` to print what they
@@ -134,17 +143,37 @@ Commit the directory: the state files and the generated `locus.auto.tfvars.json`
 | `environment` | Extra environment variables for the server; these win over the derived ones |
 
 Every root declares the same managed-service variables; `init` seeds
-`variables:` with the knobs a first deployment touches. Two of them decide
-who can call the agent:
+`variables:` with the knobs a first deployment touches.
+
+### Who can reach the agent
+
+The server speaks plain HTTP and callers send it a bearer key. Three
+variables decide who can reach it and what they must present:
 
 | Variable | Meaning |
 |---|---|
+| `allow_public_http` | `false`, the default, keeps the port inside the VCN: a Container Instance admits the VCN's own addresses and an OKE load balancer is internal. `true` (`--allow-public-http` at `init`) lets callers outside the VCN reach the port over plain HTTP. Container Instances and OKE; a function has no address of its own. |
 | `server_api_key_secret_id` | The Vault secret holding the bearer key (`--server-api-key-secret-id` at `init`). The generated server refuses to start without the key it resolves to. |
 | `allow_unauthenticated` | `true` runs the server with no bearer key (`--allow-unauthenticated`); the container gets `LOCUS_SERVER_ALLOW_UNAUTHENTICATED=1`. For an agent behind an API Gateway or a private network that authenticates callers itself. |
 
-A Container Instance with the root's defaults has a public IP open to
-`0.0.0.0/0`, so `plan` and `apply` refuse that target until one of the two is
-set, and the root's own validation says the same.
+`allow_public_http: true` means what its name says. Nothing encrypts the
+connection, so the bearer key, every prompt and every answer can be read on
+the way. To serve callers outside the VCN without that, leave it `false` and
+put an OCI load balancer or an API Gateway with a TLS listener in front.
+
+`plan` and `apply` refuse a Container Instance whose values name an
+`ingress_cidr`, or a public IP on an existing subnet, without
+`allow_public_http: true`. The message names the line to change, and the
+root's own validation says the same.
+
+A Container Instance opened to `0.0.0.0/0` this way is an agent anyone can
+call, so `plan` and `apply` also refuse it until `server_api_key_secret_id`
+or `allow_unauthenticated` is set.
+
+`plan` and `apply` run the copy of `terraform/` and `helm/` in the deployment
+directory. A copy that does not know `allow_public_http` opens the port by
+default, so both commands stop until `init` has run on the directory again.
+`init` refreshes the two folders and keeps `locus-deploy.yaml` and `app/`.
 
 ## Identity
 
@@ -305,9 +334,24 @@ Install the `telemetry` extra in `app/requirements.txt`.
 
 ### Container Instances
 
-The root creates one container instance in a VCN. With `create_network: true` it also creates the VCN: a public subnet, an internet gateway and a security list that admits the agent port from `ingress_cidr`; the instance pulls its image and reaches OCI services over its public IP. Narrow `ingress_cidr` to your callers.
+The root creates one container instance in a VCN. With `create_network: true`
+it also creates the VCN: a public subnet, an internet gateway and a security
+list that admits the agent port from the VCN's own range.
 
-For an existing network, set `create_network: false` and `subnet_id`; a private subnet needs a NAT gateway or a service gateway for OCIR and the OCI APIs, and `assign_public_ip: false` with an OCI load balancer or an API Gateway in front.
+The instance has a public IP in that network, because the network has no NAT
+gateway: it pulls its image and reaches OCI services over that address. The
+security list admits nothing from outside the VCN on it, and the `url` output
+is the private address.
+
+With `allow_public_http: true` the security list admits `ingress_cidr`, or
+`0.0.0.0/0` when you set none, and `url` is the public address. Narrow
+`ingress_cidr` to your callers.
+
+For an existing network, set `create_network: false` and `subnet_id`. A
+private subnet needs a NAT gateway or a service gateway for OCIR and the OCI
+APIs. The instance gets no public IP there: put an OCI load balancer or an
+API Gateway in front. `assign_public_ip: true` on an existing subnet needs
+`allow_public_http: true`.
 
 The health check is `GET /health` every 30 s; the service restarts the
 container after three failures. The instance has no autoscaler: one instance
@@ -320,8 +364,9 @@ balancer, or move to OKE, when one is not enough.
 The root installs `helm/locus-agent` on an existing cluster through the Helm
 provider. Give it `cluster_id` (the kubeconfig is fetched from the API) or
 `kubeconfig_path`. The chart creates a Deployment with readiness and liveness
-probes on `/health`, a Service (a flexible OCI load balancer by default;
-`ClusterIP` for an ingress controller), a ServiceAccount, a
+probes on `/health`, a Service (a flexible OCI load balancer by default,
+internal to the VCN unless `allow_public_http` is `true`; `ClusterIP` for an
+ingress controller), a ServiceAccount, a
 PodDisruptionBudget and, when `max_replicas` exceeds `replicas`, a
 HorizontalPodAutoscaler at 70% CPU. Pods run as user 10001 with a read-only
 root filesystem.
@@ -340,6 +385,10 @@ helm upgrade --install concierge ./helm/locus-agent \
 
 Installed this way the chart derives `LOCUS_OCI_AUTH_TYPE` and
 `OCI_AUTH_TYPE` from `oci.workloadIdentity`; a value under `env:` wins.
+
+The chart's name for `allow_public_http` is `service.allowPublicHttp`. While
+it is `false` the chart adds the OCI annotations that make the load balancer
+internal, and they win over `service.annotations`.
 
 A private repository needs a docker-registry Secret in the namespace, named in
 `image_pull_secret_name`. Server-Sent Events from `/stream` pass through the

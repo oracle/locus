@@ -1,7 +1,5 @@
 # ObservationPack: purpose, design and status
 
-Handover notes for whoever picks this up next. Last updated 2026-10-03, after PR #100 merged.
-
 ## Why we are building it
 
 A locus-code benchmark run (14 real tasks, DeepSeek V4 Pro) passes the most
@@ -27,15 +25,61 @@ SDK.
    first and last lines, and a hint to call `obs_recall`.
 2. **Only the outgoing request changes.** The run's stored history and its
    checkpoints always keep the full output.
-3. **The exact bytes are archived.** They go to a content-addressed archive
-   per session: `<directory>/<session>/observation-pack/objects/<obs_id>.txt`.
-   The archive is written exclusively, refuses symlinks, and checks hashes.
+3. **The exact bytes are archived.** They go to an archive per session, as
+   plain text: `<directory>/<session>/observation-pack/objects/<obs_id>.txt`.
+   Beside each object, `<obs_id>.json` records what its id was made from.
    `swapped.txt` keeps the swaps across a restart, and `ledger.jsonl` logs
-   what happened.
+   what happened. [The archive on disk](#the-archive-on-disk) says where it
+   lives and how it is protected.
 4. **`obs_recall(id, offset | line)` reads them back.** It is registered
    automatically. It pages the exact bytes, up to 16 KB or 400 lines per call,
-   and never splits a UTF-8 character.
+   and never splits a UTF-8 character. Every read is checked against the
+   object's record first.
 5. **It fails open.** Any error sends the full output instead.
+
+### The archive on disk
+
+The archive holds the session's tool outputs as **plain text**. It is not
+encrypted, whatever encryption the checkpointer applies to the run's state.
+Keep it where a file with that content may be: `directory=` chooses the
+place.
+
+Where it lives:
+
+- Without a `directory`, archives go to a folder of the current user's own
+  in the system's temp folder: `locus-observation-pack-<uid>`. On Windows the
+  temp folder already belongs to one user, and the name has no suffix.
+- That folder is created with mode `0700`. One that is open to group or
+  others is closed. One that is a symbolic link, or belongs to another user,
+  is refused.
+- A `directory` you pass is used as it is, whether it is a real directory
+  or a symbolic link to one. Its owner and mode are not checked, so pass one
+  that only the current user can write to.
+- A subagent's archive is a folder inside its parent's. Inside the default
+  folder, the checks on that folder cover it too.
+
+What the archive does in either place:
+
+- Every folder it creates is `0700` and every file `0600`. These are POSIX
+  modes; on Windows, access follows the rules of the folder the archive is
+  in.
+- Objects and records are written once, exclusively. An object that is
+  already there is reused only after a check: against the output in hand,
+  or, for an output that was cut on arrival, against its record.
+- Inside `directory`, no folder and no file is used through a symbolic
+  link. That covers the session's folders, the objects, the records,
+  `swapped.txt` and `ledger.jsonl`.
+- Every read is checked. `obs_recall` returns bytes only when they hash to
+  the SHA-256 in the object's record, and the record's tool, call id and
+  hash give the id that was asked for. Otherwise the call reports an error
+  and returns nothing from the archive.
+- An object without a record is not served. When a session is loaded, its
+  output counts as not swapped: it is sent whole again, and the record is
+  written the next time the same output is archived.
+
+A folder or file that is refused does not fail the request. The output is
+sent as it would be without the pack, and a ledger line that cannot be
+written is dropped.
 
 ### The prompt-cache problem, and how it is handled
 
@@ -107,20 +151,12 @@ a named agent such as a subagent. Per-session counters are also available from
 | Config | `ObservationPackConfig` in `src/locus/agent/config.py`; <code>AgentConfig(observation_pack=True &#124; ObservationPackConfig(...))</code>, off by default in the SDK |
 | Request transform | `_get_model_response` in `src/locus/agent/runtime_loop.py` |
 | Compaction hooks | `src/locus/memory/compaction.py` (`archive=` on `compact`) |
-| Tests | `tests/unit/test_observation_pack.py`; prefix-break bounds in `tests/unit/test_cache_prefix.py` |
+| Tests | `tests/unit/test_observation_pack.py`; prefix-break bounds in `tests/unit/test_cache_prefix.py`; the archive's protection in `tests/unit/test_hardening_observation_pack.py` |
 | locus-code wiring | `src/locus_code/observation.py`; on by default; off with `LOCUS_CODE_OBSERVATION_PACK=0` or `"observationPack": false`; the result record has `observation_pack` and `mechanisms.observation_pack` |
 
 ## Status
 
-### Done and merged into `harness/integration-all`
-
-- **locus-sdk PR #99:** the mechanism, cache batching, compaction
-  integration, and ledger rows. Merge commit `535b755`.
-- **locus-code PR #23:** on by default, ablation switch, result record.
-  Merge commit `94b96b8`.
-- Both full suites passed in the VM before the merge.
-
-### Also merged: whole outputs past the cap, and subagents (PR #100, merge `a9aedf0`)
+### Whole outputs past the cap, and subagents
 
 **1. Nothing lost to the per-result cap.**
 
@@ -152,29 +188,14 @@ a named agent such as a subagent. Per-session counters are also available from
   parent-run context (`enter_parent_run(observation_pack=...)`), and
   `_build_child` in `src/locus/agent/subagent.py` picks them up.
 
-Both full suites passed in the VM before the merge. locus-code needed no
-change: its `task` tool builds subagents through the SDK, and the inline
-limit comes from the SDK config.
+locus-code needed no change: its `task` tool builds subagents through the
+SDK, and the inline limit comes from the SDK config.
 
-### Not started (deliberately)
+### Not started
 
 - **A real benchmark ablation.** Run the 14 tasks with
   `LOCUS_CODE_OBSERVATION_PACK=1` and with `=0`, then compare input tokens,
-  cache hits, cost and pass rate. This needs paid model calls, so it waits for
-  a go-ahead.
+  cache hits, cost and pass rate.
 - **Tuning.** Adjust `min_batch_bytes`, `cache_read_cost` /
   `cache_write_cost`, `horizon_requests` and `max_inline_chars` once those
   benchmark logs exist. The ledger rows and `stats()` give the numbers needed.
-
-## Working rules for these repos
-
-- Base branches on `origin/harness/integration-all`. Never edit, commit or
-  switch branches in the shared checkouts under `/home/fede/Projects/oracle/<repo>`.
-  Create worktrees under `/home/fede/Projects/oracle/.worktrees/` with
-  **absolute** paths.
-- Commit as `oracle <328004975+oracle@users.noreply.github.com>` with
-  `-s` (DCO). No AI attribution anywhere.
-- Run `gh` as `GH_TOKEN=$(gh auth token -u oracle) gh ...`. No paid model
-  calls.
-- Locally, run only the touched tests, with at most 2 workers. Full suites run
-  in the VM.

@@ -122,3 +122,7 @@ admission policy.
 After that, explore [streaming](../concepts/streaming.md),
 [persistence](persist-conversations.md), [multi-agent patterns](../concepts/multi-agent.md),
 or [deployment](deploy.md) as separate topics.
+
+Coming from another framework? See [coming from LangGraph](coming-from-langgraph.md),
+[coming from the OpenAI Agents SDK](coming-from-openai-agents.md) or
+[coming from CrewAI](coming-from-crewai.md).

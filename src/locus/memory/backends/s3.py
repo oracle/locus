@@ -46,7 +46,11 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from locus.core.protocols import CheckpointerCapabilities
-from locus.memory.checkpointer import BaseCheckpointer
+from locus.memory.checkpointer import (
+    BaseCheckpointer,
+    require_checkpoint_id,
+    require_thread_id,
+)
 from locus.memory.expiry import EXPIRES_AT_KEY, is_expired
 from locus.memory.time_travel import (
     CheckpointInfo,
@@ -212,13 +216,29 @@ class S3Backend(BaseCheckpointer):
 
     def _thread_prefix(self, thread_key: str) -> str:
         """The key prefix of a thread, from the id it is stored under (its scope included)."""
+        require_thread_id(thread_key)
         return f"{self.prefix}{thread_key}/"
 
     def _checkpoint_key(self, thread_key: str, checkpoint_id: str) -> str:
+        # A ``/`` in the id would file the object under another thread's prefix.
+        require_checkpoint_id(checkpoint_id, forbidden="/")
         return f"{self._thread_prefix(thread_key)}{checkpoint_id}.json"
 
     def _meta_key(self, thread_key: str, checkpoint_id: str) -> str:
+        require_checkpoint_id(checkpoint_id, forbidden="/")
         return f"{self._thread_prefix(thread_key)}{checkpoint_id}.meta.json"
+
+    async def _thread_objects(self, thread_key: str) -> list[dict[str, Any]]:
+        """The objects of one thread: those directly under its prefix, and no deeper.
+
+        A thread id may itself hold a ``/`` (``team`` and ``team/a`` are
+        two threads), so the keys under a thread's prefix include those
+        of every thread whose id extends it. A checkpoint id never holds
+        a ``/``; what belongs to this thread is one level down.
+        """
+        prefix = self._thread_prefix(thread_key)
+        listing = await self._list_keys(prefix, delimiter="/")
+        return [obj for obj in listing["contents"] if "/" not in obj["Key"][len(prefix) :]]
 
     def _latest_key(self, thread_key: str) -> str:
         return f"{self._thread_prefix(thread_key)}{_LATEST_POINTER}"
@@ -386,9 +406,8 @@ class S3Backend(BaseCheckpointer):
         ``ttl`` every ``.meta.json`` is read and the expired checkpoints are
         left out.
         """
-        listing = await self._list_keys(self._thread_prefix(thread_key))
         items: list[tuple[str, Any]] = []
-        for obj in listing["contents"]:
+        for obj in await self._thread_objects(thread_key):
             key = obj["Key"]
             if key.endswith((".meta.json", _LATEST_POINTER)):
                 continue
@@ -410,8 +429,7 @@ class S3Backend(BaseCheckpointer):
     async def delete(self, thread_id: str, checkpoint_id: str | None = None) -> bool:
         key = self._scoped(thread_id)
         if checkpoint_id is None:
-            listing = await self._list_keys(self._thread_prefix(key))
-            keys = [obj["Key"] for obj in listing["contents"]]
+            keys = [obj["Key"] for obj in await self._thread_objects(key)]
             if not keys:
                 return False
             for object_key in keys:
@@ -471,6 +489,9 @@ class S3Backend(BaseCheckpointer):
             deleted += 1
             repoint.setdefault(thread_prefix[len(self.prefix) :], []).append(checkpoint_id)
         for thread_key, gone in repoint.items():
+            if not thread_key:
+                # Objects an earlier release filed under an empty thread id: nothing loads them.
+                continue
             pointer = await self._get_bytes(self._latest_key(thread_key))
             if pointer is not None and pointer.decode("utf-8").strip() in gone:
                 await self._repoint_latest(thread_key, pointer.decode("utf-8").strip())
@@ -510,18 +531,38 @@ class S3Backend(BaseCheckpointer):
                 threads.append(thread_id)
         return threads[:limit]
 
-    async def list_with_metadata(self, limit: int = 100) -> list[dict[str, Any]]:
+    def _stored_thread_id(self, object_key: str) -> str | None:
+        """The stored thread id an object belongs to: its key between the prefix and the name."""
+        rest = object_key[len(self.prefix) :]
+        if "/" not in rest:
+            return None
+        return rest.rsplit("/", 1)[0]
+
+    async def list_with_metadata(
+        self, limit: int = 100, *, scope: CheckpointScope | None = None
+    ) -> list[dict[str, Any]]:
+        """The ``.meta.json`` of the checkpoints of one scope.
+
+        The scope is the one given, else the call's, else the unscoped
+        threads; only the keys under its prefix are listed, and
+        ``thread_id`` is the id ``load`` takes, without the scope prefix.
+        """
         self._require_capability("list_with_metadata")
-        listing = await self._list_keys(self.prefix)
+        scoped = self._listing_scope(scope)
+        listing = await self._list_keys(f"{self.prefix}{scoped.prefix}")
         results: list[dict[str, Any]] = []
         now = datetime.now(UTC)
         for obj in listing["contents"]:
             key = obj["Key"]
             if not key.endswith(".meta.json"):
                 continue
+            stored = self._stored_thread_id(key)
+            thread_id = scoped.unkey(stored) if stored is not None else None
+            if thread_id is None:
+                continue
             meta = await self._get_json(key)
             if meta is not None and not is_expired(meta.get(EXPIRES_AT_KEY), now):
-                results.append(meta)
+                results.append({**meta, "thread_id": thread_id})
             if len(results) >= limit:
                 break
         return results
@@ -537,8 +578,8 @@ class S3Backend(BaseCheckpointer):
         client = self._get_client()
         src_key, dst_key = self._scoped(source_thread_id), self._scoped(dest_thread_id)
         src_prefix, dst_prefix = self._thread_prefix(src_key), self._thread_prefix(dst_key)
-        listing = await self._list_keys(src_prefix)
-        if not listing["contents"]:
+        objects = await self._thread_objects(src_key)
+        if not objects:
             return False
 
         def _copy(src: str, dst: str) -> None:
@@ -548,7 +589,7 @@ class S3Backend(BaseCheckpointer):
                 Key=dst,
             )
 
-        for obj in listing["contents"]:
+        for obj in objects:
             object_key = obj["Key"]
             name = object_key[len(src_prefix) :]
             target = dst_prefix + name
@@ -564,12 +605,27 @@ class S3Backend(BaseCheckpointer):
             await asyncio.to_thread(_copy, object_key, target)
         return True
 
-    async def vacuum(self, older_than_days: int = 30) -> int:
+    async def vacuum(
+        self, older_than_days: int = 30, *, scope: CheckpointScope | None = None
+    ) -> int:
+        """Delete the objects last modified more than ``older_than_days`` days ago.
+
+        Under a scope — the one given, a scoped run's, or the one this
+        checkpointer was built with — only the objects of that scope's
+        threads are deleted. With no scope anywhere the sweep covers
+        everything under the prefix, every scope included.
+        """
         self._require_capability("vacuum")
         cutoff = datetime.now(UTC) - timedelta(days=older_than_days)
-        listing = await self._list_keys(self.prefix)
+        target = self._sweep_scope(scope)
+        scope_prefix = target.prefix if target is not None else ""
+        listing = await self._list_keys(f"{self.prefix}{scope_prefix}")
         deleted = 0
         for obj in listing["contents"]:
+            if target is not None:
+                stored = self._stored_thread_id(obj["Key"])
+                if stored is None or not target.owns(stored):
+                    continue
             lm = obj.get("LastModified")
             if lm is None:
                 continue

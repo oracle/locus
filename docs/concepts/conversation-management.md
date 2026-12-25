@@ -140,7 +140,7 @@ by default.
 With no `conversation_manager`, an agent whose model's window is known gets a `ContextCompactor`. The window is known from:
 
 - `context_window=`;
-- registered metadata — a built-in entry, one an OCI id such as `oci:openai.gpt-4.1` resolves through the model it serves, or one you add with `locus.models.metadata.register_metadata`;
+- registered metadata — a built-in entry, one an OCI id such as `oci:openai.gpt-oss-120b` resolves through the model it serves, or one you add with `locus.models.metadata.register_metadata`;
 - or the model itself.
 
 In the `ContextCompactor`, old tool output is cleared first and, when that
@@ -210,8 +210,9 @@ has none, and wins when both are given.
 
 `Native` is a fifth tier for a model whose provider compacts threads
 itself (`compact_history`, which `OCIResponsesModel` with `store=False`
-offers): `TieredCompaction.default_tiers(native=True)` puts it before
-`Summarize`, which then runs only when the model has no endpoint.
+offers): `default_tiers(native=True)`, a function in `locus.memory.tiers`,
+puts it before `Summarize`, which then runs only when the model has no
+endpoint.
 
 ```python
 from locus.agent import Agent
@@ -284,6 +285,14 @@ with the offload, reads the stored text back a page at a time.
 The handle lives in the message text, so it survives a checkpoint round trip
 and every compaction tier (a cleared stub names it): an offloaded result
 is referenced, never lost.
+
+`fetch_tool_result` reads a handle for the run that stored the result, and
+for a later turn of the same conversation as long as the result's
+placeholder, or the stub that replaced it, is still among the messages. Any
+other handle is answered as unknown, and the store is not asked for it: a
+handle of another run, or text that is not a handle at all. Your own code is
+not held to this rule: `offload.load(handle)` and `offload.fetch(handle)`
+read any handle the store issued.
 
 ```python
 from locus.memory import ToolResultOffload

@@ -1,3 +1,7 @@
+---
+description: "Agent evaluation: turn regressions into failing tests with EvalCase and EvalRunner, built-in checks, path scoring and LLM-as-judge rubrics."
+---
+
 # Evaluation
 
 An agent that worked yesterday may not work today — the model

@@ -27,6 +27,8 @@ from locus.core.media import (
     strip_images,
 )
 from locus.core.messages import Message, Role, ToolCall
+from locus.models._extras import missing_extra
+from locus.models._openai_environment import account_headers
 from locus.models.base import ModelConfig, ModelResponse
 
 
@@ -225,19 +227,24 @@ def _decode_tool_arguments(raw: str | None) -> dict[str, Any]:
     (notably some non-OpenAI deployments) double-encode it so ``json.loads``
     yields a string that itself parses back to the dict — try once more before
     giving up. Returns ``{}`` on any unrecoverable error.
+
+    ``ValueError`` is caught, not only ``json.JSONDecodeError``: a number
+    longer than the interpreter converts (4300 digits by default) raises the
+    plain one, and arguments that are one runaway number are as unusable as
+    arguments that are not JSON.
     """
     if not raw:
         return {}
     try:
         decoded = json.loads(raw)
-    except json.JSONDecodeError:
+    except ValueError:
         return {}
     if isinstance(decoded, dict):
         return decoded
     if isinstance(decoded, str):
         try:
             second = json.loads(decoded)
-        except json.JSONDecodeError:
+        except ValueError:
             return {}
         if isinstance(second, dict):
             return second
@@ -250,7 +257,7 @@ def _malformed_tool_arguments(raw: str | None) -> str | None:
         return None
     try:
         json.loads(raw)
-    except json.JSONDecodeError:
+    except ValueError:
         return raw
     return None
 
@@ -757,7 +764,10 @@ class OpenAIModel(BaseModel):
         """
 
         def build() -> openai.AsyncOpenAI:
-            import openai  # noqa: PLC0415
+            try:
+                import openai  # noqa: PLC0415
+            except ModuleNotFoundError as exc:
+                raise missing_extra("OpenAIModel", "openai", exc.name) from exc
 
             http_kwargs: dict[str, Any] = {}
             if not self.config.keepalive:
@@ -773,7 +783,15 @@ class OpenAIModel(BaseModel):
                 api_key=self.config.api_key,
                 base_url=self.config.base_url,
                 organization=self.config.organization,
-                default_headers=self.config.default_headers,
+                # The organization, project and headers the client reads from
+                # the OpenAI environment stay with the OpenAI account's own
+                # endpoint; a compatible endpoint gets what the config names.
+                default_headers=account_headers(
+                    openai,
+                    self.config.base_url,
+                    organization=self.config.organization,
+                    headers=self.config.default_headers,
+                ),
                 max_retries=self.config.max_retries,
                 timeout=self.config.request_timeout,
                 http_client=own_loop_http_client(openai, **http_kwargs),
@@ -1883,7 +1901,7 @@ class OpenAIModel(BaseModel):
                         try:
                             arguments = json.loads(raw) if raw else {}
                             malformed = None
-                        except json.JSONDecodeError:
+                        except ValueError:
                             arguments = {}
                             malformed = raw
                         tool_calls.append(

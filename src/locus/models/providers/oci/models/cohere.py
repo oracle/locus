@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from typing import Any
 
 from locus.core.messages import Message, Role, ToolCall
@@ -249,7 +250,7 @@ class CohereProvider(OCIModelProvider):
             for tc in raw_tool_calls:
                 tool_calls.append(
                     ToolCall(
-                        id=f"call_{tc.name}",  # Cohere doesn't provide IDs
+                        id=f"call_{tc.name}_{uuid.uuid4().hex[:12]}",  # Cohere doesn't provide IDs
                         name=tc.name,
                         arguments=tc.parameters or {},
                     )

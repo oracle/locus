@@ -24,6 +24,7 @@ or any caller-supplied implementation (object storage, sandbox, …).
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict
 from typing import Any
 
@@ -149,12 +150,16 @@ def make_filesystem_tools(backend: BackendProtocol) -> list[Any]:
         """Regex-search file contents under ``path``. Returns a
         JSON-encoded list of ``{path, line, text}`` matches with
         1-based line numbers. ``recursive=True`` (default) walks
-        nested directories.
+        nested directories. A pattern that does not compile, or is
+        longer than the backend takes, returns ``"invalid_pattern: "``
+        and the reason.
         """
         try:
             matches = backend.grep(pattern, path=path, recursive=recursive)
         except BackendError as exc:
             return exc.code
+        except re.error as exc:
+            return f"invalid_pattern: {exc}"
         return json.dumps([asdict(m) for m in matches])
 
     return [write_file, read_file, ls, edit_file, glob, grep]

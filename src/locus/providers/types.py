@@ -36,7 +36,10 @@ class WebPage(BaseModel):
     )
     truncated: bool = Field(
         default=False,
-        description="True when text was capped at the requested max_chars",
+        description=(
+            "True when text was capped at the requested max_chars, or when the "
+            "fetcher's byte cap (max_body_bytes) cut the body"
+        ),
     )
 
     model_config = {"frozen": True}

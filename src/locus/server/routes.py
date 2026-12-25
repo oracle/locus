@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from locus.server.local import is_json_media_type
 from locus.server.protocols import (
     PROTOCOL_AG_UI,
     PROTOCOL_LOCUS,
@@ -189,7 +190,17 @@ class RouteError(Exception):
         return {"detail": self.detail, "code": self.code, **self.extra}
 
 
+#: Registry refusals that mean "the server is full", not "that id is taken".
+_FULL_CODES = frozenset({"too_many_runs", "too_many_threads"})
+
+
 def _registry_error(exc: RegistryError) -> RouteError:
+    if exc.code in _FULL_CODES:
+        detail = {
+            "too_many_runs": "Too many runs are still going on this server; try again later",
+            "too_many_threads": "This server keeps no more threads; delete one or try later",
+        }[exc.code]
+        return RouteError(429, exc.code, detail, {"limit": str(exc)})
     status = 409
     detail = {
         "thread_exists": "Thread already exists",
@@ -493,6 +504,11 @@ def mount_run_routes(app: FastAPI, ctx: RouteContext) -> None:  # noqa: C901, PL
         )
 
     async def json_body(http_request: Request) -> dict[str, Any]:
+        # The body is read as JSON only when the request says it is JSON. A
+        # web page cannot send that media type to another site unasked, so
+        # the rule keeps a page from posting here on a person's behalf.
+        if not is_json_media_type(http_request.headers.get("content-type")):
+            raise HTTPException(status_code=415, detail="send the request body as application/json")
         try:
             body = await http_request.json()
         except ValueError:
@@ -635,6 +651,9 @@ def mount_run_routes(app: FastAPI, ctx: RouteContext) -> None:  # noqa: C901, PL
                     await handle(message)
                 except RouteError as exc:
                     await send({**exc.body(), "type": "error", "ref": None})
+                except RegistryError as exc:
+                    # A full registry refuses the message; the socket stays open.
+                    await send({**_registry_error(exc).body(), "type": "error", "ref": None})
                 except ValidationError as exc:
                     await send(
                         {

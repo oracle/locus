@@ -4,11 +4,51 @@
 
 """Unit tests for in-memory checkpointer."""
 
+from datetime import UTC, datetime
+from unittest.mock import patch
+
 import pytest
 
 from locus.core.protocols import CheckpointerCapabilities
 from locus.core.state import AgentState
 from locus.memory.backends.memory import MemoryCheckpointer
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("overwrite", [False, True])
+async def test_latest_save_wins_timestamp_ties(overwrite: bool) -> None:
+    cp = MemoryCheckpointer()
+    state = AgentState()
+    with patch("locus.memory.backends.memory.datetime") as clock:
+        clock.now.return_value = datetime(2026, 1, 1, tzinfo=UTC)
+        if overwrite:
+            await cp.save(state, "t", checkpoint_id="a")
+        await cp.save(state.next_iteration(), "t", checkpoint_id="z")
+        await cp.save(state, "t", checkpoint_id="a")
+
+        latest = await cp.load("t")
+        assert latest is not None
+        assert latest.iteration == state.iteration
+        earlier = await cp.load("t", checkpoint_id="z")
+        assert earlier is not None
+        assert earlier.iteration == state.iteration + 1
+        assert await cp.list_checkpoints("t") == ["a", "z"]
+        [head] = await cp.list("t", limit=1)
+        assert head.checkpoint_id == "a"
+        assert head.parent_checkpoint_id == "z"
+
+
+@pytest.mark.asyncio
+async def test_retention_keeps_last_save_on_timestamp_tie() -> None:
+    cp = MemoryCheckpointer(max_checkpoints_per_thread=1)
+    with patch("locus.memory.backends.memory.datetime") as clock:
+        clock.now.return_value = datetime(2026, 1, 1, tzinfo=UTC)
+        await cp.save(AgentState(), "t", checkpoint_id="first")
+        await cp.save(AgentState(), "t", checkpoint_id="second")
+
+        assert await cp.list_checkpoints("t") == ["second"]
+        assert await cp.load("t", checkpoint_id="first") is None
+        assert await cp.load("t", checkpoint_id="second") is not None
 
 
 class TestMemoryCheckpointerInit:

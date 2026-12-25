@@ -1,3 +1,7 @@
+---
+description: "The functional API: @task and @entrypoint turn agent runs into plain asyncio coroutines you can await, gather, retry and time out."
+---
+
 # Functional API
 
 The functional API is the SDK's "agent as a task" shape — `@task` and `@entrypoint` decorators

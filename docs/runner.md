@@ -21,6 +21,7 @@ chain of its own.
 | `<model.api_key_env>` | The OpenShell placeholder of the model's key, named by the manifest. |
 | `<mcp[].credential_env>`, `<api[].credential_env>` | Placeholders of MCP and API connector credentials, named by the manifest. |
 | `SHIV_ROOT` | Where `locus-runner.pyz` unpacks itself (the image sets it). |
+| `LOCUS_RUNNER_STATE` | Optional. A directory outside the workspace for [the runner's own files](#the-runners-own-files). |
 
 A placeholder is not a credential: the sandbox's proxy swaps it for the real
 value on its bound host and nowhere else.
@@ -47,7 +48,9 @@ value on its bound host and nowhere else.
    - `mcp:<id>`: `tools/call` on that mount, from the box.
    - `api:<id>`: one operation of that API connector, from the box. The
      request is `locus.runner.api_request(connector, operation, arguments)`:
-     the gateway computes the same request when it admits the call.
+     the gateway computes the same request when it admits the call. A path
+     with a `.` or `..` segment is refused, because an HTTP client resolves
+     those away and would send another request than the one admitted.
 4. Every call but the gateway's own is admitted first
    (`POST /v1/admit {run_id, call_id, tool, arguments}`). An MCP or API call
    carries the admission's one-shot decision token as `x-locus-decision`; the
@@ -82,7 +85,33 @@ agent's state is checkpointed with the gateway
 When the decision comes the gateway starts the box again and `next` answers
 `resume` with `{approval_id, decision}` (or `{answer}` for a question). The
 runner restores the checkpoint and re-asks about the held call naming its
-approval; the gateway admits only the exact call it approved.
+approval; the gateway admits only the exact call it approved. Which call was
+held is read from that checkpoint, not from `parked.json`.
+
+## The runner's own files
+
+The runner keeps four files in `/sandbox/.locus`: the event spool
+(`events.jsonl`), the number of the next event (`events.seq`), what a parked
+run waits for (`parked.json`) and its log (`runner.log`). The workspace is the
+one place every box keeps from one start to the next. It is also where the
+agent's commands write, so the runner does not take these files at their word:
+
+- `parked.json` is written for whoever inspects the box and is never read
+  back.
+- A runner sends the event batches it queued itself. The spool file is read
+  once, by the next runner of the run, before it runs anything. Each batch is
+  checked again; one that is not a batch of reportable events, numbered below
+  the run's next event, is dropped.
+- `events.seq` counts only when it is a regular file holding a plain number.
+
+`LOCUS_RUNNER_STATE` names another directory for all four. Set it when the
+box keeps a second directory across starts that the agent does not work in;
+the files in the workspace are then not used at all.
+
+Commands run as the same user as the runner. A directory outside the
+workspace is therefore out of reach of the file tools, not of a command, and
+the next event number is still taken from a file. What the gateway decided
+and recorded itself never comes from these files.
 
 ## What a command cannot use
 
@@ -116,6 +145,8 @@ DNS lookup and connection through `/proc/<pid>` and refuses one it cannot identi
 its runtime is built, before any command runs, it wipes its token and every placeholder
 out of its initial environment block (`/proc/<pid>/environ`) and `os.environ`; commands
 never inherit them. `LOCUS_RUNNER_HARDEN=non-dumpable` adds `prctl(PR_SET_DUMPABLE, 0)`
-for a sandbox that does not identify processes that way. The runner also writes its log
-to `/sandbox/.locus/runner.log` (no values), which its gateway reads when a box ends
-without a report.
+for a sandbox that does not identify processes that way.
+
+The runner also writes its log to `/sandbox/.locus/runner.log` (no values), which its
+gateway reads when a box ends without a report; with `LOCUS_RUNNER_STATE` set the log is
+in that directory instead.

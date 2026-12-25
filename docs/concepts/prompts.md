@@ -1,3 +1,7 @@
+---
+description: "Prompts for agents: what the model sees on each iteration, what belongs in the system prompt, prompt templates and prompt caching."
+---
+
 # Prompts
 
 The model in an agent

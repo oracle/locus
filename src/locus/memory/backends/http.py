@@ -20,8 +20,15 @@ from urllib.parse import quote
 from uuid import uuid4
 
 from locus.core.loop_bound import loop_bound_async
-from locus.memory.checkpointer import BaseCheckpointer
+from locus.memory.backends._redact import url_without_credentials
+from locus.memory.checkpointer import (
+    BaseCheckpointer,
+    has_dot_segment,
+    require_checkpoint_id,
+    require_thread_id,
+)
 from locus.memory.expiry import EXPIRES_AT_KEY, is_expired
+from locus.memory.scope import StoredThreadId
 
 
 if TYPE_CHECKING:
@@ -38,13 +45,37 @@ def _live_ids(entries: list[dict[str, Any]], limit: int) -> list[str]:
 
 
 def _encode_path_segment(value: str) -> str:
-    """Percent-encode a value so it is safe to embed as a single URL path segment.
+    """Percent-encode a value so it is one URL path segment.
 
-    Prevents path traversal and query/fragment injection via caller-supplied
-    thread_id / checkpoint_id values. `safe=""` ensures `/`, `?`, `#`, and `..`
-    characters are all encoded.
+    ``safe=""`` encodes ``/``, ``?`` and ``#``, so the value cannot add a
+    path part, a query or a fragment. Dots are not encoded by any URL
+    encoding; :func:`_thread_segment` and :func:`_checkpoint_segment`
+    refuse the ids that are, or contain, a ``.`` or ``..`` part.
     """
     return quote(str(value), safe="")
+
+
+def _thread_segment(thread_key: str) -> str:
+    """A thread id as one path segment of a request; refused when it reads as a path.
+
+    An empty id would address the collection of threads, and a ``.`` or
+    ``..`` part is resolved by HTTP clients, proxies and servers before
+    the service sees the path. Both the id the caller named and the form
+    it is stored under are checked, and nothing is sent for either.
+    """
+    require_thread_id(thread_key)
+    named = thread_key.thread_id if isinstance(thread_key, StoredThreadId) else thread_key
+    if has_dot_segment(named) or has_dot_segment(thread_key):
+        raise ValueError(f"thread id must not have a '.' or '..' path part: {named!r}")
+    return _encode_path_segment(thread_key)
+
+
+def _checkpoint_segment(checkpoint_id: str) -> str:
+    """A checkpoint id as one path segment of a request; refused when it reads as a path."""
+    require_checkpoint_id(checkpoint_id)
+    if has_dot_segment(checkpoint_id):
+        raise ValueError(f"checkpoint id must not have a '.' or '..' path part: {checkpoint_id!r}")
+    return _encode_path_segment(checkpoint_id)
 
 
 class HTTPCheckpointer(BaseCheckpointer):
@@ -167,6 +198,7 @@ class HTTPCheckpointer(BaseCheckpointer):
         """
         checkpoint_id = checkpoint_id or uuid4().hex
         key = self._scoped(thread_id)
+        thread = _thread_segment(key)
 
         client = await self._get_client()
 
@@ -183,7 +215,7 @@ class HTTPCheckpointer(BaseCheckpointer):
             payload[EXPIRES_AT_KEY] = expires_at.isoformat()
 
         response = await client.post(
-            f"/threads/{_encode_path_segment(key)}/checkpoints",
+            f"/threads/{thread}/checkpoints",
             json=payload,
         )
         response.raise_for_status()
@@ -208,8 +240,9 @@ class HTTPCheckpointer(BaseCheckpointer):
         Returns:
             Restored AgentState or None if not found
         """
-        client = await self._get_client()
         key = self._scoped(thread_id)
+        thread = _thread_segment(key)
+        client = await self._get_client()
 
         if checkpoint_id is None:
             # Get latest checkpoint
@@ -217,11 +250,11 @@ class HTTPCheckpointer(BaseCheckpointer):
             if not checkpoints:
                 return None
             checkpoint_id = checkpoints[0]
+        checkpoint = _checkpoint_segment(checkpoint_id)
 
         try:
             response = await client.get(
-                f"/threads/{_encode_path_segment(key)}"
-                f"/checkpoints/{_encode_path_segment(checkpoint_id)}",
+                f"/threads/{thread}/checkpoints/{checkpoint}",
             )
             response.raise_for_status()
         except Exception:  # noqa: BLE001 — missing/unreachable == absent by design
@@ -250,11 +283,12 @@ class HTTPCheckpointer(BaseCheckpointer):
         Returns:
             List of checkpoint IDs, newest first
         """
+        thread = _thread_segment(self._scoped(thread_id))
         client = await self._get_client()
 
         try:
             response = await client.get(
-                f"/threads/{_encode_path_segment(self._scoped(thread_id))}/checkpoints",
+                f"/threads/{thread}/checkpoints",
                 params={"limit": limit},
             )
             response.raise_for_status()
@@ -296,20 +330,16 @@ class HTTPCheckpointer(BaseCheckpointer):
         Returns:
             True if deletion was successful
         """
+        # Built before anything is sent: an id that is refused raises, it is
+        # not reported as a delete that found nothing.
+        path = f"/threads/{_thread_segment(self._scoped(thread_id))}/checkpoints"
+        if checkpoint_id is not None:
+            path = f"{path}/{_checkpoint_segment(checkpoint_id)}"
         client = await self._get_client()
-        key = self._scoped(thread_id)
 
         try:
-            if checkpoint_id is None:
-                # Delete all checkpoints for thread
-                response = await client.delete(
-                    f"/threads/{_encode_path_segment(key)}/checkpoints",
-                )
-            else:
-                response = await client.delete(
-                    f"/threads/{_encode_path_segment(key)}"
-                    f"/checkpoints/{_encode_path_segment(checkpoint_id)}",
-                )
+            # Without a checkpoint id the path is the thread's collection: all of them.
+            response = await client.delete(path)
             response.raise_for_status()
             return True
         except Exception:  # noqa: BLE001 — delete is idempotent; report boolean result
@@ -332,7 +362,8 @@ class HTTPCheckpointer(BaseCheckpointer):
             return False
 
     def __repr__(self) -> str:
-        return f"HTTPCheckpointer(base_url={self.base_url!r})"
+        # A base URL may carry ``user:password@``; that part is never shown.
+        return f"HTTPCheckpointer(base_url={url_without_credentials(self.base_url)!r})"
 
     async def __aenter__(self) -> Self:
         """Enter async context manager."""

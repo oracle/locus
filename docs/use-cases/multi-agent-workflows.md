@@ -76,7 +76,7 @@ data = Specialist(
 orchestrator = create_orchestrator(
     name="coordinator",
     specialists=[research, data],
-).with_model(get_model("oci:openai.gpt-5.5"))
+).with_model(get_model("oci:openai.gpt-oss-120b"))
 ```
 
 ## Graphs for control flow you can read

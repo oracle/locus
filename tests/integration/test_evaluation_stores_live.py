@@ -32,7 +32,7 @@ pytestmark = [pytest.mark.integration]
 def _oracle_available() -> bool:
     if not os.environ.get("ORACLE_PASSWORD"):
         return False
-    wallet = Path(os.environ.get("ORACLE_WALLET", str(Path.home() / ".oci/wallets/deepresearch")))
+    wallet = Path(os.environ.get("ORACLE_WALLET", str(Path.home() / ".oci/wallets/mydb")))
     return wallet.exists() and (wallet / "tnsnames.ora").exists()
 
 
@@ -62,12 +62,10 @@ def test_oracle_store_round_trips_and_trends() -> None:
 
     table = f"LOCUS_EVAL_IT_{uuid.uuid4().hex[:8]}"
     store = OracleReportStore(
-        dsn=os.environ.get("ORACLE_DSN", "deepresearch_low"),
+        dsn=os.environ.get("ORACLE_DSN", "mydb_low"),
         user=os.environ.get("ORACLE_USER", "ADMIN"),
         password=os.environ["ORACLE_PASSWORD"],
-        wallet_location=os.environ.get(
-            "ORACLE_WALLET", str(Path.home() / ".oci/wallets/deepresearch")
-        ),
+        wallet_location=os.environ.get("ORACLE_WALLET", str(Path.home() / ".oci/wallets/mydb")),
         wallet_password=os.environ.get("ORACLE_WALLET_PASSWORD") or None,
         table_name=table,
     )

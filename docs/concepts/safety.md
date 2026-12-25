@@ -72,11 +72,39 @@ overridden to `REDACT`, so an email or card number in a tool argument is
 rewritten to a `[REDACTED_EMAIL]`-style placeholder before the tool runs,
 while a blocked tool or an injection pattern is still refused.
 
+Redaction reaches text nested inside lists and dictionaries, and a rule
+that redacts rewrites a tool result the same way before the model reads it.
+Other findings on a result are recorded on `hook.violations`, not enforced:
+a result is never blocked, and one over `max_tool_result_length` is not cut.
+
+A refusal ends the run. The hook raises `GuardrailError`, which leaves
+`agent.run_sync()` with a message that names the tool or the pattern, and
+the violation stays on `hook.violations`. Catch it where you call the agent:
+
+```python
+from locus.core.errors import GuardrailError
+
+try:
+    result = agent.run_sync("Clean up the staging hosts.")
+except GuardrailError as blocked:
+    print(blocked)            # Tool 'shell' is blocked by guardrails
+    print(blocked.rule)       # blocked_tool
+    print(blocked.tool_name)  # shell
+```
+
+`GuardrailError` is a [`LocusError`](errors.md) and also a `ValueError`, so
+a handler written for either keeps working. It carries the `rule` that
+blocked, the `location` (`input` or `tool_args`) and, for a tool call, the
+`tool_name`.
+
 `GuardrailsHook` ships with sensible defaults — the empty
 `GuardrailConfig()` already blocks `eval`, `exec`, `system`, `shell`,
 `rm`, `delete`, `drop`, `truncate`; detects email / phone / SSN /
 credit-card / IP patterns; and watches for SQL-injection,
 path-traversal, and command-injection shapes in tool inputs.
+
+The blocklist matches a tool's name whatever its case. The patterns are
+looked for in every piece of text in the arguments, to the end of each one.
 
 ### Topic and content policies — domain restriction
 
@@ -171,8 +199,21 @@ decisions:
 - **PROCEED** — the call goes through.
 - **GUIDE** — the call is cancelled and corrective feedback is fed back
   to the model, triggering a re-plan.
-- **INTERRUPT** — the run pauses for human approval (also used for any
-  tool listed in `interrupt_tools=`).
+- **INTERRUPT** — the call is held and the run pauses for a person (also
+  used for any tool listed in `interrupt_tools=`). The tool has not run.
+
+An interrupt reaches your app as an
+[`InterruptEvent`](interrupts.md#a-hook-that-holds-a-call) with the question
+and the options `approve` and `deny`; `run_sync` returns with
+`stop_reason == "interrupted"` and the question as its message.
+`agent.resume("approve")` performs the held call. Any other response
+declines it, and the model reads that response as the reason.
+
+Pass `on_interrupt="cancel"` for a run nobody is watching: the call is
+skipped, the model receives `REQUIRES APPROVAL: <reason>` as the tool's
+result, and the run carries on without pausing. To record who approved and
+keep the decision in a store, gate the tool with
+[`gate_tool`](control-layer.md) instead.
 
 Use the smallest model that gives reliable decisions — a `mini` /
 `flash` / `haiku` is usually enough. The judge may come from a different
@@ -204,16 +245,25 @@ in the first place. Hooks and steering inspect a call and decide; a
 capability-restricted tool removes the capability, so there is nothing to
 decide. The two compose — but when you can constrain the tool, do that first.
 
-The built-in `use_oci` tool is the worked example. It admits an operation only if its name starts with a read prefix
-(`list_` / `get_` / `summarize_` / …), and it checks **before** any API call:
+The built-in `use_oci` tool is the worked example. It runs an operation only
+when the OCI SDK sends it as `GET` or `HEAD` (or it is on a short list of
+queries the services take as `POST`), and it checks **before** credentials are
+loaded or any request is made:
 
 ```python
 from locus.tools import use_oci
 
 use_oci("identity", "IdentityClient", "create_user", parameters={"name": "x"})
 # {"status": "error",
-#  "error": "Operation 'create_user' looks mutating ... Refusing by default."}
+#  "error": "Operation 'create_user' is refused: it is a mutating operation
+#            (HTTP POST), and this tool runs read operations only."}
 ```
+
+The decision does not rest on the operation's name, and an operation that can
+return secret material is not a read. What signs the call and what lifts the
+guard are not arguments of the tool: the developer binds them with
+`create_use_oci_tool(...)`, so nothing the model writes in a call can change
+them. [OCI tools](oci-tools.md#read-only-by-default) has the details.
 
 The principle is **defense in depth across a trust boundary**: pair an
 in-process gate (fast, explicit intent) with an out-of-process backstop that
@@ -221,12 +271,52 @@ doesn't trust your code at all —
 
 | In-process gate | Out-of-process backstop |
 |---|---|
-| read-prefix allowlist in `use_oci` | read-only IAM group (policies with `inspect` / `read` verbs only) |
+| read-only check by HTTP verb in `use_oci` | read-only IAM group (policies with `inspect` / `read` verbs only) |
 | `block_dangerous_tools` in `GuardrailsHook` | container without the binary; seccomp profile |
 | SQL-shape detection in tool inputs | database role with `SELECT`-only grants |
 
 If the gate is ever bypassed, the backstop still refuses. Neither layer trusts
 the model — and the backstop doesn't trust the gate either.
+
+## Code mode — say where the program runs
+
+With `code_mode=True` the model writes a Python program that calls the
+agent's tools. Each of those calls passes the same hooks and gates as a call
+from the loop, for the same run.
+
+The program itself is ordinary Python: it can open a file, use the network or
+start a process with no tool in between. Hooks and gates do not see that.
+What limits it is where the interpreter runs, so the agent has to be told:
+
+```python
+from locus.agent import Agent
+from locus.tools.sandbox import DockerSandbox
+
+# Inside a sandbox: no network, read-only root, no folder of this machine.
+agent = Agent(
+    model="{{ locus_example_model }}",
+    tools=[query_siem, summarise],
+    code_mode=True,
+    code_mode_sandbox=DockerSandbox(),
+)
+
+# Or on this machine, by name: the program has the agent user's files,
+# network and processes.
+agent = Agent(
+    model="{{ locus_example_model }}",
+    tools=[query_siem, summarise],
+    code_mode=True,
+    code_mode_runs_on_host=True,
+)
+```
+
+`code_mode=True` with neither is refused when the agent is built, and the
+error names both choices. Use `code_mode_runs_on_host=True` only where the
+machine is itself the boundary, such as a container made for the agent.
+
+`code_mode_sandbox` takes any provider with the `interpreter(args)` method of
+`locus.tools.sandbox.InterpreterSandbox`. The subprocess provider is refused:
+it runs on this machine.
 
 ## Common gotchas
 

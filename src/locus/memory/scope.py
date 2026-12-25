@@ -57,14 +57,28 @@ checkpointer without a scope.
 from __future__ import annotations
 
 import contextvars
+import inspect
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import quote, unquote
 
 
-__all__ = ["CheckpointScope", "StoredThreadId", "current_scope"]
+__all__ = [
+    "LIKE_ESCAPE",
+    "CheckpointScope",
+    "StoredThreadId",
+    "current_scope",
+    "rows_in_scope",
+    "takes_scope",
+]
+
+#: The escape character of the ``LIKE`` patterns :meth:`CheckpointScope.like_patterns`
+#: builds. Not the backslash: every SQL dialect takes ``ESCAPE '!'`` as written,
+#: whatever its string-literal rules, and no encoded scope prefix contains it.
+LIKE_ESCAPE = "!"
 
 #: What an ``app_id`` or ``user_id`` may be made of. The ids become part of a
 #: storage key, so the separators (``/``), the glob and SQL ``LIKE``
@@ -96,6 +110,15 @@ def _check_id(value: str | None, field: str) -> None:
 def _encode(segment: str) -> str:
     """A segment of a stored id: percent-encoded, nothing kept safe but the unreserved set."""
     return quote(segment, safe="")
+
+
+def _like_literal(text: str) -> str:
+    """``text`` as a ``LIKE`` pattern that matches it literally (:data:`LIKE_ESCAPE` escapes)."""
+    return (
+        text.replace(LIKE_ESCAPE, LIKE_ESCAPE * 2)
+        .replace("%", f"{LIKE_ESCAPE}%")
+        .replace("_", f"{LIKE_ESCAPE}_")
+    )
 
 
 class StoredThreadId(str):  # noqa: SLOT000 — a str subtype cannot declare a slot for thread_id
@@ -197,6 +220,76 @@ class CheckpointScope:
         """Whether a stored id names a thread of this scope (see :meth:`unkey`)."""
         return self.unkey(stored_id) is not None
 
+    def owns_key(self, storage_key: str) -> bool:
+        """Whether a storage key belongs to a thread of this scope.
+
+        A key-value backend files a thread's rows under ``<stored id>:<suffix>``
+        (a checkpoint id, ``latest``, the index). The key is in the scope
+        when the stored id it starts with is: a scoped thread's segment is
+        percent-encoded, so its first ``:`` ends it. A bare stored id (no
+        suffix) is answered as :meth:`owns` answers it. This is the test a
+        search, a metadata query, a listing and a vacuum apply to every row
+        before they return or delete it.
+        """
+        if self.is_empty:
+            return not _SCOPED.match(storage_key)
+        if not storage_key.startswith(self.prefix):
+            return False
+        segment = storage_key[len(self.prefix) :].split(":", 1)[0]
+        return bool(_SEGMENT.match(segment))
+
+    def key_prefixes(self) -> tuple[str, tuple[str, ...]]:
+        """What a stored id of this scope starts with, and what it never starts with.
+
+        Returns ``(prefix, excluded)``: a stored id, or a storage key that
+        starts with one, is in the scope when it starts with ``prefix``
+        (``""`` for the unscoped namespace) and with none of ``excluded``.
+        This says with prefixes what :meth:`owns_key` says, for a store
+        that filters by prefix (a ``prefix`` query, a ``LIKE`` pattern).
+        """
+        if self.is_empty:
+            # An unscoped id never starts with a scope marker (see ``key``).
+            return "", ("app=", "user=")
+        if self.user_id is None:
+            # An app-only scope: the app's own threads, not any user's under it.
+            return self.prefix, (f"{self.prefix}user=",)
+        return self.prefix, ()
+
+    def like_patterns(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """SQL ``LIKE`` patterns that confine a column of stored ids to this scope.
+
+        Returns ``(match, exclude)``: a row is in the scope when its id
+        matches every pattern of ``match`` and none of ``exclude``.
+        :data:`LIKE_ESCAPE` escapes ``%``, ``_`` and itself (write
+        ``LIKE ? ESCAPE '!'``), so the characters of an id are matched
+        literally.
+        """
+        prefix, excluded = self.key_prefixes()
+        match = (f"{_like_literal(prefix)}%",) if prefix else ()
+        return match, tuple(f"{_like_literal(other)}%" for other in excluded)
+
+    def sql_filter(self, column: str, placeholder: Callable[[int], str]) -> tuple[str, list[str]]:
+        """A SQL condition that confines ``column`` to this scope, and its bind values.
+
+        ``placeholder(n)`` names the ``n``-th bind value (from 0) the way
+        the driver wants it: ``$3``, ``%s``, ``:scope_0``. The condition
+        is never empty and holds no value of its own, so it can follow an
+        ``AND`` in a ``SELECT`` or a ``DELETE`` as it is::
+
+            where, values = scope.sql_filter("thread_id", lambda n: f"${n + 2}")
+            # thread_id LIKE $2 ESCAPE '!'   ['app=billing/user=u-42/%']
+        """
+        match, exclude = self.like_patterns()
+        conditions: list[str] = []
+        values: list[str] = []
+        for operator, patterns in (("LIKE", match), ("NOT LIKE", exclude)):
+            for pattern in patterns:
+                conditions.append(
+                    f"{column} {operator} {placeholder(len(values))} ESCAPE '{LIKE_ESCAPE}'"
+                )
+                values.append(pattern)
+        return " AND ".join(conditions), values
+
     def strip(self, stored_ids: Iterable[str]) -> list[str]:
         """The thread ids of this scope among ``stored_ids``, decoded, in order."""
         found: list[str] = []
@@ -230,3 +323,48 @@ class CheckpointScope:
 def current_scope() -> CheckpointScope | None:
     """The scope a :meth:`CheckpointScope.active` block has set, if any."""
     return _current.get()
+
+
+def takes_scope(method: Any) -> bool:
+    """Whether ``method`` has a ``scope`` parameter, so its caller can confine it.
+
+    The extended checkpointer methods (``search``, ``query_by_metadata``,
+    ``list_with_metadata``, ``vacuum``) take the scope to answer for. A
+    backend or a checkpointer written before they did has no such
+    parameter; its caller then filters what comes back, or refuses.
+    """
+    try:
+        parameters = inspect.signature(method).parameters
+    except (TypeError, ValueError):
+        return False
+    return "scope" in parameters
+
+
+def rows_in_scope(
+    rows: Iterable[dict[str, Any]], scope: CheckpointScope, *, source: str, strict: bool = True
+) -> list[dict[str, Any]]:
+    """The rows of ``scope`` among what a search, a query or a listing returned.
+
+    A row is placed by its ``thread_id`` (a stored id, or a storage key
+    that starts with one): rows of another scope are left out. A row
+    without one cannot be placed. With ``strict`` (what did not take the
+    scope itself) such a row under a non-empty scope raises
+    ``NotImplementedError`` rather than being answered across scopes;
+    otherwise, and for the unscoped namespace, it is kept, as it was
+    before scopes existed.
+    """
+    kept: list[dict[str, Any]] = []
+    for row in rows:
+        stored = row.get("thread_id") if isinstance(row, dict) else None
+        if isinstance(stored, str):
+            if scope.owns_key(stored):
+                kept.append(row)
+            continue
+        if strict and not scope.is_empty:
+            raise NotImplementedError(
+                f"{source} returned a row with no thread_id, so it cannot be confined to "
+                f"the scope {scope}. Give the method a scope parameter, or return the "
+                "thread_id of every row."
+            )
+        kept.append(row)
+    return kept

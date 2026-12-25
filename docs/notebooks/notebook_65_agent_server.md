@@ -76,7 +76,7 @@ When to use `AgentServer` vs `A2AServer`:
 Every request the smoke test sends follows the path in the drawing:
 
 - `GET /health` answers without a token.
-- Every other route sits behind the bearer check (the example passes no `api_key`, so unless `LOCUS_SERVER_API_KEY` is set there is no token check and every caller is the principal `anon`).
+- Every other route sits behind the bearer check (the example passes no `api_key`, so unless `LOCUS_SERVER_API_KEY` is set there is no token check: the server answers callers on its own machine only, each as the principal `anon`).
 - `POST /invoke` and `POST /stream` run the triage agent, which loads and saves the incident thread in the Redis checkpointer under `principal:thread_id` when the request names a `thread_id`.
 - `GET` and `DELETE /threads/{thread_id}` read or drop that stored state directly, without running the agent.
 

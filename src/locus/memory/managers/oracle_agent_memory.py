@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -56,6 +57,8 @@ from locus.memory.manager import (
 
 if TYPE_CHECKING:
     from locus.core.state import AgentState
+
+logger = logging.getLogger(__name__)
 
 
 # Resolver callables: given an AgentState, return the scope id.
@@ -203,6 +206,19 @@ class OracleAgentMemoryManager(BaseMemoryManager):
             metadata={"user_id": "alice", "thread_id": "t-a"},
         )
 
+    **A thread belongs to the user and agent it was created for.** The
+    library looks a thread up by its thread id alone, so this adapter checks
+    the owner the thread records before it uses a thread that already exists.
+    When the run names a user id or an agent id and the thread records a
+    different one, or records none, the run reads no context card from that
+    thread and sends it no messages; a warning is logged. The search across
+    the user's own memories still runs.
+
+    The check covers the ids a run names. A run that resolves no user id is
+    not compared with the thread's user, because the library gives such a
+    thread a user id of its own that cannot be told from one a caller chose.
+    In a deployment with several users, pass ``user_id`` on every run.
+
     Args:
         connection: A pre-built sync ``oracledb.ConnectionPool`` (preferred)
             or ``oracledb.Connection``. The ``oracleagentmemory`` runtime
@@ -348,11 +364,13 @@ class OracleAgentMemoryManager(BaseMemoryManager):
         # default windowing.
         self._thread_defaults: dict[str, Any] = dict(thread_defaults or {})
 
-        # Per-state cache of (thread_id -> OracleThread). The agent
-        # runtime calls on_session_start then on_session_end for the
+        # Cache of (user_id, agent_id, thread_id) -> OracleThread. The
+        # agent runtime calls on_session_start then on_session_end for the
         # same state, and we want both halves to operate on the same
-        # Thread handle.
-        self._thread_cache: dict[str, Any] = {}
+        # Thread handle. The key is the whole scope, not the thread id
+        # alone, so two users who name the same thread id never share a
+        # handle.
+        self._thread_cache: dict[tuple[str | None, str | None, str], Any] = {}
 
     # ------------------------------------------------------------------
     # BaseMemoryManager surface
@@ -447,21 +465,24 @@ class OracleAgentMemoryManager(BaseMemoryManager):
         memories: list[Memory] = []
 
         # 1. Per-thread context card (best-effort — empty for fresh threads).
-        with contextlib.suppress(Exception):
-            card = await thread.get_context_card_async(
-                max_relevant_results=self._max_relevant_results,
-                max_recent_messages=self._max_recent_messages,
-            )
-            rendered = _render_context_card(card)
-            if rendered:
-                memories.append(
-                    Memory(
-                        type=MemoryType.PROJECT,
-                        key="oam_context_card",
-                        content=rendered,
-                        metadata={"source": "oracleagentmemory.context_card"},
-                    )
+        #    ``thread`` is None when the thread id belongs to another user or
+        #    agent: there is then no card to read.
+        if thread is not None:
+            with contextlib.suppress(Exception):
+                card = await thread.get_context_card_async(
+                    max_relevant_results=self._max_relevant_results,
+                    max_recent_messages=self._max_recent_messages,
                 )
+                rendered = _render_context_card(card)
+                if rendered:
+                    memories.append(
+                        Memory(
+                            type=MemoryType.PROJECT,
+                            key="oam_context_card",
+                            content=rendered,
+                            metadata={"source": "oracleagentmemory.context_card"},
+                        )
+                    )
 
         # 2. Cross-thread search scoped to the user, so a brand-new
         #    thread inherits durable facts the LLM extractor stored
@@ -502,6 +523,10 @@ class OracleAgentMemoryManager(BaseMemoryManager):
             return
 
         thread = await self._get_or_create_thread(state)
+        if thread is None:
+            # The thread id belongs to another user or agent: nothing is
+            # written to it.
+            return
         tail = list(state.messages)[-self._max_context_messages :]
         payload = [
             {"role": _normalise_role(m.role), "content": m.content or ""}
@@ -518,12 +543,14 @@ class OracleAgentMemoryManager(BaseMemoryManager):
     # Internals
     # ------------------------------------------------------------------
 
-    async def _get_or_create_thread(self, state: AgentState) -> Any:
-        thread_id = self._thread_id_resolver(state) or uuid4().hex
-        cached = self._thread_cache.get(thread_id)
-        if cached is not None:
-            return cached
+    async def _get_or_create_thread(self, state: AgentState) -> Any | None:
+        """Return the library thread for this run's scope, or ``None``.
 
+        ``None`` means the thread id is already taken by a thread of another
+        user or agent. The caller then reads no context card and sends no
+        messages. A refusal is not cached, so it is checked again next time.
+        """
+        thread_id = self._thread_id_resolver(state) or uuid4().hex
         user_id = self._user_id_resolver(state)
         agent_id = self._agent_id_resolver(state)
         kwargs: dict[str, Any] = {"thread_id": thread_id, **self._thread_defaults}
@@ -532,6 +559,15 @@ class OracleAgentMemoryManager(BaseMemoryManager):
         if agent_id is not None:
             kwargs["agent_id"] = agent_id
 
+        # The owner this run expects: the resolved ids, or the ones
+        # ``thread_defaults`` supplies when the state names none.
+        owner_user = _optional_id(kwargs.get("user_id"))
+        owner_agent = _optional_id(kwargs.get("agent_id"))
+        cache_key = (owner_user, owner_agent, thread_id)
+        cached = self._thread_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
         # Run the upstream's sync `get_thread` / `create_thread` in a
         # worker thread. Calling them directly from this async hook
         # trips oracleagentmemory's "asynchronous method in a
@@ -539,20 +575,86 @@ class OracleAgentMemoryManager(BaseMemoryManager):
         # `oracleagentmemory/core/oracleagentmemory.py:853` — the
         # upstream doesn't expose async variants of these two yet
         # (as of 26.4.0), so `asyncio.to_thread` is the clean bridge.
-        thread = await asyncio.to_thread(self._sync_get_or_create_thread, thread_id, kwargs)
-        self._thread_cache[thread_id] = thread
+        thread = await asyncio.to_thread(
+            self._sync_get_or_create_thread, thread_id, kwargs, owner_user, owner_agent
+        )
+        if thread is not None:
+            self._thread_cache[cache_key] = thread
         return thread
 
-    def _sync_get_or_create_thread(self, thread_id: str, kwargs: dict[str, Any]) -> Any:
+    def _sync_get_or_create_thread(
+        self,
+        thread_id: str,
+        kwargs: dict[str, Any],
+        owner_user: str | None,
+        owner_agent: str | None,
+    ) -> Any | None:
+        """Open the thread with this id, or create it; ``None`` if it is not ours.
+
+        ``get_thread`` takes a thread id and nothing else, so the owner the
+        returned thread records is compared with the owner this run expects
+        before the thread is used.
+        """
         try:
-            return self._client.get_thread(thread_id)
+            thread = self._client.get_thread(thread_id)
+            created_here = False
         except Exception:  # noqa: BLE001 - thread may not exist yet
-            return self._client.create_thread(**kwargs)
+            thread = self._client.create_thread(**kwargs)
+            created_here = True
+
+        if _thread_is_owned_by(
+            thread, user_id=owner_user, agent_id=owner_agent, created_here=created_here
+        ):
+            return thread
+        logger.warning(
+            "Thread %r is not recorded for the user and agent of this run. "
+            "Its context is not read and nothing is written to it.",
+            thread_id,
+        )
+        return None
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def _optional_id(value: Any) -> str | None:
+    """A scope id as the library stores it, or ``None`` when the scope names none.
+
+    The library strips surrounding whitespace from an id before it stores it,
+    so the same is done here: an id is compared in the form it was recorded.
+    """
+    return None if value is None else str(value).strip()
+
+
+def _thread_is_owned_by(
+    thread: Any,
+    *,
+    user_id: str | None,
+    agent_id: str | None,
+    created_here: bool,
+) -> bool:
+    """Whether ``thread`` records the user and agent this run expects.
+
+    Only the ids the run names are compared: ``None`` means the run has no id
+    for that part of the scope, so there is nothing to compare.
+
+    A thread that does not say who owns it is accepted only when this call
+    created it (it was created with the expected ids). One that already
+    existed is not known to belong to this run, so it is refused.
+    """
+    for attribute, expected in (("user_id", user_id), ("agent_id", agent_id)):
+        if expected is None:
+            continue
+        recorded = getattr(thread, attribute, None)
+        if recorded is None:
+            if created_here:
+                continue
+            return False
+        if _optional_id(recorded) != expected:
+            return False
+    return True
 
 
 def _normalise_role(role: Any) -> str:

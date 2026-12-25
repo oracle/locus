@@ -33,9 +33,19 @@ one agent instance cannot resume each other's threads.
 If no API key is configured and the server is bound to anything other
 than ``127.0.0.1`` / ``::1`` / ``localhost``, the server refuses to
 start — an unauthenticated network-reachable agent is remote code
-execution waiting to happen. Disable this check only via the
-``allow_unauthenticated`` constructor arg (documented footgun; for
-local development or when an upstream proxy handles auth).
+execution waiting to happen.
+
+The application keeps the same rule when something other than ``run()``
+serves it: with no key it answers callers on this machine only. A request
+from another address, one whose ``Host`` does not name this machine, and one
+a web page of another site started are refused with 403, on every route but
+``/health`` and on the ``/runs/live`` socket (see :mod:`locus.server.local`).
+
+Disable both checks only via the ``allow_unauthenticated`` constructor arg
+(documented footgun; for when an upstream proxy handles auth).
+
+``/ag-ui`` and ``/vercel-ai`` read the request body themselves; they parse
+it only when the request declares ``application/json``.
 """
 
 from __future__ import annotations
@@ -54,6 +64,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from locus.server.local import LocalOnlyMiddleware
 from locus.server.routes import RouteContext, mount_run_routes
 from locus.server.runs import RunRegistry
 
@@ -348,9 +359,16 @@ class AgentServer:
 
         Prevents one authenticated client from resuming another client's
         conversation by guessing / observing a thread id (CWE-639).
+
+        The principal ends at the first ``:``. A principal is ``anon`` or a
+        hex digest and holds no ``:`` itself, so two different pairs never
+        give the same key; one that did hold a ``:`` is refused here rather
+        than stored under a key another pair could also produce.
         """
         if thread_id is None:
             return None
+        if ":" in principal:
+            raise ValueError("a principal must not contain ':'")
         return f"{principal}:{thread_id}"
 
     def _create_app(self) -> Any:
@@ -362,14 +380,16 @@ class AgentServer:
             msg = "FastAPI is required for AgentServer. Install with: pip install fastapi uvicorn"
             raise ImportError(msg) from e
 
-        if self._api_key is None and not self._allow_unauthenticated:
+        local_only = self._api_key is None and not self._allow_unauthenticated
+        if local_only:
             # Force the operator to make an explicit choice. Without this
             # check, the historical default was an unauthenticated 0.0.0.0
             # listener driving arbitrary LLM / tool execution (CWE-306).
             _logger.warning(
-                "AgentServer: no api_key configured; will require "
-                "loopback-only binding. Set LOCUS_SERVER_API_KEY or pass "
-                "allow_unauthenticated=True to override."
+                "AgentServer: no api_key configured; this app answers callers on "
+                "this machine only (a request from another address, or with a "
+                "Host or Origin that is not a loopback name, is refused). Set "
+                "LOCUS_SERVER_API_KEY or pass allow_unauthenticated=True to override."
             )
 
         debug_docs = self._resolve_docs_enabled()
@@ -395,12 +415,22 @@ class AgentServer:
         agent = self.agent
         scope_thread = self._scoped_thread_id
 
+        if local_only:
+            # With no key the application itself keeps to this machine,
+            # whatever serves it. The liveness probe stays public.
+            app.add_middleware(
+                LocalOnlyMiddleware,
+                server="AgentServer",
+                key_env="LOCUS_SERVER_API_KEY",
+                exempt=("/health",),
+            )
+
         if self._api_key is not None:
             auth_dep = Depends(self._require_auth())
         else:
-            # Loopback-bound server with allow_unauthenticated=True or
-            # the explicit warning path above: dependency returns a
-            # fixed "anon" principal so every caller shares one
+            # A server with no key (local callers only, or
+            # allow_unauthenticated=True behind a proxy): the dependency
+            # returns a fixed "anon" principal so every caller shares one
             # namespace, which matches the previous behaviour.
             async def _anon() -> str:
                 return "anon"
@@ -472,7 +502,7 @@ class AgentServer:
             # Native async path: iterating agent.run() on the event loop
             # avoids the run_sync/future.result() trap that would block
             # uvicorn for the duration of the agent run (CWE-1088).
-            from locus.core.events import TerminateEvent, ToolCompleteEvent
+            from locus.core.events import InterruptEvent, TerminateEvent, ToolCompleteEvent
 
             final = ""
             iterations = 0
@@ -489,6 +519,11 @@ class AgentServer:
                 if isinstance(event, TerminateEvent):
                     final = event.final_message or final
                     stop_reason = event.reason or stop_reason
+                elif isinstance(event, InterruptEvent):
+                    # The run paused for a person: say so, with the question,
+                    # rather than report a finished run that said nothing.
+                    final = event.question
+                    stop_reason = "interrupted"
                 elif isinstance(event, ToolCompleteEvent):
                     tool_calls += 1
                 iterations += 1

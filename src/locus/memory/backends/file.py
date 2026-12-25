@@ -48,7 +48,11 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from locus.core.protocols import CheckpointerCapabilities
-from locus.memory.checkpointer import BaseCheckpointer
+from locus.memory.checkpointer import (
+    BaseCheckpointer,
+    require_checkpoint_id,
+    require_thread_id,
+)
 from locus.memory.expiry import is_expired
 from locus.memory.time_travel import (
     CheckpointInfo,
@@ -102,6 +106,11 @@ def _path_segment(value: str) -> str:
     return "".join(
         c if c in _PATH_SAFE else "".join(f"%{b:02X}" for b in c.encode("utf-8")) for c in value
     )
+
+
+def _owner_only(path: str, flags: int) -> int:
+    """An ``open()`` opener: a file it creates is readable and writable by its owner alone."""
+    return os.open(path, flags, 0o600)
 
 
 def _legacy_path_segment(value: str) -> str:
@@ -188,6 +197,8 @@ class FileCheckpointer(BaseCheckpointer):
         name and its newest checkpoint records this very thread id — the
         record inside the file, not the directory's name, says whose it is.
         """
+        # An empty id would name the base directory itself.
+        require_thread_id(thread_key)
         name = _path_segment(thread_key)
         thread_dir = self.base_dir / name
         legacy_name = _legacy_path_segment(thread_key)
@@ -199,7 +210,20 @@ class FileCheckpointer(BaseCheckpointer):
 
     def _get_checkpoint_path(self, thread_key: str, checkpoint_id: str) -> Path:
         """Get file path for a checkpoint."""
+        require_checkpoint_id(checkpoint_id)
         return self._get_thread_dir(thread_key) / f"{_path_segment(checkpoint_id)}.json"
+
+    def _make_dirs(self, thread_dir: Path) -> None:
+        """Create the store's directory and a thread's, for their owner alone.
+
+        Checkpoints hold conversations, so what is created here is mode
+        ``0700`` (and the files ``0600``): on a shared machine no other
+        account reads them. A directory that already exists keeps the
+        mode it has. On Windows the mode is ignored and the directory
+        inherits its parent's access list, as before.
+        """
+        self.base_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        thread_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
 
     async def save(
         self,
@@ -225,9 +249,8 @@ class FileCheckpointer(BaseCheckpointer):
 
         async with self._lock:
             thread_dir = self._get_thread_dir(key)
-            thread_dir.mkdir(parents=True, exist_ok=True)
-
             checkpoint_path = self._get_checkpoint_path(key, checkpoint_id)
+            self._make_dirs(thread_dir)
 
             # The fields ``list`` reports come before the state, so a listing
             # reads the head of each file and never the conversation itself.
@@ -260,10 +283,14 @@ class FileCheckpointer(BaseCheckpointer):
 
         Written beside the target and renamed over it: the rename is atomic,
         so a reader — or a process restarted after a kill — sees the old
-        checkpoint or the new one, never half of one.
+        checkpoint or the new one, never half of one. The file is created
+        for its owner alone (``0600``); a temporary file left behind by an
+        interrupted write is brought to that mode before it is reused.
         """
         tmp = path.with_name(f"{path.name}.tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
+        with open(tmp, "w", encoding="utf-8", opener=_owner_only) as f:
+            if hasattr(os, "fchmod"):
+                os.fchmod(f.fileno(), 0o600)
             if self.pretty:
                 json.dump(data, f, indent=2, default=str)
             else:
@@ -624,22 +651,50 @@ class FileCheckpointer(BaseCheckpointer):
                     break
         return threads
 
-    async def list_with_metadata(self, limit: int = 100) -> list[dict[str, Any]]:
-        """Checkpoints across all threads, newest first, without their state.
+    def _stored_thread_id(self, path: Path, data: dict[str, Any] | None = None) -> str:
+        """The stored thread id a checkpoint file belongs to: the one it records.
 
-        Each entry has ``thread_id``, ``checkpoint_id``, ``created_at`` (an
-        ISO-8601 string) and the ``metadata`` it was saved with.
+        A file from before the record existed has none; its directory's
+        name stands in, which is the stored id for every id an earlier
+        release could name without changing it.
+        """
+        if data is None:
+            # The header alone when the head of the file holds it: a sweep
+            # then never parses a conversation to learn whose file it is.
+            try:
+                with open(path, "rb") as f:
+                    data = self._header_fields(f.read(_INFO_BYTES))
+            except OSError:
+                data = None
+            if data is None:
+                data = self._read_json(path)
+        recorded = (data or {}).get("thread_id")
+        return recorded if isinstance(recorded, str) and recorded else path.parent.name
+
+    async def list_with_metadata(
+        self, limit: int = 100, *, scope: CheckpointScope | None = None
+    ) -> list[dict[str, Any]]:
+        """Checkpoints across the threads of one scope, newest first, without their state.
+
+        Each entry has ``thread_id`` (as ``load`` takes it, without the
+        scope prefix), ``checkpoint_id``, ``created_at`` (an ISO-8601
+        string) and the ``metadata`` it was saved with. The scope is the
+        one given, else the call's, else the unscoped threads.
         """
         loop = asyncio.get_event_loop()
+        listing = self._listing_scope(scope)
         entries: list[dict[str, Any]] = []
         for _, thread_dir in await loop.run_in_executor(None, self._thread_dirs):
             for path in thread_dir.glob("*.json"):
                 data = await loop.run_in_executor(None, self._read_json, path)
                 if not data or "checkpoint_id" not in data or is_expired(data.get("expires_at")):
                     continue
+                thread_id = listing.unkey(self._stored_thread_id(path, data))
+                if thread_id is None:
+                    continue
                 entries.append(
                     {
-                        "thread_id": data.get("thread_id", thread_dir.name),
+                        "thread_id": thread_id,
                         "checkpoint_id": data["checkpoint_id"],
                         "created_at": data.get("created_at", "1970-01-01T00:00:00+00:00"),
                         "metadata": data.get("metadata") or {},
@@ -648,21 +703,32 @@ class FileCheckpointer(BaseCheckpointer):
         entries.sort(key=lambda e: datetime.fromisoformat(e["created_at"]), reverse=True)
         return entries[:limit]
 
-    async def vacuum(self, older_than_days: int = 30) -> int:
+    async def vacuum(
+        self, older_than_days: int = 30, *, scope: CheckpointScope | None = None
+    ) -> int:
         """Delete checkpoints saved more than ``older_than_days`` days ago.
 
         A thread left with no checkpoints is removed with its directory.
         Returns how many checkpoints were deleted.
+
+        Under a scope — the one given, a scoped run's, or the one this
+        checkpointer was built with — only the files that record a thread
+        of that scope are deleted. With no scope anywhere the sweep
+        covers the whole directory, every scope included.
         """
         cutoff = (datetime.now(UTC) - timedelta(days=older_than_days)).timestamp()
+        target = self._sweep_scope(scope)
 
         def sweep() -> int:
             deleted = 0
             for _, thread_dir in self._thread_dirs():
                 for path in thread_dir.glob("*.json"):
-                    if path.stat().st_mtime < cutoff:
-                        path.unlink(missing_ok=True)
-                        deleted += 1
+                    if path.stat().st_mtime >= cutoff:
+                        continue
+                    if target is not None and not target.owns(self._stored_thread_id(path)):
+                        continue
+                    path.unlink(missing_ok=True)
+                    deleted += 1
                 if not any(thread_dir.glob("*.json")):
                     shutil.rmtree(thread_dir, ignore_errors=True)
             return deleted

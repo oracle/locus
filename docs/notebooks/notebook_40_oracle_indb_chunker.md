@@ -102,9 +102,12 @@ With them set it creates a one-row demo table, `locus_notebook_40_docs`, in that
 
 Model choice for the agent comes from `examples/config.py`: OCI Generative AI when `~/.oci/config` has a usable profile, otherwise the bundled mock model. Set `LOCUS_MODEL_PROVIDER` (`oci`, `openai`, `anthropic` or `mock`) to force one.
 
-Under the mock model each prompt still issues one synthesised tool call, so `UTL_TO_CHUNKS` does run in the database; but neither tool's name appears as a word in either prompt, so the mock's selection falls back to the first bound tool and both prompts call `chunk_paragraph`, with the prompt's last capitalised word as the passage.
+Under the mock model each prompt still issues one synthesised tool call, so `UTL_TO_CHUNKS` does run in the database. The mock picks the first tool whose name shares a word with the prompt:
 
-`chunk_table_rows` is reached only by a live model, the agent's final message is the mock's placeholder text rather than a reading of the returned statistics, and the closing paragraph the script prints is fixed text written for a live run.
+- `chunk` sends the first prompt to `chunk_paragraph`, with the prompt's last capitalised word as the passage.
+- `table` sends the second prompt to `chunk_table_rows`, which chunks the demo table's one row.
+
+The agent's final message is the mock's placeholder text rather than a reading of the returned statistics, and the closing paragraph the script prints is fixed text written for a live run.
 
 ## See also
 

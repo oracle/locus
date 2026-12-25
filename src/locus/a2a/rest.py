@@ -43,13 +43,20 @@ from typing import TYPE_CHECKING, Any
 # to ``mount_http_json`` would be read as a query parameter.
 from fastapi import Request
 
+from locus.a2a.access import caller_scope
 from locus.a2a.protocol_v1 import (
     A2A_VERSION_HEADER,
     A2AV1ProtocolError,
     error_mapping,
     http_error_body,
 )
-from locus.a2a.spec import INTERNAL_ERROR, INVALID_REQUEST, PARSE_ERROR, VERSION_NOT_SUPPORTED
+from locus.a2a.spec import (
+    CONTENT_TYPE_NOT_SUPPORTED,
+    INTERNAL_ERROR,
+    INVALID_REQUEST,
+    PARSE_ERROR,
+    VERSION_NOT_SUPPORTED,
+)
 from locus.a2a.spec_v1 import A2A_JSON_MEDIA_TYPE, A2A_V1_PROTOCOL_VERSION
 from locus.observability.propagation import trace_scope
 
@@ -85,10 +92,13 @@ def mount_http_json(app: FastAPI, server: A2AServer, auth_dep: Any) -> None:
     """Add the HTTP+JSON routes for ``server`` to ``app``.
 
     ``auth_dep`` is the bearer dependency the JSON-RPC routes use, so the
-    two bindings share one credential.
+    two bindings share one credential. It returns the caller's principal,
+    which every request is then handled as.
     """
     from fastapi import Header
     from fastapi.responses import JSONResponse, StreamingResponse
+
+    from locus.server.local import is_json_media_type  # noqa: PLC0415
 
     def error_response(code: int, message: str) -> JSONResponse:
         status, _, _ = error_mapping(code)
@@ -111,6 +121,14 @@ def mount_http_json(app: FastAPI, server: A2AServer, auth_dep: Any) -> None:
         raw = await request.body()
         if not raw.strip():
             return {}
+        # A body is read as JSON only when the request says it is JSON. A
+        # web page cannot send that media type to another site unasked, so
+        # the rule keeps a page from posting here on a person's behalf.
+        if not is_json_media_type(request.headers.get("content-type")):
+            raise A2AV1ProtocolError(
+                CONTENT_TYPE_NOT_SUPPORTED,
+                "send the request body as application/json (or application/a2a+json)",
+            )
         try:
             data = json.loads(raw)
         except json.JSONDecodeError as e:
@@ -120,7 +138,7 @@ def mount_http_json(app: FastAPI, server: A2AServer, auth_dep: Any) -> None:
         return data
 
     async def unary(
-        method: str, params: dict[str, Any], version: str | None, request: Request
+        method: str, params: dict[str, Any], version: str | None, request: Request, principal: str
     ) -> JSONResponse:
         # Lazy import — observability is opt-in.
         from locus.observability.emit import (  # noqa: PLC0415
@@ -129,8 +147,9 @@ def mount_http_json(app: FastAPI, server: A2AServer, auth_dep: Any) -> None:
             emit,
         )
 
-        # Run under the caller's trace, if its headers carry one.
-        with trace_scope(request.headers):
+        # Run under the caller's trace, if its headers carry one, and as
+        # the caller's principal.
+        with trace_scope(request.headers), caller_scope(principal):
             # The same bracket the JSON-RPC binding publishes; this binding
             # has no request id, so ``rpc_id`` is null.
             await emit(EV_A2A_TASK_RECEIVED, method=method, rpc_id=None)
@@ -167,7 +186,7 @@ def mount_http_json(app: FastAPI, server: A2AServer, auth_dep: Any) -> None:
                 await emit(EV_A2A_TASK_COMPLETED, **data)
 
     async def sse(
-        method: str, params: dict[str, Any], version: str | None, request: Request
+        method: str, params: dict[str, Any], version: str | None, request: Request, principal: str
     ) -> Any:
         # Lazy import — observability is opt-in.
         from locus.observability.emit import EV_A2A_TASK_RECEIVED, emit  # noqa: PLC0415
@@ -182,8 +201,8 @@ def mount_http_json(app: FastAPI, server: A2AServer, auth_dep: Any) -> None:
 
         async def gen() -> AsyncIterator[str]:
             # The generator runs after the handler returned, so the caller's
-            # trace is re-attached here for the run it drives.
-            with trace_scope(carrier):
+            # trace and principal are re-attached here for the run it drives.
+            with trace_scope(carrier), caller_scope(principal):
                 stream = produce()
                 try:
                     async for chunk in stream:
@@ -235,39 +254,39 @@ def mount_http_json(app: FastAPI, server: A2AServer, auth_dep: Any) -> None:
     async def rest_send_message(
         request: Request,
         a2a_version: str | None = Header(default=None, alias=A2A_VERSION_HEADER),
-        _: str = auth_dep,
+        principal: str = auth_dep,
     ) -> Any:
         try:
             params = await body_of(request)
         except A2AV1ProtocolError as e:
             return error_response(e.code, e.message)
-        return await unary("SendMessage", params, a2a_version, request)
+        return await unary("SendMessage", params, a2a_version, request, principal)
 
     @app.post("/message:stream")
     async def rest_stream_message(
         request: Request,
         a2a_version: str | None = Header(default=None, alias=A2A_VERSION_HEADER),
-        _: str = auth_dep,
+        principal: str = auth_dep,
     ) -> Any:
         try:
             params = await body_of(request)
         except A2AV1ProtocolError as e:
             return error_response(e.code, e.message)
-        return await sse("SendStreamingMessage", params, a2a_version, request)
+        return await sse("SendStreamingMessage", params, a2a_version, request, principal)
 
     @app.post("/tasks/{task_id}:cancel")
     async def rest_cancel_task(
         task_id: str,
         request: Request,
         a2a_version: str | None = Header(default=None, alias=A2A_VERSION_HEADER),
-        _: str = auth_dep,
+        principal: str = auth_dep,
     ) -> Any:
         try:
             params = await body_of(request)
         except A2AV1ProtocolError as e:
             return error_response(e.code, e.message)
         params["id"] = task_id
-        return await unary("CancelTask", params, a2a_version, request)
+        return await unary("CancelTask", params, a2a_version, request, principal)
 
     @app.get("/tasks/{task_id}:subscribe")
     @app.post("/tasks/{task_id}:subscribe")
@@ -275,23 +294,25 @@ def mount_http_json(app: FastAPI, server: A2AServer, auth_dep: Any) -> None:
         task_id: str,
         request: Request,
         a2a_version: str | None = Header(default=None, alias=A2A_VERSION_HEADER),
-        _: str = auth_dep,
+        principal: str = auth_dep,
     ) -> Any:
-        return await sse("SubscribeToTask", {"id": task_id}, a2a_version, request)
+        return await sse("SubscribeToTask", {"id": task_id}, a2a_version, request, principal)
 
     @app.post("/tasks/{task_id}/pushNotificationConfigs")
     async def rest_create_push_config(
         task_id: str,
         request: Request,
         a2a_version: str | None = Header(default=None, alias=A2A_VERSION_HEADER),
-        _: str = auth_dep,
+        principal: str = auth_dep,
     ) -> Any:
         try:
             params = await body_of(request)
         except A2AV1ProtocolError as e:
             return error_response(e.code, e.message)
         params["taskId"] = task_id
-        return await unary("CreateTaskPushNotificationConfig", params, a2a_version, request)
+        return await unary(
+            "CreateTaskPushNotificationConfig", params, a2a_version, request, principal
+        )
 
     @app.get("/tasks/{task_id}/pushNotificationConfigs/{config_id}")
     async def rest_get_push_config(
@@ -299,13 +320,14 @@ def mount_http_json(app: FastAPI, server: A2AServer, auth_dep: Any) -> None:
         config_id: str,
         request: Request,
         a2a_version: str | None = Header(default=None, alias=A2A_VERSION_HEADER),
-        _: str = auth_dep,
+        principal: str = auth_dep,
     ) -> Any:
         return await unary(
             "GetTaskPushNotificationConfig",
             {"taskId": task_id, "id": config_id},
             a2a_version,
             request,
+            principal,
         )
 
     @app.get("/tasks/{task_id}/pushNotificationConfigs")
@@ -313,14 +335,16 @@ def mount_http_json(app: FastAPI, server: A2AServer, auth_dep: Any) -> None:
         task_id: str,
         request: Request,
         a2a_version: str | None = Header(default=None, alias=A2A_VERSION_HEADER),
-        _: str = auth_dep,
+        principal: str = auth_dep,
     ) -> Any:
         try:
             params = query_to_params(dict(request.query_params))
         except A2AV1ProtocolError as e:
             return error_response(e.code, e.message)
         params["taskId"] = task_id
-        return await unary("ListTaskPushNotificationConfigs", params, a2a_version, request)
+        return await unary(
+            "ListTaskPushNotificationConfigs", params, a2a_version, request, principal
+        )
 
     @app.delete("/tasks/{task_id}/pushNotificationConfigs/{config_id}")
     async def rest_delete_push_config(
@@ -328,13 +352,14 @@ def mount_http_json(app: FastAPI, server: A2AServer, auth_dep: Any) -> None:
         config_id: str,
         request: Request,
         a2a_version: str | None = Header(default=None, alias=A2A_VERSION_HEADER),
-        _: str = auth_dep,
+        principal: str = auth_dep,
     ) -> Any:
         return await unary(
             "DeleteTaskPushNotificationConfig",
             {"taskId": task_id, "id": config_id},
             a2a_version,
             request,
+            principal,
         )
 
     @app.get("/tasks/{task_id}")
@@ -342,34 +367,34 @@ def mount_http_json(app: FastAPI, server: A2AServer, auth_dep: Any) -> None:
         task_id: str,
         request: Request,
         a2a_version: str | None = Header(default=None, alias=A2A_VERSION_HEADER),
-        _: str = auth_dep,
+        principal: str = auth_dep,
     ) -> Any:
         try:
             params = query_to_params(dict(request.query_params))
         except A2AV1ProtocolError as e:
             return error_response(e.code, e.message)
         params["id"] = task_id
-        return await unary("GetTask", params, a2a_version, request)
+        return await unary("GetTask", params, a2a_version, request, principal)
 
     @app.get("/tasks")
     async def rest_list_tasks(
         request: Request,
         a2a_version: str | None = Header(default=None, alias=A2A_VERSION_HEADER),
-        _: str = auth_dep,
+        principal: str = auth_dep,
     ) -> Any:
         try:
             params = query_to_params(dict(request.query_params))
         except A2AV1ProtocolError as e:
             return error_response(e.code, e.message)
-        return await unary("ListTasks", params, a2a_version, request)
+        return await unary("ListTasks", params, a2a_version, request, principal)
 
     @app.get("/extendedAgentCard")
     async def rest_extended_card(
         request: Request,
         a2a_version: str | None = Header(default=None, alias=A2A_VERSION_HEADER),
-        _: str = auth_dep,
+        principal: str = auth_dep,
     ) -> Any:
-        return await unary("GetExtendedAgentCard", {}, a2a_version, request)
+        return await unary("GetExtendedAgentCard", {}, a2a_version, request, principal)
 
 
 __all__ = ["mount_http_json", "query_to_params"]

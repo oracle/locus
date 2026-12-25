@@ -1,5 +1,6 @@
 ---
 title: GSAR — typed grounding
+description: "GSAR, typed grounding for LLM agents: check each claim against typed evidence and catch a conclusion that over-reaches what the evidence supports."
 ---
 
 # GSAR — typed grounding

@@ -1,3 +1,7 @@
+---
+description: "Model Context Protocol (MCP) in both directions: consume remote MCP servers as agent tools with MCPClient, or expose your own tools as an MCP server."
+---
+
 # MCP — Model Context Protocol
 
 Build a tool once — issue a refund, roll out a deploy, enrich an
@@ -18,6 +22,8 @@ or HTTP (streamable HTTP, plus the older SSE transport). Round-trip
 means an SDK-built agent can be either side: pull data from a
 billing server *and* serve its own refund tools back to the
 operator's desktop.
+
+{{ locus_diagram mcp-both-ways }}
 
 Production use adds four things, each covered below: [signing in to a
 remote server with OAuth 2.1](#signing-in-to-a-remote-server-oauth-21),
@@ -45,8 +51,7 @@ agent is [one command](#locus-mcp-serve).
 ### 1. Install the MCP extras
 
 ```bash
-pip install "locus-sdk[mcp]"   # MCPClient (consumer side)
-pip install fastmcp            # also required by LocusMCPServer (producer side)
+pip install "locus-sdk[mcp]"   # MCPClient (consumer) and LocusMCPServer (producer)
 ```
 
 ### 2. Spawn the server and wrap it with `MCPClient`
@@ -310,7 +315,7 @@ async for event in agent.run("refund order 4821"):
 
 What happens:
 
-1. The client tells the server the question is unanswered for now (`cancel`), the tool call returns the interrupt marker, and the run pauses on an `InterruptEvent` whose `fields` describe the answer the schema asks for (one field with an `enum` also fills `options`) and whose `metadata["mcp_elicitation"]` carries the server, tool and schema.
+1. The client tells the server the question is unanswered for now (`cancel`), the tool call returns the client's own pause request, and the run pauses on an `InterruptEvent` whose `fields` describe the answer the schema asks for (one field with an `enum` also fills `options`) and whose `metadata["mcp_elicitation"]` carries the server, tool and schema.
 2. `answer_elicitation(event, answer)` parks the answer on the client.
 3. `agent.resume(answer, perform_dangling=True)` re-issues the paused call, the server asks again, and this time it gets the answer.
 
@@ -354,7 +359,7 @@ call. A server that reads it files its own spans under that call, so one
 trace shows the model's decision, the tool call and the remote work. The
 server side is symmetric: a call served by `LocusMCPServer` runs under
 the context its `_meta` carries, so an agent exposed over MCP files its
-`agent.invocation` under the caller's span.
+`invoke_agent` span under the caller's span.
 
 ```python
 from locus.hooks.builtin.telemetry import TelemetryHook

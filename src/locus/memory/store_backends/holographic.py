@@ -114,6 +114,24 @@ def bytes_to_phases(data: bytes) -> np.ndarray:
     return quantized.astype(np.float64) * (_TWO_PI / 65536.0)
 
 
+def _flatten_namespace(namespace: tuple[str, ...]) -> str:
+    """Join a namespace tuple into the one string its rows are stored under.
+
+    Two different namespaces must never be stored under the same string, or
+    one would read and overwrite the other's rows. The join keeps them apart
+    only while no part contains the separator, so a part that does is refused.
+    """
+    for part in namespace:
+        if not isinstance(part, str):
+            raise TypeError(f"namespace parts must be str, got {type(part).__name__}: {part!r}")
+        if _NS_SEP in part:
+            raise ValueError(
+                f"namespace part {part!r} contains the separator character {_NS_SEP!r}, "
+                "which joins the parts of a namespace in storage. Use a part without it."
+            )
+    return _NS_SEP.join(namespace)
+
+
 def _content_of(value: Any) -> str:
     """The searchable text of a stored value — its strings, or a JSON dump."""
     if isinstance(value, str):
@@ -131,6 +149,11 @@ class HolographicStore(BaseStore):
     present) an HRR phase vector. ``search`` ranks by HRR associative similarity,
     fused with FTS5 lexical match; without numpy it is FTS5-only. A single
     connection guarded by a lock keeps it safe across the store's threads.
+
+    The parts of a namespace are stored joined by the unit-separator character
+    (``"\\x1f"``). A part that contains that character, and the namespace
+    ``("",)``, are refused with ``ValueError``, so two different namespaces
+    are never stored under the same string.
     """
 
     def __init__(self, path: str = ":memory:", *, dim: int = _DEFAULT_DIM) -> None:
@@ -163,6 +186,21 @@ class HolographicStore(BaseStore):
             list_namespaces=True,
         )
 
+    @staticmethod
+    def _ns_column(namespace: tuple[str, ...]) -> str:
+        """The ``ns`` column value for ``namespace``.
+
+        The empty namespace ``()`` is stored as the empty string. A namespace
+        of one empty part, ``("",)``, would be stored as the same string, so it
+        is refused: no two namespaces share rows.
+        """
+        if tuple(namespace) == ("",):
+            raise ValueError(
+                "namespace ('',) has a single empty part and would be stored as the "
+                "empty namespace (). Use () or give the part a name."
+            )
+        return _flatten_namespace(namespace)
+
     async def put(
         self,
         namespace: tuple[str, ...],
@@ -170,7 +208,7 @@ class HolographicStore(BaseStore):
         value: Any,
         metadata: dict[str, Any] | None = None,
     ) -> None:
-        ns = _NS_SEP.join(namespace)
+        ns = self._ns_column(namespace)
         content = _content_of(value)
         now = datetime.now(UTC).isoformat()
         np = _numpy()
@@ -204,7 +242,7 @@ class HolographicStore(BaseStore):
             self._conn.commit()
 
     async def get(self, namespace: tuple[str, ...], key: str) -> Any | None:
-        ns = _NS_SEP.join(namespace)
+        ns = self._ns_column(namespace)
         with self._lock:
             row = self._conn.execute(
                 "SELECT value FROM items WHERE ns=? AND key=?", (ns, key)
@@ -212,7 +250,7 @@ class HolographicStore(BaseStore):
         return json.loads(row[0]) if row else None
 
     async def delete(self, namespace: tuple[str, ...], key: str) -> bool:
-        ns = _NS_SEP.join(namespace)
+        ns = self._ns_column(namespace)
         with self._lock:
             cur = self._conn.execute("DELETE FROM items WHERE ns=? AND key=?", (ns, key))
             self._conn.execute("DELETE FROM items_fts WHERE ns=? AND key=?", (ns, key))
@@ -220,7 +258,7 @@ class HolographicStore(BaseStore):
             return cur.rowcount > 0
 
     async def list_keys(self, namespace: tuple[str, ...], limit: int = 100) -> list[str]:
-        ns = _NS_SEP.join(namespace)
+        ns = self._ns_column(namespace)
         with self._lock:
             rows = self._conn.execute(
                 "SELECT key FROM items WHERE ns=? ORDER BY updated_at DESC LIMIT ?", (ns, limit)
@@ -230,7 +268,7 @@ class HolographicStore(BaseStore):
     async def search(
         self, namespace: tuple[str, ...], query: str | None = None, limit: int = 10
     ) -> list[StoreItem]:
-        ns = _NS_SEP.join(namespace)
+        ns = self._ns_column(namespace)
         with self._lock:
             rows = self._conn.execute(
                 "SELECT key, value, metadata, created_at, updated_at, version, hrr "

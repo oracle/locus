@@ -8,16 +8,29 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
+from locus.memory.backends._redact import repr_args_without_credentials
 from locus.memory.backends.checkpoint_index import index_key
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from opensearchpy._async.client import AsyncOpenSearch
+
+    from locus.memory.scope import CheckpointScope
+
+#: What an index name may not hold or start with. Every request names the
+#: index, and the service reads ``*`` and ``?`` as wildcards, ``,`` as a
+#: list, a leading ``-`` as an exclusion, ``_all`` as every index, ``<…>``
+#: as date math and ``:`` as another cluster. The name here is one index.
+_INDEX_NAME_FORBIDDEN = re.compile(r'[*?,<>"\\/|#:\s]')
+_INDEX_NAME_FORBIDDEN_START = ("-", "_", "+")
 
 
 #: How many times the service retries a scripted index update that lost a
@@ -47,6 +60,24 @@ if (ctx._source.data == null || !(ctx._source.data.checkpoints instanceof List))
 """
 
 
+def _scoped_query(query: dict[str, Any], scope: CheckpointScope | None) -> dict[str, Any]:
+    """``query`` confined to the documents of ``scope``; unchanged for ``None``.
+
+    ``thread_id`` is a ``keyword`` field, so a ``prefix`` clause matches
+    it exactly, character for character. The clauses are filters: they
+    decide which documents count and leave the score to ``query``.
+    """
+    if scope is None:
+        return query
+    prefix, excluded = scope.key_prefixes()
+    confined: dict[str, Any] = {"must": [query]}
+    if prefix:
+        confined["filter"] = [{"prefix": {"thread_id": prefix}}]
+    if excluded:
+        confined["must_not"] = [{"prefix": {"thread_id": other}} for other in excluded]
+    return {"bool": confined}
+
+
 def _is_not_found(exc: BaseException) -> bool:
     """Whether ``exc`` is the client's 404 (``opensearchpy.exceptions.NotFoundError``).
 
@@ -70,13 +101,32 @@ class OpenSearchConfig(BaseModel):
     hosts: list[str] = Field(default_factory=lambda: ["localhost:9200"])
     index_name: str = "locus-checkpoints"
     username: str | None = None
-    password: str | None = None
+    # A ``SecretStr`` (a plain string is accepted and wrapped): never printed.
+    password: SecretStr | None = None
     # Secure by default: assume the deployment terminates TLS. Flip to False
     # only for explicit local-dev / docker-compose setups (see
     # examples/docker-compose.yaml).
     use_ssl: bool = True
     verify_certs: bool = True
     ca_certs: str | None = None
+
+    def model_post_init(self, __context: Any) -> None:
+        """Check that ``index_name`` names one index, not a pattern or a list."""
+        name = self.index_name
+        if (
+            not name
+            or name in {".", ".."}
+            or name.startswith(_INDEX_NAME_FORBIDDEN_START)
+            or _INDEX_NAME_FORBIDDEN.search(name)
+        ):
+            raise ValueError(
+                f"Invalid index_name: {name!r}. It must name one index: no wildcard, list, "
+                "exclusion, date math or cluster prefix, and no leading '-', '_' or '+'."
+            )
+
+    def __repr_args__(self) -> Iterator[tuple[str | None, Any]]:
+        """What ``repr`` and ``str`` show: the hosts without credentials written into them."""
+        return repr_args_without_credentials(super().__repr_args__(), {"hosts"})
 
 
 class OpenSearchBackend(BaseModel):
@@ -115,14 +165,14 @@ class OpenSearchBackend(BaseModel):
         hosts: list[str] | None = None,
         index_name: str = "locus-checkpoints",
         username: str | None = None,
-        password: str | None = None,
+        password: str | SecretStr | None = None,
         **kwargs: Any,
     ) -> None:
         config = OpenSearchConfig(
             hosts=hosts or ["localhost:9200"],
             index_name=index_name,
             username=username,
-            password=password,
+            password=SecretStr(password) if isinstance(password, str) else password,
             **kwargs,
         )
         super().__init__(config=config)
@@ -143,12 +193,13 @@ class OpenSearchBackend(BaseModel):
             except ImportError as e:
                 raise ImportError(
                     "OpenSearchBackend requires the 'opensearch-py' package. "
-                    "Install with: pip install locus[opensearch]"
+                    "Install with: pip install 'locus-sdk[opensearch]'"
                 ) from e
 
             auth = None
-            if self.config.username and self.config.password:
-                auth = (self.config.username, self.config.password)
+            password = self.config.password
+            if self.config.username and password is not None and password.get_secret_value():
+                auth = (self.config.username, password.get_secret_value())
 
             self._client_loop = loop
             self._initialized = False
@@ -299,6 +350,8 @@ class OpenSearchBackend(BaseModel):
         self,
         query: str,
         limit: int = 10,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
         """
         Search checkpoints by content.
@@ -306,22 +359,19 @@ class OpenSearchBackend(BaseModel):
         Args:
             query: Search query
             limit: Maximum results
+            scope: Search only this scope's documents; every document when ``None``
 
         Returns:
             List of matching checkpoints with scores
         """
         await self._ensure_index()
         client = await self._get_client()
+        matching = {"multi_match": {"query": query, "fields": ["data_json", "thread_id"]}}
 
         result = await client.search(
             index=self.config.index_name,
             body={
-                "query": {
-                    "multi_match": {
-                        "query": query,
-                        "fields": ["data_json", "thread_id"],
-                    }
-                },
+                "query": _scoped_query(matching, scope),
                 "size": limit,
                 "_source": ["thread_id", "data", "updated_at"],
             },
@@ -342,15 +392,17 @@ class OpenSearchBackend(BaseModel):
         key: str,
         value: Any,
         limit: int = 100,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
-        """Get checkpoints by metadata field."""
+        """Get checkpoints by metadata field (of ``scope`` only, when one is given)."""
         await self._ensure_index()
         client = await self._get_client()
 
         result = await client.search(
             index=self.config.index_name,
             body={
-                "query": {"term": {f"metadata.{key}": value}},
+                "query": _scoped_query({"term": {f"metadata.{key}": value}}, scope),
                 "size": limit,
             },
         )

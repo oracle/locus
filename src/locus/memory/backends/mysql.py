@@ -19,13 +19,16 @@ from urllib.parse import parse_qsl, unquote, urlparse
 from pydantic import BaseModel, Field, SecretStr
 
 from locus.core.loop_bound import loop_bound_async
+from locus.memory.backends._redact import repr_args_without_credentials
 from locus.memory.backends.checkpoint_index import index_key
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Iterator
 
     from mysql.connector.aio.abstracts import MySQLCursorAbstract
+
+    from locus.memory.scope import CheckpointScope
 
 
 logger = logging.getLogger(__name__)
@@ -49,6 +52,19 @@ class _Connection(Protocol):
     async def rollback(self) -> None: ...
 
     async def close(self) -> None: ...
+
+
+def _scope_condition(scope: CheckpointScope | None) -> tuple[str, list[str]]:
+    """``AND ...`` that confines ``thread_id`` to ``scope``, and its values in order.
+
+    Nothing for ``None``: the backend used on its own has no scope, and
+    the statement is the one it always sent. The checkpointer over it
+    always passes one for a query.
+    """
+    if scope is None:
+        return "", []
+    where, values = scope.sql_filter("thread_id", lambda _n: "%s")
+    return f" AND {where}", values
 
 
 def _validate_sql_identifier(value: str, field_name: str) -> str:
@@ -175,6 +191,10 @@ class MySQLConfig(BaseModel):
         _validate_sql_identifier(self.charset, "charset")
         _validate_sql_identifier(self.collation, "collation")
 
+    def __repr_args__(self) -> Iterator[tuple[str | None, Any]]:
+        """What ``repr`` and ``str`` show: the DSN without the credentials written into it."""
+        return repr_args_without_credentials(super().__repr_args__(), {"dsn"})
+
 
 class _MySQLConnectionPool:
     """Small asyncio pool for official Connector/Python async connections."""
@@ -207,7 +227,7 @@ class _MySQLConnectionPool:
         except ImportError as e:
             raise ImportError(
                 "MySQLBackend requires the 'mysql-connector-python' package. "
-                "Install with: pip install locus[mysql]"
+                "Install with: pip install 'locus-sdk[mysql]'"
             ) from e
 
         kwargs = self._connect_kwargs()
@@ -699,25 +719,30 @@ class MySQLBackend(BaseModel):
         key: str,
         value: Any,
         limit: int = 100,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
         """
         Query checkpoints by metadata field.
 
-        Uses MySQL JSON_CONTAINS against a one-key JSON object.
+        Uses MySQL JSON_CONTAINS against a one-key JSON object. With
+        ``scope`` only that scope's rows are matched (a condition on
+        ``thread_id``).
         """
         await self._ensure_table()
         pool = await self._get_pool()
+        scope_sql, scope_values = _scope_condition(scope)
 
         async with pool.acquire() as conn, await conn.cursor() as cur:
             await cur.execute(
                 f"""
                     SELECT thread_id, data, updated_at
                     FROM {self._quoted_table_name}
-                    WHERE JSON_CONTAINS(metadata, %s)
+                    WHERE JSON_CONTAINS(metadata, %s){scope_sql}
                     ORDER BY updated_at DESC
                     LIMIT %s
                     """,
-                (json.dumps({key: value}), limit),
+                (json.dumps({key: value}), *scope_values, limit),
             )
             rows = await cur.fetchall()
 
@@ -735,6 +760,8 @@ class MySQLBackend(BaseModel):
         path: str,
         value: Any,
         limit: int = 100,
+        *,
+        scope: CheckpointScope | None = None,
     ) -> list[dict[str, Any]]:
         """
         Search checkpoints by a top-level data field.
@@ -743,20 +770,22 @@ class MySQLBackend(BaseModel):
             path: Top-level JSON key (for example, "messages" or "agent_id")
             value: Value to match
             limit: Maximum results
+            scope: Search only this scope's rows; every row when ``None``
         """
         await self._ensure_table()
         pool = await self._get_pool()
+        scope_sql, scope_values = _scope_condition(scope)
 
         async with pool.acquire() as conn, await conn.cursor() as cur:
             await cur.execute(
                 f"""
                     SELECT thread_id, data, updated_at
                     FROM {self._quoted_table_name}
-                    WHERE JSON_CONTAINS(data, %s)
+                    WHERE JSON_CONTAINS(data, %s){scope_sql}
                     ORDER BY updated_at DESC
                     LIMIT %s
                     """,
-                (json.dumps({path: value}), limit),
+                (json.dumps({path: value}), *scope_values, limit),
             )
             rows = await cur.fetchall()
 
@@ -783,27 +812,31 @@ class MySQLBackend(BaseModel):
 
         return _as_int(row[0]) if row else 0
 
-    async def vacuum(self, older_than_days: int = 30) -> int:
+    async def vacuum(
+        self, older_than_days: int = 30, *, scope: CheckpointScope | None = None
+    ) -> int:
         """
         Delete old checkpoints.
 
         Args:
             older_than_days: Delete checkpoints older than this
+            scope: Delete only this scope's rows; every row when ``None``
 
         Returns:
             Number of deleted rows
         """
         await self._ensure_table()
         pool = await self._get_pool()
+        scope_sql, scope_values = _scope_condition(scope)
 
         async with pool.acquire() as conn:
             async with await conn.cursor() as cur:
                 await cur.execute(
                     f"""
                     DELETE FROM {self._quoted_table_name}
-                    WHERE updated_at < (UTC_TIMESTAMP(6) - INTERVAL %s DAY)
+                    WHERE updated_at < (UTC_TIMESTAMP(6) - INTERVAL %s DAY){scope_sql}
                     """,
-                    (older_than_days,),
+                    (older_than_days, *scope_values),
                 )
                 deleted = int(cur.rowcount)
             await conn.commit()

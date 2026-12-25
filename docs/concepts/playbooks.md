@@ -1,3 +1,7 @@
+---
+description: "Playbooks: declarative execution plans for agents. Ordered steps with expected tools, checked by PlaybookEnforcer in strict or lenient mode."
+---
+
 # Playbooks
 
 A playbook is a **declarative execution plan** — an ordered list of

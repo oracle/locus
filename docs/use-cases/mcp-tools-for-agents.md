@@ -35,7 +35,7 @@ ti = MCPClient(server_command=["python", "-m", "ti_feed.mcp_server"])  # or base
 await ti.connect()
 
 agent = Agent(
-    model="oci:openai.gpt-5.5",
+    model="oci:openai.gpt-oss-120b",
     tools=ti.to_locus_tools(await ti.list_tools()),
     system_prompt="Triage the alert. Enrich every indicator before you act.",
 )
@@ -52,7 +52,7 @@ side by side without name clashes.
 One command serves an agent, or a module of `@tool` functions:
 
 ```bash
-pip install "locus-sdk[mcp]" fastmcp
+pip install "locus-sdk[mcp]"
 locus mcp serve app.py:agent                                   # stdio, for desktop clients
 locus mcp serve billing_tools --transport http --port 8000 --path /mcp
 ```

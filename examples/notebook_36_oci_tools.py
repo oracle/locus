@@ -13,9 +13,13 @@ SDK operation to an agent without per-service plumbing:
   OCI SDK docstring).
 - ``use_oci(service, client, operation, parameters, ...)`` — execute
   any introspected call. Builds the right ``oci.<service>.<Client>``
-  with the requested auth, invokes the method, and serialises the
-  response (snake_case Python attrs are rendered with their wire
-  camelCase names via ``attribute_map``).
+  with the credentials the developer bound, invokes the method, and
+  serialises the response (snake_case Python attrs are rendered with
+  their wire camelCase names via ``attribute_map``).
+
+``create_use_oci_tool(profile=..., auth_type=...)`` builds a ``use_oci``
+tool signed with the profile and auth type you name. The model sees the
+same tool either way, and a tool call cannot choose the credentials.
 
 The agent's loop is: hand the model the two tools, the model picks
 ``service`` + ``client`` + ``operation`` from natural-language intent,
@@ -24,12 +28,17 @@ calls ``use_oci`` to run it. One open-spec primitive covers the
 entire OCI surface — Identity, Compute, Database, Object Storage,
 Networking, Vault, Functions, Bastion, GenAI, the lot.
 
-Safety: ``use_oci`` is read-only by default. Operations whose names
-don't start with a read-only prefix (``list_``, ``get_``, ``head_``,
-``summarize_``, ``describe_``, ``search_``, ``fetch_``, ``compute_``,
-``preview_``, ``validate_``, ``test_``) are refused unless either
-``allow_mutations=True`` is passed explicitly or the env var
-``LOCUS_USE_OCI_ALLOW_MUTATIONS=1`` is set.
+Safety: ``use_oci`` is read-only. It decides by the HTTP verb the SDK
+declares for an operation, not by how its name starts: ``GET`` and
+``HEAD`` operations run, and so does a short list of queries the
+services take as ``POST``. Everything else is refused before a
+credential is loaded, a read that can return secret material included.
+
+A tool call cannot change that. The developer can, when the tool is
+built: ``create_use_oci_tool(allow_operations=[...])`` admits the
+operations it names, ``allow_mutations=True`` admits every operation,
+and the env var ``LOCUS_USE_OCI_ALLOW_MUTATIONS=1`` does the same for
+the whole process.
 
 Key concepts:
 
@@ -39,12 +48,13 @@ Key concepts:
   ``Client``: ``IdentityClient``, ``ComputeClient``, ``DatabaseClient``).
 - An *operation* is a method on the client (snake_case, mirrors the
   REST operation id: ``list_compartments``, ``get_autonomous_database``).
-- ``auth_type`` accepts ``api_key`` (default) and ``security_token``
-  (session-token profiles from ``oci session authenticate``), both read
-  from ``~/.oci/config`` profiles, plus ``instance_principal`` (running
-  on an OCI compute instance with a dynamic group) and
-  ``resource_principal`` (running as an OCI Function), which build a
-  signer without a config file.
+- ``auth_type``, an argument of ``create_use_oci_tool``, accepts
+  ``api_key`` (default) and ``security_token`` (session-token profiles
+  from ``oci session authenticate``), both read from ``~/.oci/config``
+  profiles, plus ``instance_principal`` (running on an OCI compute
+  instance with a dynamic group) and ``resource_principal`` (running as
+  an OCI Function), which build a signer without a config file. Left
+  unset, it is read from ``LOCUS_OCI_AUTH_TYPE``.
 
 Run it:
     # 1. Pick a tenancy-side profile for the OCI control-plane calls
@@ -154,11 +164,15 @@ async def part1_introspection() -> None:
 
 async def part2_execute() -> None:
     """Call real OCI services directly through use_oci."""
-    from locus.tools import use_oci
+    from locus.tools import create_use_oci_tool
 
     profile = _env("OCI_USE_PROFILE", fallbacks=("OCI_PROFILE",))
     region = _env("OCI_USE_REGION", fallbacks=("OCI_REGION", "OCI_GENAI_REGION"))
     tenancy = _env("OCI_USE_TENANCY", fallbacks=("OCI_COMPARTMENT", "OCI_TENANCY"))
+
+    # The profile is bound here, by the developer. It is not an argument of
+    # the tool, so no call can pick another one.
+    use_oci = create_use_oci_tool(profile=profile)
 
     print(f"=== use_oci — direct dispatch (profile={profile}, region={region}) ===\n")
 
@@ -170,7 +184,6 @@ async def part2_execute() -> None:
             operation="list_compartments",
             parameters={"compartment_id_in_subtree": True},
             compartment_id=tenancy,
-            profile=profile,
             region=region,
             label="list every compartment in the tenancy",
         )
@@ -192,7 +205,6 @@ async def part2_execute() -> None:
             client="ObjectStorageClient",
             operation="get_namespace",
             parameters={},
-            profile=profile,
             region=region,
         )
     )
@@ -201,18 +213,18 @@ async def part2_execute() -> None:
         f"namespace='{result.get('data')}'\n"
     )
 
-    # Safety gate: a mutating call is refused without the opt-in.
+    # Safety gate: this tool was built read-only, so a mutating call is
+    # refused, and no argument of the call can change that.
     result = json.loads(
         await use_oci.execute(
             service="object_storage",
             client="ObjectStorageClient",
             operation="delete_bucket",
             parameters={"namespace_name": "nope", "bucket_name": "nope"},
-            profile=profile,
             region=region,
         )
     )
-    print("Safety: delete_bucket without allow_mutations →")
+    print("Safety: delete_bucket on the read-only tool →")
     print(f"  status='{result['status']}'  error='{result['error'][:90]}...'\n")
 
 
@@ -223,8 +235,8 @@ async def part2_execute() -> None:
 
 def _system_prompt(tenancy: str, profile: str) -> str:
     return (
-        f"You are an OCI cloud assistant. The user's profile is "
-        f"'{profile}' (api_key auth). Their tenancy OCID is:\n"
+        f"You are an OCI cloud assistant. Calls are signed with the "
+        f"user's profile '{profile}'. Their tenancy OCID is:\n"
         f"{tenancy}\n\n"
         f"You have two tools:\n"
         f"1. `describe_oci(service?, client?, operation?)` — introspect the OCI "
@@ -235,8 +247,8 @@ def _system_prompt(tenancy: str, profile: str) -> str:
         f"   - service + client → list every operation on that client\n"
         f"   - service + client + operation → return parameter schema\n"
         f"2. `use_oci(service, client, operation, parameters, ...)` — execute "
-        f"the call. Always pass profile='{profile}'. Use compartment_id=<tenancy "
-        f"OCID> for tenancy-scoped reads.\n\n"
+        f"the call. The tool is read-only and already holds the credentials. "
+        f"Use compartment_id=<tenancy OCID> for tenancy-scoped reads.\n\n"
         f"OCI Python SDK conventions:\n"
         f"- service = snake_case module name ('identity', 'core', 'database')\n"
         f"- client = CamelCase class ('IdentityClient', 'ComputeClient')\n"
@@ -249,7 +261,7 @@ async def part3_agent() -> None:
     """Watch the agent self-discover the SDK and answer free-form questions."""
     from locus.agent import Agent
     from locus.models import get_model
-    from locus.tools import describe_oci, use_oci
+    from locus.tools import create_use_oci_tool, describe_oci
 
     use_profile = _env("OCI_USE_PROFILE", fallbacks=("OCI_PROFILE",))
     use_region = _env("OCI_USE_REGION", fallbacks=("OCI_REGION", "OCI_GENAI_REGION"))
@@ -265,7 +277,7 @@ async def part3_agent() -> None:
     model = get_model("oci:openai.gpt-4o", profile=genai_profile, region=genai_region)
     agent = Agent(
         model=model,
-        tools=[describe_oci, use_oci],
+        tools=[describe_oci, create_use_oci_tool(profile=use_profile)],
         system_prompt=_system_prompt(tenancy, use_profile),
         max_iterations=12,
     )
@@ -311,7 +323,7 @@ async def part3_agent() -> None:
 # paginator and serialiser — across ~190 services. With ``describe_oci`` as
 # the man page and ``use_oci`` as the single execution path, the model
 # discovers operations and parameters at runtime, and there is one auth
-# path, one serialiser and one mutation-safety gate to maintain.
+# path, one serialiser and one read-only gate to maintain.
 # =============================================================================
 
 

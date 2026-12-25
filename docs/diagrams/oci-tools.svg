@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The OCI tools: describe_oci discovers, use_oci executes. Drawn from src/locus/tools/oci.py;
+  line numbers as of this commit.
+    DISCOVER, describe_oci (oci.py:725-870), each argument zooms one level further:
+    no args                  _list_service_modules: pkgutil.iter_modules(oci.__path__) (:699-704, :789-796)
+    + service                importlib.import_module(f"oci.{service}"), the *Client classes (:798-816, :707-714)
+    + client                 inspect.getmembers(client_cls, isfunction) split by _is_read_only into
+                             read_only_operations and mutating_operations (:826-838, :717-722)
+    + operation              signature, http_method, read_only, summary and the parameter list parsed from
+                             the SDK docstring's ":param type name: (required)" lines (:850-870, :674-696)
+    Nothing is fetched: describe_oci reads the installed oci package. An unknown service, client or
+    operation returns status error with the available names or suggestions (:800-807, :819-824, :841-848).
+    EXECUTE, use_oci (oci.py:491-587) through _call_oci (:396-483), under what the developer bound (_Binding, :205-233)
+    model -> gate            compartment_id merged into parameters (:411-413); the client class and the
+                             operation are resolved (:416-418), then _Binding.refusal (:227-233) admits a call
+                             when the developer bound allow_mutations or LOCUS_USE_OCI_ALLOW_MUTATIONS is set
+                             (:199-202), when allow_operations names it, or when _read_refusal (:167-191) finds
+                             a read by the HTTP verb the SDK declares: GET and HEAD, plus the POST queries of
+                             _POST_READ_OPERATIONS, minus a read that can return secret material. Otherwise
+                             status error, before any credential is read (:420-428).
+    gate -> credentials      _build_config_and_signer with the bound profile and auth type, else the
+                             environment's (:214-225, :306-365): api_key (config file), security_token
+                             (SecurityTokenSigner), instance_principal, resource_principal, oke_workload_identity
+    credentials -> client    client_cls(config=config, signer=signer) (:434-437)
+    client -> operation      getattr(instance, operation)(**parameters) (:439); unknown name -> suggestions (:291-303)
+    operation -> _serialize  response.data through attribute_map to the wire names (:440, :368-393)
+    -> result                status ok, service, client, operation, region, data, http_status,
+                             opc_request_id, label (:448-462). Any exception -> status error with its text
+                             and parameters_sent (:464-483).
+  Styled by the .tl-dia classes in docs/stylesheets/locus.css; see docs/diagrams/README.md.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 512" role="img" aria-labelledby="title desc">
+  <title id="title">The OCI tools: describe_oci discovers, use_oci executes</title>
+  <desc id="desc">Two lanes. Discover: describe_oci reads the installed OCI Python SDK and zooms in one argument at a time. With no arguments it lists every service module under oci.*; with a service it lists that service's client classes; with a client it lists every operation, split into read-only and mutating; with an operation it returns the parameter schema, each parameter's name, type and whether it is required, parsed from the SDK docstring. The model asks with describe_oci and reads the JSON answer. Execute: the model calls use_oci with a service, client, operation and parameters. The read-only gate comes first. It decides by the HTTP verb the SDK declares for the operation: GET and HEAD operations are allowed, and so is a short list of queries the services take as POST, but not a read that can return secret material. The developer who builds the tool with create_use_oci_tool can admit named operations or every operation, and LOCUS_USE_OCI_ALLOW_MUTATIONS set in the process admits every operation; a tool call cannot. Anything else is denied and returned as a status error result without any call to OCI. An allowed call loads credentials from the profile and auth_type the developer bound, or the ones the process environment names, with the region of the call, builds the SDK client oci.service.Client with that config and signer, and runs the operation with the parameters against the live OCI API. The response goes through _serialize, which maps the SDK model's attributes to their wire names, and comes back as a result dict with status ok, data and the opc_request_id, which the model reads as JSON.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <!-- lane 1: discover, describe_oci zooms one argument at a time -->
+  <g class="lane">
+    <rect x="16" y="16" width="908" height="132" rx="12"/>
+    <text class="lane-title" x="32" y="38">Discover · describe_oci reads the installed SDK</text>
+  </g>
+
+  <!-- lane 2: execute, use_oci gates, then builds the client and runs one operation -->
+  <g class="lane">
+    <rect x="16" y="162" width="908" height="250" rx="12"/>
+    <text class="lane-title" x="32" y="184">Execute · use_oci runs one operation</text>
+  </g>
+
+  <!-- discover row: each level adds one argument -->
+  <path class="edge" marker-end="url(#ah)" d="M184,90 L206,90"/>
+  <path class="edge" marker-end="url(#ah)" d="M364,90 L386,90"/>
+  <path class="edge" marker-end="url(#ah)" d="M544,90 L566,90"/>
+  <path class="edge" marker-start="url(#ah)" marker-end="url(#ah)" d="M726,90 L820,90"/>
+  <rect class="label-bg on-lane" x="731" y="62" width="84" height="20" rx="4"/>
+  <text class="label" x="773" y="72">describe_oci</text>
+  <rect class="label-bg on-lane" x="749" y="98" width="48" height="20" rx="4"/>
+  <text class="label" x="773" y="108">JSON</text>
+
+  <!-- execute row A: model -> gate -> credentials -> client -> operation -->
+  <path class="edge" marker-end="url(#ah)" d="M822,236 L742,236"/>
+  <rect class="label-bg on-lane" x="751" y="208" width="62" height="20" rx="4"/>
+  <text class="label" x="782" y="218">use_oci</text>
+  <path class="edge allow" marker-end="url(#ah)" d="M596,236 L530,236"/>
+  <rect class="label-bg on-lane" x="541" y="208" width="44" height="20" rx="4"/>
+  <text class="label" x="563" y="218">allow</text>
+  <path class="edge" marker-end="url(#ah)" d="M378,236 L358,236"/>
+  <path class="edge" marker-end="url(#ah)" d="M200,236 L180,236"/>
+
+  <!-- the response drops into row B -->
+  <path class="edge" marker-end="url(#ah)" d="M103,274 L103,320"/>
+  <rect class="label-bg on-lane" x="66" y="287" width="74" height="20" rx="4"/>
+  <text class="label" x="103" y="297">response</text>
+
+  <!-- a mutating operation is refused straight into the result -->
+  <path class="edge deny" marker-end="url(#ah)" d="M668,274 L668,320"/>
+  <rect class="label-bg on-lane" x="612" y="287" width="112" height="20" rx="4"/>
+  <text class="label" x="668" y="297">deny · mutating</text>
+
+  <!-- execute row B: _serialize -> result -> model -->
+  <path class="edge" marker-end="url(#ah)" d="M178,360 L588,360"/>
+  <rect class="label-bg on-lane" x="343" y="332" width="80" height="20" rx="4"/>
+  <text class="label" x="383" y="342">status: ok</text>
+  <path class="edge" marker-end="url(#ah)" d="M746,360 L820,360"/>
+  <rect class="label-bg on-lane" x="759" y="332" width="48" height="20" rx="4"/>
+  <text class="label" x="783" y="342">JSON</text>
+
+  <!-- discover nodes -->
+  <g class="node">
+    <rect x="28" y="52" width="156" height="76" rx="12"/>
+    <text x="106" y="73">no arguments</text>
+    <text class="sub" x="106" y="93">every service</text>
+    <text class="sub" x="106" y="111">module under oci.*</text>
+  </g>
+  <g class="node">
+    <rect x="208" y="52" width="156" height="76" rx="12"/>
+    <text x="286" y="73">+ service</text>
+    <text class="sub" x="286" y="93">its client classes</text>
+    <text class="sub" x="286" y="111">e.g. ComputeClient</text>
+  </g>
+  <g class="node">
+    <rect x="388" y="52" width="156" height="76" rx="12"/>
+    <text x="466" y="73">+ client</text>
+    <text class="sub" x="466" y="93">every operation</text>
+    <text class="sub" x="466" y="111">read · mutating</text>
+  </g>
+  <g class="node">
+    <rect x="568" y="52" width="156" height="76" rx="12"/>
+    <text x="646" y="73">+ operation</text>
+    <text class="sub" x="646" y="93">parameter schema</text>
+    <text class="sub" x="646" y="111">types · required</text>
+  </g>
+
+  <!-- execute nodes, row A -->
+  <g class="node">
+    <rect x="28" y="198" width="150" height="76" rx="12"/>
+    <text x="103" y="219">Operation</text>
+    <text class="sub" x="103" y="239">method(**params)</text>
+    <text class="sub" x="103" y="257">live OCI API call</text>
+  </g>
+  <g class="node primary">
+    <rect x="200" y="198" width="156" height="76" rx="12"/>
+    <text x="278" y="219">SDK client</text>
+    <text class="sub" x="278" y="239">oci.svc.Client</text>
+    <text class="sub" x="278" y="257">(config, signer)</text>
+  </g>
+  <g class="node">
+    <rect x="378" y="198" width="150" height="76" rx="12"/>
+    <text x="453" y="219">Credentials</text>
+    <text class="sub" x="453" y="239">profile · region</text>
+    <text class="sub" x="453" y="257">auth_type</text>
+  </g>
+  <g class="decision node">
+    <polygon points="596,236 616,198 720,198 740,236 720,274 616,274"/>
+    <text x="668" y="226">Read-only gate</text>
+    <text class="sub" x="668" y="247">read or opt-in?</text>
+  </g>
+
+  <!-- execute nodes, row B -->
+  <g class="node">
+    <rect x="28" y="322" width="150" height="76" rx="12"/>
+    <text x="103" y="343">_serialize()</text>
+    <text class="sub" x="103" y="363">attribute_map</text>
+    <text class="sub" x="103" y="381">to wire names</text>
+  </g>
+  <g class="node">
+    <rect x="590" y="322" width="156" height="76" rx="12"/>
+    <text x="668" y="343">Result dict</text>
+    <text class="sub" x="668" y="363">status · data</text>
+    <text class="sub" x="668" y="381">opc_request_id</text>
+  </g>
+
+  <!-- the model: asks describe_oci, calls use_oci, reads both answers -->
+  <g class="node">
+    <rect x="822" y="52" width="90" height="346" rx="12"/>
+    <text x="867" y="215">Model</text>
+    <text class="sub" x="867" y="236">decides</text>
+  </g>
+
+  <text class="note" x="470" y="438">describe_oci imports the installed oci package and reads its modules, client classes and docstrings; nothing is fetched.</text>
+  <text class="note" x="470" y="456">The OCI Python SDK is generated from the OCI API specifications, so the schema it reports is the REST operation's.</text>
+  <text class="note" x="470" y="474">Read means a prefix such as list_, get_, head_, search_ or summarize_; anything else needs allow_mutations=True.</text>
+  <text class="note" x="470" y="492">A refusal returns status: error before any credential is read; an OCI ServiceError comes back as status: error too.</text>
+</svg>

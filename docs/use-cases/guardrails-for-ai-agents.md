@@ -44,7 +44,7 @@ config = GuardrailConfig(
 )
 
 agent = Agent(
-    model="oci:openai.gpt-5.5",
+    model="oci:openai.gpt-oss-120b",
     tools=[query_siem, summarise],
     hooks=[GuardrailsHook(config=config)],
 )
@@ -54,6 +54,15 @@ Here an email or card number in a tool argument is rewritten to a
 `[REDACTED_EMAIL]`-style placeholder before the tool runs, while a blocked
 tool or an injection pattern is refused. To filter what the model itself
 says, add `OutputFilterHook` with a topic or content policy.
+
+The hook reads every piece of text in the arguments, however long they are
+and however deep the text sits, and a blocked tool is blocked whatever the
+case of its name.
+
+A rule that redacts also rewrites a tool result before the model reads it.
+Anything else the hook finds in a result is recorded on `hook.violations`
+and the result is left as it is: a result is not blocked, and one over
+`max_tool_result_length` is not cut.
 
 ## Put a policy in front of actions that must not happen
 
@@ -66,7 +75,7 @@ whether the call runs, waits for a person or is refused:
 from locus.control import AuditTrail, ControlPolicy, gate_tool
 
 refund = gate_tool(issue_refund, policy=ControlPolicy(), trail=AuditTrail())
-agent = Agent(model="oci:openai.gpt-5.5", tools=[lookup_order, refund])
+agent = Agent(model="oci:openai.gpt-oss-120b", tools=[lookup_order, refund])
 ```
 
 Every decision is appended to a hash-chained audit trail.
@@ -89,9 +98,13 @@ to steer, and the gate for what must not happen.
 ## Take the capability away
 
 The strongest guardrail is a tool that cannot do the dangerous thing at all.
-The built-in `use_oci` tool only admits operations whose names start with a
-read prefix such as `list_` or `get_`. Pair it with a read-only IAM group, so
-that if one layer is bypassed, the other still refuses.
+The built-in `use_oci` tool only runs operations the OCI SDK sends as reads,
+and leaves out the ones that can return secret material. The model cannot
+switch that off: the credentials and the guard are bound when the developer
+builds the tool, and are not arguments of a call.
+
+Pair it with a read-only IAM group, so that if one layer is bypassed, the
+other still refuses.
 
 ## Go further
 

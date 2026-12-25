@@ -12,6 +12,7 @@ The search provider drives an OpenAI-style model — we mock that with
 
 from __future__ import annotations
 
+import socket
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -99,12 +100,26 @@ class TestHTMLToText:
 # ---------------------------------------------------------------------------
 
 
+#: The address ``example.com`` is given in these tests. The fetcher sends its
+#: request to the address it validated, so the routes below are on this address.
+_EXAMPLE_ADDRESS = "93.184.216.34"
+
+
 class TestHTTPXWebFetcher:
+    @pytest.fixture(autouse=True)
+    def _name_service(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Answer every name lookup with one public address, with no network."""
+
+        def lookup(host: str, port: Any, *args: Any, **kwargs: Any) -> list[Any]:
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (_EXAMPLE_ADDRESS, port))]
+
+        monkeypatch.setattr(socket, "getaddrinfo", lookup)
+
     @pytest.mark.asyncio
     async def test_fetch_html_extracts_text(self) -> None:
         fetcher = HTTPXWebFetcher()
         with respx.mock(assert_all_called=True) as router:
-            router.get("https://example.com/").mock(
+            router.get(f"https://{_EXAMPLE_ADDRESS}/").mock(
                 return_value=httpx.Response(
                     200,
                     headers={"content-type": "text/html; charset=utf-8"},
@@ -124,7 +139,7 @@ class TestHTTPXWebFetcher:
         fetcher = HTTPXWebFetcher()
         raw = "<html><body><p>X</p></body></html>"
         with respx.mock() as router:
-            router.get("https://example.com/").mock(
+            router.get(f"https://{_EXAMPLE_ADDRESS}/").mock(
                 return_value=httpx.Response(
                     200,
                     headers={"content-type": "text/html"},
@@ -138,7 +153,7 @@ class TestHTTPXWebFetcher:
     async def test_fetch_non_html_returns_body(self) -> None:
         fetcher = HTTPXWebFetcher()
         with respx.mock() as router:
-            router.get("https://example.com/api").mock(
+            router.get(f"https://{_EXAMPLE_ADDRESS}/api").mock(
                 return_value=httpx.Response(
                     200,
                     headers={"content-type": "application/json"},
@@ -155,7 +170,7 @@ class TestHTTPXWebFetcher:
         fetcher = HTTPXWebFetcher()
         big = "x" * 1000
         with respx.mock() as router:
-            router.get("https://example.com/").mock(
+            router.get(f"https://{_EXAMPLE_ADDRESS}/").mock(
                 return_value=httpx.Response(
                     200,
                     headers={"content-type": "text/plain"},
@@ -191,7 +206,7 @@ class TestHTTPXWebFetcher:
 
         fetcher = HTTPXWebFetcher()
         with respx.mock() as router:
-            router.get("https://example.com/").mock(
+            router.get(f"https://{_EXAMPLE_ADDRESS}/").mock(
                 return_value=httpx.Response(
                     200,
                     headers={"content-type": "text/html"},

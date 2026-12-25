@@ -79,7 +79,7 @@ there; this snippet is OCI-specific, so it names the OCI model id directly:
 
 ```python
 agent = Agent(
-    model="oci:openai.gpt-5.5",
+    model="oci:openai.gpt-oss-120b",
     model_kwargs={
         "auth_type": "instance_principal",
         "compartment_id": os.environ["OCI_COMPARTMENT_ID"],
@@ -136,11 +136,19 @@ restarts or replicas.
 
 Serving `app` with uvicorn, as the container and VM examples below do, skips
 `AgentServer.run()` and with it the check that refuses a non-loopback host
-when no key is configured. A `server.app` built without a key only logs a
-warning, then serves every route without authentication. Keep `api_key` or
-`LOCUS_SERVER_API_KEY` set to a non-empty value: the `os.environ[...]` lookup
-above fails at import when the variable is missing, but an empty value turns
-authentication off.
+when no key is configured. The application keeps the rule itself: a
+`server.app` built without a key answers callers on its own machine only.
+Every other caller gets 403, and the `/runs/live` socket is closed; only
+`/health` still answers.
+
+Keep `api_key` or `LOCUS_SERVER_API_KEY` set to a non-empty value. The
+`os.environ[...]` lookup above fails at import when the variable is missing,
+but an empty value leaves the server without a key, and a deployed service
+then refuses its clients.
+
+`allow_unauthenticated=True` turns that check off. Pass it only when a proxy
+in front of the server authenticates every caller: see
+[Auth and thread scoping](../concepts/server.md#auth-and-thread-scoping).
 
 ## Container — the universal target
 

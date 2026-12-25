@@ -1,6 +1,6 @@
 ---
 title: Configure a model provider
-description: "Where each provider's credentials and endpoint come from — OCI Generative AI, OpenAI, Anthropic, OpenRouter, Together, RunPod, Gemini, the other hosted routes, self-hosted servers and any OpenAI-compatible endpoint — and how to check a route in ten lines."
+description: "Where each model provider's credentials and endpoint come from: OCI Generative AI, OpenAI, Anthropic, self-hosted servers and OpenAI-compatible endpoints."
 ---
 
 # Configure a model provider
@@ -31,7 +31,7 @@ export OCI_COMPARTMENT_ID=ocid1.compartment.oc1..xxx
 ```python
 from locus.agent import Agent
 
-Agent(model="oci:openai.gpt-5.5")                       # V1 transport (OpenAI, Google, Meta, xAI models)
+Agent(model="oci:openai.gpt-oss-120b")                  # V1 transport (OpenAI, Google, Meta, xAI models)
 Agent(model="oci:cohere.command-a-03-2025")             # SDK transport, chosen from the id
 Agent(model="oci:ocid1.generativeaiendpoint.oc1...")    # your Dedicated AI Cluster
 ```
@@ -40,7 +40,7 @@ The profile decides the auth: an API-key profile, or a session-token profile
 from `oci session authenticate` (the SDK detects `security_token_file`). On OCI
 compute, OKE or Functions pass the principal through `model_kwargs` and drop
 the profile:
-`Agent(model="oci:openai.gpt-5.5", model_kwargs={"auth_type": "instance_principal", "compartment_id": os.environ["OCI_COMPARTMENT_ID"]})`
+`Agent(model="oci:openai.gpt-oss-120b", model_kwargs={"auth_type": "instance_principal", "compartment_id": os.environ["OCI_COMPARTMENT_ID"]})`
 (`OCI_AUTH_TYPE` in the environment is honoured only by the SDK transport,
 `OCIModel`). Details, regions and the transports:
 [OCI Generative AI](../concepts/providers/oci.md),

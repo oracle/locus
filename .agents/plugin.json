@@ -1,0 +1,48 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "locus-sdk",
+  "version": "6.13.0",
+  "description": "Build, govern, test and run AI agents with the Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK, the locus-sdk Python package.",
+  "author": {
+    "name": "Oracle and/or its affiliates"
+  },
+  "homepage": "https://locusagents.ai/",
+  "repository": "https://github.com/oracle/locus",
+  "license": "UPL-1.0",
+  "keywords": [
+    "agents",
+    "agent-framework",
+    "multi-agent",
+    "orchestration",
+    "human-in-the-loop",
+    "tool-approval",
+    "guardrails",
+    "audit-trail",
+    "oracle-generative-ai",
+    "oci-generative-ai",
+    "rag",
+    "python"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Multi-Agent Locus SDK",
+        "shortDescription": "Build governed AI agents",
+        "longDescription": "Teaches Codex to build with the Oracle Generative AI Multi-Agent Reasoning Orchestrator SDK, the open-source locus-sdk Python package. With it Codex writes agents and typed tools, puts tools that have side effects behind a policy gate with an audit trail, holds an action for a person and resumes the run, composes agents as pipelines, graphs and orchestrators, adds memory, retrieval and checkpointing, and writes offline tests on model doubles. It also covers running on OCI Generative AI and other model providers, serving an agent over HTTP, and the SDK's command line.\n\nFor Python developers who build AI agents. The plugin holds instructions and reference material only: it connects to no service and collects no data. It needs Python 3.11 to 3.14 and the locus-sdk package installed in the project. A model credential is needed only for live runs and is read from the environment, never from code.",
+        "developerName": "Oracle",
+        "category": "Developer Tools",
+        "websiteURL": "https://locusagents.ai/",
+        "supportURL": "https://github.com/oracle/locus/issues",
+        "defaultPrompt": [
+          "Build a support agent with an order lookup and a gated refund tool, with tests.",
+          "Add an approval step so a person confirms before this agent's refund tool runs.",
+          "Write offline tests for this agent on the SDK's model doubles."
+        ],
+        "composerIcon": "./assets/mark.svg",
+        "composerIconDark": "./assets/mark-dark.svg",
+        "logo": "./assets/mark.svg",
+        "logoDark": "./assets/mark-dark.svg"
+      }
+    }
+  }
+}

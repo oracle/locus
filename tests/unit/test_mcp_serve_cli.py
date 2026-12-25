@@ -300,8 +300,19 @@ def test_serve_names_the_missing_server_package(monkeypatch: pytest.MonkeyPatch)
     from locus.integrations import mcp_serve
 
     monkeypatch.setitem(sys.modules, "fastmcp", None)
-    with pytest.raises(MCPServeError, match="pip install fastmcp"):
+    with pytest.raises(MCPServeError, match=r"pip install 'locus-sdk\[mcp\]'"):
         mcp_serve.serve("app.py:agent")
+
+
+def test_the_install_the_error_names_brings_the_server_package() -> None:
+    """The ``mcp`` extra carries both halves: the client and what serving needs."""
+    import tomllib
+
+    pyproject = Path(__file__).resolve().parents[2] / "pyproject.toml"
+    extras = tomllib.loads(pyproject.read_text())["project"]["optional-dependencies"]
+    names = {requirement.split(">", 1)[0].split("=", 1)[0].strip() for requirement in extras["mcp"]}
+    assert names == {"mcp", "fastmcp"}
+    assert any(requirement.startswith("fastmcp") for requirement in extras["sdk"])
 
 
 def test_the_cli_reports_a_serve_error(

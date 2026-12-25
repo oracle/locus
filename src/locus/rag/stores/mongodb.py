@@ -57,6 +57,19 @@ _SIMILARITY_MAP = {
 }
 
 
+def _require_string_id(doc_id: object) -> str:
+    """Return ``doc_id`` if it is a string, the only id type this store writes.
+
+    MongoDB reads a mapping in a query's value position as an operator
+    document, so an id that is not a plain string could select documents the
+    caller never named. Ids reach ``get`` and ``delete`` from tool calls, so
+    the type is checked here and not left to the caller.
+    """
+    if not isinstance(doc_id, str):
+        raise TypeError(f"doc_id must be a string, got {type(doc_id).__name__}")
+    return doc_id
+
+
 class MongoDBAtlasVectorStore(BaseVectorStore):
     """Vector store backed by MongoDB Atlas Vector Search.
 
@@ -189,7 +202,7 @@ class MongoDBAtlasVectorStore(BaseVectorStore):
         if doc.embedding is None:
             raise ValueError("Document must have an embedding")
         return {
-            "_id": doc.id,
+            "_id": _require_string_id(doc.id),
             "content": doc.content,
             "content_type": doc.content_type,
             "embedding": [float(x) for x in doc.embedding],
@@ -245,8 +258,9 @@ class MongoDBAtlasVectorStore(BaseVectorStore):
     # ------------------------------------------------------------------- API
 
     async def add(self, document: Document) -> str:
+        body = self._body(document)
         coll = self._get_collection()
-        await coll.replace_one({"_id": document.id}, self._body(document), upsert=True)
+        await coll.replace_one({"_id": body["_id"]}, body, upsert=True)
         return document.id
 
     async def add_batch(self, documents: list[Document]) -> list[str]:
@@ -254,20 +268,23 @@ class MongoDBAtlasVectorStore(BaseVectorStore):
             return []
         from pymongo import ReplaceOne  # noqa: PLC0415
 
+        bodies = [self._body(doc) for doc in documents]
         coll = self._get_collection()
         await coll.bulk_write(
-            [ReplaceOne({"_id": doc.id}, self._body(doc), upsert=True) for doc in documents]
+            [ReplaceOne({"_id": body["_id"]}, body, upsert=True) for body in bodies]
         )
         return [doc.id for doc in documents]
 
     async def get(self, doc_id: str) -> Document | None:
+        query = {"_id": _require_string_id(doc_id)}
         coll = self._get_collection()
-        row = await coll.find_one({"_id": doc_id})
+        row = await coll.find_one(query)
         return self._to_document(dict(row)) if row else None
 
     async def delete(self, doc_id: str) -> bool:
+        query = {"_id": _require_string_id(doc_id)}
         coll = self._get_collection()
-        result = await coll.delete_one({"_id": doc_id})
+        result = await coll.delete_one(query)
         return int(result.deleted_count) > 0
 
     def pipeline(

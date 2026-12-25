@@ -26,7 +26,8 @@ What this notebook covers:
 - `GuardrailsHook` with a typed `GuardrailConfig`: tool block list, prompt and
   tool-result length caps, a default action and per-rule overrides.
 - PII detection on ticket text in `on_before_invocation`: under `BLOCK` the
-  hook raises before the model is called; under a `REDACT` or `WARN` override
+  hook raises `GuardrailError` (a `LocusError` and a `ValueError`, with the
+  rule in `.rule`) before the model is called; under a `REDACT` or `WARN` override
   the text is admitted and the violation is recorded in the agent state.
 - Injection-pattern blocking (SQL injection, path traversal, command injection)
   on text arriving in tickets and tool output.
@@ -55,9 +56,9 @@ Part 10 gathers the rules the earlier parts exercise one at a time into a
 production preset: nine blocked tools, tighter prompt and tool-result caps,
 `BLOCK` as the default action, and overrides keyed by the rule name a violation
 carries (`pii_email`, not `email`; `GuardrailConfig` rejects a name no
-violation can carry). `REDACT` rewrites the PII in a tool's string arguments
-before the tool runs; on the prompt it admits the text and records the
-violation:
+violation can carry). `REDACT` rewrites the PII in a tool's arguments before
+the tool runs and in its result before the model reads it; on the prompt it
+admits the text and records the violation:
 
 {{ locus_source examples/notebook_69_guardrails_security.py::main.production_config }}
 

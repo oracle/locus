@@ -25,9 +25,10 @@ Key ideas:
   framework guarding the agent's invariants (and your change log).
 - A small set of fields *is* writable: ``event.arguments`` (so a hook
   can rewrite tool input), ``event.secret_arguments`` (extra input that
-  reaches the tool invocation only and is never checkpointed) and
+  reaches the tool invocation only and is never checkpointed),
   ``event.cancel`` (set it to a string to block the call and surface
-  that message as the tool's "result").
+  that message as the tool's "result") and ``event.interrupt`` (set it
+  to a question to hold the call until a person answers).
 - Hooks run in the order they are listed on the "before" callbacks and
   unwind in reverse on the "after" callbacks, so cleanup is LIFO. The
   ``Agent`` keeps the order of its ``hooks=[...]`` list; ``priority``
@@ -128,7 +129,7 @@ async def example_write_protection():
         tool_name="scale_deployment", tool_call_id="c1", arguments={"replicas": 10}
     )
 
-    # Writable: arguments, cancel and secret_arguments; the probe sets the first two.
+    # Writable: arguments, cancel, interrupt and secret_arguments; the probe sets the first two.
     event.arguments = {"replicas": 3}
     event.cancel = "blocked pending change-approval ticket"
     print(f"arguments (writable): {event.arguments}")

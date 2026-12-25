@@ -18,7 +18,8 @@ Covered: the keywords structured-output schemas use in practice —
   schema), ``patternProperties``, ``minProperties``/``maxProperties``
 * arrays: ``items`` (one schema), ``prefixItems``, ``minItems``/``maxItems``,
   ``uniqueItems``, ``contains``
-* strings: ``minLength``/``maxLength``, ``pattern`` (``re.search``)
+* strings: ``minLength``/``maxLength``, ``pattern`` (``re.search``, within
+  the limits below)
 * numbers: ``minimum``/``maximum``, ``exclusiveMinimum``/``exclusiveMaximum``
   (draft 2020-12 numeric form), ``multipleOf``
 * ``allOf``/``anyOf``/``oneOf``/``not``, ``if``/``then``/``else``
@@ -29,21 +30,77 @@ Annotations (``title``, ``description``, ``default``, ``examples``,
 ``format``…) and keywords outside that list are ignored, as the specification
 allows for vocabularies a validator does not implement. Remote ``$ref`` is
 refused rather than fetched.
+
+**Patterns are run within limits.** A pattern in a schema is somebody else's
+regular expression, and the string it is run against is often a model's. A
+pattern longer than :data:`MAX_PATTERN_CHARS` makes the schema unusable, and
+a string longer than :data:`MAX_SUBJECT_CHARS` fails a ``pattern`` it would
+have to be checked against, with a message that says why.
+:func:`bounded_pattern` and :func:`bounded_search` are those limits, and the
+file searches that take a pattern from a model use the same two functions.
+
+The limits bound what a search costs as a string grows. They do not put a
+time limit on one search: Python's ``re`` cannot be interrupted, and a
+pattern written to backtrack can be slow on a short string. Where patterns
+come from a party that is not trusted, run the validation where a stall can
+be stopped from outside.
 """
 
 from __future__ import annotations
 
+import functools
 import math
 import re
 from collections.abc import Mapping
 from typing import Any
 
 
-__all__ = ["SchemaError", "check_schema", "validate"]
+__all__ = [
+    "MAX_PATTERN_CHARS",
+    "MAX_SUBJECT_CHARS",
+    "SchemaError",
+    "bounded_pattern",
+    "bounded_search",
+    "check_schema",
+    "validate",
+]
+
+#: The longest pattern taken from a schema or from a model.
+MAX_PATTERN_CHARS = 1_000
+
+#: The most characters of one string a pattern is run against. The cost of a
+#: search grows with the string, for some patterns much faster than the
+#: string does; this is what keeps a file's longest line or a value's size
+#: from deciding it.
+MAX_SUBJECT_CHARS = 20_000
 
 
 class SchemaError(ValueError):
     """The schema itself is unusable — not the value being checked."""
+
+
+@functools.lru_cache(maxsize=256)
+def bounded_pattern(pattern: str) -> re.Pattern[str]:
+    """Compile a pattern that came from a schema or from a model.
+
+    Raises:
+        re.error: The pattern is longer than :data:`MAX_PATTERN_CHARS`, or
+            is not a regular expression. Callers that already report a bad
+            pattern report an over-long one the same way.
+    """
+    if len(pattern) > MAX_PATTERN_CHARS:
+        raise re.error(f"pattern is longer than {MAX_PATTERN_CHARS:,} characters")
+    return re.compile(pattern)
+
+
+def bounded_search(compiled: re.Pattern[str], text: str) -> bool:
+    """Whether ``compiled`` matches in the first :data:`MAX_SUBJECT_CHARS` of ``text``.
+
+    What lies past that is not looked at. A caller for which that would be
+    a wrong answer (a validator) checks the length first and says the string
+    is too long to check.
+    """
+    return compiled.search(text, 0, MAX_SUBJECT_CHARS) is not None
 
 
 _TYPES = frozenset({"object", "array", "string", "number", "integer", "boolean", "null"})
@@ -53,9 +110,10 @@ def check_schema(schema: Any) -> None:
     """Raise :class:`SchemaError` when ``schema`` cannot be validated against.
 
     Checks the shape this module relies on — an object or boolean schema,
-    known ``type`` names, resolvable local ``$ref`` s, compilable patterns —
-    so a bad schema is reported once, up front, instead of as a confusing
-    validation failure on every value.
+    known ``type`` names, resolvable local ``$ref`` s, patterns that compile
+    and are within :data:`MAX_PATTERN_CHARS` — so a bad schema is reported
+    once, up front, instead of as a confusing validation failure on every
+    value.
     """
     _check(schema, schema, "#")
 
@@ -95,10 +153,9 @@ def _check(node: Any, root: Any, where: str) -> None:
         _resolve(str(ref), root)
     pattern = node.get("pattern")
     if pattern is not None:
-        try:
-            re.compile(str(pattern))
-        except re.error as exc:
-            raise SchemaError(f"{where}: bad pattern {pattern!r}: {exc}") from exc
+        _pattern(str(pattern), where)
+    for name in node.get("patternProperties") or {}:
+        _pattern(str(name), f"{where}/patternProperties")
     for key in ("properties", "patternProperties", "$defs", "definitions"):
         for name, sub in (node.get(key) or {}).items():
             _check(sub, root, f"{where}/{key}/{name}")
@@ -108,6 +165,24 @@ def _check(node: Any, root: Any, where: str) -> None:
     for key in ("allOf", "anyOf", "oneOf", "prefixItems"):
         for i, sub in enumerate(node.get(key) or []):
             _check(sub, root, f"{where}/{key}/{i}")
+
+
+def _pattern(pattern: str, where: str) -> re.Pattern[str]:
+    """A schema's pattern, compiled within the limits; :class:`SchemaError` when it cannot be."""
+    try:
+        return bounded_pattern(pattern)
+    except re.error as exc:
+        raise SchemaError(f"{where}: bad pattern {_shown(pattern)}: {exc}") from exc
+
+
+def _shown(pattern: str) -> str:
+    """``pattern`` as an error message quotes it: in full, or its start when it is long."""
+    return repr(pattern) if len(pattern) <= 80 else f"{pattern[:80]!r}..."
+
+
+def _too_long(text: str) -> bool:
+    """Whether ``text`` is longer than a pattern is run against."""
+    return len(text) > MAX_SUBJECT_CHARS
 
 
 def _resolve(ref: str, root: Any) -> Any:
@@ -222,8 +297,13 @@ def _validate_object(
         if name in properties:
             matched = True
             _validate(item, properties[name], root, where, errors)
+        if patterns and _too_long(name):
+            # Not checked is not the same as not matching: say so, so that a
+            # name too long to test is never let through as an unlisted one.
+            errors.append(f"{path}: a property name is too long to check against a pattern")
+            continue
         for pattern, sub in patterns.items():
-            if re.search(pattern, name):
+            if bounded_search(_pattern(str(pattern), f"{path} patternProperties"), name):
                 matched = True
                 _validate(item, sub, root, where, errors)
         if not matched and "additionalProperties" in node:
@@ -271,8 +351,15 @@ def _validate_string(value: str, node: Mapping[str, Any], path: str, errors: lis
         errors.append(f"{path}: needs at least {node['minLength']} characters")
     if "maxLength" in node and len(value) > node["maxLength"]:
         errors.append(f"{path}: allows at most {node['maxLength']} characters")
-    if "pattern" in node and not re.search(str(node["pattern"]), value):
-        errors.append(f"{path}: does not match pattern {node['pattern']!r}")
+    if "pattern" in node:
+        compiled = _pattern(str(node["pattern"]), path)
+        if _too_long(value):
+            errors.append(
+                f"{path}: is too long to check against a pattern "
+                f"({len(value):,} characters; at most {MAX_SUBJECT_CHARS:,} are checked)"
+            )
+        elif not bounded_search(compiled, value):
+            errors.append(f"{path}: does not match pattern {node['pattern']!r}")
 
 
 def _validate_number(value: float, node: Mapping[str, Any], path: str, errors: list[str]) -> None:

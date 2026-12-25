@@ -28,7 +28,7 @@ import pytest
 
 
 # Generic placeholder OCIDs — never use real tenancy / endpoint OCIDs
-# in test fixtures (CLAUDE.md privacy rule). These match the OCI shape
+# in test fixtures. These match the OCI shape
 # (``ocid1.<resource_type>.oc1.<region>.<id>``) but the id portion is
 # obviously synthetic.
 _FAKE_DAC_OCID = (

@@ -32,17 +32,31 @@ next message on the same task resumes the run through ``Agent.resume``.
 Security model
 --------------
 Every route — including the well-known card — requires a bearer
-token when ``api_key`` / ``LOCUS_A2A_API_KEY`` is set. With no key,
-the server refuses to bind to anything other than loopback unless
-``allow_unauthenticated=True`` is passed explicitly. The agent's tool
-inventory is exposed only via skills that the operator declared at
-construction time, never via tool reflection (CWE-306).
+token when ``api_key`` / ``LOCUS_A2A_API_KEY`` (or ``api_keys``) is set.
+``public_card=True`` serves the Agent Card (``/.well-known/agent-card.json``
+and the ``/agent-card`` alias) without the token, so a peer can read the
+``securitySchemes`` it advertises before it authenticates; every other
+route still requires the token.
+
+Each key belongs to a principal (see :mod:`locus.a2a.access`). A task
+belongs to the principal that created it, and every method reaches only the
+caller's own tasks. A reply never decides an approval hold on its own word:
+the decision goes to the ``decision_handler`` with the authenticated caller
+as the decider, and the caller that started a task cannot decide its hold.
+
+With no key, the server answers callers on this machine only: ``run()``
+refuses to bind to anything other than loopback, and the application itself
+refuses a request that comes from another address or that names a ``Host``
+or ``Origin`` other than a loopback one (see :mod:`locus.server.local`).
+``allow_unauthenticated=True`` lifts both checks, for a server behind a
+proxy that authenticates. The agent's tool inventory is exposed only via
+skills that the operator declared at construction time, never via tool
+reflection (CWE-306).
 """
 
 from __future__ import annotations
 
 import asyncio
-import hmac
 import inspect
 import ipaddress
 import json
@@ -55,6 +69,16 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
+from locus.a2a.access import (
+    ANONYMOUS_PRINCIPAL,
+    A2ADecision,
+    A2ADecisionHandler,
+    bearer_token,
+    caller_scope,
+    current_caller,
+    key_table,
+    principal_for,
+)
 from locus.a2a.card import interfaces_for
 from locus.a2a.protocol_v1 import (
     A2A_V1_PROTOCOL_VERSION,
@@ -148,6 +172,10 @@ _TERMINAL_STATES = frozenset(
     {TaskState.completed, TaskState.canceled, TaskState.failed, TaskState.rejected}
 )
 _INTERRUPTED_STATES = frozenset({TaskState.input_required, TaskState.auth_required})
+
+#: Tasks an :class:`A2AServer` keeps by default. When a new task would pass
+#: the ceiling the oldest finished ones are dropped; ``max_tasks=`` raises it.
+DEFAULT_MAX_TASKS = 1000
 
 #: Words a peer's reply may open with to decide an approval hold.
 _APPROVE_WORDS = frozenset(
@@ -313,6 +341,12 @@ class _TaskStore:
     def list(self) -> list[Task]:
         return list(self._tasks.values())
 
+    def delete(self, task_id: str) -> bool:
+        """Forget a task and what the store kept about it; ``False`` when unknown."""
+        self._cancel_flags.pop(task_id, None)
+        self._subscribers.pop(task_id, None)
+        return self._tasks.pop(task_id, None) is not None
+
     def cancel(self, task_id: str) -> bool:
         """Mark a task as cancel-requested.
 
@@ -362,6 +396,9 @@ class _PendingInput:
     question: str
     approval_id: str | None = None
     status: TaskStatus | None = None
+    #: The hold the runtime recorded for the paused call
+    #: (:class:`locus.control.holds.PendingHold`); ``None`` for a question.
+    hold: Any | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -384,9 +421,21 @@ class A2AServer(A2AV1ServerMixin):
         provider: Optional :class:`AgentProvider` (e.g. ``Acme``).
         version: Agent semver — useful for capability negotiation.
         api_key: Bearer token required on every route; if ``None``,
-            falls back to ``LOCUS_A2A_API_KEY``.
-        allow_unauthenticated: Bind to non-loopback without a key.
+            falls back to ``LOCUS_A2A_API_KEY``. Its holder is one principal.
+        api_keys: Several bearer tokens, each mapped to the name of the
+            principal that holds it (``{"<key>": "billing-agent", ...}``).
+            A task belongs to the principal that created it and no other
+            principal can read, list, cancel, answer or attach a webhook
+            to it. May be combined with ``api_key``.
+        allow_unauthenticated: Bind to non-loopback without a key, and
+            answer callers that are not on this machine.
             Use only behind an upstream proxy that terminates auth.
+        public_card: Serve the Agent Card without the bearer token when
+            ``api_key`` is set, so peers that resolve the card before
+            authenticating (the A2A Python SDK does) can discover the
+            ``bearerAuth`` scheme. Every other route still requires the
+            token. The card holds what the operator declared: name,
+            description, skills, URL and interfaces.
         transports: The protocol bindings to serve and advertise:
             ``"JSONRPC"``, ``"HTTP+JSON"`` (both on the FastAPI app) and
             ``"GRPC"`` (on ``grpc_port``; needs the ``a2a-grpc`` extra).
@@ -400,9 +449,21 @@ class A2AServer(A2AV1ServerMixin):
             webhooks peers register; ``None`` answers push-config methods
             with ``PushNotificationNotSupported``.
         approvals: The agent's approval store (``InMemoryApprovals``,
-            ``FileApprovals``, ...). With it, a peer's ``approve`` / ``deny``
-            reply to an ``input-required`` task that holds a gated call is
-            recorded as the decision before the run resumes.
+            ``FileApprovals``, ...). The server reads it to check that a
+            held call's approval record is for that call, and to report a
+            denial as the task state ``rejected``.
+        decision_handler: Decides approval holds from replies (see
+            :data:`~locus.a2a.access.A2ADecisionHandler`). It receives an
+            :class:`~locus.a2a.access.A2ADecision` whose ``principal`` is the
+            authenticated caller, authorises it and records the verdict in
+            the store. Needs ``approvals``. The caller that started a task
+            is never handed to it for that task's hold. Without a handler a
+            reply decides nothing: decide the hold in the approval store,
+            then any reply from the task's caller continues the run.
+        max_tasks: The most tasks kept (:data:`DEFAULT_MAX_TASKS` by
+            default). The oldest finished tasks are dropped to make room;
+            when every kept task is still live a new one is refused.
+            ``None`` keeps every task.
 
     Example::
 
@@ -445,7 +506,18 @@ class A2AServer(A2AV1ServerMixin):
         grpc_url: str | None = None,
         push_notifications: PushNotificationSettings | bool | None = None,
         approvals: Any | None = None,
+        public_card: bool = False,
+        api_keys: Mapping[str, str] | None = None,
+        decision_handler: A2ADecisionHandler | None = None,
+        max_tasks: int | None = DEFAULT_MAX_TASKS,
     ) -> None:
+        if decision_handler is not None and approvals is None:
+            raise ValueError(
+                "decision_handler needs approvals=: the server checks the approval "
+                "record against the held call before the handler is asked"
+            )
+        if max_tasks is not None and max_tasks < 1:
+            raise ValueError("max_tasks must be at least 1, or None for no ceiling")
         self._agent = agent
         self._name = name
         self._description = description or f"A2A-compatible {name}"
@@ -454,9 +526,26 @@ class A2AServer(A2AV1ServerMixin):
         self._provider = provider
         self._version = version
         self._api_key = api_key or os.environ.get("LOCUS_A2A_API_KEY") or None
+        #: Every accepted key, mapped to the principal that holds it.
+        self._keys: dict[str, str] = key_table(self._api_key, api_keys)
+        principals = set(self._keys.values())
+        #: The one principal every caller is, when the server has no key or
+        #: every key names the same principal; ``None`` with several.
+        self._sole_principal: str | None
+        if not self._keys:
+            self._sole_principal = ANONYMOUS_PRINCIPAL
+        elif len(principals) == 1:
+            self._sole_principal = next(iter(principals))
+        else:
+            self._sole_principal = None
         self._allow_unauthenticated = allow_unauthenticated
+        self._public_card = public_card
+        self._decision_handler = decision_handler
+        self._max_tasks = max_tasks
         self._app: Any = None
         self._store = _TaskStore()
+        #: The principal each task belongs to: the one that created it.
+        self._owners: dict[str, str | None] = {}
 
         bindings = [normalise_binding(t) for t in transports]
         if (grpc_port is not None or grpc_url) and BINDING_GRPC not in bindings:
@@ -518,8 +607,92 @@ class A2AServer(A2AV1ServerMixin):
 
     @property
     def api_key(self) -> str | None:
-        """The bearer token every binding requires, or ``None``."""
+        """The single bearer token (``api_key=``), or ``None``.
+
+        A server built with ``api_keys`` alone has no single token: use
+        :attr:`requires_auth` to ask whether callers must present a key, and
+        :meth:`principal_for` to check one.
+        """
         return self._api_key
+
+    @property
+    def requires_auth(self) -> bool:
+        """Whether every binding requires a bearer token."""
+        return bool(self._keys)
+
+    def principal_for(self, token: str | None) -> str | None:
+        """The principal a presented bearer token belongs to.
+
+        ``None`` when the token matches no key. A server with no key answers
+        every caller as the anonymous principal.
+        """
+        return principal_for(self._keys, token)
+
+    # ----- whose task it is ----------------------------------------------
+
+    def _owner_of(self, task_id: str) -> str | None:
+        """The principal a task belongs to.
+
+        A task this process did not record an owner for (a shared store
+        another process wrote) belongs to the server's one principal when it
+        has only one, and to no caller otherwise.
+        """
+        if task_id in self._owners:
+            return self._owners[task_id]
+        return self._sole_principal
+
+    def _owns(self, task_id: str, caller: str | None) -> bool:
+        """Whether ``caller`` may use a task as its own. An in-process call may."""
+        return caller is None or self._owner_of(task_id) == caller
+
+    def _visible_task(self, task_id: str) -> Task | None:
+        """The task, when it exists and belongs to the current caller."""
+        task = self._store.get(task_id)
+        if task is None or not self._owns(task_id, current_caller()):
+            return None
+        return task
+
+    def _visible_tasks(self) -> list[Task]:
+        """The current caller's tasks."""
+        caller = current_caller()
+        return [task for task in self._store.list() if self._owns(task.id, caller)]
+
+    def _forget(self, task_id: str) -> None:
+        """Drop a task and everything kept for it."""
+        delete = getattr(self._store, "delete", None)
+        if callable(delete):
+            delete(task_id)
+        self._owners.pop(task_id, None)
+        self._pending.pop(task_id, None)
+        self._push_store.clear(task_id)
+
+    def _admit(self, task: Task, owner: str | None) -> None:
+        """Store a new task for ``owner``, keeping the store within ``max_tasks``.
+
+        The oldest finished tasks are dropped first. When every kept task is
+        still running or waiting there is nothing to drop, and the new task
+        is refused: the caller can try again once one has finished.
+        """
+        if self._max_tasks is not None:
+            kept = self._store.list()
+            excess = len(kept) + 1 - self._max_tasks
+            if excess > 0:
+                finished = [
+                    old
+                    for old in kept
+                    if old.status.state in _TERMINAL_STATES and old.id not in self._active
+                ]
+                can_delete = callable(getattr(self._store, "delete", None))
+                if not can_delete or len(finished) < excess:
+                    raise _RpcError(
+                        UNSUPPORTED_OPERATION,
+                        f"this agent already holds {len(kept)} unfinished tasks "
+                        f"(max_tasks={self._max_tasks}); try again when one has finished",
+                    )
+                for old in finished[:excess]:
+                    self._forget(old.id)
+        self._store.put(task)
+        self._owners[task.id] = owner
 
     @property
     def transports(self) -> tuple[str, ...]:
@@ -543,14 +716,18 @@ class A2AServer(A2AV1ServerMixin):
         security_schemes: dict[str, Any] = {}
         security: list[dict[str, list[str]]] | None = None
         security_requirements: list[dict[str, list[str]]] = []
-        if self._api_key is not None:
+        if self.requires_auth:
             security_schemes = {
                 "bearerAuth": {
                     "type": "http",
                     "scheme": "bearer",
                     "description": (
-                        "Bearer token required on every route. "
-                        "Set via the ``api_key=`` constructor argument or "
+                        (
+                            "Bearer token required on every route except the Agent Card. "
+                            if self._public_card
+                            else "Bearer token required on every route. "
+                        )
+                        + "Set via the ``api_key=`` constructor argument or "
                         "the ``LOCUS_A2A_API_KEY`` environment variable."
                     ),
                 }
@@ -609,29 +786,29 @@ class A2AServer(A2AV1ServerMixin):
             return False
 
     def _require_auth(self) -> Any:
+        """The FastAPI dependency that checks the bearer token; it returns the principal."""
         from fastapi import Header, HTTPException, status
-
-        expected = self._api_key
 
         async def dependency(
             authorization: str | None = Header(default=None),
         ) -> str:
-            if expected is None:
-                return "anon"
-            if not authorization or not authorization.lower().startswith("bearer "):
+            if not self.requires_auth:
+                return self.principal_for(None) or ""
+            presented = bearer_token(authorization)
+            if presented is None:
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Missing bearer token",
                     headers={"WWW-Authenticate": "Bearer"},
                 )
-            presented = authorization.split(" ", 1)[1].strip()
-            if not hmac.compare_digest(presented, expected):
+            principal = self.principal_for(presented)
+            if principal is None:
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Invalid bearer token",
                     headers={"WWW-Authenticate": "Bearer"},
                 )
-            return "authed"
+            return principal
 
         return dependency
 
@@ -811,10 +988,51 @@ class A2AServer(A2AV1ServerMixin):
         )
         return final
 
+    def _held_call(self, task: Task, event: Any) -> tuple[Any | None, dict[str, Any]]:
+        """The approval hold behind a pause and what to show of it: ``(hold, details)``.
+
+        The hold is the one the runtime recorded for the paused call
+        (``Agent.pending_holds``), so the approval id and the held action are
+        what the gate wrote, whatever the text of the pause says. With an
+        approval store, the record under that id must also be for the same
+        tool and the same arguments; a pause that names some other call's
+        approval is shown as a plain question, and no verdict can reach it.
+
+        An agent that records no holds (a wrapped runnable) has its pause
+        shown as it describes itself, with no hold: nothing is decided here
+        for a call the server cannot check.
+        """
+        from locus.control.holds import HoldMismatchError, verify_hold_record  # noqa: PLC0415
+
+        shown = ("action", "asset", "principal", "reason", "arguments", "approvers")
+        pending_holds = getattr(self._agent, "pending_holds", None)
+        if not callable(pending_holds):
+            claimed = event.metadata if isinstance(event.metadata, dict) else {}
+            if not claimed.get("approval_id"):
+                return None, {}
+            details = {key: claimed[key] for key in shown if key in claimed}
+            details["approval_id"] = str(claimed["approval_id"])
+            return None, details
+        thread_id = task.id if self._run_accepts_thread_id else None
+        hold = next(
+            (h for h in pending_holds(thread_id) if h.tool_call_id == event.interrupt_id), None
+        )
+        if hold is None:
+            return None, {}
+        if self._approvals is not None:
+            try:
+                verify_hold_record(hold, self._approvals.get(hold.approval_id), pending=False)
+            except HoldMismatchError as e:
+                _logger.warning("A2A task %s: the pause is shown as a question: %s", task.id, e)
+                return None, {}
+        details = {key: getattr(hold, key) for key in shown}
+        details["approval_id"] = hold.approval_id
+        return hold, details
+
     def _pause(self, task: Task, event: Any, on_event: Callable[[Any], None] | None) -> None:
         """Map a paused run onto ``input-required`` with the question as the status message."""
-        event_metadata = event.metadata if isinstance(event.metadata, dict) else {}
-        approval_id = event_metadata.get("approval_id")
+        hold, details = self._held_call(task, event)
+        approval_id = details.pop("approval_id", None)
         metadata: dict[str, Any] = {
             "interruptId": event.interrupt_id,
             "kind": "approval" if approval_id else "question",
@@ -825,11 +1043,7 @@ class A2AServer(A2AV1ServerMixin):
             metadata["fields"] = list(event.fields)
         if approval_id:
             metadata["approvalId"] = approval_id
-            metadata["hold"] = {
-                key: event_metadata[key]
-                for key in ("action", "asset", "principal", "reason", "arguments", "approvers")
-                if key in event_metadata
-            }
+            metadata["hold"] = details
             metadata["replies"] = ["approve", "deny"]
         question = _agent_text_message(
             event.question or "The agent needs your input to continue.",
@@ -847,6 +1061,7 @@ class A2AServer(A2AV1ServerMixin):
             question=event.question or "",
             approval_id=str(approval_id) if approval_id else None,
             status=task.status,
+            hold=hold,
         )
         self._emit(
             task,
@@ -856,37 +1071,134 @@ class A2AServer(A2AV1ServerMixin):
             on_event,
         )
 
+    async def _decide(
+        self, task: Task, pending: _PendingInput, message: Message, answer: str, caller: str
+    ) -> None:
+        """Hand a reply's verdict on a hold to the decision handler.
+
+        The decider is ``caller``, the authenticated principal; nothing the
+        reply says about who decided is used as an identity. The approval
+        record is checked against the held call first, so the verdict can
+        only be for the call this task is paused on. Raises when the reply
+        is not a verdict, the record does not match, or the handler refuses.
+        """
+        from locus.control.holds import HoldMismatchError, verify_hold_record  # noqa: PLC0415
+
+        handler = self._decision_handler
+        assert handler is not None
+        verdict = _verdict_of(answer)
+        if verdict is None:
+            raise _RpcError(
+                INVALID_PARAMS,
+                "the reply to an approval hold must start with approve or deny",
+            )
+        hold = pending.hold
+        try:
+            if hold is None:
+                raise HoldMismatchError("the agent recorded no hold for this pause")
+            verify_hold_record(hold, self._record_of(pending))
+            note = (message.metadata or {}).get("decidedBy")
+            words = answer.strip().split(None, 1)
+            recorded = handler(
+                A2ADecision(
+                    principal=caller,
+                    verdict=verdict,
+                    approval_id=hold.approval_id,
+                    task_id=task.id,
+                    context_id=task.contextId,
+                    tool=hold.tool,
+                    arguments=dict(hold.arguments),
+                    requested_by=self._owner_of(task.id),
+                    reason=words[1].lstrip(" ,;:.-") if len(words) > 1 else "",
+                    note=str(note) if note is not None else None,
+                )
+            )
+            if inspect.isawaitable(recorded):
+                await recorded
+        except A2AV1ProtocolError:
+            raise
+        except Exception as e:  # noqa: BLE001 — a mismatch, an authority refusal, an unknown id
+            raise _RpcError(
+                UNSUPPORTED_OPERATION,
+                f"approval {pending.approval_id} could not be decided: {e}",
+            ) from e
+
+    def _record_of(self, pending: _PendingInput) -> Any | None:
+        """The approval record behind a hold, when the server has the store."""
+        if self._approvals is None or pending.approval_id is None:
+            return None
+        try:
+            return self._approvals.get(pending.approval_id)
+        except Exception:  # noqa: BLE001 — the gate re-checks the store on resume
+            return None
+
+    def _still_pending(self, pending: _PendingInput) -> bool:
+        """Whether the approval store says the hold has not been decided yet."""
+        record = self._record_of(pending)
+        return record is not None and getattr(record, "status", None) == "pending"
+
+    def _recorded_denial(self, pending: _PendingInput) -> tuple[TaskState, str | None] | None:
+        """How the task ends when the approval store holds a denial for its hold."""
+        record = self._record_of(pending)
+        if record is None or getattr(record, "verdict", None) != "denied":
+            return None
+        decider = getattr(record, "decided_by", None) or "an approver"
+        return (TaskState.rejected, f"Denied by {decider}: {pending.question}")
+
     async def _resume_run(
-        self, task: Task, message: Message, *, on_event: Callable[[Any], None] | None
+        self,
+        task: Task,
+        message: Message,
+        *,
+        on_event: Callable[[Any], None] | None,
+        caller: str | None = None,
     ) -> str:
-        """Continue a paused run with the peer's reply."""
+        """Continue a paused run with the peer's reply.
+
+        A question takes the reply as its answer. An approval hold is decided
+        only through the decision handler, by an authenticated caller other
+        than the one the task belongs to. Any other reply decides nothing:
+        it continues the run when the hold was already decided in the
+        approval store, and is refused while the hold is still pending.
+        """
         pending = self._pending.pop(task.id)
         answer = _extract_user_text(message.parts)
         perform = False
         completion: tuple[TaskState, str | None] = (TaskState.completed, None)
+        undecided = "reply approve or deny"
         if pending.approval_id:
-            verdict = _verdict_of(answer)
-            if verdict is None:
+            owner = self._owner_of(task.id)
+            may_decide = (
+                self._decision_handler is not None and caller is not None and caller != owner
+            )
+            if may_decide:
+                assert caller is not None
+                try:
+                    await self._decide(task, pending, message, answer, caller)
+                except A2AV1ProtocolError:
+                    self._pending[task.id] = pending
+                    raise
+                # The reply is kept in the task only once it was accepted.
+                task.history.append(message)
+            elif self._decision_handler is None:
+                undecided = (
+                    "a reply cannot decide it on this agent (no decision_handler); "
+                    "decide it in the approval store, then reply to continue"
+                )
+            else:
+                undecided = "the caller that started a task cannot decide its hold"
+            if not may_decide and self._still_pending(pending):
+                # Nothing was decided and the store says so: refuse without
+                # touching the run, and leave the task waiting.
                 self._pending[task.id] = pending
                 raise _RpcError(
-                    INVALID_PARAMS,
-                    "the reply to an approval hold must start with approve or deny",
+                    UNSUPPORTED_OPERATION,
+                    f"approval {pending.approval_id} has not been decided; {undecided}",
                 )
-            decided_by = str((message.metadata or {}).get("decidedBy") or f"a2a:{task.contextId}")
-            if self._approvals is not None:
-                try:
-                    self._approvals.decide(pending.approval_id, verdict, by=decided_by)
-                except Exception as e:  # noqa: BLE001 — authority refusals, unknown ids
-                    self._pending[task.id] = pending
-                    raise _RpcError(
-                        UNSUPPORTED_OPERATION,
-                        f"approval {pending.approval_id} could not be decided: {e}",
-                    ) from e
             # The gated call is re-issued under the recorded decision: approve
             # performs it, deny refuses it, and the model sees what happened.
             perform = True
-            if verdict == "denied":
-                completion = (TaskState.rejected, f"Denied by {decided_by}: {pending.question}")
+            completion = self._recorded_denial(pending) or completion
         from locus.core.errors import ApprovalPendingError
 
         events: AsyncIterator[Any] = self._agent.resume(
@@ -904,7 +1216,7 @@ class A2AServer(A2AV1ServerMixin):
                 task.status = pending.status
             raise _RpcError(
                 UNSUPPORTED_OPERATION,
-                f"approval {pending.approval_id} has not been decided; reply approve or deny",
+                f"approval {pending.approval_id} has not been decided; {undecided}",
             ) from e
 
     async def _run_or_resume(
@@ -914,27 +1226,60 @@ class A2AServer(A2AV1ServerMixin):
         *,
         resume: bool,
         on_event: Callable[[Any], None] | None = None,
+        caller: str | None = None,
     ) -> str:
         self._active.add(task.id)
         try:
             if resume:
-                return await self._resume_run(task, message, on_event=on_event)
+                return await self._resume_run(task, message, on_event=on_event, caller=caller)
             return await self._drive_agent(
                 _extract_user_text(message.parts), task=task, on_event=on_event
             )
         finally:
             self._active.discard(task.id)
 
-    def _open_task(self, send: MessageSendParams, *, terminal_error: int) -> tuple[Task, bool]:
-        """The task a message addresses (new, or existing) and whether it resumes a pause."""
+    def _may_decide_hold(self, task: Task, caller: str | None) -> bool:
+        """Whether a caller that does not own ``task`` may send it a decision.
+
+        Only while the task waits on an approval hold, and only on a server
+        with a decision handler: the handler is what authorises the caller.
+        """
+        if self._decision_handler is None or caller is None or not self._can_resume:
+            return False
+        pending = self._pending.get(task.id)
+        return (
+            pending is not None
+            and pending.approval_id is not None
+            and task.status.state == TaskState.input_required
+        )
+
+    @staticmethod
+    def _decider_view(task: Task) -> dict[str, Any]:
+        """The task as a decider that does not own it sees it: its state, not its content."""
+        view = task.model_copy(deep=True)
+        view.history = []
+        view.artifacts = []
+        return view.model_dump()
+
+    def _open_task(
+        self, send: MessageSendParams, *, terminal_error: int, caller: str | None = None
+    ) -> tuple[Task, bool]:
+        """The task a message addresses (new, or existing) and whether it resumes a pause.
+
+        An existing task is reached by the caller it belongs to. Any other
+        caller is told the task does not exist, except to send a decision on
+        an approval hold where a decision handler will authorise it.
+        """
         if send.message.taskId:
             task = self._store.get(send.message.taskId)
-            if task is None:
+            owned = task is not None and self._owns(task.id, caller)
+            if task is None or not (owned or self._may_decide_hold(task, caller)):
                 raise _RpcError(TASK_NOT_FOUND, f"task {send.message.taskId} not found")
             if task.status.state in _TERMINAL_STATES:
                 raise _RpcError(terminal_error, "task is in a terminal state")
             send.message.contextId = send.message.contextId or task.contextId
-            task.history.append(send.message)
+            if owned:
+                task.history.append(send.message)
             resume = (
                 task.status.state == TaskState.input_required
                 and task.id in self._pending
@@ -948,7 +1293,7 @@ class A2AServer(A2AV1ServerMixin):
             status=TaskStatus(state=TaskState.submitted, timestamp=_now_iso()),
             history=[send.message],
         )
-        self._store.put(task)
+        self._admit(task, caller if caller is not None else self._sole_principal)
         return task, False
 
     def _register_push_from_configuration(self, task: Task, params: dict[str, Any]) -> None:
@@ -1011,17 +1356,31 @@ class A2AServer(A2AV1ServerMixin):
             send = MessageSendParams.model_validate(params)
         except Exception as e:  # noqa: BLE001
             raise _RpcError(INVALID_PARAMS, f"invalid params: {e}") from e
-        task, resume = self._open_task(send, terminal_error=terminal_error)
-        self._register_push_from_configuration(task, params)
+        caller = current_caller()
+        task, resume = self._open_task(send, terminal_error=terminal_error, caller=caller)
+        owned = self._owns(task.id, caller)
+
+        def result() -> dict[str, Any]:
+            # A decider that does not own the task gets its state back,
+            # never the conversation.
+            return task.model_dump() if owned else self._decider_view(task)
+
+        # Only the task's own caller can attach a webhook to it.
+        if owned:
+            self._register_push_from_configuration(task, params)
         configuration = params.get("configuration") or {}
         detached = configuration.get("returnImmediately") is True or (
             configuration.get("blocking") is False
         )
-        work = self._run_or_resume(task, send.message, resume=resume)
+        if detached and not owned:
+            # A decision is refused or accepted in this call, so the decider
+            # hears the outcome; only the run that follows is its owner's.
+            detached = False
+        work = self._run_or_resume(task, send.message, resume=resume, caller=caller)
         if detached:
             self._active.add(task.id)
             self._in_background(work, task)
-            return task.model_dump()
+            return result()
         try:
             await work
         except A2AV1ProtocolError:
@@ -1036,14 +1395,14 @@ class A2AServer(A2AV1ServerMixin):
             )
             _logger.exception("A2A message/send failed for task %s", task.id)
             raise _RpcError(INTERNAL_ERROR, "internal error") from e
-        return task.model_dump()
+        return result()
 
     async def _handle_tasks_get(self, params: dict[str, Any]) -> dict[str, Any]:
         try:
             q = TaskQueryParams.model_validate(params)
         except Exception as e:  # noqa: BLE001
             raise _RpcError(INVALID_PARAMS, f"invalid params: {e}") from e
-        task = self._store.get(q.id)
+        task = self._visible_task(q.id)
         if task is None:
             raise _RpcError(TASK_NOT_FOUND, f"task {q.id} not found")
         if q.historyLength is not None and q.historyLength >= 0:
@@ -1057,7 +1416,7 @@ class A2AServer(A2AV1ServerMixin):
             ident = TaskIdParams.model_validate(params)
         except Exception as e:  # noqa: BLE001
             raise _RpcError(INVALID_PARAMS, f"invalid params: {e}") from e
-        if self._store.get(ident.id) is None:
+        if self._visible_task(ident.id) is None:
             raise _RpcError(TASK_NOT_FOUND, f"task {ident.id} not found")
         if not self._store.cancel(ident.id):
             raise _RpcError(
@@ -1084,7 +1443,15 @@ class A2AServer(A2AV1ServerMixin):
             send = MessageSendParams.model_validate(params)
         except Exception as e:  # noqa: BLE001
             raise _RpcError(INVALID_PARAMS, f"invalid params: {e}") from e
-        task, resume = self._open_task(send, terminal_error=terminal_error)
+        caller = current_caller()
+        task, resume = self._open_task(send, terminal_error=terminal_error, caller=caller)
+        if not self._owns(task.id, caller):
+            # The stream of a task is its conversation, which belongs to the
+            # caller that started it. A decision is sent with SendMessage.
+            raise _RpcError(
+                UNSUPPORTED_OPERATION,
+                "a decision on an approval hold is sent with SendMessage, not as a stream",
+            )
         self._register_push_from_configuration(task, params)
 
         # Initial event: the task as it sits now (submitted, or paused).
@@ -1101,7 +1468,9 @@ class A2AServer(A2AV1ServerMixin):
 
         async def runner() -> None:
             try:
-                await self._run_or_resume(task, send.message, resume=resume, on_event=emit)
+                await self._run_or_resume(
+                    task, send.message, resume=resume, on_event=emit, caller=caller
+                )
             except A2AV1ProtocolError as e:
                 refused.append(e)
             except Exception:  # noqa: BLE001
@@ -1187,11 +1556,13 @@ class A2AServer(A2AV1ServerMixin):
             msg = "FastAPI required. Install with: pip install fastapi uvicorn"
             raise ImportError(msg) from e
 
-        if self._api_key is None and not self._allow_unauthenticated:
+        local_only = not self.requires_auth and not self._allow_unauthenticated
+        if local_only:
             _logger.warning(
-                "A2AServer: no api_key configured; will require "
-                "loopback-only binding. Set LOCUS_A2A_API_KEY or pass "
-                "allow_unauthenticated=True to override."
+                "A2AServer: no api_key configured; this app answers callers on "
+                "this machine only (a request from another address, or with a "
+                "Host or Origin that is not a loopback name, is refused). Set "
+                "LOCUS_A2A_API_KEY or pass allow_unauthenticated=True to override."
             )
 
         debug_docs = self._resolve_docs_enabled()
@@ -1202,22 +1573,36 @@ class A2AServer(A2AV1ServerMixin):
             openapi_url="/openapi.json" if debug_docs else None,
         )
 
-        if self._api_key is not None:
+        if local_only:
+            # With no key the only thing that tells a caller apart from the
+            # rest of the network is where it calls from: see the module.
+            from locus.server.local import LocalOnlyMiddleware  # noqa: PLC0415
+
+            app.add_middleware(LocalOnlyMiddleware, server="A2AServer", key_env="LOCUS_A2A_API_KEY")
+
+        if self.requires_auth:
             auth_dep = Depends(self._require_auth())
         else:
 
             async def _anon() -> str:
-                return "anon"
+                return ANONYMOUS_PRINCIPAL
 
             auth_dep = Depends(_anon)
 
+        async def _public() -> str:
+            return ANONYMOUS_PRINCIPAL
+
+        # ``public_card=True`` lifts auth from the card routes only, so a peer
+        # can read the advertised ``securitySchemes`` before it authenticates.
+        card_dep = Depends(_public) if self._public_card else auth_dep
+
         # ----- Agent Card -------------------------------------------------
         @app.get("/.well-known/agent-card.json")
-        async def well_known_card(_: str = auth_dep) -> dict[str, Any]:
+        async def well_known_card(_: str = card_dep) -> dict[str, Any]:
             return self._build_card().model_dump(exclude_none=True)
 
         @app.get("/agent-card")
-        async def legacy_card(_: str = auth_dep) -> dict[str, Any]:
+        async def legacy_card(_: str = card_dep) -> dict[str, Any]:
             # Backwards-compat alias. Matches the old flat shape so
             # peers that still expect ``skills: list[str]`` keep
             # parsing — we re-emit just id/name/description per skill.
@@ -1244,9 +1629,11 @@ class A2AServer(A2AV1ServerMixin):
                 request: Request,
                 body: dict[str, Any] = Body(...),  # noqa: B008 — FastAPI dep injection
                 a2a_version: str | None = Header(default=None, alias=A2A_VERSION_HEADER),
-                _: str = auth_dep,
+                principal: str = auth_dep,
             ) -> Any:
-                return await self._jsonrpc(body, a2a_version, carrier=request.headers)
+                return await self._jsonrpc(
+                    body, a2a_version, carrier=request.headers, principal=principal
+                )
 
         # ----- HTTP+JSON binding ------------------------------------------
         if BINDING_HTTP_JSON in self._transports:
@@ -1281,20 +1668,24 @@ class A2AServer(A2AV1ServerMixin):
         a2a_version: str | None,
         *,
         carrier: Mapping[str, Any] | None = None,
+        principal: str | None = None,
     ) -> Any:
         """Dispatch one JSON-RPC request body (``POST /``).
 
         ``carrier`` is the request's headers; a ``traceparent`` in them puts
         the dispatch — and the agent run it starts — under the caller's trace.
+        ``principal`` is the authenticated caller: the request reaches that
+        principal's tasks only. ``None`` is a call made in process.
         """
-        with trace_scope(carrier):
-            return await self._dispatch_jsonrpc(body, a2a_version, carrier)
+        with trace_scope(carrier), caller_scope(principal):
+            return await self._dispatch_jsonrpc(body, a2a_version, carrier, principal)
 
     async def _dispatch_jsonrpc(
         self,
         body: dict[str, Any],
         a2a_version: str | None,
         carrier: Mapping[str, Any] | None,
+        principal: str | None = None,
     ) -> Any:
         from fastapi.responses import JSONResponse
 
@@ -1341,7 +1732,9 @@ class A2AServer(A2AV1ServerMixin):
             if use_v1 and req.method in A2AV1_STREAMING_METHODS:
                 if req.method == "SubscribeToTask":
                     self._preflight_v1_task_subscription(params)
-                return await self._stream_response(req, v1=True, carrier=carrier, started=_started)
+                return await self._stream_response(
+                    req, v1=True, carrier=carrier, started=_started, principal=principal
+                )
             if use_v1 and req.method in A2AV1_JSONRPC_METHODS:
                 result = await self.handle_v1(req.method, params)
             elif req.method == "message/send":
@@ -1364,7 +1757,9 @@ class A2AServer(A2AV1ServerMixin):
                 )
             elif req.method == "message/stream":
                 # SSE — peer must POST with Accept: text/event-stream.
-                return await self._stream_response(req, carrier=carrier, started=_started)
+                return await self._stream_response(
+                    req, carrier=carrier, started=_started, principal=principal
+                )
             else:
                 raise _RpcError(METHOD_NOT_FOUND, f"unknown method {req.method!r}")
         except A2AV1ProtocolError as e:
@@ -1423,6 +1818,7 @@ class A2AServer(A2AV1ServerMixin):
         v1: bool = False,
         carrier: Mapping[str, Any] | None = None,
         started: float | None = None,
+        principal: str | None = None,
     ) -> Any:
         """The SSE response for a streaming method, which also closes the
         ``a2a.task.received`` / ``a2a.task.completed`` bracket.
@@ -1446,8 +1842,8 @@ class A2AServer(A2AV1ServerMixin):
 
         async def gen() -> AsyncIterator[str]:
             # The generator runs after the handler returned, so the caller's
-            # trace is re-attached here for the run it drives.
-            with trace_scope(carrier):
+            # trace and principal are re-attached here for the run it drives.
+            with trace_scope(carrier), caller_scope(principal):
                 stream = produce()
                 try:
                     async for chunk in stream:
@@ -1570,12 +1966,26 @@ class A2AServer(A2AV1ServerMixin):
         ``grpc_port``; ``0`` picks a free port (the bound one is returned).
         Needs the ``a2a-grpc`` extra.
         """
-        from locus.a2a.grpc_binding import build_grpc_server
-
         chosen = self._grpc_port if port is None else port
         if chosen is None:
             raise ValueError("no gRPC port: pass port= or construct A2AServer(grpc_port=...)")
+        self._refuse_open_bind(host.strip("[]"))
+
+        from locus.a2a.grpc_binding import build_grpc_server
+
         return build_grpc_server(self, host, chosen, credentials=credentials)
+
+    def _refuse_open_bind(self, host: str) -> None:
+        """Refuse to listen beyond this machine with no key (HTTP and gRPC alike)."""
+        if self.requires_auth or self._allow_unauthenticated or _is_loopback(host):
+            return
+        msg = (
+            f"Refusing to bind A2AServer to {host!r} without an API "
+            "key. Set LOCUS_A2A_API_KEY, pass api_key=... to "
+            "A2AServer, or pass allow_unauthenticated=True if an "
+            "upstream proxy terminates auth."
+        )
+        raise RuntimeError(msg)
 
     async def _serve_with_grpc(self, host: str, port: int, **kwargs: Any) -> None:
         import uvicorn
@@ -1597,14 +2007,7 @@ class A2AServer(A2AV1ServerMixin):
         either ``api_key`` to be set or ``allow_unauthenticated=True``.
         With ``grpc_port`` set, the gRPC binding is served alongside HTTP.
         """
-        if self._api_key is None and not self._allow_unauthenticated and not _is_loopback(host):
-            msg = (
-                f"Refusing to bind A2AServer to {host!r} without an API "
-                "key. Set LOCUS_A2A_API_KEY, pass api_key=... to "
-                "A2AServer, or pass allow_unauthenticated=True if an "
-                "upstream proxy terminates auth."
-            )
-            raise RuntimeError(msg)
+        self._refuse_open_bind(host)
 
         try:
             import uvicorn

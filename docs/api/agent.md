@@ -1,3 +1,7 @@
+---
+description: "API reference for the Agent class: Agent, AgentConfig, AgentResult and AgentState, with the signatures for configuring, running and composing agents."
+---
+
 # Agent
 
 The high-level entry point — configure an `Agent`, run it, and read

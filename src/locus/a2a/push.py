@@ -14,8 +14,11 @@ artifact change. This module holds:
 - :class:`PushNotificationDispatcher`: delivers notifications, with the
   headers the specification names (``X-A2A-Notification-Token`` and the
   ``Authorization`` the config asks for), a retry with back-off, and a URL
-  policy that refuses private and link-local destinations unless told
-  otherwise.
+  policy that refuses every destination that is not a public address unless
+  told otherwise. The policy is applied when a webhook is registered and
+  again for each notification, and the notification is posted to the
+  address that passed, so the token and the credentials reach no address
+  the policy did not see.
 - :class:`PushNotificationSigner`: optional detached JWS over every body
   (Ed25519), with the public keys published as a JWKS so a receiver can
   check that a notification came from this agent and was not altered.
@@ -32,6 +35,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import hmac
 import ipaddress
 import json
 import logging
@@ -41,7 +45,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from locus.a2a.spec_v1 import (
     A2A_JSON_MEDIA_TYPE,
@@ -64,6 +68,14 @@ SIGNATURE_HEADER = "X-A2A-Signature"
 JWKS_PATH = "/.well-known/jwks.json"
 #: Header carrying the protocol version on every notification.
 VERSION_HEADER = "A2A-Version"
+
+#: Webhooks one task may have registered at a time, by default.
+DEFAULT_MAX_CONFIGS_PER_TASK = 10
+#: HTTP authentication schemes a webhook may ask the agent to use, by default.
+DEFAULT_AUTH_SCHEMES: tuple[str, ...] = ("Bearer", "Basic")
+
+#: The NAT64 prefix (RFC 6052): its last 32 bits are an IPv4 address.
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
 
 
 class PushNotificationError(Exception):
@@ -91,35 +103,79 @@ def _host_of(url: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _address_is_private(host: str) -> bool:
-    """Whether ``host`` is, or resolves to, a non-public address."""
+def _embedded_ipv4(address: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
+    """The IPv4 address an IPv6 address stands for, when it stands for one."""
+    if address.ipv4_mapped is not None:
+        return address.ipv4_mapped
+    if address.sixtofour is not None:
+        return address.sixtofour
+    if address in _NAT64:
+        return ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
+    return None
+
+
+def _is_public(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Whether an address is globally routable.
+
+    The test is "global", not a list of private ranges: loopback, private,
+    link-local, shared (``100.64.0.0/10``), reserved, multicast and
+    unspecified addresses all fail it. An IPv6 address that carries an IPv4
+    address is judged by that address.
+    """
+    if isinstance(address, ipaddress.IPv6Address):
+        embedded = _embedded_ipv4(address)
+        if embedded is not None:
+            return _is_public(embedded)
+    return address.is_global and not address.is_multicast
+
+
+def _lookup(host: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    """The addresses ``host`` is, or resolves to; empty when it does not resolve."""
     try:
-        addresses = [ipaddress.ip_address(host)]
+        return [ipaddress.ip_address(host)]
     except ValueError:
-        try:
-            infos = socket.getaddrinfo(host, None)
-        except OSError:
-            return True
-        addresses = [ipaddress.ip_address(info[4][0]) for info in infos]
-    return any(
-        addr.is_private
-        or addr.is_loopback
-        or addr.is_link_local
-        or addr.is_reserved
-        or addr.is_multicast
-        or addr.is_unspecified
-        for addr in addresses
+        pass
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        return []
+    found: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
+    for info in infos:
+        # A scoped IPv6 address ("fe80::1%en0") is judged without its zone.
+        address = ipaddress.ip_address(str(info[4][0]).split("%", 1)[0])
+        if address not in found:
+            found.append(address)
+    return found
+
+
+def _address_is_private(host: str) -> bool:
+    """Whether ``host`` is, or resolves to, an address that is not public.
+
+    A name counts as public only when every address it has is public, and a
+    name that does not resolve is not public.
+    """
+    addresses = _lookup(host)
+    return not addresses or not all(_is_public(address) for address in addresses)
+
+
+def _refusal(host: str) -> str:
+    return (
+        f"push URL host {host!r} is not a public address; "
+        "pass allow_private_urls=True to deliver to private networks"
     )
 
 
 def validate_push_url(url: str, *, allow_private: bool = False) -> None:
     """Refuse a webhook URL the server should not call.
 
-    Only ``http`` and ``https`` schemes are accepted. Hosts that are, or
-    resolve to, loopback, private, link-local, reserved or multicast
-    addresses are refused unless ``allow_private`` is set (a local receiver
-    in a test or a demo), which is the guard the specification asks of a
-    server (SSRF).
+    Only ``http`` and ``https`` schemes are accepted. A host that is, or
+    resolves to, an address that is not globally routable (loopback,
+    private, link-local, shared, reserved, multicast) is refused unless
+    ``allow_private`` is set (a local receiver in a test or a demo), which
+    is the guard the specification asks of a server (SSRF).
+
+    The dispatcher calls this when a webhook is registered and applies the
+    same rule again to the address it posts each notification to.
 
     Raises:
         PushNotificationError: the URL is not acceptable.
@@ -130,10 +186,57 @@ def validate_push_url(url: str, *, allow_private: bool = False) -> None:
     if not parts.hostname:
         raise PushNotificationError("push URL has no host")
     if not allow_private and _address_is_private(parts.hostname):
-        raise PushNotificationError(
-            f"push URL host {parts.hostname!r} is not a public address; "
-            "pass allow_private_urls=True to deliver to private networks"
-        )
+        raise PushNotificationError(_refusal(parts.hostname))
+
+
+@dataclass(frozen=True)
+class _Destination:
+    """Where one notification is posted: the checked address, and the host it stands for."""
+
+    #: The URL to post to. Its host is the address that passed the policy.
+    url: str
+    #: The ``Host`` header: the webhook's own host (and port, when it gave one).
+    host_header: str
+    #: The name the TLS handshake asks for and verifies; ``None`` for an address.
+    server_name: str | None
+
+
+def _pinned(url: str, address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> _Destination:
+    """``url`` with its host replaced by ``address``, keeping what the host was."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    literal = f"[{address}]" if isinstance(address, ipaddress.IPv6Address) else str(address)
+    netloc = literal if parts.port is None else f"{literal}:{parts.port}"
+    named = f"[{host}]" if ":" in host else host
+    host_header = named if parts.port is None else f"{named}:{parts.port}"
+    try:
+        ipaddress.ip_address(host)
+        server_name = None
+    except ValueError:
+        server_name = host
+    pinned_url = urlunsplit((parts.scheme, netloc, parts.path, parts.query, ""))
+    return _Destination(url=pinned_url, host_header=host_header, server_name=server_name)
+
+
+async def _checked_destination(url: str) -> _Destination:
+    """Look the webhook's host up now, apply the policy, and pin the post to the result.
+
+    The name is resolved once here; the post then goes to that address, so
+    what is connected to is what was checked.
+
+    Raises:
+        PushNotificationError: the host no longer has only public addresses.
+    """
+    host = urlsplit(url).hostname or ""
+    loop = asyncio.get_running_loop()
+    addresses = await loop.run_in_executor(None, _lookup, host)
+    if not addresses or not all(_is_public(address) for address in addresses):
+        raise PushNotificationError(_refusal(host))
+    return _pinned(url, addresses[0])
+
+
+def _has_control_character(value: str) -> bool:
+    return any(ord(character) < 0x20 or ord(character) == 0x7F for character in value)
 
 
 # ---------------------------------------------------------------------------
@@ -314,15 +417,20 @@ class PushNotificationStore:
     def clear(self, task_id: str) -> None:
         self._configs.pop(task_id, None)
 
+    def count(self, task_id: str) -> int:
+        """How many configs ``task_id`` has."""
+        return len(self._configs.get(task_id, {}))
+
 
 @dataclass
 class PushNotificationSettings:
     """How an :class:`~locus.a2a.A2AServer` delivers push notifications.
 
     Args:
-        allow_private_urls: Deliver to loopback, private and link-local
-            hosts. Off by default, as the specification advises; turn it on
-            for a receiver on the same machine.
+        allow_private_urls: Deliver to hosts that are not public addresses
+            (loopback, private, link-local, shared). Off by default, as the
+            specification advises; turn it on for a receiver on the same
+            machine. When on, the address is not checked or pinned.
         signer: Sign every body and publish the JWKS at
             :data:`JWKS_PATH`. ``None`` sends unsigned notifications that
             still carry the token and the configured ``Authorization``.
@@ -331,6 +439,12 @@ class PushNotificationSettings:
             back-off starting at ``backoff`` seconds.
         http_client: An ``httpx.AsyncClient`` to post with; one is created
             when ``None``. Tests pass one bound to an in-process receiver.
+        max_configs_per_task: Webhooks one task may have at a time
+            (:data:`DEFAULT_MAX_CONFIGS_PER_TASK`). Every update is posted
+            to each of them, so the number is bounded.
+        auth_schemes: The HTTP authentication schemes a webhook may ask
+            for in ``authentication.scheme`` (``Bearer`` and ``Basic``). A
+            config that names another is refused.
     """
 
     allow_private_urls: bool = False
@@ -339,6 +453,8 @@ class PushNotificationSettings:
     max_attempts: int = 3
     backoff: float = 0.5
     http_client: Any | None = None
+    max_configs_per_task: int = DEFAULT_MAX_CONFIGS_PER_TASK
+    auth_schemes: tuple[str, ...] = DEFAULT_AUTH_SCHEMES
 
 
 class PushNotificationDispatcher:
@@ -363,9 +479,40 @@ class PushNotificationDispatcher:
     def register(
         self, task_id: str, config: A2AV1TaskPushNotificationConfig
     ) -> A2AV1TaskPushNotificationConfig:
-        """Validate ``config.url`` under the URL policy and store it."""
+        """Check ``config`` against the URL policy and the limits, and store it.
+
+        Raises:
+            PushNotificationError: The URL fails the policy, the task already
+                has ``max_configs_per_task`` webhooks, the authentication
+                scheme is not an allowed one, or the token or credentials
+                hold a control character.
+        """
         validate_push_url(config.url, allow_private=self._settings.allow_private_urls)
+        self._check_credentials(config)
+        replaces = config.id is not None and self._store.get(task_id, str(config.id)) is not None
+        limit = self._settings.max_configs_per_task
+        if not replaces and self._store.count(task_id) >= limit:
+            raise PushNotificationError(
+                f"task {task_id} already has {limit} push notification configs "
+                "(max_configs_per_task); delete one first"
+            )
         return self._store.set(task_id, config)
+
+    def _check_credentials(self, config: A2AV1TaskPushNotificationConfig) -> None:
+        """Refuse a scheme the agent does not send, and values that are not header text."""
+        if config.token and _has_control_character(config.token):
+            raise PushNotificationError("push token holds a control character")
+        authentication = config.authentication
+        if authentication is None:
+            return
+        allowed = {scheme.lower() for scheme in self._settings.auth_schemes}
+        if authentication.scheme.lower() not in allowed:
+            raise PushNotificationError(
+                f"push authentication scheme {authentication.scheme!r} is not one this agent "
+                f"sends; use one of: {', '.join(self._settings.auth_schemes)}"
+            )
+        if authentication.credentials and _has_control_character(authentication.credentials):
+            raise PushNotificationError("push credentials hold a control character")
 
     def get(self, task_id: str, config_id: str) -> A2AV1TaskPushNotificationConfig | None:
         return self._store.get(task_id, config_id)
@@ -438,7 +585,7 @@ class PushNotificationDispatcher:
         attempts = max(1, self._settings.max_attempts)
         for attempt in range(1, attempts + 1):
             try:
-                response = await client.post(config.url, content=body, headers=headers)
+                response = await self._post(client, config.url, body, headers)
                 if response.is_success:
                     _logger.info(
                         "A2A push delivered task=%s config=%s host=%s status=%s",
@@ -449,6 +596,9 @@ class PushNotificationDispatcher:
                     )
                     return
                 outcome = f"status {response.status_code}"
+            except PushNotificationError as e:
+                # The address rule refused the destination as it is now.
+                outcome = str(e)
             except httpx.HTTPError as e:
                 outcome = type(e).__name__
             _logger.warning(
@@ -463,6 +613,31 @@ class PushNotificationDispatcher:
             if attempt < attempts:
                 await asyncio.sleep(delay)
                 delay *= 2
+
+    async def _post(
+        self, client: httpx.AsyncClient, url: str, body: bytes, headers: Mapping[str, str]
+    ) -> httpx.Response:
+        """Post one notification, to an address the URL policy passed just now.
+
+        The webhook's host is looked up and checked again here, because what
+        a name resolves to can change after registration, and the post is
+        sent to the checked address itself: the ``Host`` header and the TLS
+        server name still say the webhook's host. A redirect is never
+        followed, so the token and the credentials go to that address only.
+        With ``allow_private_urls`` the operator accepted any destination and
+        the URL is posted to as it is.
+        """
+        if self._settings.allow_private_urls:
+            return await client.post(url, content=body, headers=headers, follow_redirects=False)
+        destination = await _checked_destination(url)
+        extensions = {"sni_hostname": destination.server_name} if destination.server_name else None
+        return await client.post(
+            destination.url,
+            content=body,
+            headers={**headers, "Host": destination.host_header},
+            extensions=extensions,
+            follow_redirects=False,
+        )
 
     async def aclose(self) -> None:
         await self.drain()
@@ -555,8 +730,12 @@ class PushNotificationReceiver:
     async def verify(self, headers: Mapping[str, str], body: bytes) -> PushNotification:
         """Check one request; return the notification or raise :class:`PushVerificationError`."""
         lower = {k.lower(): v for k, v in headers.items()}
-        if self.token is not None and lower.get(NOTIFICATION_TOKEN_HEADER.lower()) != self.token:
-            raise PushVerificationError("notification token does not match")
+        if self.token is not None:
+            presented = lower.get(NOTIFICATION_TOKEN_HEADER.lower()) or ""
+            # Constant time: how long the check takes says nothing about how
+            # much of a wrong token was right.
+            if not hmac.compare_digest(presented.encode("utf-8"), self.token.encode("utf-8")):
+                raise PushVerificationError("notification token does not match")
         try:
             payload = json.loads(body)
         except json.JSONDecodeError as e:
@@ -664,6 +843,8 @@ class PushNotificationReceiver:
 
 
 __all__ = [
+    "DEFAULT_AUTH_SCHEMES",
+    "DEFAULT_MAX_CONFIGS_PER_TASK",
     "JWKS_PATH",
     "NOTIFICATION_TOKEN_HEADER",
     "SIGNATURE_HEADER",

@@ -263,9 +263,16 @@ server = AgentServer(
         history_per_run=500,   # events kept per run for Last-Event-ID replay
         max_runs=200,          # finished runs kept; the oldest is forgotten first
         ttl_seconds=3600,      # a finished run and an idle thread are kept this long
+        max_running=100,       # runs that have not finished, accepted at a time
+        max_threads=10_000,    # threads kept at a time
     ),
 )
 ```
+
+Work in flight is bounded too. Once `max_running` runs have not finished, or
+`max_threads` threads are kept, the next one is refused with 429
+(`too_many_runs`, `too_many_threads`) until a run finishes or a thread is
+dropped or expires. Raise either number for a server that carries more.
 
 A reconnect that reaches past the retained window gets one `{"type": "replay_gap", "from": N, "to": M}` frame naming the sequence numbers it missed, then whatever is still held; `GET /runs/{rid}` for a forgotten run is a 404.
 
@@ -336,6 +343,10 @@ Where the published protocol pages leave a choice, the conservative reading was 
 - an interrupt is a `CUSTOM` / `data-locus-interrupt` frame followed by the protocol's run-finished frames, and the answer goes through `POST /threads/{tid}/runs` with `resume` (or the socket's `resume` message)
 - one step per run (`start-step` / `finish-step`) rather than one per model call
 
+Both routes read the request body themselves, and parse it only when the
+request declares a JSON media type: send `Content-Type: application/json`.
+Any other type, or none, is answered with 415.
+
 On a reconnect with `Last-Event-ID`, the adapter rebuilds its state from the retained history, so message ids match the ones the client already holds. The `id:` line sits on the last frame of each event's group: a drop in the middle of a group resumes from the event before it and shows the whole group again.
 
 `/docs`, `/redoc`, and `/openapi.json` are only mounted when
@@ -353,9 +364,11 @@ schema by default.
   `server.run(host=...)` raises `RuntimeError` for any non-loopback
   host — it does not fall back to `127.0.0.1`. `run()` itself defaults
   to `host="127.0.0.1"`, so a bare `server.run()` still starts for local
-  work. The check lives in `AgentServer.run()` only: serve `server.app`
-  under your own uvicorn or gunicorn and it is bypassed (the app just
-  logs a warning), so set the key yourself or terminate auth upstream.
+  work.
+- **With no key, this machine only.** The application keeps the same
+  rule when your own uvicorn or gunicorn serves `server.app`: a server
+  with no key and no `allow_unauthenticated=True` answers local callers
+  and refuses everyone else with 403. See the warning below.
 - **Single-principal thread namespacing.** The principal is derived
   server-side from the presented key — `sha256(token)[:12]`, or `anon`
   when unauthenticated. Because the server holds **one** shared
@@ -375,30 +388,53 @@ server = AgentServer(
 )
 ```
 
-For unauthenticated dev:
+For work on one machine, no key is needed:
 
 ```python
-server = AgentServer(agent=agent, allow_unauthenticated=True)
-server.run(host="127.0.0.1", port=8080)   # never 0.0.0.0
+server = AgentServer(agent=agent)
+server.run(port=8080)   # 127.0.0.1
 ```
+
+!!! warning "A server with no key answers this machine only"
+    Without a key nothing tells one caller from another, so the server
+    answers a request only when all of this holds:
+
+    - the caller's address is a loopback address
+    - the `Host` header names `localhost` or a loopback address
+    - the `Origin` header, when a browser sent one, is a loopback origin,
+      and the browser does not mark the request as coming from another site
+
+    Anything else gets 403, and the `/runs/live` socket is closed before
+    it is accepted. `/health` is always answered.
+
+    The `Host` and `Origin` rules are there because a web page of any
+    site, open in a browser on the same machine, also calls from a
+    loopback address. A key is the stronger control: set one for anything
+    beyond your own machine, including a container with a published port.
+
+`allow_unauthenticated=True` turns these checks off together with the
+bind check. It says that something in front of the server authenticates
+callers, so pass it only behind an auth-terminating proxy, never to make
+local work easier.
 
 ## Human-in-the-loop
 
 Reads (`lookup_order`, `check_refund_policy`, `get_deploy_status`)
 can auto-run. Writes that change the world — `issue_refund`,
 `deploy_service`, isolating a host — should pause
-for a human first. The SDK primitive for this is the in-process
-`interrupt()` / `ask_user()` call: a tool calls it, the agent yields an
-`InterruptEvent` and pauses, and the caller continues with
-`agent.resume(response)` (see [Interrupts](interrupts.md)).
+for a human first. A tool asks for that by returning `pause_request(...)`:
+the agent yields an `InterruptEvent` and pauses, and the caller continues
+with `agent.resume(response)` (see [Interrupts](interrupts.md)).
 
 ```python
-from locus.core.interrupt import interrupt
+from locus.control import pause_request
+from locus.tools import ToolOutput, tool
+
 
 @tool
-def request_human_approval(reason: str, action: str) -> str:
+def request_human_approval(reason: str, action: str) -> ToolOutput:
     """Pause the run until a human approves the pending action."""
-    return interrupt({"reason": reason, "action": action})
+    return pause_request(f"{action}: {reason}", options=["approve", "deny"])
 ```
 
 !!! note "Over HTTP: `/stream` pauses, `/resume` continues"
@@ -412,7 +448,7 @@ def request_human_approval(reason: str, action: str) -> str:
     and no checkpoint under that id (so, without a checkpointer, any
     thread that is not paused). A thread whose run already finished but
     still has a checkpoint is **not** refused: the agent reloads it,
-    appends the response as a `[User Response]` system message when no
+    appends the response as a `[User Response]` user message when no
     tool call is left unanswered, and runs the loop again as a new
     segment. An unexpected exception on either stream is returned as a
     sanitized `{"type": "error", "error": "internal error",
@@ -458,7 +494,8 @@ The server is plain FastAPI — deploy it however you deploy FastAPI.
 | **Anywhere else FastAPI runs** | serve `server.app` the same way |
 
 Each of these serves `server.app` directly rather than calling
-`server.run()`, so the loopback check in `AgentServer.run()` never runs.
+`server.run()`, so the bind check in `AgentServer.run()` never runs, and
+a server with no key refuses every caller that is not on its own machine.
 Set `api_key` (or `LOCUS_SERVER_API_KEY`) explicitly, or put an
 auth-terminating proxy in front and pass `allow_unauthenticated=True`.
 
@@ -472,6 +509,9 @@ your platform expects.
 | Symptom | Likely cause |
 |---|---|
 | `RuntimeError: Refusing to bind AgentServer to '0.0.0.0'…` | No `api_key` and no `allow_unauthenticated=True`. Pick one. |
+| 403 `AgentServer has no API key, so it answers callers on this machine only…` | The server has no key and the request came from another address, named another host, or was sent by a page of another site. Set `LOCUS_SERVER_API_KEY` (or `api_key=`); behind an auth-terminating proxy pass `allow_unauthenticated=True`. |
+| 415 on `POST /ag-ui` or `POST /vercel-ai` | The body was not sent as JSON. Add `Content-Type: application/json`. |
+| 429 `too_many_runs` or `too_many_threads` | The registry is at `max_running` or `max_threads`. Wait for a run to finish, or raise the bound; see [Threads and runs](#threads-and-runs). |
 | Console SSE connection drops mid-run | Reverse-proxy idle timeout. The stream is silent while a long tool call runs, and a proxy or load balancer closes a connection it considers idle. Raise `proxy_read_timeout` in nginx or the idle timeout on the load balancer so it exceeds your longest tool call; the server does not send heartbeat frames of its own. On `/runs/{rid}/events` a drop costs nothing: reconnect with `Last-Event-ID`. |
 | `GET /runs/{rid}` is a 404 for a run you started | The registry forgot it: finished runs expire after `ttl_seconds` (1 hour by default) or once `max_runs` newer ones have finished — or the request reached another worker. The registry is per process; see the bounds under [Threads and runs](#threads-and-runs). |
 | Threads don't persist across restarts | `FileCheckpointer` writes to disk in the working directory — ephemeral container filesystems lose state on restart. Mount a volume or move to `S3Backend`. |

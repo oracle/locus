@@ -1,11 +1,11 @@
 ---
-description: "OCI Generative AI is the primary provider for the Locus SDK: OpenAI, Llama, Claude, Gemini, Grok, Mistral and Cohere models through Oracle Cloud."
+description: "OCI Generative AI is the primary provider for the Locus SDK: OpenAI, Llama, Gemini, Grok and Cohere models through Oracle Cloud."
 ---
 
 # OCI Generative AI
 
-OCI Generative AI is the primary provider in the Oracle Generative AI – Multi-Agent Locus SDK. It exposes OpenAI commercial families,
-Meta Llama, Anthropic Claude, Google Gemini, xAI Grok, Mistral, and
+OCI Generative AI is the primary provider in the Oracle Generative AI – Multi-Agent Locus SDK. It exposes OpenAI's open-weight
+gpt-oss models, Meta Llama, Google Gemini, xAI Grok and
 Cohere through Oracle's hosted inference service. New OCI model ids work
 without an SDK update: pass the new id as the model string.
 
@@ -13,11 +13,10 @@ The headline value over the direct providers:
 
 - **One auth surface.** Same `OCI_PROFILE` mechanism on a laptop, in
   CI, or running on OCI Compute / OKE / Functions.
-- **New models as OCI lists them.** New OpenAI, Anthropic and Llama
-  model ids are usable as soon as OCI publishes them; no SDK update is
-  needed.
-- **No per-provider API keys.** GPT, Claude, Llama all bill through
-  your OCI tenancy.
+- **New models as OCI lists them.** A new model id is usable as soon
+  as OCI publishes it; no SDK update is needed.
+- **No per-provider API keys.** OpenAI, Llama, Gemini and Grok models
+  all bill through your OCI tenancy.
 - **Dedicated AI Cluster (DAC) endpoints** for predictable latency
   and isolation when on-demand isn't enough.
 
@@ -28,7 +27,7 @@ The headline value over the direct providers:
 
 | You want… | This is the right provider |
 |---|---|
-| GPT, Claude, Llama, Cohere, Gemini, Grok, Mistral all in one place | ✓ |
+| OpenAI, Llama, Cohere, Gemini and Grok models all in one place | ✓ |
 | Production inference on Oracle infrastructure (OKE / Compute / Functions) | ✓ |
 | One auth surface across laptop, CI, OCI workloads | ✓ |
 | Provisioned-capacity inference via [DAC](../../how-to/oci-dac.md) | ✓ |
@@ -54,19 +53,18 @@ https://inference.generativeai.<region>.oci.oraclecloud.com/openai/v1/chat/compl
 ```
 
 This is the **default path for the majority of OCI models**:
-OpenAI commercial, Meta Llama, xAI Grok, Mistral, Google Gemini, and
-Claude on OCI. The wire format is identical to OpenAI's, so anything
+OpenAI, Meta Llama, xAI Grok and Google Gemini. The wire format is identical to OpenAI's, so anything
 you know about prompting OpenAI carries over: real SSE streaming,
 OpenAI-style function calling, structured output, vision input.
 
 ```python
-agent = Agent(model="oci:openai.gpt-5.5")           # OpenAI commercial
+agent = Agent(model="oci:openai.gpt-oss-120b")          # OpenAI open weights
 agent = Agent(model="oci:meta.llama-3.3-70b-instruct")  # Meta Llama
-agent = Agent(model="oci:anthropic.claude-sonnet")  # Claude, no Anthropic key
+agent = Agent(model="oci:google.gemini-2.5-pro")        # Gemini, no Google key
 ```
 
 The agent knows these models' context windows: an OCI id resolves the
-metadata entry of the model it serves (`openai.gpt-4.1` is `gpt-4.1`,
+metadata entry of the model it serves (`openai.gpt-oss-120b` is `gpt-oss-120b`,
 `google.gemini-2.5-pro` is `gemini-2.5-pro`), so a long run on `oci:`
 gets the default
 [compaction](../conversation-management.md#compaction-keep-long-threads-in-budget)
@@ -121,14 +119,14 @@ trade-off matrix.
 ### SDK transport — OCI native API
 
 `OCIModel` calls the OCI Generative AI Python SDK directly. It's used
-for Cohere (`cohere.command-r-*` and `cohere.command-a-*`), which OCI
+for Cohere (`cohere.command-a-*`), which OCI
 exposes through the native API rather than the OpenAI-compatible
 gateway, and for Dedicated AI Cluster endpoints (next section). Cohere
 has its own request shape (separate `message` + `chat_history` instead
 of a flat `messages` array).
 
 ```python
-agent = Agent(model="oci:cohere.command-r-plus-08-2024")  # SDK transport
+agent = Agent(model="oci:cohere.command-a-03-2025")  # SDK transport
 ```
 
 ### DAC endpoints — dedicated capacity
@@ -166,7 +164,7 @@ model id and chooses for you:
 |---|---|
 | `ocid1.generativeaiendpoint....` | SDK, `DedicatedServingMode` (DAC) |
 | `cohere.*` | SDK, `OnDemandServingMode` |
-| `openai.*` / `meta.*` / `xai.*` / `mistral.*` / `google.*` / `anthropic.*` | V1 (OpenAI-compatible) |
+| any other id (`openai.*`, `meta.*`, `xai.*`, `google.*`) | V1 (OpenAI-compatible) |
 
 Need to override? Instantiate the transport class directly —
 `OCIChatCompletionsModel` for V1, `OCIModel` for the SDK — instead of the
@@ -186,14 +184,15 @@ not selected by prefix. See the
 
 ## One auth surface — laptop, CI, OCI workloads
 
-`OCI_PROFILE` is read by the `oci:` factory for the V1 transport (every
-id that is not `cohere.*` or a DAC OCID), and a profile with
+The `oci:` factory reads `LOCUS_OCI_PROFILE`, then `OCI_PROFILE`, for
+every transport. On the V1 and Responses transports a profile with
 `security_token_file` is signed with a session token automatically, so
-the API-key and session-token paths need no code. The SDK transport
-(`OCIModel`) takes `profile_name=` instead (default `DEFAULT`) and is the
-only one that reads `OCI_AUTH_TYPE`; on the V1 and Responses transports
-pass the principal on the model —
-`get_model("oci:openai.gpt-5.5", auth_type="instance_principal", compartment_id=...)`
+the API-key and session-token paths need no code.
+
+Built directly, the SDK transport (`OCIModel`) takes `profile_name=`
+(default `DEFAULT`), and it is the only one that reads `OCI_AUTH_TYPE`. On
+the V1 and Responses transports pass the principal on the model —
+`get_model("oci:openai.gpt-oss-120b", auth_type="instance_principal", compartment_id=...)`
 or `Agent(model="oci:...", model_kwargs={"auth_type": "instance_principal", "compartment_id": ...})`:
 
 | `OCI_AUTH_TYPE` | Where it works | Notes |
@@ -239,7 +238,7 @@ export OCI_REGION=us-chicago-1
 # Same code on your laptop and on OKE:
 from locus.agent import Agent
 agent = Agent(
-    model="oci:openai.gpt-5.5",
+    model="oci:openai.gpt-oss-120b",
     system_prompt="You are a helpful assistant.",
 )
 ```
@@ -251,7 +250,7 @@ export OCI_AUTH_TYPE=api_key
 
 # OKE pod — the V1 transport takes the principal as model kwargs:
 # agent = Agent(
-#     model="oci:openai.gpt-5.5",
+#     model="oci:openai.gpt-oss-120b",
 #     model_kwargs={"auth_type": "instance_principal", "compartment_id": "ocid1.compartment.oc1..…"},
 # )
 # (no profile / key file — OKE injects the principal at runtime)
@@ -288,7 +287,7 @@ model = OCIResponsesModel(
 
 # Same two options on the V1 transport, including through the factory:
 agent = Agent(
-    model="oci:openai.gpt-5.5",
+    model="oci:openai.gpt-oss-120b",
     model_kwargs={"on_request": lambda request: print(len(request.content), "bytes")},
 )
 ```
@@ -333,8 +332,8 @@ oci generative-ai model-collection list-models \
 - [Notebook 34 — `OCIResponsesModel` deep dive](../../notebooks/notebook_34_oci_responses.md).
 - [OCI GenAI models how-to](../../how-to/oci-models.md) — auth setup, region selection, debugging.
 - [OCI Dedicated AI Cluster (DAC)](../../how-to/oci-dac.md) — provisioned-capacity endpoints.
-- [OpenAI](openai.md) — direct OpenAI when OCI lags.
-- [Anthropic](anthropic.md) — Claude direct when OCI lags.
+- [OpenAI](openai.md) — OpenAI's own models, direct.
+- [Anthropic](anthropic.md) — Claude, direct.
 - [OpenAI-compatible endpoints](openai-compatible.md) — Ollama, vLLM and other OpenAI-compatible servers for local development before moving to OCI.
 
 ### Oracle reference docs

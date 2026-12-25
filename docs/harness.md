@@ -1,4 +1,5 @@
 ---
+title: The coding harness
 description: "The coding harness: read, write, edit, search and shell tools for coding agents, run unchanged against local, OCI or OpenShell sandboxes."
 ---
 
@@ -48,7 +49,9 @@ agent = Agent(model=model, tools=harness.tools, system_prompt=harness.prompt_fra
   it calls this.
 
 `tools` picks by name. The default is `DEFAULT_TOOLS` — everything but
-`apply_patch`, and without the shell tools on a backend that has no shell.
+`apply_patch` and `fetch_tool_result`, and without the shell tools on a
+backend that has no shell. `fetch_tool_result` joins the set when the
+config names a `result_store`.
 `PATCH_TOOLS` swaps `edit`, `multi_edit` and `write` for `apply_patch`, the
 format the GPT family is trained on;
 `locus.models.profiles.profile_for(model).edit_format` says which a model
@@ -73,19 +76,61 @@ applied, and it is applied to every tool. Locally that is
 
 | Kind | Tools |
 | --- | --- |
-| `workspace.read` | read, ls, glob, grep, bash_output, todo_write, todo_read, and `bash` lines made only of read-only programs |
+| `workspace.read` | read, ls, glob, grep, bash_output, todo_write, todo_read, and a `bash` line shown to only read |
 | `workspace.write` | write, edit, multi_edit, apply_patch, notebook_edit |
-| `workspace.exec` | every other `bash` line, write_stdin, kill_shell |
+| `workspace.exec` | every other `bash` line, write_stdin, kill_shell, and a file change inside a `.git` folder |
 | `network` | reserved for the web tools |
 
-A `bash` line is read with `locus.control.shell.parse_command` — the
-programs it actually runs, behind `sudo`, `env`, `xargs`, `sh -c` and inside
-`$(...)` — and tagged with what it does: `exec:destructive`,
-`exec:vcs-push`, `exec:force-push`, `exec:network`, `exec:remote-code`,
-`exec:shutdown`, `exec:check` (tests and linters), `exec:never` (the
-never-allow floor), `exec:background`. A line the parser cannot read is
-`workspace.exec` with `exec:unparsed`: unknown, never harmless. Every action
-also carries the tool's name as a tag and the path or command as its asset.
+A `bash` line is read with `locus.control.shell.parse_command`: the programs
+it runs, behind wrappers such as `sudo`, `env`, `timeout` and `flock`, behind
+shell keywords, after `xargs`, `find -exec` and `sh -c`, and inside `$(...)`.
+
+Each line is tagged with what it does: `exec:destructive`, `exec:vcs-push`,
+`exec:force-push`, `exec:network`, `exec:remote-code`, `exec:shutdown`,
+`exec:check` (tests and linters), `exec:never` (the never-allow floor),
+`exec:background`. Every action also carries the tool's name as a tag, and
+the path, the command or the files of a patch as its asset.
+
+### What counts as a read
+
+A `bash` line is `workspace.read` only when the reader is sure of it:
+
+- Every program on the line is on the read-only list, named by its bare
+  name in the letter case it is installed in. `./cat` and `CAT` are not
+  `cat`.
+- Nothing is run in the background, substituted, redirected into a file or
+  started through a wrapper.
+- A program whose options can write or run something, such as `find`,
+  `sort`, `sed` or `git`, is given only options known to change what is
+  printed.
+- The shell passes that program's words on as written. A variable, a
+  file-name pattern or a brace group among them makes the line
+  `workspace.exec`. `ls *.py` stays a read, because no option of `ls`
+  writes.
+
+Anything the reader does not model is `workspace.exec` with `exec:unparsed`:
+unknown, never harmless. That covers an unbalanced quote, `$'...'` quoting,
+a quote inside `${...}` and a here-document delimiter the shell would
+expand.
+
+A file change that names a path inside a repository's `.git` folder is
+`workspace.exec` with `exec:vcs-control`, not `workspace.write`. Hooks and
+configuration there decide which programs a later `git` command starts.
+
+### What the labels do not do
+
+The labels decide which calls a policy holds for a person. They do not
+confine a command that runs.
+
+The reader works on the text of a line. It does not know what a variable
+holds, what an alias, a shell function or a script does, or what a started
+program goes on to do. A read-only program is trusted to only read, and
+`git` still reads its repository's own configuration.
+
+What an admitted command can reach is decided by the backend it runs in.
+`LocalBackend` is the host: its file tools are confined to the root, its
+shell is not. Use a sandbox backend when a command must not reach beyond
+the workspace.
 
 **Without `wrap`, the tools are ungated.** They read, write and run
 commands with nothing between the model and the workspace. That is right
@@ -138,6 +183,10 @@ otherwise). Background commands are process groups the sandbox owns, started
 with `setsid`, with their output in a file and their input on a FIFO, so
 nothing has to stay connected while they run. The sandbox needs `sh`,
 coreutils or busybox, `find`, `grep` and `awk`.
+
+The `glob` and `grep` tools start a ripgrep only from a folder of the
+`PATH` that lies outside the workspace root, by its absolute path. One
+inside the workspace is not used; the search falls back to the walk.
 
 ### Sandboxes that ship ready to use
 

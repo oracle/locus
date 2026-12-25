@@ -23,6 +23,7 @@ Sub-hierarchies correspond to subsystems:
 - :class:`ValidationError` — bad input at a public API boundary
 - :class:`ConfigError` — invalid or missing configuration
   (:class:`UnknownProviderError` for a provider name no registry knows)
+- :class:`GuardrailError` — a guardrail hook blocked the prompt or a tool call
 
 Each subclass of :class:`LocusError` exposes a ``kind`` attribute
 (a short snake-case string) that can be used as a stable key in
@@ -222,6 +223,45 @@ class UnknownProviderError(ConfigError, ValueError):
         self.available: list[str] = list(available)
 
 
+class GuardrailError(LocusError, ValueError):
+    """A guardrail hook blocked the prompt or a tool call, and the run stopped.
+
+    Raised by :class:`~locus.hooks.builtin.guardrails.GuardrailsHook` and
+    :class:`~locus.hooks.builtin.guardrails.ContentFilterHook` when a rule
+    whose action is to block matches: a prompt that is too long or carries
+    blocked content, a tool on the block list or off the allow list, tool
+    arguments that carry blocked content. Nothing after the block runs; the
+    blocked tool body is never called.
+
+    It is also a :class:`ValueError`, which is what both hooks raised before
+    this class existed, so ``except ValueError`` handlers keep working.
+
+    Attributes:
+        rule: The rule that blocked (``"blocked_tool"``, ``"tool_not_allowed"``,
+            ``"max_prompt_length"``, ``"blocked_<pattern name>"``,
+            ``"pii_<pattern name>"``, ``"blocked_content"``); ``None`` when the
+            hook names none.
+        location: Where the rule matched: ``"input"`` or ``"tool_args"``.
+        tool_name: The tool whose call was blocked; ``None`` for a blocked prompt.
+    """
+
+    kind = "guardrail_blocked"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        rule: str | None = None,
+        location: str | None = None,
+        tool_name: str | None = None,
+        cause: BaseException | None = None,
+    ) -> None:
+        super().__init__(message, cause=cause)
+        self.rule = rule
+        self.location = location
+        self.tool_name = tool_name
+
+
 class GSARValidationError(LocusError):
     """A GSAR judgment did not clear the bar, and the caller asked to stop.
 
@@ -257,6 +297,7 @@ __all__ = [
     "ConfigError",
     "EmbeddingError",
     "GSARValidationError",
+    "GuardrailError",
     "LocusError",
     "ModelAuthError",
     "ModelError",
@@ -282,9 +323,10 @@ class ApprovalPendingError(LocusError):
     """``Agent.resume()`` was called before the held action was decided.
 
     Raised when ``resume(..., perform_dangling=True)`` re-invokes a gated call
-    and the gate interrupts again — the approval is still pending. The thread
-    is left paused exactly as it was: nothing is folded into the conversation
-    and no checkpoint is written, so a later ``resume`` (once the decision is
+    and the gate interrupts again — the approval is still pending. The
+    first gate request after a hook approval replaces the hook pause in
+    the checkpoint. Retrying the same pending gate leaves it untouched,
+    so a later ``resume`` (once the decision is
     recorded) performs the action normally.
 
     Attributes:

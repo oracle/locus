@@ -27,7 +27,7 @@ from locus.agent import Agent
 from locus.hooks.builtin import TelemetryHook
 
 agent = Agent(
-    model="oci:openai.gpt-5.5",
+    model="oci:openai.gpt-oss-120b",
     name="support-agent",
     tools=[lookup_order, issue_refund],
     hooks=[TelemetryHook(record_arguments=False, record_results=False)],

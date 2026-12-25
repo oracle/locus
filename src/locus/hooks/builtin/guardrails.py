@@ -7,11 +7,12 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+from locus.core.errors import GuardrailError
 from locus.hooks.provider import (
     AfterToolCallEvent,
     BeforeToolCallEvent,
@@ -22,6 +23,35 @@ from locus.hooks.provider import (
 
 if TYPE_CHECKING:
     from locus.core.state import AgentState
+
+
+def _texts(value: Any) -> Iterator[str]:
+    """Every piece of text in ``value``, wherever it sits.
+
+    A string is one piece. A mapping gives its keys and its values, a list,
+    tuple or set its items, to any depth. Anything else — a number, an object —
+    is looked at as the text it prints as, so a card number passed as a number
+    is still seen. A container that holds itself is walked once.
+    """
+    seen: set[int] = set()
+    stack: list[Any] = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            yield item
+        elif isinstance(item, (bytes, bytearray)):
+            yield bytes(item).decode("utf-8", errors="replace")
+        elif isinstance(item, (Mapping, list, tuple, set, frozenset)):
+            if id(item) in seen:
+                continue
+            seen.add(id(item))
+            if isinstance(item, Mapping):
+                stack.extend(item.keys())
+                stack.extend(item.values())
+            else:
+                stack.extend(item)
+        elif item is not None:
+            yield str(item)
 
 
 class GuardrailAction(Enum):
@@ -49,8 +79,10 @@ class GuardrailConfig:
     """Configuration for guardrails.
 
     Attributes:
-        block_dangerous_tools: Tools that should never be called
-        allow_only_tools: If set, only these tools are allowed
+        block_dangerous_tools: Tools that should never be called. A name is
+            matched whatever its case.
+        allow_only_tools: If set, only these tools are allowed. A name is
+            matched exactly.
         pii_patterns: Regex patterns for PII detection
         blocked_content_patterns: Patterns that should block content
         max_prompt_length: Maximum allowed prompt length
@@ -182,6 +214,11 @@ class GuardrailsHook(HookProvider):
     - Dangerous content blocking
     - Tool allowlist/blocklist enforcement
 
+    A rule whose action is to block stops the run: the hook raises
+    :class:`~locus.core.errors.GuardrailError` (also a ``ValueError``) out of
+    ``run`` / ``run_sync``, naming the rule, and the blocked tool body is
+    never called. Catch it where the run is started.
+
     Example:
         config = GuardrailConfig(
             block_dangerous_tools=frozenset({"shell", "exec"}),
@@ -190,9 +227,14 @@ class GuardrailsHook(HookProvider):
         registry.add_provider(GuardrailsHook(config))
     """
 
-    # Upper bound on bytes scanned by regex-based blocked-content patterns.
-    # Bounds worst-case regex runtime to protect against ReDoS.
+    # Longest text handed to one search of a blocked-content pattern, which
+    # bounds the worst-case runtime of a single search (ReDoS). A longer text
+    # is searched window by window to its end; nothing is left unscanned.
     _REGEX_SCAN_LIMIT: int = 8 * 1024
+
+    # How far one window reaches back into the one before it, so a match that
+    # lies across the boundary is seen whole by one of them.
+    _REGEX_SCAN_OVERLAP: int = 512
 
     def __init__(
         self,
@@ -220,6 +262,9 @@ class GuardrailsHook(HookProvider):
             name: re.compile(pattern)
             for name, pattern in self._config.blocked_content_patterns.items()
         }
+        self._blocked_tools = frozenset(
+            name.casefold() for name in self._config.block_dangerous_tools
+        )
 
     @property
     def priority(self) -> int:
@@ -273,19 +318,32 @@ class GuardrailsHook(HookProvider):
             description=violation.description,
         )
 
-    def _check_pii(self, text: str, location: str) -> list[GuardrailViolation]:
+    def _windows(self, text: str) -> Iterator[str]:
+        """``text`` in pieces no longer than the scan limit, each overlapping the last."""
+        limit = self._REGEX_SCAN_LIMIT
+        if len(text) <= limit:
+            yield text
+            return
+        step = limit - self._REGEX_SCAN_OVERLAP
+        for start in range(0, len(text), step):
+            yield text[start : start + limit]
+            if start + limit >= len(text):
+                return
+
+    def _check_pii(self, text: str | Iterable[str], location: str) -> list[GuardrailViolation]:
         """Check text for PII patterns.
 
         Args:
-            text: Text to check
+            text: Text to check: one string, or every piece of text of a value
             location: Where the text came from
 
         Returns:
-            List of violations found
+            List of violations found, at most one per pattern
         """
+        pieces = [text] if isinstance(text, str) else list(text)
         violations = []
         for name, pattern in self._compiled_pii.items():
-            matches = pattern.findall(text)
+            matches = [match for piece in pieces for match in pattern.findall(piece)]
             if matches:
                 action = self._get_action(f"pii_{name}")
                 violation = GuardrailViolation(
@@ -299,22 +357,26 @@ class GuardrailsHook(HookProvider):
                 self._record_violation(violation)
         return violations
 
-    def _check_blocked_content(self, text: str, location: str) -> list[GuardrailViolation]:
+    def _check_blocked_content(
+        self, text: str | Iterable[str], location: str
+    ) -> list[GuardrailViolation]:
         """Check text for blocked content patterns.
 
+        Every piece is searched to its end. A piece longer than the scan limit
+        is searched in overlapping windows, which keeps one search bounded
+        without leaving the rest of the text unread.
+
         Args:
-            text: Text to check
+            text: Text to check: one string, or every piece of text of a value
             location: Where the text came from
 
         Returns:
-            List of violations found
+            List of violations found, at most one per pattern
         """
+        pieces = [text] if isinstance(text, str) else list(text)
         violations = []
-        # Cap regex input to bound worst-case runtime (ReDoS defense-in-depth).
-        # Any SQL/path/command-injection signature fits comfortably inside 8 KiB.
-        scan_text = text[: self._REGEX_SCAN_LIMIT]
         for name, pattern in self._compiled_blocked.items():
-            if pattern.search(scan_text):
+            if any(pattern.search(window) for piece in pieces for window in self._windows(piece)):
                 action = self._get_action(f"blocked_{name}")
                 violation = GuardrailViolation(
                     rule_name=f"blocked_{name}",
@@ -340,6 +402,28 @@ class GuardrailsHook(HookProvider):
         for name, pattern in self._compiled_pii.items():
             result = pattern.sub(f"[REDACTED_{name.upper()}]", result)
         return result
+
+    def _redact_value(self, value: Any) -> Any:
+        """Redact PII from every string in ``value``, keeping its shape.
+
+        Strings inside mappings, lists and tuples are rewritten to any depth,
+        and the value is rebuilt, never changed in place. A value with nothing
+        to redact comes back as the same object. Anything that is not text
+        or one of those containers is left as it is.
+        """
+        if isinstance(value, str):
+            redacted = self._redact_pii(value)
+            return value if redacted == value else redacted
+        if isinstance(value, Mapping):
+            items = {key: self._redact_value(item) for key, item in value.items()}
+            changed = any(items[key] is not item for key, item in value.items())
+            return items if changed else value
+        if isinstance(value, (list, tuple)):
+            rebuilt = [self._redact_value(item) for item in value]
+            if all(new is old for new, old in zip(rebuilt, value, strict=True)):
+                return value
+            return rebuilt if isinstance(value, list) else tuple(rebuilt)
+        return value
 
     def _should_block(self, violations: list[GuardrailViolation]) -> bool:
         """Check if any violation requires blocking.
@@ -367,7 +451,8 @@ class GuardrailsHook(HookProvider):
             State, potentially with metadata about violations
 
         Raises:
-            ValueError: If prompt is blocked
+            GuardrailError: If the prompt is blocked. It is also a
+                ``ValueError``.
         """
         violations: list[GuardrailViolation] = []
 
@@ -391,8 +476,9 @@ class GuardrailsHook(HookProvider):
 
         # Handle blocking
         if self._should_block(violations):
-            msg = f"Input blocked by guardrails: {violations[0].description}"
-            raise ValueError(msg)
+            blocking = next(v for v in violations if v.action == GuardrailAction.BLOCK)
+            msg = f"Input blocked by guardrails: {blocking.description}"
+            raise GuardrailError(msg, rule=blocking.rule_name, location="input")
 
         # Store violations in metadata
         if violations:
@@ -420,13 +506,15 @@ class GuardrailsHook(HookProvider):
                 ``event.cancel`` to short-circuit a blocked tool.
 
         Raises:
-            ValueError: If tool is blocked
+            GuardrailError: If the tool or its arguments are blocked. It is
+                also a ``ValueError``.
         """
         tool_name = event.tool_name
         arguments = event.arguments
 
-        # Check tool blocklist
-        if tool_name in self._config.block_dangerous_tools:
+        # Check tool blocklist. A tool's name is matched whatever its case:
+        # "Shell" and "SHELL" are the tool the list means by "shell".
+        if tool_name.casefold() in self._blocked_tools:
             violation = GuardrailViolation(
                 rule_name="blocked_tool",
                 description=f"Tool '{tool_name}' is blocked",
@@ -435,7 +523,9 @@ class GuardrailsHook(HookProvider):
             )
             self._record_violation(violation)
             msg = f"Tool '{tool_name}' is blocked by guardrails"
-            raise ValueError(msg)
+            raise GuardrailError(
+                msg, rule="blocked_tool", location="tool_args", tool_name=tool_name
+            )
 
         # Check tool allowlist
         if (
@@ -450,37 +540,45 @@ class GuardrailsHook(HookProvider):
             )
             self._record_violation(violation)
             msg = f"Tool '{tool_name}' is not allowed"
-            raise ValueError(msg)
+            raise GuardrailError(
+                msg, rule="tool_not_allowed", location="tool_args", tool_name=tool_name
+            )
 
-        # Check arguments for dangerous content
-        args_str = str(arguments)
-        violations = self._check_blocked_content(args_str, "tool_args")
+        # Check arguments for dangerous content: every piece of text in them,
+        # as the tool will receive it, however deep it sits.
+        texts = list(_texts(arguments))
+        violations = self._check_blocked_content(texts, "tool_args")
 
         if self._should_block(violations):
-            msg = f"Tool arguments blocked: {violations[0].description}"
-            raise ValueError(msg)
+            blocking = next(v for v in violations if v.action == GuardrailAction.BLOCK)
+            msg = f"Tool arguments blocked: {blocking.description}"
+            raise GuardrailError(
+                msg, rule=blocking.rule_name, location="tool_args", tool_name=tool_name
+            )
 
         # Check for and optionally redact PII in arguments
-        pii_violations = self._check_pii(args_str, "tool_args")
+        pii_violations = self._check_pii(texts, "tool_args")
         if pii_violations and any(v.action == GuardrailAction.REDACT for v in pii_violations):
-            # Redact PII from string arguments — write back to the event
-            # so downstream hooks and the executor see the redacted form.
-            redacted_args: dict[str, Any] = {}
-            for key, value in arguments.items():
-                if isinstance(value, str):
-                    redacted_args[key] = self._redact_pii(value)
-                else:
-                    redacted_args[key] = value
-            event.arguments = redacted_args
+            # Redact PII from every string in the arguments — write back to
+            # the event so downstream hooks and the executor see the redacted
+            # form.
+            event.arguments = dict(self._redact_value(arguments))
             # The redacted call is what runs: keep its chain of custody explicit.
             event.resign(by="GuardrailsHook")
 
     async def on_after_tool_call(self, event: AfterToolCallEvent) -> None:
-        """Validate tool result.
+        """Check a tool result, and redact it where a PII rule redacts.
+
+        A PII rule whose action is ``REDACT`` rewrites the result the same way
+        it rewrites an argument, so the model reads the placeholder. Every
+        other finding on a result is recorded on ``violations`` and published
+        as an event, and the result is left as it is: a result is never
+        blocked, and a result over ``max_tool_result_length`` is not cut here.
 
         Args:
             event: Write-protected event carrying ``tool_name``,
-                ``result``, and ``error``.
+                ``result``, and ``error``. ``result`` is replaced when PII
+                is redacted from it.
         """
         result = event.result
         if result is None:
@@ -501,8 +599,12 @@ class GuardrailsHook(HookProvider):
             )
             self._record_violation(violation)
 
-        # Check for PII in results
-        self._check_pii(result_str, "tool_result")
+        # Check for PII in results, and redact it under a rule that redacts.
+        pii_violations = self._check_pii(list(_texts(result)), "tool_result")
+        if any(v.action == GuardrailAction.REDACT for v in pii_violations):
+            redacted = self._redact_value(result)
+            if redacted is not result:
+                event.result = redacted
 
 
 @dataclass
@@ -779,15 +881,16 @@ class ContentFilterHook(HookProvider):
             Unchanged state
 
         Raises:
-            ValueError: If content is blocked
+            GuardrailError: If the prompt is blocked. It is also a
+                ``ValueError``.
         """
         if len(prompt) > self._max_input_length:
             msg = f"Input too long: {len(prompt)} > {self._max_input_length}"
-            raise ValueError(msg)
+            raise GuardrailError(msg, rule="max_prompt_length", location="input")
 
         error = self._check_content(prompt)
         if error:
-            raise ValueError(error)
+            raise GuardrailError(error, rule="blocked_content", location="input")
 
         return state
 
@@ -799,10 +902,13 @@ class ContentFilterHook(HookProvider):
                 ``arguments``.
 
         Raises:
-            ValueError: If content is blocked
+            GuardrailError: If the arguments are blocked. It is also a
+                ``ValueError``.
         """
         args_str = str(event.arguments)
         error = self._check_content(args_str)
         if error:
             msg = f"Tool arguments blocked: {error}"
-            raise ValueError(msg)
+            raise GuardrailError(
+                msg, rule="blocked_content", location="tool_args", tool_name=event.tool_name
+            )

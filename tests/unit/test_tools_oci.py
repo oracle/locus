@@ -22,15 +22,21 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from locus.tools import describe_oci, use_oci
+from locus.tools import create_use_oci_tool, describe_oci, use_oci
 from locus.tools.oci import (
     _MUTATION_OPT_IN_ENV,
-    _is_read_only,
     _mutations_enabled,
     _parse_operation_doc,
+    _read_refusal,
     _serialize,
     _UseOCIError,
 )
+
+
+# ``use_oci`` signed with a profile that cannot exist, so a call that gets past
+# the checks under test stops at the config file and never reaches a service.
+# (The profile is bound when the tool is built; it is not a call argument.)
+use_oci_no_profile = create_use_oci_tool(profile="DOES_NOT_EXIST_INTENTIONALLY")
 
 
 # ---------------------------------------------------------------------------
@@ -39,44 +45,54 @@ from locus.tools.oci import (
 
 
 class TestReadOnlyClassifier:
-    """`_is_read_only` decides which operations the mutation gate lets through."""
+    """`_read_refusal` decides which operations the read-only tool lets through.
+
+    The decision is the HTTP verb the SDK declares for the operation, not the
+    way its name starts (tests/unit/test_hardening_use_oci.py checks it
+    against the SDK's own operations).
+    """
 
     @pytest.mark.parametrize(
-        "name",
+        ("name", "verb"),
         [
-            "list_compartments",
-            "get_instance",
-            "head_object",
-            "summarize_metrics",
-            "describe_workspace",
-            "search_resources",
-            "fetch_secret_bundle",
-            "compute_pricing",
-            "preview_change",
-            "validate_workflow",
-            "test_connection",
+            ("list_compartments", "GET"),
+            ("get_instance", "GET"),
+            ("head_object", "HEAD"),
+            ("summarize_metrics", "GET"),
+            ("describe_workspace", "GET"),
         ],
     )
-    def test_read_only_prefixes(self, name: str) -> None:
-        assert _is_read_only(name)
+    def test_get_and_head_are_reads(self, name: str, verb: str) -> None:
+        assert _read_refusal("svc", name, verb) is None
 
     @pytest.mark.parametrize(
-        "name",
+        ("name", "verb"),
         [
-            "create_compartment",
-            "update_instance",
-            "delete_bucket",
-            "change_compartment",
-            "terminate_instance",
-            "start_workspace",
-            "stop_workspace",
-            "rotate_key",
-            "attach_volume",
-            "post_message",
+            ("create_compartment", "POST"),
+            ("update_instance", "PUT"),
+            ("delete_bucket", "DELETE"),
+            ("change_compartment", "POST"),
+            ("terminate_instance", "DELETE"),
+            ("patch_rules", "PATCH"),
+            # Read-sounding names are not reads when the verb is not.
+            ("validate_workflow", "POST"),
+            ("test_connection", "POST"),
+            ("preview_change", "POST"),
+            ("compute_pricing", "POST"),
         ],
     )
-    def test_mutating_prefixes(self, name: str) -> None:
-        assert not _is_read_only(name)
+    def test_other_verbs_are_refused_whatever_the_name(self, name: str, verb: str) -> None:
+        refusal = _read_refusal("svc", name, verb)
+        assert refusal is not None
+        assert "mutating" in refusal
+
+    def test_unknown_verb_is_refused(self) -> None:
+        assert _read_refusal("svc", "list_things", None) is not None
+
+    def test_secret_material_is_not_a_read(self) -> None:
+        refusal = _read_refusal("secrets", "fetch_secret_bundle", "GET")
+        assert refusal is not None
+        assert "secret" in refusal
 
 
 class TestMutationGate:
@@ -211,12 +227,13 @@ class TestUseOCISchema:
             "parameters",
             "compartment_id",
             "region",
-            "profile",
-            "auth_type",
             "label",
-            "allow_mutations",
         ):
             assert k in params["properties"]
+        # What signs the call and what lifts the guard are bound when the tool
+        # is built; the model's schema has neither.
+        for k in ("profile", "auth_type", "allow_mutations"):
+            assert k not in params["properties"]
 
     def test_is_idempotent(self) -> None:
         # idempotent=True is set on the decorator so a model re-emitting
@@ -239,7 +256,6 @@ class TestUseOCIMutationGate:
                 client="ObjectStorageClient",
                 operation="delete_bucket",
                 parameters={"namespace_name": "x", "bucket_name": "y"},
-                profile="DOES_NOT_MATTER",
             )
         )
         assert out["status"] == "error"
@@ -247,17 +263,18 @@ class TestUseOCIMutationGate:
         assert "mutating" in out["error"].lower()
 
     @pytest.mark.asyncio
-    async def test_allow_mutations_kwarg_unblocks(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """With allow_mutations=True we proceed past the gate (and fail later at auth)."""
+    async def test_allow_mutations_at_build_time_unblocks(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Built with allow_mutations=True we proceed past the gate (and fail later at auth)."""
         monkeypatch.delenv(_MUTATION_OPT_IN_ENV, raising=False)
+        writable = create_use_oci_tool(profile="DOES_NOT_EXIST_INTENTIONALLY", allow_mutations=True)
         out = json.loads(
-            await use_oci.execute(
+            await writable.execute(
                 service="object_storage",
                 client="ObjectStorageClient",
                 operation="delete_bucket",
                 parameters={"namespace_name": "x", "bucket_name": "y"},
-                profile="DOES_NOT_EXIST_INTENTIONALLY",
-                allow_mutations=True,
             )
         )
         assert out["status"] == "error"
@@ -268,12 +285,11 @@ class TestUseOCIMutationGate:
     async def test_env_var_unblocks(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(_MUTATION_OPT_IN_ENV, "1")
         out = json.loads(
-            await use_oci.execute(
+            await use_oci_no_profile.execute(
                 service="object_storage",
                 client="ObjectStorageClient",
                 operation="delete_bucket",
                 parameters={"namespace_name": "x", "bucket_name": "y"},
-                profile="DOES_NOT_EXIST_INTENTIONALLY",
             )
         )
         assert out["status"] == "error"
@@ -304,7 +320,6 @@ class TestUseOCICompartmentIdMerge:
                 client="IdentityClient",
                 operation="list_compartments",
                 compartment_id="ocid1.tenancy.oc1..xxx",
-                profile="X",
             )
         )
         assert out["status"] == "error"
@@ -320,13 +335,12 @@ class TestUseOCICompartmentIdMerge:
         # patching the SDK; the merge logic is straightforward (`if not in parameters`).
         # This test asserts no exception path is triggered when both are present.
         out = json.loads(
-            await use_oci.execute(
+            await use_oci_no_profile.execute(
                 service="identity",
                 client="IdentityClient",
                 operation="list_compartments",
                 parameters={"compartment_id": "ocid1.tenancy.oc1..A"},
                 compartment_id="ocid1.tenancy.oc1..B",  # should be ignored
-                profile="DOES_NOT_EXIST_INTENTIONALLY",
             )
         )
         assert out["status"] == "error"
@@ -340,11 +354,10 @@ class TestUseOCIErrorPaths:
     @pytest.mark.asyncio
     async def test_unknown_service(self) -> None:
         out = json.loads(
-            await use_oci.execute(
+            await use_oci_no_profile.execute(
                 service="not_a_real_service",
                 client="X",
                 operation="list_things",
-                profile="DOES_NOT_EXIST_INTENTIONALLY",
             )
         )
         assert out["status"] == "error"
@@ -353,11 +366,10 @@ class TestUseOCIErrorPaths:
     @pytest.mark.asyncio
     async def test_unknown_client_in_real_service(self) -> None:
         out = json.loads(
-            await use_oci.execute(
+            await use_oci_no_profile.execute(
                 service="identity",
                 client="NotAClient",
                 operation="list_things",
-                profile="DOES_NOT_EXIST_INTENTIONALLY",
             )
         )
         assert out["status"] == "error"
@@ -584,11 +596,17 @@ class TestUseOCISuccessPath:
         item.name = "test-compartment"
         fake_response.data = [item]
 
-        fake_client = MagicMock()
-        fake_client.list_compartments = MagicMock(return_value=fake_response)
+        # A stand-in client. Like an SDK operation, the method declares its
+        # HTTP verb: that is what the read-only check reads.
+        class FakeClient:
+            def __init__(self, **kw):  # accept config=, signer=
+                pass
 
-        fake_client_cls = MagicMock(return_value=fake_client)
-        monkeypatch.setattr(oci_module, "_resolve_client_class", lambda *a, **kw: fake_client_cls)
+            def list_compartments(self, **kw):
+                method = "GET"  # noqa: F841 — the verb the SDK would send
+                return fake_response
+
+        monkeypatch.setattr(oci_module, "_resolve_client_class", lambda *a, **kw: FakeClient)
 
         out = json.loads(
             await use_oci.execute(
@@ -596,7 +614,6 @@ class TestUseOCISuccessPath:
                 client="IdentityClient",
                 operation="list_compartments",
                 parameters={"compartment_id": "ocid1.tenancy.oc1..xxx"},
-                profile="ignored",
                 region="us-ashburn-1",
                 label="get all compartments",
             )
@@ -639,7 +656,6 @@ class TestUseOCISuccessPath:
                 service="identity",
                 client="IdentityClient",
                 operation="list_widgets",
-                profile="ignored",
             )
         )
         assert out["status"] == "error"
@@ -663,6 +679,7 @@ class TestUseOCISuccessPath:
                 pass
 
             def list_compartments(self, **kw):
+                method = "GET"  # noqa: F841 — the verb the SDK would send
                 raise RuntimeError("ServiceError: 404 NotAuthorized")
 
         monkeypatch.setattr(oci_module, "_resolve_client_class", lambda *a, **kw: BoomClient)
@@ -673,7 +690,6 @@ class TestUseOCISuccessPath:
                 client="IdentityClient",
                 operation="list_compartments",
                 parameters={"compartment_id": "ocid1.tenancy.oc1..xxx"},
-                profile="ignored",
             )
         )
         assert out["status"] == "error"

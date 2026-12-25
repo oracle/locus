@@ -86,7 +86,7 @@ def site() -> Iterator[str]:
 
 @pytest.mark.asyncio
 async def test_open_type_and_submit_a_real_form(site: str) -> None:
-    async with BrowserSession(allowed_domains=["127.0.0.1"]) as session:
+    async with BrowserSession(allowed_domains=["127.0.0.1"], block_private=False) as session:
         tools = {t.name: t for t in browser_toolset(session, allow_submit=True)}
 
         opened = await tools["browser_open"].fn(url=f"{site}/")
@@ -100,7 +100,7 @@ async def test_open_type_and_submit_a_real_form(site: str) -> None:
 
 @pytest.mark.asyncio
 async def test_an_off_list_host_is_refused_before_loading(site: str) -> None:
-    async with BrowserSession(allowed_domains=["127.0.0.1"]) as session:
+    async with BrowserSession(allowed_domains=["127.0.0.1"], block_private=False) as session:
         tools = {t.name: t for t in browser_toolset(session)}
         with pytest.raises(BrowserError):
             await tools["browser_open"].fn(url="http://localhost.invalid:9/")

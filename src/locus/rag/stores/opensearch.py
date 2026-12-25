@@ -9,6 +9,13 @@ Uses OpenSearch's k-NN plugin for efficient vector similarity search.
 on ``content``: the two legs run as separate requests and the normalised
 scores are combined client-side (see :mod:`locus.rag.stores._hybrid`), so
 no search pipeline has to be configured on the cluster.
+
+``metadata_filter`` is an exact match on the whole stored value. An index
+this store creates maps every string under ``metadata`` as a ``keyword``.
+An index created by an earlier release let OpenSearch analyse those strings
+into words and keep the whole value in a ``.keyword`` sub-field; the store
+reads the index mapping and filters on that sub-field, so such an index
+keeps working without a reindex.
 """
 
 from __future__ import annotations
@@ -17,15 +24,20 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
 from locus.core.loop_bound import loop_bound
+from locus.models._masking import MaskedReprModel
 from locus.rag.stores._hybrid import blend_hybrid
+from locus.rag.stores._index_names import checked_index_name
+from locus.rag.stores._transport import tls_by_default, warn_cleartext_credentials
 from locus.rag.stores.base import (
     BaseVectorStore,
     Document,
+    FilterValue,
     SearchResult,
     VectorStoreConfig,
+    equality_filter_items,
 )
 
 
@@ -33,8 +45,55 @@ if TYPE_CHECKING:
     from opensearchpy._async.client import AsyncOpenSearch
 
 
-class OpenSearchVectorConfig(BaseModel):
-    """Configuration for OpenSearch Vector Store."""
+#: Longest metadata string indexed for exact matching. Lucene refuses a single
+#: term over 32766 bytes; 8191 characters stay under that in any encoding. A
+#: longer value is kept in the document but cannot be filtered on.
+_KEYWORD_IGNORE_ABOVE = 8191
+
+
+def _metadata_field_mapping(properties: dict[str, Any], key: str) -> dict[str, Any] | None:
+    """Mapping of ``metadata.<key>`` inside an index's ``properties``, if it has one.
+
+    A dotted key names a nested object, the way OpenSearch stores it.
+    """
+    node: Any = properties.get("metadata")
+    for part in key.split("."):
+        children = node.get("properties") if isinstance(node, dict) else None
+        if not isinstance(children, dict):
+            return None
+        node = children.get(part)
+    return node if isinstance(node, dict) else None
+
+
+def _exact_field(path: str, field: dict[str, Any]) -> str:
+    """Name of the field that holds ``path`` whole, for an exact ``term`` match.
+
+    Every type but ``text`` is stored whole already. A ``text`` field is
+    split into words, so a ``term`` query on it would match any document
+    sharing one word with the filter value; its ``keyword`` sub-field (the
+    one dynamic mapping adds) is used instead.
+
+    Raises:
+        ValueError: The field is analysed text with no ``keyword`` sub-field.
+    """
+    if field.get("type") != "text":
+        return path
+    for name, sub_field in (field.get("fields") or {}).items():
+        if isinstance(sub_field, dict) and sub_field.get("type") == "keyword":
+            return f"{path}.{name}"
+    raise ValueError(
+        f"{path!r} is mapped as analysed text with no keyword sub-field, so it cannot be "
+        "matched exactly. Reindex into an index that maps it as a keyword (an index "
+        "created by OpenSearchVectorStore does) before filtering on it."
+    )
+
+
+class OpenSearchVectorConfig(MaskedReprModel):
+    """Configuration for OpenSearch Vector Store.
+
+    ``repr()`` and ``str()`` print ``http_auth`` masked and each host without
+    a ``user:password@`` part.
+    """
 
     hosts: list[str] = Field(
         default=["localhost:9200"],
@@ -46,7 +105,8 @@ class OpenSearchVectorConfig(BaseModel):
     )
     # Secure by default: assume the deployment terminates TLS. Flip to False
     # only for explicit local-dev / docker-compose setups (see
-    # examples/docker-compose.yaml).
+    # examples/docker-compose.yaml). ``OpenSearchVectorStore`` resolves an
+    # unset ``use_ssl`` from the hosts before it builds this config.
     use_ssl: bool = Field(default=True, description="Use SSL/TLS")
     verify_certs: bool = Field(default=True, description="Verify SSL certificates")
 
@@ -61,6 +121,12 @@ class OpenSearchVectorConfig(BaseModel):
     ef_construction: int = Field(default=256, description="HNSW ef_construction")
     m: int = Field(default=16, description="HNSW M parameter")
 
+    @field_validator("index_name")
+    @classmethod
+    def _names_one_index(cls, value: str) -> str:
+        """The store works on one index: no wildcard, list or reserved name."""
+        return checked_index_name(value)
+
 
 class OpenSearchVectorStore(BaseModel, BaseVectorStore):
     """
@@ -69,6 +135,12 @@ class OpenSearchVectorStore(BaseModel, BaseVectorStore):
     Uses OpenSearch's k-NN plugin for efficient approximate nearest
     neighbor search. Supports hybrid search combining vectors with
     full-text search.
+
+    Transport: with ``use_ssl`` unset the connection uses TLS, except when
+    every host is this machine (``localhost`` or a loopback address) or
+    every host is written as an ``http://`` URL. Pass ``use_ssl=False`` to
+    reach another machine over plain HTTP; with ``http_auth`` set that sends
+    the password in clear, and the store warns once.
 
     Example:
         >>> store = OpenSearchVectorStore(
@@ -83,13 +155,14 @@ class OpenSearchVectorStore(BaseModel, BaseVectorStore):
         >>> store = OpenSearchVectorStore(
         ...     hosts=["search.example.com:443"],
         ...     http_auth=("admin", "password"),
-        ...     use_ssl=True,
         ... )
     """
 
     os_config: OpenSearchVectorConfig = Field(default_factory=OpenSearchVectorConfig)
     _client: AsyncOpenSearch | None = None
     _initialized: bool = False
+    # Metadata key -> the field that holds it whole (see ``_exact_metadata_field``).
+    _exact_fields: dict[str, str] = PrivateAttr(default_factory=dict)
 
     model_config = {"arbitrary_types_allowed": True}
 
@@ -97,14 +170,19 @@ class OpenSearchVectorStore(BaseModel, BaseVectorStore):
         self,
         hosts: list[str] | None = None,
         http_auth: tuple[str, str] | None = None,
-        use_ssl: bool = False,
+        use_ssl: bool | None = None,
         index_name: str = "locus_vectors",
         dimension: int = 1024,
         distance_metric: str = "cosinesimil",
         **kwargs: Any,
     ) -> None:
+        hosts = hosts or ["localhost:9200"]
+        if use_ssl is None:
+            use_ssl = tls_by_default(hosts)
+        if http_auth is not None and not use_ssl:
+            warn_cleartext_credentials("OpenSearchVectorStore", hosts)
         os_config = OpenSearchVectorConfig(
-            hosts=hosts or ["localhost:9200"],
+            hosts=hosts,
             http_auth=http_auth,
             use_ssl=use_ssl,
             index_name=index_name,
@@ -163,6 +241,21 @@ class OpenSearchVectorStore(BaseModel, BaseVectorStore):
                     }
                 },
                 "mappings": {
+                    # Strings under ``metadata`` are indexed whole, so a
+                    # ``metadata_filter`` matches the entire value. Dynamic
+                    # mapping would otherwise analyse them into words.
+                    "dynamic_templates": [
+                        {
+                            "locus_metadata_strings": {
+                                "path_match": "metadata.*",
+                                "match_mapping_type": "string",
+                                "mapping": {
+                                    "type": "keyword",
+                                    "ignore_above": _KEYWORD_IGNORE_ABOVE,
+                                },
+                            }
+                        }
+                    ],
                     "properties": {
                         "id": {"type": "keyword"},
                         "content": {"type": "text"},
@@ -181,7 +274,7 @@ class OpenSearchVectorStore(BaseModel, BaseVectorStore):
                         },
                         "metadata": {"type": "object", "enabled": True},
                         "created_at": {"type": "date"},
-                    }
+                    },
                 },
             }
 
@@ -191,6 +284,47 @@ class OpenSearchVectorStore(BaseModel, BaseVectorStore):
             )
 
         self._initialized = True
+
+    async def _exact_metadata_field(self, client: AsyncOpenSearch, key: str) -> str:
+        """Field to run an exact ``term`` match on for ``metadata.<key>``.
+
+        Read from the index mapping the first time a key is filtered on and
+        remembered afterwards. A key no document carries yet has no mapping:
+        nothing can match it, and it is looked up again next time.
+
+        Raises:
+            ValueError: The key cannot be matched exactly (see
+                :func:`_exact_field`), or the indices behind an alias map it
+                in different ways.
+        """
+        known = self._exact_fields.get(key)
+        if known is not None:
+            return known
+        path = f"metadata.{key}"
+        mappings = await client.indices.get_mapping(index=self.os_config.index_name)
+        fields: set[str] = set()
+        for index_mapping in mappings.values():
+            properties = (index_mapping.get("mappings") or {}).get("properties") or {}
+            field = _metadata_field_mapping(properties, key)
+            if field is not None:
+                fields.add(_exact_field(path, field))
+        if not fields:
+            return path
+        if len(fields) > 1:
+            raise ValueError(
+                f"{path!r} is mapped differently across the indices behind "
+                f"{self.os_config.index_name!r}; it cannot be filtered on exactly."
+            )
+        self._exact_fields[key] = fields.pop()
+        return self._exact_fields[key]
+
+    async def _filter_clauses(
+        self, client: AsyncOpenSearch, items: list[tuple[str, FilterValue]]
+    ) -> list[dict[str, Any]]:
+        """One exact ``term`` clause per ``(key, value)`` of a metadata filter."""
+        return [
+            {"term": {await self._exact_metadata_field(client, key): value}} for key, value in items
+        ]
 
     async def add(self, document: Document) -> str:
         """Add a document."""
@@ -299,6 +433,7 @@ class OpenSearchVectorStore(BaseModel, BaseVectorStore):
         metadata_filter: dict[str, Any] | None = None,
     ) -> list[SearchResult]:
         """Search for similar documents using k-NN."""
+        filter_items = equality_filter_items(metadata_filter)
         await self._ensure_index()
         client = await self._get_client()
 
@@ -314,11 +449,9 @@ class OpenSearchVectorStore(BaseModel, BaseVectorStore):
 
         # Add metadata filter if provided
         query: dict[str, Any]
-        if metadata_filter:
-            must_clauses: list[dict[str, Any]] = [knn_query]
-            for key, value in metadata_filter.items():
-                must_clauses.append({"term": {f"metadata.{key}": value}})
-            query = {"bool": {"must": must_clauses}}
+        if filter_items:
+            filter_clauses = await self._filter_clauses(client, filter_items)
+            query = {"bool": {"must": [knn_query, *filter_clauses]}}
         else:
             query = knn_query
 
@@ -392,6 +525,7 @@ class OpenSearchVectorStore(BaseModel, BaseVectorStore):
         """
         if not 0.0 <= alpha <= 1.0:
             raise ValueError(f"alpha must be in [0.0, 1.0], got {alpha}")
+        filter_items = equality_filter_items(metadata_filter)
         if not query_text.strip():
             return await self.search(
                 query_embedding, limit=limit, threshold=threshold, metadata_filter=metadata_filter
@@ -405,10 +539,8 @@ class OpenSearchVectorStore(BaseModel, BaseVectorStore):
         client = await self._get_client()
         must: list[dict[str, Any]] = [{"match": {"content": query_text}}]
         query: dict[str, Any] = {"bool": {"must": must}}
-        if metadata_filter:
-            query["bool"]["filter"] = [
-                {"term": {f"metadata.{key}": value}} for key, value in metadata_filter.items()
-            ]
+        if filter_items:
+            query["bool"]["filter"] = await self._filter_clauses(client, filter_items)
         result = await client.search(
             index=self.os_config.index_name,
             body={

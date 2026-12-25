@@ -27,7 +27,6 @@ nothing here is imported until a gRPC interface is asked for.
 
 from __future__ import annotations
 
-import hmac
 import logging
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
@@ -36,6 +35,7 @@ from importlib import resources
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from locus.a2a.access import bearer_token, caller_scope
 from locus.a2a.protocol_v1 import (
     A2A_ERROR_DOMAIN,
     A2A_VERSION_HEADER,
@@ -202,26 +202,20 @@ class A2AGrpcService:
         """The call's invocation metadata, keys lowered (gRPC sends them so)."""
         return {key.lower(): value for key, value in (context.invocation_metadata() or ())}
 
-    async def _guard(self, context: Any) -> None:
+    async def _guard(self, context: Any) -> str | None:
+        """Check the call's bearer token and version; return the caller's principal."""
         grpc = _require_grpc()
         metadata = self._metadata(context)
-        expected = self._server.api_key
-        if expected is not None:
-            presented = str(metadata.get("authorization", ""))
-            token = (
-                presented.split(" ", 1)[1].strip()
-                if presented.lower().startswith("bearer ")
-                else ""
-            )
-            if not token or not hmac.compare_digest(token, expected):
-                await context.abort(
-                    grpc.StatusCode.UNAUTHENTICATED, "Missing or invalid bearer token"
-                )
+        token = bearer_token(str(metadata.get("authorization", "")))
+        principal = self._server.principal_for(token)
+        if principal is None:
+            await context.abort(grpc.StatusCode.UNAUTHENTICATED, "Missing or invalid bearer token")
         version = metadata.get(A2A_VERSION_HEADER.lower())
         if version not in (None, A2A_V1_PROTOCOL_VERSION):
             await self._abort(
                 context, VERSION_NOT_SUPPORTED, f"A2A version {version!r} is not supported"
             )
+        return principal
 
     async def _abort(self, context: Any, code: int, message: str) -> None:
         from grpc_status import rpc_status
@@ -235,10 +229,11 @@ class A2AGrpcService:
             # Lazy import — observability is opt-in.
             from locus.observability.emit import EV_A2A_TASK_RECEIVED, emit  # noqa: PLC0415
 
-            await self._guard(context)
+            principal = await self._guard(context)
             params = self._messages.to_dict(request)
-            # A ``traceparent`` metadata entry puts the run under the caller's trace.
-            with trace_scope(self._metadata(context)):
+            # A ``traceparent`` metadata entry puts the run under the caller's
+            # trace; the call is handled as the caller's principal.
+            with trace_scope(self._metadata(context)), caller_scope(principal):
                 # The same bracket the HTTP bindings publish; gRPC has no
                 # request id, so ``rpc_id`` is null.
                 await emit(EV_A2A_TASK_RECEIVED, method=method, rpc_id=None)
@@ -271,9 +266,9 @@ class A2AGrpcService:
             # Lazy import — observability is opt-in.
             from locus.observability.emit import EV_A2A_TASK_RECEIVED, emit  # noqa: PLC0415
 
-            await self._guard(context)
+            principal = await self._guard(context)
             params = self._messages.to_dict(request)
-            with trace_scope(self._metadata(context)):
+            with trace_scope(self._metadata(context)), caller_scope(principal):
                 await emit(EV_A2A_TASK_RECEIVED, method=method, rpc_id=None)
                 completed = self._server.completion_emitter(method, time.perf_counter())
                 # ``None`` when the client cancels before the stream ends.

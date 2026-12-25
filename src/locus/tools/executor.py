@@ -47,10 +47,18 @@ def find_matching_execution(state: Any, tool_name: str, arguments: dict[str, Any
 # Patterns that may leak sensitive info in error messages.
 # Full-replacement patterns: the match is replaced entirely with "[REDACTED]".
 _SENSITIVE_PATTERNS = [
-    re.compile(r"postgresql://\S+"),  # DB connection strings
-    re.compile(r"redis://\S+"),
-    re.compile(r"mongodb://\S+"),
-    re.compile(r"mysql://\S+"),
+    # Connection strings to a database, cache or message broker: the whole
+    # address goes, host included. Either spelling of a scheme is covered
+    # (``postgres`` and ``postgresql``, ``redis`` and ``rediss``), with or
+    # without a driver or variant after a plus sign (``postgresql+psycopg2``,
+    # ``mongodb+srv``).
+    re.compile(
+        r"(?<![A-Za-z0-9+.-])"
+        r"(?:postgres(?:ql)?|mysql|mariadb|oracle|mssql|sqlserver|cockroachdb"
+        r"|mongodb|rediss?|amqps?|clickhouse|snowflake)"
+        r"(?:\+[A-Za-z0-9_]{1,32})?://\S+",
+        re.IGNORECASE,
+    ),
     re.compile(r"host=['\"]?[^\s&#'\"]+['\"]?", re.IGNORECASE),
     re.compile(r"password=['\"]?[^\s&#'\"]+['\"]?", re.IGNORECASE),
     re.compile(r"api[_-]?key=['\"]?[^\s&#'\"]+['\"]?", re.IGNORECASE),
@@ -67,12 +75,23 @@ _SENSITIVE_PATTERNS = [
 _VENDOR_PREFIX_RE = re.compile(
     r"(?<![A-Za-z0-9_-])("
     r"sk-ant-[A-Za-z0-9_-]{10,}"  # Anthropic
-    r"|sk-proj-[A-Za-z0-9_-]{20,}"  # OpenAI project keys
-    r"|sk-[A-Za-z0-9]{32,}"  # OpenAI classic / OpenRouter
-    r"|AKIA[0-9A-Z]{16}"  # AWS access key id
+    r"|sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}"  # OpenAI project, service and admin keys
+    r"|sk-or-v1-[A-Za-z0-9]{32,}"  # OpenRouter
+    r"|sk-[A-Za-z0-9]{32,}"  # OpenAI classic
+    r"|(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}"  # Stripe
+    r"|(?:AKIA|ASIA)[0-9A-Z]{16}"  # AWS access key id, long-lived and temporary
     r"|AIza[0-9A-Za-z_-]{35}"  # Google API key
-    r"|ghp_[A-Za-z0-9]{20,}"  # GitHub PAT (classic)
+    r"|gh[pousr]_[A-Za-z0-9]{20,}"  # GitHub tokens: personal, OAuth, user, server, refresh
     r"|github_pat_[A-Za-z0-9_]{20,}"  # GitHub PAT (fine-grained)
+    r"|glpat-[A-Za-z0-9_-]{20,}"  # GitLab personal access token
+    r"|xox[abeprs]-[A-Za-z0-9-]{10,}"  # Slack bot, user and app-level tokens
+    r"|xapp-[A-Za-z0-9-]{10,}"
+    r"|hf_[A-Za-z0-9]{20,}"  # Hugging Face
+    r"|gsk_[A-Za-z0-9]{20,}"  # Groq
+    r"|xai-[A-Za-z0-9]{20,}"  # xAI
+    r"|nvapi-[A-Za-z0-9_-]{20,}"  # NVIDIA
+    r"|npm_[A-Za-z0-9]{36,}"  # npm
+    r"|pypi-[A-Za-z0-9_-]{20,}"  # PyPI
     r")(?![A-Za-z0-9_-])"
 )
 
@@ -90,13 +109,23 @@ _BEARER_RE = re.compile(
 # cases the vendor-prefix patterns miss (OAuth codes, pre-signed URL
 # signatures, short refresh tokens). Value-only redaction preserves the
 # URL and path so the diagnostic stays readable.
+#
+# Any scheme is covered: a sign-in redirect to an application's own scheme
+# carries a code as surely as an https one. The scheme has to start a word and
+# is bounded in length, which keeps the search linear on a long run of
+# letters with no URL in it.
+_URL_SCHEME = r"(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]{0,31})://"
 _URL_WITH_QUERY_RE = re.compile(
-    r"(https?|wss?|ftp)://"  # scheme
-    r"([^\s/?#]+)"  # authority
+    _URL_SCHEME  # scheme
+    + r"([^\s/?#]+)"  # authority
     r"([^\s?#]*)"  # path
     r"\?([^\s#]+)"  # query (required)
     r"(#\S*)?"  # optional fragment
 )
+# The sign-in part of a URL of any scheme, ``user:password@``. The address
+# after it is kept, so the message still says where the request was going.
+_URL_USERINFO_RE = re.compile(_URL_SCHEME + r"[^\s/?#@:]*:[^\s/?#@]*@")
+
 _SENSITIVE_QUERY_PARAMS = frozenset(
     {
         "access_token",
@@ -171,6 +200,7 @@ def redact_sensitive_text(text: str) -> str:
     text = _redact_url_query_params(text)
     for pattern in _SENSITIVE_PATTERNS:
         text = pattern.sub("[REDACTED]", text)
+    text = _URL_USERINFO_RE.sub(lambda m: f"{m.group(1)}://[REDACTED]@", text)
     text = _VENDOR_PREFIX_RE.sub(lambda m: _mask_token(m.group(1)), text)
     text = _JWT_RE.sub(lambda m: _mask_token(m.group(0)), text)
     text = _BEARER_RE.sub(lambda m: f"{m.group(1)}{_mask_token(m.group(2))}", text)

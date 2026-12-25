@@ -8,17 +8,30 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import warnings
 from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import BaseModel, Field
 
 from locus.core.warnings import LocusDeprecationWarning
+from locus.memory.backends._redact import repr_args_without_credentials
 from locus.memory.backends.checkpoint_index import index_key
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from redis.asyncio import Redis
+
+
+#: The characters a Redis key pattern reads as more than themselves.
+_GLOB_SPECIAL = re.compile(r"([\\*?\[\]])")
+
+
+def _glob_literal(text: str) -> str:
+    """``text`` as a Redis key pattern that matches only ``text``."""
+    return _GLOB_SPECIAL.sub(r"\\\1", text)
 
 
 class RedisConfig(BaseModel):
@@ -34,6 +47,10 @@ class RedisConfig(BaseModel):
     prefix: str = "locus:checkpoint:"
     ttl_seconds: int | None = None  # None = no expiry
     db: int = 0
+
+    def __repr_args__(self) -> Iterator[tuple[str | None, Any]]:
+        """What ``repr`` and ``str`` show: the URL without the credentials written into it."""
+        return repr_args_without_credentials(super().__repr_args__(), {"url"})
 
 
 class RedisBackend(BaseModel):
@@ -97,7 +114,7 @@ class RedisBackend(BaseModel):
             except ImportError as e:
                 raise ImportError(
                     "RedisBackend requires the 'redis' package. "
-                    "Install with: pip install locus[redis]"
+                    "Install with: pip install 'locus-sdk[redis]'"
                 ) from e
 
             # Any previous client belongs to a loop that is gone. Dropping the
@@ -160,7 +177,9 @@ class RedisBackend(BaseModel):
     ) -> list[str]:
         """List all thread IDs matching pattern."""
         client = await self._get_client()
-        full_pattern = f"{self.config.prefix}{pattern}"
+        # The prefix is a name, so it is matched as written; only ``pattern``
+        # is a pattern.
+        full_pattern = f"{_glob_literal(self.config.prefix)}{pattern}"
         # ``decode_responses=True`` (see _get_client) guarantees str keys at
         # runtime; the redis stub still types ``keys()`` as list[bytes | str].
         keys = cast("list[str]", await client.keys(full_pattern))

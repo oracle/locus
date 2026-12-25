@@ -19,6 +19,11 @@ Subagents are stateless — no multi-turn within one call, no shared
 memory between calls. If you want a long-running specialist
 delegating back and forth, use ``Orchestrator + Specialist`` or
 ``Handoff`` instead.
+
+A subagent runs under the hooks of the agent that called ``task()``: a
+policy attached to the parent as a hook gates the subagent's tool calls
+too, so delegating is not a way around it. ``SubAgentDef.inherit_hooks``
+turns that off for one subagent.
 """
 
 from __future__ import annotations
@@ -51,6 +56,14 @@ class SubAgentDef(BaseModel):
         description="Optional model override; falls back to the parent's model if None.",
     )
     max_iterations: int = 10
+    inherit_hooks: bool = Field(
+        default=True,
+        description=(
+            "Run the calling agent's hooks inside this subagent, so a policy "
+            "attached to the parent also gates the subagent's tool calls. "
+            "Set False for a subagent that is meant to run outside them."
+        ),
+    )
 
 
 def task_tool(
@@ -67,7 +80,9 @@ def task_tool(
     2. Spawn a fresh child loop via
        :func:`locus.agent.subagent.run_subagent` with the subagent's
        tools, prompt, and (optional) model override — so its usage rolls
-       up into the calling run and the parent's cancel stops it.
+       up into the calling run and the parent's cancel stops it. The child
+       runs under the calling agent's hooks unless its definition sets
+       ``inherit_hooks=False``.
     3. Return the child's final message as the tool's output.
 
     Args:
@@ -107,7 +122,7 @@ def task_tool(
 
         import time as _time
 
-        from locus.agent.subagent import run_subagent
+        from locus.agent.subagent import parent_hooks, run_subagent
         from locus.observability.emit import (
             EV_DEEPAGENT_SUBAGENT_COMPLETED,
             EV_DEEPAGENT_SUBAGENT_SPAWNED,
@@ -127,6 +142,10 @@ def task_tool(
         # subagent's token usage folds into the calling run's counters,
         # cancelling the parent cancels the child, and the child's events
         # reach the bus stamped with the subagent's name.
+        #
+        # The child gets the hooks of the run this call belongs to. A hook
+        # that refuses a tool for the parent refuses it for the child as
+        # well: handing work to a subagent must not be a way around a policy.
         sub_result = await run_subagent(
             description,
             model=sub_model,
@@ -134,6 +153,7 @@ def task_tool(
             system_prompt=defn.system_prompt,
             max_iterations=defn.max_iterations,
             name=defn.name,
+            hooks=list(parent_hooks()) if defn.inherit_hooks else None,
         )
         final_message = sub_result.text
         await emit(

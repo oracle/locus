@@ -32,7 +32,7 @@ version-not-supported error.
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /.well-known/agent-card.json` | Public Agent Card — name, description, skills, capabilities, modes, `protocolVersion`, and `supportedInterfaces`. |
+| `GET /.well-known/agent-card.json` | Agent Card — name, description, skills, capabilities, modes, `protocolVersion`, and `supportedInterfaces`. Behind the bearer token when one is set, unless `public_card=True` (see [Authentication and TLS](#authentication-and-tls)). |
 | `POST /` + `A2A-Version: 1.0` | A2A v1.0 JSON-RPC dispatch — `SendMessage`, `SendStreamingMessage`, `GetTask`, `ListTasks`, `CancelTask`, `SubscribeToTask`, the `*TaskPushNotificationConfig` methods. |
 | `POST /message:send`, `GET /tasks/{id}`, ... | The HTTP+JSON binding: the same methods as resource paths (table below). |
 | `lf.a2a.v1.A2AService` on `grpc_port` | The gRPC binding, when configured. |
@@ -59,6 +59,10 @@ lands in the same handlers, so a task created over gRPC can be read over
 HTTP+JSON and streamed over JSON-RPC. Whichever binding carried an error,
 it names the same reason (`TASK_NOT_FOUND`, `UNSUPPORTED_OPERATION`, ...)
 in a `google.rpc.ErrorInfo` detail.
+
+The HTTP+JSON routes read a request body only when it is declared as JSON:
+`application/a2a+json` or `application/json`. A body sent as any other
+type, or with none, is refused with 400 `CONTENT_TYPE_NOT_SUPPORTED`.
 
 ```python
 from locus.a2a import A2AServer
@@ -95,9 +99,22 @@ Push notifications are off until the server is given
 `push_notifications=PushNotificationSettings(...)` (or `True` for the
 defaults); until then the config methods answer
 `PushNotificationNotSupported` and the card says
-`capabilities.pushNotifications: false`. By default the server refuses to
-post to loopback, private and link-local addresses, as the specification
-advises; `allow_private_urls=True` is for a receiver on the same machine.
+`capabilities.pushNotifications: false`.
+
+By default the server posts only to addresses on the public internet.
+Loopback, private, link-local, shared and other reserved ranges are
+refused, as the specification advises. The address is checked when the
+config is registered and again before every delivery, and the notification
+goes to the address that was checked. A redirect is not followed.
+`allow_private_urls=True` turns the check off, for a receiver on the same
+machine or network.
+
+A task takes at most `max_configs_per_task` webhooks (10 by default), and
+`authentication.scheme` must be one of `auth_schemes` (`Bearer` and `Basic`
+by default). Both are fields of `PushNotificationSettings`. The config
+methods answer with the config as stored, without its `token` and its
+`authentication.credentials`: the server keeps them to sign in to the
+webhook and never sends them back.
 
 `signer=PushNotificationSigner.generate()` (or `.from_pem(...)`) signs
 every body: the server publishes the public key as a JWKS at
@@ -166,23 +183,69 @@ to `input-required` and the status message carries the question. Its
 | A question (`ask_user`) | `question` | `interruptId`, `options`, `fields` when the question declares them |
 | An approval hold | `approval` | `interruptId`, `approvalId`, `hold` (the action, asset, principal, reason, arguments and approvers so far), `replies: ["approve", "deny"]` |
 
-The peer answers by sending a message on the same task (`taskId` set). The run resumes through `Agent.resume()` with the message's text:
+The peer answers by sending a message on the same task (`taskId` set).
+For a question, the message's text is the answer and the run resumes
+through `Agent.resume()`.
 
-- for a question, as the answer
-- for a hold, the first word decides it: `approve` (also `yes`, `allow`, `ok`, ...) or `deny` (`reject`, `no`, `refuse`, ...)
+A hold is decided by someone other than the caller that asked for the
+work. A reply is a decision only on a server that was given a
+`decision_handler` and the agent's approval store (`approvals=store`), and
+only from an authenticated caller other than the one that started the
+task. The server takes each part of the decision from what it knows
+itself:
 
-Anything else is refused with `InvalidParams` and the task stays paused.
+- **Who decides.** The principal of the key the caller presented (see [Authentication and TLS](#authentication-and-tls)).
+- **What is decided.** The approval the gate wrote for the paused call, once its record matches that call's tool and arguments.
+- **The verdict.** The first word of the reply: `approve` (also `yes`, `allow`, `ok`, ...) or `deny` (`reject`, `no`, `refuse`, ...). Anything else is refused with `InvalidParams`.
 
-Give the server the agent's approval store (`A2AServer(..., approvals=store)`) and the peer's verdict is recorded on the approval first, under `metadata.decidedBy` on the reply when set (`a2a:<contextId>` otherwise), so the store's authority rules and the audit trail see who decided; the held call is then re-issued under that decision.
+The handler receives these as an `A2ADecision`. It authorises the
+principal and records the verdict; the held call is then re-issued under
+that decision. When the handler raises, the reply is refused with
+`UnsupportedOperation` and the task stays paused.
 
-Without `approvals=`, the reply only resumes the run and the gate acts on whatever the store holds: a hold still undecided answers `UnsupportedOperation` and keeps the task paused until someone decides it (`locus approvals approve ...`).
+```python
+from locus.a2a import A2ADecision, A2AServer
+
+APPROVERS = {"finance-desk"}
+
+
+def record_decision(decision: A2ADecision) -> None:
+    if decision.principal not in APPROVERS:
+        raise PermissionError(f"{decision.principal} may not decide this approval")
+    store.decide(decision.approval_id, decision.verdict, by=decision.principal)
+
+
+server = A2AServer(
+    agent=billing_agent,
+    url="https://billing.example.com",
+    api_keys={orders_key: "orders-agent", finance_key: "finance-desk"},
+    approvals=store,
+    decision_handler=record_decision,
+)
+```
+
+`metadata.decidedBy` on a reply is a note, not an identity. It reaches the
+handler as `decision.note` and is never recorded as the decider. The
+deciding caller sends its verdict with `SendMessage` and gets back the
+task's state without its history or artifacts, which stay with the caller
+that owns the task.
+
+Without a `decision_handler`, a reply cannot decide a hold. While the hold
+is undecided the reply is answered `UnsupportedOperation` and the task
+stays paused. Decide it in the approval store (`locus approvals approve
+...`), then reply to continue: the gate acts on what the store holds. The
+same goes for a reply from the caller that started the task, and for a
+server with no key, where every caller is one principal.
 
 An approved hold performs the call once and the task runs on to
-`completed`. A denied hold refuses the call and ends the task in
-`rejected`, the terminal state for work the agent will not do, with a
-status message `Denied by <who>: <question>`; the agent's closing reply,
-if any, is attached as an artifact. `CancelTask` on a paused task cancels
-it, and a message to a finished task is `UnsupportedOperation`.
+`completed`. A denied hold refuses the call. With `approvals=store` the
+task ends in `rejected`, the terminal state for work the agent will not
+do, with a status message `Denied by <who>: <question>` that names the
+decider the store recorded. The agent's closing reply, if any, is attached
+as an artifact.
+
+`CancelTask` on a paused task cancels it, and a message to a finished task
+is `UnsupportedOperation`.
 
 Streaming callers see the pause as the final `statusUpdate` of
 `SendStreamingMessage`; sending the follow-up with `SendStreamingMessage`
@@ -194,11 +257,18 @@ task = await client.send_message(message)
 if task.status.state == TaskState.input_required:
     meta = task.status.message.metadata or {}
     print(task.status.message.parts[0].text, meta.get("options"))
-    reply = "approve" if meta.get("kind") == "approval" else input("> ")
-    task = await client.send_message(
-        Message(role="user", parts=[TextPart(text=reply)], messageId="m-2", taskId=task.id,
-                metadata={"decidedBy": "alice@example.com"})
-    )
+    if meta.get("kind") == "question":
+        answer = Message(
+            role="user", parts=[TextPart(text=input("> "))], messageId="m-2", taskId=task.id
+        )
+        task = await client.send_message(answer)
+    else:
+        # An approval hold: another caller decides it, with its own key.
+        verdict = Message(
+            role="user", parts=[TextPart(text="approve")], messageId="m-3", taskId=task.id
+        )
+        await approver_client.send_message(verdict)
+        task = await client.get_task(task.id)
 ```
 
 ### Generating the card: `locus a2a card`
@@ -214,11 +284,15 @@ one `AgentInterface` per transport. The command line writes it:
 locus a2a card app.py:agent --url https://research.example.com -o agent-card.json
 locus a2a card app.py:agent --url https://research.example.com \
     --transport jsonrpc --transport http+json --transport grpc --grpc-port 7422 --push
-locus a2a card app.py:agent --url http://127.0.0.1:7421 --serve --port 7421 --api-key "$KEY"
+LOCUS_A2A_API_KEY="$KEY" locus a2a card app.py:agent --url http://127.0.0.1:7421 --serve --port 7421
+locus a2a card app.py:agent --url http://127.0.0.1:7421 --serve --port 7421 --api-key-file key.txt
 ```
 
 `--serve` runs an `A2AServer` that publishes exactly that card, with the
-transports, push setting and bearer key named on the command line.
+transports and push setting named on the command line. Give it the bearer
+key through `LOCUS_A2A_API_KEY` or `--api-key-file`. `--api-key` takes the
+key itself, where other users of the machine can read it from the process
+list, so keep it for throwaway keys.
 
 The v1.0 Task lifecycle uses protocol enum values such as
 `TASK_STATE_SUBMITTED`, `TASK_STATE_WORKING`, and
@@ -418,9 +492,67 @@ single user message and unwraps the final text from the returned Task artifact.
 `A2AServer` ships with bearer-token auth: pass `api_key="..."` (or set
 `LOCUS_A2A_API_KEY`) and every route — including
 `/.well-known/agent-card.json` — requires `Authorization: Bearer ...`.
-With no key the server refuses non-loopback bindings unless
-`allow_unauthenticated=True` is passed (use that only behind an
-upstream proxy that terminates auth). TLS is handled as for any FastAPI
+With no key the server refuses non-loopback bindings, HTTP and gRPC
+alike, unless `allow_unauthenticated=True` is passed (use that only
+behind an upstream proxy that terminates auth).
+
+The application keeps that rule when something else serves `server.app`.
+With no key it answers callers on its own machine only: a request from
+another address, one whose `Host` or `Origin` is not a loopback name, and
+one a web page of another site started are refused with 403. The
+[Agent Server](../server.md#auth-and-thread-scoping) page describes the
+same checks.
+
+**One key per caller.** `api_keys` maps each key to the name of the
+principal that holds it, and several keys may name one principal while a
+key is rotated. A task belongs to the principal that created it. Reading,
+listing, cancelling, answering and push-notification calls reach only the
+caller's own tasks, and another caller's task id is answered
+`TaskNotFound`.
+
+```python
+from locus.a2a import A2AServer
+
+server = A2AServer(
+    agent=research_agent,
+    url="https://research.example.com",
+    api_keys={orders_key: "orders-agent", finance_key: "finance-desk"},
+)
+```
+
+A server built with the single `api_key` has one principal, so every
+holder of that key sees every task. Code that calls the server in
+process, without a key, is the application itself and is not narrowed.
+
+The task store is in memory and bounded: `max_tasks` (1000 by default) is
+the number of tasks kept. When it is reached, the oldest finished task is
+forgotten to make room; when every task is still open, a new one is
+refused with `UnsupportedOperation` until one finishes.
+
+A peer that discovers an agent reads its card first, before it has a
+token: the A2A Python SDK's `create_client(url)` does. Behind the token,
+that first request gets a 401. `public_card=True` serves the card (and
+the `/agent-card` alias) without the token, so the peer reads the
+`bearerAuth` scheme the card advertises and then authenticates. Every
+other route, the extended card included, still requires the token:
+
+```python
+from locus.a2a import A2AServer
+
+server = A2AServer(
+    agent=research_agent,
+    name="research",
+    url="https://research.example.com",
+    api_key="rotate-this-secret",
+    public_card=True,
+)
+```
+
+The card holds what you declared: name, description, skills, URL and
+interfaces. Leave `public_card` off when those are not for anyone who
+can reach the server.
+
+TLS is handled as for any FastAPI
 application: terminate it at the load balancer, or pass uvicorn's
 `ssl_keyfile` and `ssl_certfile` options to `server.run()`, which
 forwards keyword arguments to `uvicorn.run()`.

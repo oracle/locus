@@ -569,28 +569,42 @@ class PgCheckpointer(BaseCheckpointer):
         }
 
     async def query_by_metadata(
-        self, key: str, value: Any, limit: int = 100
+        self, key: str, value: Any, limit: int = 100, *, scope: CheckpointScope | None = None
     ) -> list[dict[str, Any]]:
-        """The current tenant's latest checkpoints whose metadata has ``key: value``."""
+        """The latest checkpoints of one scope whose metadata has ``key: value``.
+
+        The current tenant's, and within it the scope's: the one given,
+        else the call's, else the unscoped threads. ``thread_id`` is the
+        id ``load`` takes, without the scope prefix.
+        """
         tenant = self.tenant_for()
+        listing = self._listing_scope(scope)
+        in_scope, scope_values = listing.sql_filter("thread_id", lambda n: f"${n + 4}")
         pool = await self._get_pool()
         async with pool.acquire() as conn, conn.transaction():
             await self._pinned(conn, tenant)
             rows = await conn.fetch(
                 f"SELECT thread_id, checkpoint_id, updated_at FROM {self._table} "
-                f"WHERE tenant = $1 AND metadata @> $2::jsonb {self._live} ORDER BY seq DESC LIMIT $3",
+                f"WHERE tenant = $1 AND metadata @> $2::jsonb AND {in_scope} {self._live} "
+                "ORDER BY seq DESC LIMIT $3",
                 tenant,
                 json.dumps({key: value}),
                 limit,
+                *scope_values,
             )
-        return [
-            {
-                "thread_id": r["thread_id"],
-                "checkpoint_id": r["checkpoint_id"],
-                "updated_at": r["updated_at"].isoformat(),
-            }
-            for r in rows
-        ]
+        found: list[dict[str, Any]] = []
+        for r in rows:
+            # The statement confines the rows; a row it should not have returned is dropped.
+            thread_id = listing.unkey(r["thread_id"])
+            if thread_id is not None:
+                found.append(
+                    {
+                        "thread_id": thread_id,
+                        "checkpoint_id": r["checkpoint_id"],
+                        "updated_at": r["updated_at"].isoformat(),
+                    }
+                )
+        return found
 
     async def list_threads(
         self, limit: int = 100, pattern: str = "*", *, scope: CheckpointScope | None = None
@@ -680,23 +694,37 @@ class PgCheckpointer(BaseCheckpointer):
                 copied += _count(status)
         return copied > 0
 
-    async def vacuum(self, older_than_days: int = 30) -> int:
+    async def vacuum(
+        self, older_than_days: int = 30, *, scope: CheckpointScope | None = None
+    ) -> int:
         """Delete the current tenant's threads nobody has saved to for ``older_than_days``.
 
         Whole threads, every checkpoint in them; an active thread is left alone
         however old its first checkpoint is (that is what ``message_retention``
         and :meth:`purge_messages` are for). Returns the checkpoints deleted.
+
+        Under a scope — the one given, a scoped run's, or the instance's —
+        only that scope's threads are judged and deleted. With no scope
+        anywhere the sweep covers the tenant.
         """
         tenant = self.tenant_for()
+        target = self._sweep_scope(scope)
+        in_scope = ""
+        scope_values: list[str] = []
+        if target is not None:
+            where, scope_values = target.sql_filter("thread_id", lambda n: f"${n + 3}")
+            in_scope = f" AND {where}"
         pool = await self._get_pool()
         async with pool.acquire() as conn, conn.transaction():
             await self._pinned(conn, tenant)
             status = await conn.execute(
-                f"DELETE FROM {self._table} WHERE tenant = $1 AND thread_id IN ("
-                f"SELECT thread_id FROM {self._table} WHERE tenant = $1 GROUP BY thread_id "
+                f"DELETE FROM {self._table} WHERE tenant = $1{in_scope} AND thread_id IN ("
+                f"SELECT thread_id FROM {self._table} WHERE tenant = $1{in_scope} "
+                "GROUP BY thread_id "
                 "HAVING max(updated_at) < now() - make_interval(days => $2))",
                 tenant,
                 older_than_days,
+                *scope_values,
             )
         return _count(status)
 

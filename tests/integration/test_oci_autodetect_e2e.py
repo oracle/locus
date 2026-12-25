@@ -114,11 +114,11 @@ class TestAutoDetectE2E:
         assert payload == {"provider": "oci", "profile": "DEFAULT"}
 
     def test_single_named_profile_resolves_to_that_name(self, tmp_path):
-        _write_oci_config(tmp_path, "[BOAT-OC1]\nuser=u\n")
+        _write_oci_config(tmp_path, "[MY-PROFILE]\nuser=u\n")
         result = _run_harness_probe(tmp_path)
         assert result.returncode == 0, result.stderr
         payload = json.loads(result.stdout)
-        assert payload == {"provider": "oci", "profile": "BOAT-OC1"}
+        assert payload == {"provider": "oci", "profile": "MY-PROFILE"}
 
     def test_multi_profile_no_default_falls_back_to_mock(self, tmp_path):
         """Auto-detect never guesses between profiles: ambiguous means mock."""

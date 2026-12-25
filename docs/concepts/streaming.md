@@ -1,3 +1,7 @@
+---
+description: "Streaming agent events: a typed, ordered event stream for every model and tool call, to render in a UI, forward to telemetry, or send over SSE."
+---
+
 # Streaming
 
 Every agent emits a typed event stream as it runs — a live, ordered trace of what the agent is doing. Each step (every model call, every tool call such as `issue_refund` or `deploy_service`) lands as a timestamped event the instant it happens, in the order it happened.
@@ -178,6 +182,10 @@ import uvicorn
 server = AgentServer(agent=agent)
 uvicorn.run(server.app, port=8000)
 ```
+
+Built without an `api_key`, as here, the server answers callers on its own
+machine only. Set a key before anything else has to reach it: see
+[Auth and thread scoping](server.md#auth-and-thread-scoping).
 
 `/stream` is a **POST** endpoint that reads the prompt from the JSON
 body (and an `Authorization: Bearer` header when an `api_key` is set), so

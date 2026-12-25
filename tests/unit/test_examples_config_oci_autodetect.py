@@ -241,10 +241,10 @@ class TestGetModelIntegration:
         assert "model" in captured
 
     def test_single_named_profile_routes_to_v1_with_that_profile(self, isolated_home, monkeypatch):
-        _write_oci_config(isolated_home, "[BOAT-OC1]\nuser=u\n")
+        _write_oci_config(isolated_home, "[MY-PROFILE]\nuser=u\n")
         captured = self._patch_oci_v1_model(monkeypatch)
         examples_config.get_model()
-        assert captured["profile"] == "BOAT-OC1"
+        assert captured["profile"] == "MY-PROFILE"
 
     def test_oci_profile_env_overrides_default_section(self, isolated_home, monkeypatch):
         _write_oci_config(isolated_home, "[DEFAULT]\nuser=u\n[OTHER]\nuser=u\n")

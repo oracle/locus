@@ -1,6 +1,6 @@
 ---
 title: API reference
-description: Signatures and docstrings for the locus package, from agents, tools and models to memory, RAG, multi-agent workflows, serving and the control layer, each linked to the guide that explains it.
+description: "Signatures and docstrings for the locus package: agents, tools, models, memory, RAG, multi-agent workflows, serving and the control layer."
 ---
 
 # API reference
@@ -36,7 +36,7 @@ from locus.core.termination import MaxIterations, ToolCalled
 |---|---|---|
 | [Tools](tools.md) | The `@tool` decorator, which builds a tool's schema from the function's type hints and docstring; `ToolContext`, the registry and the executors | [Tools](../concepts/tools.md) |
 | [Capability providers](providers.md) | Web search, web fetch, image generation and speech providers. Set one on `AgentConfig` and the agent registers a matching tool | [Multi-modal providers](../concepts/multi-modal-providers.md), [Tools](../concepts/tools.md) |
-| [Integrations](integrations.md) | MCP in both directions: serve an agent to any MCP client, or turn MCP tools into native tools. Cloud posture runs on the core `use_oci`, which refuses any OCI operation whose name does not start with a read prefix such as `list_`, `get_` or `summarize_` | [MCP](../concepts/mcp.md) |
+| [Integrations](integrations.md) | MCP in both directions: serve an agent to any MCP client, or turn MCP tools into native tools. Cloud posture runs on the core `use_oci`, which runs read operations only; `create_use_oci_tool` binds its profile and what it may run | [MCP](../concepts/mcp.md) |
 | [Skills](skills.md) | `Skill` and `SkillsPlugin`: `SKILL.md` instruction bundles the agent loads on demand, attached with `AgentConfig.skills` | [Skills](../concepts/skills.md) |
 | [Playbooks](playbooks.md) | Declared step sequences with expected tools. Set `AgentConfig.playbook` and a `PlaybookEnforcerHook` checks each tool call against the current step | [Playbooks](../concepts/playbooks.md) |
 
@@ -45,6 +45,7 @@ from locus.core.termination import MaxIterations, ToolCalled
 | Reference | What it documents | Guide |
 |---|---|---|
 | [Models](models.md) | `get_model` and the provider registry, where the part of a model string before the colon picks the provider; the `ModelProtocol` contract; and the native provider classes | [Model providers](../concepts/models.md) |
+| [Tenancy](tenancy.md) | `Tenancy` and `TenancyRegistry`, which name each OCI tenancy once; the four OCI identities; `across_tenancies`, which runs the same work across tenancies in parallel, and its results; and the tenancy errors | [Multi-tenancy on OCI](../concepts/tenancy.md) |
 | [Reasoning](reasoning.md) | `Reflector`, which evaluates the agent's progress after each iteration; `GroundingEvaluator`, which checks claims against the evidence the tools gathered; `CausalChain`; and GSAR's thresholds and results | [Reasoning](../concepts/reasoning.md), [GSAR](../concepts/gsar.md) |
 
 ## Memory and retrieval

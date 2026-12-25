@@ -1,5 +1,6 @@
 ---
 title: Interrupts
+description: "Human-in-the-loop for AI agents: an interrupt pauses a run for a person's approval and resumes on the answer, with steering, holds and cancellation."
 ---
 
 # Interrupts and human-in-the-loop
@@ -76,8 +77,40 @@ answer back via `agent.resume(...)`. Inside an `async def` graph node the
 same pause is
 [`interrupt(...)`](https://github.com/oracle/locus/blob/main/src/locus/core/interrupt.py),
 which the `StateGraph` catches and resumes with `Command(resume=...)`; in an
-Agent run the pause is the interrupt marker `ask_user` returns, and a gated
-tool held for approval returns the same marker ([below](#a-hold-that-pauses-the-run)).
+Agent run `ask_user` asks for the pause, and so does a gated tool held for
+approval ([below](#a-hold-that-pauses-the-run)).
+
+### A tool of your own that pauses
+
+A tool you write pauses the run by returning `pause_request(...)`:
+
+```python
+from locus.control.holds import pause_request
+from locus.tools import ToolOutput, tool
+
+
+@tool
+def confirm_shipment(order_id: str) -> ToolOutput:
+    """Ask a person before an order ships."""
+    return pause_request(f"Ship order {order_id} today?", options=["yes", "no"])
+```
+
+The run stops at that call and yields an `InterruptEvent` with the question
+and the options. `agent.resume(answer)` hands the answer to the model as the
+call's result.
+
+A tool that builds the interrupt marker itself, and returns nothing it read
+from elsewhere, is declared with `@allow_pause` above `@tool` instead. Both
+names come from `locus.control.holds`.
+
+Only these tools pause a run: one that returns `pause_request(...)`, one
+declared with `allow_pause`, `ask_user`, and the SDK's own holding tools,
+such as a gated tool holding a call. The marker in any other tool's result is
+plain text the model reads, so text a tool fetched from a file, a web page or
+another service cannot pause a run.
+
+A tool imported from an MCP server pauses for one thing only: a question its
+server asks, as [elicitation](mcp.md#when-the-server-asks-a-question-elicitation).
 
 ## Two ways the human responds
 
@@ -132,6 +165,67 @@ agent = Agent(
 When the judge votes "no", the call is rejected and the agent
 re-plans. This is policy enforcement, not human review — but it's
 the same shape: a checkpoint between Think and Execute.
+
+The judge has a third answer, INTERRUPT, and `interrupt_tools={...}` forces
+it for named tools without asking the judge. That one *is* human review:
+the hook holds the call and the run pauses, as described next.
+
+## A hook that holds a call
+
+Any hook can hold a tool call for a person by setting `event.interrupt` in
+`on_before_tool_call`. The call does not run. The agent yields an
+`InterruptEvent` with the question and the options `approve` and `deny`,
+and the answer to `resume` decides what happens:
+
+```python
+from locus.core.events import InterruptEvent
+from locus.hooks.provider import HookPriority, HookProvider
+
+
+class ApproveRefunds(HookProvider):
+    name = "approve-refunds"
+    priority = HookPriority.SECURITY_DEFAULT
+
+    async def on_before_tool_call(self, event):
+        if event.tool_name == "issue_refund" and not event.approved:
+            event.interrupt = f"Refund {event.arguments['amount']} on {event.arguments['order_id']}?"
+
+
+agent = Agent(
+    model="{{ locus_example_model }}",
+    tools=[lookup_order, issue_refund],
+    hooks=[ApproveRefunds()],
+)
+
+async for event in agent.run("Refund order ord-4821."):
+    if isinstance(event, InterruptEvent):
+        answer = input(f"{event.question} {event.options} ")
+        async for resumed in agent.resume(answer):
+            print(resumed)
+```
+
+| The person answers | What happens |
+|---|---|
+| `approve` (or `approved`, `yes`, `y`, in any case) | The runtime performs the held call, with the hooks seeing `event.approved`, and the model reads its real result |
+| Anything else | The call is not performed; the model reads `NOT APPROVED: ...` followed by the response |
+
+Three rules keep the hold honest:
+
+- **The answer is the runtime's to read, not the model's.** An approval
+  runs the tool and a refusal never does, in this process or a later one
+  that resumes the thread from a checkpoint.
+- **The rest of the turn waits.** Calls the model made after the held one
+  do not start until it is answered, then run in order.
+- **A cancel outranks a hold.** If any hook sets `event.cancel`, the call
+  is refused and nobody is asked, including on a call a person approved.
+
+`event.interrupt` also takes `{"question": ..., "metadata": {...}}`; the
+metadata reaches `InterruptEvent.metadata` next to `held_by`, `tool` and
+`arguments`. From `run_sync`, a paused run returns with
+`stop_reason == "interrupted"` and the question as `result.message`.
+
+Code mode cannot pause a program part-way, so there a held call is refused:
+the program catches `ToolRefused` with `REQUIRES APPROVAL: <question>`.
 
 ## A hold that pauses the run
 
@@ -207,6 +301,30 @@ What it does, and where it stops:
 This is the pausing alternative to the
 [bridge-polling hold](../api/control.md#holding-an-action-for-a-human), where
 the held call returns an `approval_id` the agent polls and the run carries on.
+
+### A hook and a gate on the same call
+
+A call can be held twice: first by a hook, then by its gate. Each asks its
+own question, and each answer is given once.
+
+1. The run pauses on the hook (`InterruptEvent.metadata["held_by"] == "hook"`).
+2. `resume("approve", thread_id=...)` approves the hook and invokes the call,
+   which stops at its gate: `resume` raises `ApprovalPendingError`. The
+   checkpoint now names the gate's request (`pending_holds(checkpointer,
+   thread_id)`), and the hook's approval is kept for that request alone.
+3. Someone decides the request in the store. The next `resume` on the thread
+   settles the call by that decision, with or without `perform_dangling`.
+
+```python
+store.decide(approval_id, "approved", by="alice@example.com")
+async for event in agent.resume("", thread_id="t1"):
+    print(event)
+```
+
+The reply to that last `resume` plays no part, since the hook was already
+answered. An approved request runs the call once; a denied one leaves the
+tool idle and the model reads the gate's refusal. Either way the request is
+consumed.
 
 ## Cancelling a run mid-flight
 

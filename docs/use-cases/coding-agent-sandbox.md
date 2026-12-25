@@ -36,7 +36,7 @@ harness = build_harness(
     wrap=lambda tool, spec: gate_tool(tool, policy=policy, action=spec),
 )
 agent = Agent(
-    model="oci:openai.gpt-5.5",
+    model="oci:openai.gpt-oss-120b",
     tools=harness.tools,
     system_prompt=harness.prompt_fragment,
 )
@@ -48,8 +48,9 @@ finally:
 ```
 
 The model writes files, runs the tests and reads the output, all inside the
-sandbox. This policy holds every shell command for a person, while reads and
-writes go through.
+sandbox. This policy holds for a person every shell command that is not
+shown to only read, and every file change inside a `.git` folder. Reads and
+other writes go through.
 
 ## Choose where the code runs
 
@@ -73,6 +74,11 @@ access, remote code and more. A line the parser cannot read counts as unknown,
 never harmless. Your policy matches on those tags, so "hold anything
 destructive" or "never force-push" is one rule, applied by the runtime rather
 than requested in a prompt.
+
+The classification reads the text of a line, so it decides what a person is
+asked about. It does not confine a command once it runs. That is the
+sandbox's part, and the reason the agent works in one:
+[what the labels do not do](../harness.md#what-the-labels-do-not-do).
 
 Without the `wrap` gate the tools are ungated. That is fine for a throwaway
 sandbox that is itself the boundary, and wrong for a host shell, which the

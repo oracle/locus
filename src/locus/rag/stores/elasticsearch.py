@@ -33,11 +33,13 @@ from typing import Any
 
 from locus.core.loop_bound import loop_bound
 from locus.rag.stores._hybrid import blend_hybrid
+from locus.rag.stores._index_names import checked_index_name
 from locus.rag.stores.base import (
     BaseVectorStore,
     Document,
     SearchResult,
     VectorStoreConfig,
+    equality_filter_items,
 )
 
 
@@ -59,10 +61,15 @@ def _is_not_found(exc: BaseException) -> bool:
 
 
 def build_filter_clauses(metadata_filter: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Equality filters as ``term`` queries on the flattened ``metadata`` field."""
-    if not metadata_filter:
-        return []
-    return [{"term": {f"metadata.{key}": value}} for key, value in metadata_filter.items()]
+    """Equality filters as ``term`` queries on the flattened ``metadata`` field.
+
+    Values must be plain scalars: a ``term`` query reads a mapping in the
+    value position as its own options, so one is refused with ``TypeError``.
+    """
+    return [
+        {"term": {f"metadata.{key}": value}}
+        for key, value in equality_filter_items(metadata_filter)
+    ]
 
 
 class ElasticsearchVectorStore(BaseVectorStore):
@@ -70,7 +77,8 @@ class ElasticsearchVectorStore(BaseVectorStore):
 
     Args:
         dimension: Embedding dimension; fixed in the index mapping.
-        index_name: Index to use. Defaults to ``"locus_vectors"``.
+        index_name: The one index to use. Defaults to ``"locus_vectors"``. A
+            wildcard, a comma-separated list or a reserved name is refused.
         distance_metric: ``cosine`` (default), ``l2``/``euclidean``, or
             ``dot_product`` — mapped to the ``dense_vector`` ``similarity``.
         hosts: Node URLs, e.g. ``["http://localhost:9200"]``. Mutually
@@ -107,7 +115,8 @@ class ElasticsearchVectorStore(BaseVectorStore):
                 f"choose one of {sorted(_SIMILARITY_MAP)}"
             )
         self._dimension = dimension
-        self._index = index_name
+        # One index: a wildcard, a list or a reserved name is refused.
+        self._index = checked_index_name(index_name)
         self._distance_metric = distance_metric
         self._similarity = _SIMILARITY_MAP[distance_metric]
         self._hosts = hosts

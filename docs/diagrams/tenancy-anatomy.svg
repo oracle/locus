@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  One Tenancy, per docs/concepts/tenancy.md and src/locus/tenancy/tenancy.py.
+    Tenancy(name, auth, ...)        the identity signs; region, GenAI region and compartment come
+                                    from the tenancy or its identity (resolved_region,
+                                    resolved_genai_region, resolved_compartment), never from the
+                                    process environment; a missing value raises TenancyConfigError
+    tenancy.model() / embedder()    built with those values and bound to the tenancy
+    tenancy.client(cls)             any OCI SDK client signed for the tenancy
+  Styled by the .tl-dia classes in docs/stylesheets/locus.css; see docs/diagrams/README.md.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 292" role="img" aria-labelledby="title desc">
+  <title id="title">What one Tenancy resolves and builds</title>
+  <desc id="desc">A Tenancy is named once with a name, an identity and optional labels. From it three things are resolved: the identity that signs requests, the region and Generative AI region, and the compartment. They come from the tenancy and never from the process environment. With them the tenancy builds a model for the chat or responses API, an embedder for retrieval, and any OCI SDK client.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+  <g class="lane"><rect x="24" y="16" width="226" height="228" rx="12"/><text class="lane-title" x="36" y="36">NAMED ONCE</text></g>
+  <g class="lane"><rect x="274" y="16" width="196" height="228" rx="12"/><text class="lane-title" x="286" y="36">RESOLVED FROM IT</text></g>
+  <g class="lane"><rect x="494" y="16" width="202" height="228" rx="12"/><text class="lane-title" x="506" y="36">BUILT FOR IT</text></g>
+  <path class="edge" marker-end="url(#ah)" d="M230,124 L262,124 L262,74 L290,74"/>
+  <path class="edge" marker-end="url(#ah)" d="M230,138 L290,138"/>
+  <path class="edge" marker-end="url(#ah)" d="M230,152 L262,152 L262,202 L290,202"/>
+  <path class="edge" marker-end="url(#ah)" d="M454,74 L510,74"/>
+  <path class="edge" marker-end="url(#ah)" d="M454,138 L510,138"/>
+  <path class="edge" marker-end="url(#ah)" d="M454,202 L510,202"/>
+  <g class="node primary"><rect x="44" y="110" width="186" height="56" rx="12"/><text x="137" y="128">Tenancy</text><text class="sub" x="137" y="149">name · identity · labels</text></g>
+  <g class="node"><rect x="290" y="52" width="164" height="44" rx="12"/><text x="372" y="64">Identity</text><text class="sub" x="372" y="85">signs each request</text></g>
+  <g class="node"><rect x="290" y="116" width="164" height="44" rx="12"/><text x="372" y="128">Region</text><text class="sub" x="372" y="149">and GenAI region</text></g>
+  <g class="node"><rect x="290" y="180" width="164" height="44" rx="12"/><text x="372" y="192">Compartment</text><text class="sub" x="372" y="213">default for calls</text></g>
+  <g class="node"><rect x="510" y="52" width="170" height="44" rx="12"/><text x="595" y="64">tenancy.model()</text><text class="sub" x="595" y="85">chat · responses</text></g>
+  <g class="node"><rect x="510" y="116" width="170" height="44" rx="12"/><text x="595" y="128">tenancy.embedder()</text><text class="sub" x="595" y="149">retrieval</text></g>
+  <g class="node"><rect x="510" y="180" width="170" height="44" rx="12"/><text x="595" y="192">tenancy.client()</text><text class="sub" x="595" y="213">any OCI SDK client</text></g>
+  <text class="note" x="360" y="264">Nothing is read from the process environment: a missing value raises TenancyConfigError.</text>
+  <text class="note" x="360" y="282">A model or an embedder is also bound to its tenancy and refuses to run while another is active.</text>
+</svg>

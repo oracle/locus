@@ -15,6 +15,8 @@ stops.
 The same class is what multi-agent shapes (orchestrators, swarms,
 handoff desks) instantiate: the SDK has a single agent abstraction.
 
+{{ locus_diagram agent-loop }}
+
 {{ locus_model_tabs }}
 
 ```python

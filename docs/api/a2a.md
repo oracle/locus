@@ -29,6 +29,13 @@ To publish a compiled `StateGraph` instead of an agent, wrap it in
 ::: locus.a2a.transports.A2AClientError
 ::: locus.a2a.transports.A2ATransportUnavailableError
 
+A reply that approves or denies a held call reaches the server's
+`decision_handler` as an `A2ADecision`. The server fills it from the key the
+caller presented and the hold the runtime recorded, not from what the reply
+says about itself.
+
+::: locus.a2a.access.A2ADecision
+
 ## Transports
 
 Three protocol bindings, one set of handlers. The server advertises what it
