@@ -7,7 +7,7 @@
  * `+` / `-` markers. Colour is an addition, never the only signal.
  */
 import { structuredPatch } from "diff";
-import { BLANK, expandTabs, hardWrapLine, padLine, sanitize, type Line } from "./text";
+import { BLANK, hardWrapLine, padLine, reveal, type Line } from "./text";
 import { colors, diffTints, type Background, type Style } from "./theme";
 
 export interface DiffInput {
@@ -146,7 +146,7 @@ export function renderDiff(input: DiffInput, width: number, options: DiffOptions
   if (options.header !== false) {
     const headline = diffHeadline(
       stats,
-      sanitize(options.displayPath ?? input.path),
+      reveal(options.displayPath ?? input.path),
       options.proposed === true,
     );
     out.push(...hardWrapLine(headline, room));
@@ -171,8 +171,9 @@ export function renderDiff(input: DiffInput, width: number, options: DiffOptions
     }
     const style = row.kind === "add" ? addStyle : row.kind === "del" ? delStyle : undefined;
     const marker = row.kind === "add" ? "+" : row.kind === "del" ? "-" : " ";
-    // File content: a carriage return inside a line is shown, not obeyed.
-    const text = expandTabs(sanitize(row.text, "mark"));
+    // File content, which a person can be asked to approve: every character
+    // of a line is shown, and nothing in it is obeyed.
+    const text = reveal(row.text, "crlf");
     const pieces = text === "" ? [BLANK] : hardWrapLine([{ text, style }], textRoom);
     pieces.forEach((piece, index) => {
       const number =

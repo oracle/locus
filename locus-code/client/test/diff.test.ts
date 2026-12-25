@@ -173,12 +173,13 @@ describe("renderDiff", () => {
     }
   });
 
-  it("strips escape sequences from file content", () => {
+  it("shows the escape sequences of file content, and obeys none", () => {
     const lines = text(
       renderDiff({ path: "a", oldText: null, newText: "\u001b[31mred\u001b[0m\n" }, 40, {
         header: false,
       }),
     );
-    expect(lines).toEqual(["1 + red"]);
+    // A change is approved as it is drawn: the sequence is part of the file.
+    expect(lines).toEqual(["1 + ␛[31mred␛[0m"]);
   });
 });
