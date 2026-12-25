@@ -8,6 +8,8 @@ policy.
 
 ## [Unreleased]
 
+## [6.13.1] - 2026-12-25
+
 ### Changed
 
 - **Locus Code suggests your next message without a model being chosen
