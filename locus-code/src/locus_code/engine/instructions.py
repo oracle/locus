@@ -9,6 +9,11 @@ works unchanged. ``LOCUS.md`` is read too, for instructions meant for Locus
 Code alone. Files are collected from your own ``~/.locus`` first, then from
 the repository root down to the working directory, so the closest file is
 read last and has the last word.
+
+What is read goes to the model on every call, so a project's instruction file
+has to be a file of the project. One that is a link to a place outside the
+project is not read. And nothing is read from where the sign-ins are stored,
+through whichever name: the file tools refuse those places, and so does this.
 """
 
 from __future__ import annotations
@@ -146,7 +151,7 @@ def git_branch(cwd: Path) -> str | None:
     return short or None
 
 
-def _read(path: Path) -> str | None:
+def _read(path: Path, name: str) -> str | None:
     try:
         text = path.read_text(encoding="utf-8", errors="replace").strip()
     except OSError:
@@ -154,10 +159,34 @@ def _read(path: Path) -> str | None:
     if not text:
         return None
     if len(text) > MAX_CHARS:
-        text = (
-            text[:MAX_CHARS] + f"\n\n[{path.name} is cut here: it is over {MAX_CHARS:,} characters]"
-        )
+        text = text[:MAX_CHARS] + f"\n\n[{name} is cut here: it is over {MAX_CHARS:,} characters]"
     return text
+
+
+def _file_behind(path: Path, root: Path | None) -> Path | None:
+    """The file ``path`` leads to, when instructions may be read from it.
+
+    Args:
+        path: The instruction file as it is named.
+        root: The top of the project, links followed. A project's file has to
+            lie under it once its own links are followed. ``None`` for the
+            person's own file in ``~/.locus``, which may be a link to
+            wherever they keep it.
+    """
+    try:
+        resolved = path.resolve()
+        if not resolved.is_file():
+            return None
+    except (OSError, RuntimeError):  # a link to itself, a folder that cannot be read
+        return None
+    if root is not None and root != resolved and root not in resolved.parents:
+        return None
+    # Asked here and not at import: the gate's modules are not needed to start.
+    from locus_code.engine.permissions import signins
+
+    if signins.which(resolved) is not None:
+        return None
+    return resolved
 
 
 def load_instructions(cwd: Path) -> list[Instruction]:
@@ -166,27 +195,29 @@ def load_instructions(cwd: Path) -> list[Instruction]:
     found: list[Instruction] = []
     seen: set[Path] = set()
 
-    def add(path: Path, shown: str) -> None:
-        try:
-            resolved = path.resolve()
-            if resolved in seen or not path.is_file():
-                return
-        except (OSError, RuntimeError):  # a link to itself, a folder that cannot be read
+    def add(path: Path, shown: str, root: Path | None) -> None:
+        resolved = _file_behind(path, root)
+        if resolved is None or resolved in seen:
             return
-        text = _read(path)
+        # Read where the links led when they were weighed, not by the name again.
+        text = _read(resolved, path.name)
         if text is None:
             return
         seen.add(resolved)
         found.append(Instruction(path=path, shown=shown, text=text))
 
     for name in NAMES:
-        add(home() / name, f"~/.locus/{name}")
+        add(home() / name, f"~/.locus/{name}", None)
 
     top = git_root(cwd) or cwd
     try:
         below = cwd.relative_to(top).parts
     except ValueError:
         top, below = cwd, ()
+    try:
+        root = top.resolve()
+    except (OSError, RuntimeError):
+        root = top
     directory = top
     for part in ("", *below):
         directory = directory / part if part else directory
@@ -196,5 +227,5 @@ def load_instructions(cwd: Path) -> list[Instruction]:
                 shown = path.relative_to(cwd).as_posix()
             except ValueError:
                 shown = str(path)
-            add(path, shown)
+            add(path, shown, root)
     return found
