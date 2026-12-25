@@ -36,11 +36,30 @@ the tool is asked for, and runs when you approve it or an `allow` rule names
 it.
 
 A read-only command is one that only reads or prints: `ls`, `cat`, `grep`,
-`git status`, `git log`, `cd`, an `echo` of plain text, a version check, and
-lines made of those with `;`, `&&` or a pipe. A line that writes a file,
-reaches the network or starts a program the engine cannot read through is
-asked for. So is a line that names
+`git status`, `git log`, `cd`, an `echo` of plain text, and lines made of
+those with `;`, `&&` or a pipe. A line that writes a file, reaches the
+network or starts a program the engine cannot read through is asked for. So
+is a line that names
 [where the sign-ins are stored](#where-the-file-tools-reach).
+
+The check reads a command as it is written, so some commands that only read
+are asked for all the same:
+
+- **A variable outside the everyday ones.** `HOME`, `PWD`, `USER`, `PATH`,
+  `TMPDIR` and the like are read without a question: `ls $HOME`. A command
+  handed any other variable is asked for, `ls` and `cat` included, since it
+  may print the value.
+- **A program whose arguments decide what it does**, such as `find`, `sort`,
+  `sed` or `git`. It is asked for when one of its arguments is a variable,
+  or an unquoted file-name pattern or group in braces: the shell rewrites
+  that word before the program sees it. Quoting the pattern keeps the read:
+  `find . -name '*.py'`. A program that only reads what it is handed takes
+  a pattern as it is: `ls *.py`, `cat src/*.md`.
+- **A version or help question.** It runs without a question for the
+  common tools that answer before they load the project:
+  `python3 --version`, `git --version`. A tool that loads the project
+  first, as some test runners and package managers do, is asked for. So is
+  a tool the check does not know.
 
 Some calls are not left to the mode:
 
@@ -139,7 +158,16 @@ Where PowerShell runs the commands:
   is written plainly: `Get-ChildItem -Recurse`,
   `Get-Content a.txt | Select-String x`, `git status`.
 - **A path on another machine is asked for.** Reading `\\host\share\a.txt`
-  signs you in to that machine, so it is not treated as a read.
+  signs you in to that machine, so it is not treated as a read. Git Bash
+  asks the same of `//host/share/a.txt`.
+- **A variable of the environment outside the everyday ones is asked for.**
+  `$env:PATH`, `$env:USERPROFILE` and the like are read without a question
+  where a command is handed them: `Get-ChildItem $env:APPDATA`. Any other
+  is asked for wherever it stands on the line. So is the `Env:` drive,
+  which lists them all.
+- **A line that only writes out a value is asked for.** `"hello"`, `42` or
+  `$env:PATH` by itself starts no command, so nothing on the line is known
+  to only read.
 - **The rest is asked for.** So is a line with parentheses, braces,
   brackets, a backtick, the call operator `&`, a variable being set, or a
   character outside ASCII: the check does not vouch for what it cannot
