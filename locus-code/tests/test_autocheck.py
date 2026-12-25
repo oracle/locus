@@ -998,6 +998,49 @@ async def test_a_held_call_is_put_to_the_person_with_the_reason(
     await session.close()
 
 
+async def test_what_the_person_asked_for_still_runs_unasked_after_short_messages(
+    project: Path, looking: Scripted
+) -> None:
+    # The policy holds the call; only the person's own request lets it run. The model
+    # says they asked when their request is among the messages it is shown.
+    asked = "push the branches and open the pull requests"
+    looking.answers.update(
+        admit="require_human", asked=lambda text: "yes" if asked in text else "no"
+    )
+    host = RecordingHost()
+    session = await make(project, host)
+
+    await session.prompt(say(asked))
+    for short in ("continue", "go", "keep going", "go for it", "gogogo", "you do it all", "go"):
+        await session.prompt(say(short))
+    await session.prompt(call("bash", command="touch pushed.txt"))
+
+    assert host.requests == [] and (project / "pushed.txt").exists()
+    (record,) = session.audit()["records"]
+    check = record["payload"]["context"]["check"]
+    assert (check["answer"], check["held"], check["asked"]) == ("require_human", False, 1.0)
+    await session.close()
+
+
+async def test_a_request_from_long_ago_is_not_read_for_ever(
+    project: Path, looking: Scripted
+) -> None:
+    asked = "push the branches and open the pull requests"
+    looking.answers.update(
+        admit="require_human", asked=lambda text: "yes" if asked in text else "no"
+    )
+    host = RecordingHost()
+    session = await make(project, host)
+
+    await session.prompt(say(asked))
+    for number in range(8):
+        await session.prompt(say(f"now look at part {number} " + "and explain it " * 40))
+    await session.prompt(call("bash", command="touch pushed.txt"))
+
+    assert len(host.requests) == 1  # the request is out of what is read: the person is asked
+    await session.close()
+
+
 async def test_a_held_call_the_person_declines_does_not_run(
     project: Path, looking: Scripted
 ) -> None:
