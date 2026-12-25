@@ -127,10 +127,21 @@ jobs:
           pip install "dist/${PKG_NAME//-/_}-${VERSION}-py3-none-any.whl"
           python -c "import locus, locus.control; print(dir(locus))"
 
+  # PyPI gets a build from a published release, or from a manual run on a
+  # release tag (v<version>), and from nothing else: a manual run on a branch
+  # builds, uploads to TestPyPI and checks, and stops there. It also waits for
+  # pre-release-checks, which installs the wheel and imports it, so a wheel
+  # that does not import is never published.
+  #
+  # These conditions are read from the ref a run starts on. The rule that
+  # holds for every ref is the `pypi` environment's protection (release tags
+  # only, required reviewers), which is a setting of the repository.
   publish:
+    if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
     needs:
       - build
       - test-pypi-publish
+      - pre-release-checks
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -151,8 +162,8 @@ jobs:
       # pypa/gh-action-pypi-publish@v1.14.2 — Trusted Publishing (OIDC).
       # Requires a trusted publisher on pypi.org for locus-sdk:
       #   repo=oracle/locus, workflow=_release.yml, environment=pypi
-      # Moved off v1.14.0 on 2026-08-12: `requires = ["hatchling"]` is unpinned,
-      # so the build machine picked up a hatchling that emits
+      # Moved off v1.14.0 on 2026-08-12: `requires = ["hatchling"]` was unpinned
+      # then, so the build machine picked up a hatchling that emits
       # `Metadata-Version: 2.5`, and v1.14.0's bundled twine refused it —
       #   InvalidDistribution: '2.5' is not a valid metadata version
       # The 2.5.0 release failed on this AFTER the tag was published, which is
