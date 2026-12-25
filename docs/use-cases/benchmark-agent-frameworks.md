@@ -101,14 +101,14 @@ the model replaced by a scripted double.
 
 | Framework | Version | Cold import | Build agent, 1 tool | One model turn | Tool call + turn |
 |---|---|---:|---:|---:|---:|
-| Locus | 6.13.0 | 201.7 ms | 0.024 ms | 0.267 ms | 0.756 ms |
-| Anthropic SDK tool runner | 2.25.0 | 1550.3 ms | 0.017 ms | 0.340 ms | 0.693 ms |
-| LangGraph | 1.3.6 | 535.3 ms | 0.634 ms | 0.857 ms | 2.338 ms |
-| OpenAI Agents SDK | 0.30.0 | 517.0 ms | 0.045 ms | 0.980 ms | 2.451 ms |
-| Google ADK | 2.17.1 | 383.7 ms | 0.011 ms | 1.275 ms | 2.553 ms |
-| PydanticAI | 2.84.0 | 460.2 ms | 0.235 ms | 2.297 ms | 4.145 ms |
-| CrewAI | 1.15.54 | 748.4 ms | 0.029 ms | 7.479 ms | 10.311 ms |
-| Claude Agent SDK | 0.2.205 | 447.7 ms | 0.005 ms | 216.655 ms | 238.787 ms |
+| Locus | 6.13.1 | 181.8 ms | 0.024 ms | 0.262 ms | 0.633 ms |
+| Anthropic SDK tool runner | 2.25.0 | 959.0 ms | 0.016 ms | 0.331 ms | 0.666 ms |
+| LangGraph | 1.3.6 | 486.9 ms | 0.608 ms | 0.778 ms | 1.924 ms |
+| OpenAI Agents SDK | 0.30.0 | 467.7 ms | 0.045 ms | 0.968 ms | 2.219 ms |
+| Google ADK | 2.17.1 | 342.5 ms | 0.011 ms | 1.002 ms | 1.927 ms |
+| PydanticAI | 2.84.0 | 401.9 ms | 0.226 ms | 1.864 ms | 3.591 ms |
+| CrewAI | 1.15.54 | 689.5 ms | 0.030 ms | 5.650 ms | 8.339 ms |
+| Claude Agent SDK | 0.2.205 | 390.6 ms | 0.005 ms | 182.547 ms | 198.677 ms |
 
 The table is a record of that day. The command installs the newest release
 of each framework, so the versions move: run it for today's figures, on your
@@ -123,8 +123,8 @@ Three notes on reading it:
   for each run.
 - **The Claude Agent SDK runs its loop in a separate process**, which
   `query()` starts for each run, so its turns include starting that process.
-  With one session kept open, a model turn takes 4.03 ms and a tool call
-  with its turn 10.7 ms.
+  With one session kept open, a model turn takes 3.23 ms and a tool call
+  with its turn 7.99 ms.
 
 Against a real model, a framework that runs in the caller's process adds
 under one percent to a run. Overhead is felt in a CLI, a serverless cold
