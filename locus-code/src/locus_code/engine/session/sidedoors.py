@@ -194,9 +194,12 @@ async def compact(self: Session, instructions: str = "") -> dict[str, Any]:
     """
     from locus_code.engine.compact import NothingToCompact, compact_thread
 
-    await self._lifecycle(
+    said = await self._lifecycle(
         "PreCompact", {"trigger": "manual", "custom_instructions": instructions.strip()}
     )
+    if said:
+        # The context a hook answers with is added to what the summary is told to keep.
+        instructions = f"{instructions.strip()}\n{said}".strip()
     try:
         before, after = await compact_thread(self, instructions)
     except NothingToCompact as exc:

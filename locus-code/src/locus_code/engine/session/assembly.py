@@ -112,7 +112,7 @@ def _model(self: Session) -> tuple[models.ModelInfo, Any]:
     if details.vision and not models.carries_pictures(model):
         details = replace(details, vision=False)
     self._model_info = details
-    return details, model
+    return details, self._with_fallback(model)
 
 
 def _gate(self: Session) -> None:
@@ -197,13 +197,14 @@ def _add_subagents(
     specs = tools_mod.subagent_specs(
         self.cwd, problems, trusted=settings.trusted, withheld=settings.withheld
     )
+    self._subagent_models = {spec.name: spec.model for spec in specs if spec.model}
     self.problems.extend(problems)
     # What the task tools are given: an agent file's own effort level rides on the model name.
     wired = [self._wired(spec) for spec in specs]
     # Filled once every tool is made: a subagent chooses from the same
     # tools as the agent the person talks to, knowledge and servers included.
     subagent_pool: list[Any] = []
-    child_options = {"context_window": models.working_window(details)}
+    child_options = {"context_window": models.working_window(details), **self._subagent_stop()}
     waiting_task = tools_mod.make_task(
         specs=wired,
         pool=lambda: subagent_pool,
@@ -544,9 +545,9 @@ def _make_agent(
     toolset: list[Tool],
     details: models.ModelInfo,
     problems: list[str],
+    hooks: list[Any],
 ) -> None:
     """The agent itself, with its hooks and the check on its final answer."""
-    settings = self.settings
     #: The instructions the agent was last built with.
     self.system_prompt = system
     if not hasattr(self, "checkpointer"):
@@ -565,18 +566,6 @@ def _make_agent(
         config["max_tokens"] = cap
     if self.skills:
         config["plugins"] = [extras.skills_plugin(self.skills, uses_locus=self._uses_locus)]
-    hooks = extras.build_hooks(
-        settings,
-        cwd=self.cwd,
-        session_id=self.id,
-        gate=self.gate,
-        problems=problems,
-        mode=lambda: self.meta.mode,
-        on_run=self._on_hook_run,
-    )
-    self._hooks = hooks[0] if hooks else None
-    self._program_hooks[:] = hooks
-    self._stop_check = None
     # A result the agent dropped is left out of what the model is sent. What
     # the person types meanwhile comes in with the result of the next call.
     config["hooks"] = [*hooks, self._dropped, self._typed]
@@ -584,9 +573,6 @@ def _make_agent(
         # An answer to a question the agent did not wait for comes in with
         # the result of its next tool call.
         config["hooks"].append(self._answers)
-    if hooks and hooks[0].config.has("Stop"):
-        # A Stop hook that blocks sends the model back to work.
-        self._stop_check = hooks[0].verifier("Stop")
     config["final_answer_verifier"] = self._check_answer
     config["final_answer_verifier_max_replans"] = STOP_HOOK_ROUNDS
     for problem in problems:
@@ -599,6 +585,7 @@ def _build(self: Session) -> None:
     """Build the workspace, the gate, the tools and the agent."""
     details, model = _model(self)
     _gate(self)
+    hooks = self._settings_hooks()  # before the subagents: their answers are checked by one
     harness = _harness(self, details)
     toolset = _first_tools(self, harness)
     specs, subagent_pool, stays = _add_subagents(self, toolset, details, model)
@@ -614,4 +601,4 @@ def _build(self: Session) -> None:
     _add_output(self, toolset)
     _finish_tools(self, toolset, specs, subagent_pool)
     system = _system_prompt(self, harness, servers, consulted)
-    _make_agent(self, system, model, toolset, details, problems)
+    _make_agent(self, system, model, toolset, details, problems, hooks)

@@ -13,6 +13,7 @@ session reaches the network for the following, and for nothing else.
 | What | Goes to | When |
 |---|---|---|
 | The conversation, with what the tools returned | the model provider the session is signed in to, and the provider of a model you name for a feature or a subagent | every model call |
+| The same, when the session's model does not answer | the provider of the next model under [`fallback`](models.md#when-the-model-does-not-answer) in your settings; a project you have not trusted cannot name one | a model call the session's own provider failed |
 | A key you enter, to check it | the provider it is for, or the address you gave for an endpoint of your own | once, when you sign in with a key |
 | A call and what you typed, for [the check on automatic mode](auto-mode.md) | the same provider | in `auto` mode |
 | Your last four messages, the agent's answers to them and the names of its tool calls, for [the suggested next message](suggestions.md) | the same provider: a small model of it, or the model you chose with `/suggest` | after each of your turns, once Locus Code has said that it will; `/suggest off` or `"promptSuggestions": false` turns it off |

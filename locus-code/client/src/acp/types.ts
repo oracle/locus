@@ -43,6 +43,8 @@ export interface StatusObject {
   promptSuggestions?: string;
   /** The most the session may spend, what is left of it, and who set it. Empty without one. */
   budget?: string;
+  /** The models asked when the session's own does not answer. Empty without any. */
+  fallback?: string;
   contextUsed?: number;
   contextSize?: number;
   costUsd?: number;
@@ -188,6 +190,7 @@ export function parseStatus(value: unknown): StatusObject {
   text("answerCheck");
   text("promptSuggestions");
   text("budget");
+  text("fallback");
   text("title");
   text("sessionId");
   text("engine");

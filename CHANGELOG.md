@@ -39,7 +39,31 @@ policy.
   fix the limit, and a run with `-p` that reaches it exits `1` with a
   `budget` key in its result.
 
+- **Three more hook events run in Locus Code.** `SubagentStop` checks a
+  subagent's answer and can send it back to work, three times at most.
+  `Notification` runs when the session waits for the person: a call that
+  needs approval, a question the agent asked. `PreCompact` now also runs
+  before the agent compacts by itself in the middle of a turn, with
+  `trigger` `auto`, and the context it answers with is added to what the
+  summary keeps. `SubagentStop` and `Notification` were accepted in the
+  settings and never run.
+
+- **Locus Code asks another model when the session's does not answer.**
+  `"fallback": {"models": [...], "after": 60}` in the settings names models
+  to ask, in order, when the provider is overloaded, limits the rate,
+  returns an error, does not start answering in time or rejects the
+  sign-in. The failed call is made again on the next model and the person is
+  told. A call is priced by the model that answered it. A project that is
+  not trusted cannot name such a model, and one the administrator does not
+  allow is left out.
+
 ### Fixed
+
+- **What a subagent spends is in the cost of a Locus Code session.** The
+  model calls of a subagent, one the agent waits for or one working in the
+  background, were left out of `/cost`, of the token totals and of the
+  result of a run with `-p`. Each is counted when it returns, at the price
+  of the model the subagent runs on.
 
 - **The prompt of Locus Code no longer flashes while the agent works.** Each
   frame erased every row under the transcript and wrote them back, the

@@ -1945,6 +1945,16 @@ describe("the status report", () => {
     expect(checked("default").map((row) => row[0])).not.toContain("Suggestions");
   });
 
+  it("names the models asked when the session's own does not answer", () => {
+    const line = "anthropic:claude-sonnet-5-5 · answered 2 calls";
+    const rows = statusRows(
+      run(baseState(), { type: "status", status: { fallback: line } }),
+      null,
+    ).map((row) => [...row]);
+    expect(rows).toContainEqual(["Fallback", line]);
+    expect(checked("default").map((row) => row[0])).not.toContain("Fallback");
+  });
+
   it("shows the spending limit where the session has one", () => {
     const line = "$5.00 ($3.75 left), set by this session";
     const state = run(baseState(), { type: "status", status: { budget: line } });

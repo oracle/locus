@@ -313,6 +313,7 @@ The status object:
  "contextUsed": 1234, "contextSize": 1047576,
  "vision": true,
  "costUsd": 0.0123, "budget": "$5.00 ($4.99 left), set by this session",
+ "fallback": "anthropic:claude-sonnet-5-5 · answered 2 calls",
  "tokens": {"input": 0, "output": 0, "cached": 0, "total": 0},
  "tools": ["read", "..."], "instructions": ["AGENTS.md"], "skills": ["..."],
  "title": "...", "sessionId": "...", "engine": "1.4.0", "problems": [],
@@ -340,6 +341,10 @@ not load from the settings.
 
 `budget` is an empty string without a spending limit; with one it is a line
 for a person: the limit, what is left of it and who set it.
+
+`fallback` is an empty string where no model is asked when the session's
+own does not answer; else it is a line for a person: those models in order,
+and how many calls they answered.
 
 `administrator` is `null` on a machine without an administrator's settings
 file; with one it is a line for a person: the file, and what it sets.

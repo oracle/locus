@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -60,11 +61,14 @@ from locus_code.engine.session import (
     bypass,
     effort_turns,
     events,
+    fallbacks,
     forking,
+    hooking,
     lifecycle,
     loops,
     mcpturn,
     media_made,
+    metering,
     overview,
     rewinding,
     sidedoors,
@@ -96,9 +100,13 @@ from locus_code.engine.workspace import (
 class _Attended:
     """The host, with every question answered "no" once the turn is stopped."""
 
-    def __init__(self, host: Host, stopped: asyncio.Event) -> None:
+    def __init__(
+        self, host: Host, stopped: asyncio.Event, waiting: Callable[[str, str], None]
+    ) -> None:
         self._host = host
         self._stopped = stopped
+        #: Told what the person is about to be asked: a hook may tell them too.
+        self._waiting = waiting
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._host, name)
@@ -121,6 +129,8 @@ class _Attended:
         return dismissed
 
     async def permission(self, request: PermissionRequest) -> PermissionReply:
+        about = request.view.title or request.view.tool
+        self._waiting(hooking.NEEDS_APPROVAL, f"Locus Code needs your approval: {about}")
         if IN_BACKGROUND.get():
             # A background subagent is not part of the turn that was stopped.
             return await self._host.permission(request)
@@ -130,6 +140,8 @@ class _Attended:
         return reply
 
     async def ask(self, tool_call_id: str, questions: list[Question]) -> list[str] | None:
+        first = questions[0].question if questions else ""
+        self._waiting(hooking.ASKS, f"Locus Code has a question: {first}")
         answers: list[str] | None = await self._race(self._host.ask(tool_call_id, questions), None)
         return answers
 
@@ -163,7 +175,7 @@ class Session:
         #: A stop cut the turn's task and nothing has answered for it yet.
         self._cut = False
         self._raw_host = host
-        self.host: Host = cast("Host", _Attended(host, self._stopped))
+        self.host: Host = cast("Host", _Attended(host, self._stopped, self._needs_person))
         self.tokens = Tokens(
             input=int(meta.tokens.get("input", 0)),
             output=int(meta.tokens.get("output", 0)),
@@ -203,7 +215,7 @@ class Session:
         self._background: set[asyncio.Task[Any]] = set()
         #: The subagents working in the background, and the conversation of
         #: every subagent this session started, kept when the agent is rebuilt.
-        self.jobs = background.Jobs(on_usage=self._background_usage, on_done=self._background_done)
+        self.jobs = background.Jobs(on_done=self._background_done)
         self._task_registry = TaskRegistry()
         #: What the file tools changed in each turn, so a turn can be undone,
         #: and the conversation as it was before each turn.
@@ -324,6 +336,13 @@ class Session:
     _budget_hit: str = ""
     _budget_pending: int = 0
     _budget_broken: str = ""
+    #: The fallback models behind the session's own, as the agent was last built.
+    _fallback_names: tuple[str, ...] = ()
+    #: The model each kind of subagent runs on, where its file names one; and
+    #: how many calls each fallback model answered. Both are replaced whole,
+    #: never changed in place.
+    _subagent_models: dict[str, str] = {}  # noqa: RUF012
+    _answered: dict[str, int] = {}  # noqa: RUF012
 
     @property
     def can_wake(self) -> bool:
@@ -509,7 +528,7 @@ class Session:
     _rewind_turn = rewinding._rewind_turn
 
     # Background work as the session sees it: ``watching``
-    _background_usage = watching._background_usage
+    _child_call = metering._child_call
     _background_done = watching._background_done
     _wake_for_background = watching._wake_for_background
     _background_notes = watching._background_notes
@@ -549,6 +568,18 @@ class Session:
     _login_turn = signin._login_turn
     _logout_turn = signin._logout_turn
     _trust_turn = signin._trust_turn
+
+    # The models that answer when the session's own does not: ``fallbacks``
+    _with_fallback = fallbacks._with_fallback
+    _served_by = fallbacks._served_by
+    _on_fallback = fallbacks._on_fallback
+    fallback_status = fallbacks.fallback_status
+    answered_by = fallbacks.answered_by
+
+    # The hook events only a session fires: ``hooking``
+    _settings_hooks = hooking._settings_hooks
+    _subagent_stop = hooking._subagent_stop
+    _needs_person = hooking._needs_person
 
     # The spending limit, what stops at it, and /budget: ``budgeting``
     budget_standing = budgeting.budget_standing

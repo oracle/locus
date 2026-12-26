@@ -128,7 +128,8 @@ async def _on_chunk(self: Session, event: Any, turn: _Turn) -> None:
     if getattr(event, "done", False):
         usage = getattr(event, "usage", None)
         self._count(usage, turn, main=True)
-        self._spend(usage, reported=getattr(event, "cost_usd", None))
+        answered = self._served_by(event)
+        self._spend(usage, model=answered, reported=getattr(event, "cost_usd", None))
         await self.host.usage(self.usage())
 
 
@@ -487,10 +488,7 @@ async def _on_subagent(self: Session, event: Any, turn: _Turn) -> None:
         await self._on_tool_start(inner, turn, parent=parent, agent=agent)
     elif kind == "tool_complete":
         await self._on_tool_complete(inner, turn)
-    elif kind == "model_chunk" and getattr(inner, "done", False):
-        usage = getattr(inner, "usage", None)
-        self._count(usage, turn, main=False)
-        self._spend(usage, reported=getattr(inner, "cost_usd", None))
+    # What a subagent's model calls cost is counted call by call: ``metering``.
 
 
 async def _on_terminate(self: Session, event: Any, turn: _Turn) -> None:

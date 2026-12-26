@@ -60,9 +60,13 @@ It takes the settings of any other file, and three that only it can set:
 - Its rules, hooks, MCP servers and environment variables are added to
   everybody's. A `deny` or `ask` rule holds whoever wrote it, and its value
   of an environment variable wins.
-- The model list covers every model a session calls: the one it talks to, a
+- The model list covers every model a session calls: the one it talks to,
+  the ones under `fallback` that are asked when it does not answer, a
   subagent's, the advisor, the one that searches the web, and the ones that
   make pictures, speech and video.
+- `"fallback"` in it is the only list of such models: with
+  `"fallback": false` there, no session sends its conversation to a second
+  provider when the first fails.
 - It also covers the models of the check on automatic mode and of the check
   of an answer. Where the list leaves out the model a check would use, that
   check is off and `/status` says so. Allow the model, or name an allowed

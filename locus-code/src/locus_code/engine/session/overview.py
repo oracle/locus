@@ -66,6 +66,8 @@ def status(self: Session) -> dict[str, Any]:
         "costUsd": self.spent,
         # A line, or "" without a limit: a client keeps a key it is not sent again.
         "budget": self.budget_status() or "",
+        # The models asked when the session's own does not answer; "" without any.
+        "fallback": self.fallback_status(),
         "tokens": self.tokens.as_dict(),
         "tools": list(self._tool_names),
         "instructions": [item.shown for item in self.instructions],

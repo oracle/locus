@@ -240,6 +240,54 @@ keywords, and the tools it calls are real.
 | `markdown`, `think about it` | prints formatted text, shows reasoning before the answer |
 | `slow` | runs a long command, to try Esc |
 
+### When the model does not answer
+
+A provider can be overloaded, limit your rate, return an error or reject a
+sign-in that has run out. Without more, the call is tried again a few times
+and then the turn fails. `fallback` in the settings names other models to ask
+instead, in order:
+
+```json
+{
+  "fallback": {
+    "models": ["anthropic:claude-sonnet-5-5", "oci:openai.gpt-oss-120b"],
+    "after": 60
+  }
+}
+```
+
+- The call that failed is made again on the next model, and the work goes
+  on. You are told: `oci:openai.gpt-5.5 did not answer`, with the reason and
+  the model asked instead. The session's model stays the one you chose, and
+  is asked first at every call.
+- `after` is how many seconds a model may take to start answering before the
+  next one is asked, from 5 to 600. Left out, a model is waited for as long
+  as its provider keeps the call open.
+- A model that failed three times within a minute is left out for half a
+  minute, then tried again with one call.
+- A request the provider refuses because of the request is not sent to
+  another model: a conversation too long for it, a picture it cannot read.
+  An answer that has begun is never continued by another model.
+- Subagents and `/compact` fall back the same way. A subagent whose file
+  names a model of its own runs on that model alone.
+- A call is priced by the model that answered it, in `/cost` and against a
+  [spending limit](#a-spending-limit). `/status` shows the models and how
+  many calls they answered, and the result of a run with `-p` has an
+  `answeredBy` key.
+
+Choose models you would have chosen for the work:
+
+- Each is another provider that reads the conversation. See
+  [What leaves the machine](privacy.md).
+- Each has to be signed in to, and allowed by your administrator where there
+  is a list. One that is not is left out, and the session says so when it
+  starts.
+- The tools and the context window are those of the session's model. A
+  conversation that no longer fits a smaller model fails there as it would
+  have failed anywhere.
+
+`"fallback": false` turns it off.
+
 ## Dedicated AI Clusters
 
 A Dedicated AI Cluster of OCI Generative AI hosts a model for your tenancy,

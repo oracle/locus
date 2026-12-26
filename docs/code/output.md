@@ -52,6 +52,7 @@ object carries it as `structuredOutput`. See
 | `usage` | `inputTokens`, `outputTokens` and `totalTokens` of the run |
 | `costUsd` | what the session has cost; `null` for a model without a price |
 | `budget` | the [spending limit](models.md#a-spending-limit): `maxCostUsd`, `maxTokens`, and `reached`, which is `true` when no further model call would start; only when the session has a limit |
+| `answeredBy` | how many calls each [fallback model](models.md#when-the-model-does-not-answer) answered, by model; only when one did |
 | `structuredOutput` | the answer as a value; only with `--json-schema` |
 | `produced` | the artifacts, findings and sources the run recorded; only when there are some |
 | `goal` | `met` and `reason`; only when a goal was checked |

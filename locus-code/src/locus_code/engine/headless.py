@@ -164,6 +164,8 @@ def result_object(
         # Present only when the session has a spending limit: the limit, and
         # whether it stands in the way of another model call.
         **({"budget": limit} if (limit := session.budget_report()) else {}),
+        # Present only when a fallback model answered: how many calls each answered.
+        **({"answeredBy": answered} if (answered := session.answered_by()) else {}),
         # Present only when the run was given a schema: the answer as a value.
         **({"structuredOutput": result.output} if session.output is not None else {}),
         # Present only when the run recorded some: files to take away, the

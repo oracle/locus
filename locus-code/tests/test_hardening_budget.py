@@ -72,7 +72,37 @@ async def test_a_schedule_the_agent_set_does_not_lift_the_limit(
 
 
 async def test_what_a_subagent_spends_ends_the_turn_that_waits_for_it(
-    project: Path, home: Path, calls: list[str], monkeypatch: pytest.MonkeyPatch
+    project: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The demo model as it is: "explore" hands the question to a subagent.
+    limited(home, 1_000)
+    session = await Session.create(
+        cwd=project, host=RecordingHost(), model="demo:coder", mode="auto"
+    )
+    reported: list[dict[str, int]] = []
+    answer = DemoModel.complete
+
+    async def complete(model: Any, *given: Any, **more: Any) -> Any:
+        response = await answer(model, *given, **more)
+        reported.append(dict(response.usage))
+        return response
+
+    monkeypatch.setattr(DemoModel, "complete", complete)
+
+    await session.prompt(say("explore the project"))
+
+    # Every call is in the session's totals: the agent's two and the subagent's.
+    assert len(reported) >= 4
+    used = sum(u["prompt_tokens"] + u["completion_tokens"] for u in reported)
+    assert session.tokens.total == used
+    assert session.spent == pytest.approx(
+        sum(u["prompt_tokens"] * 1000 + u["completion_tokens"] * 2000 for u in reported) / 1e6
+    )
+    await session.close()
+
+
+async def test_a_subagent_that_reaches_the_limit_stops_the_turn(
+    project: Path, home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     limited(home, 1)
     session = await Session.create(cwd=project, host=RecordingHost(), model="demo:coder")
@@ -80,24 +110,19 @@ async def test_what_a_subagent_spends_ends_the_turn_that_waits_for_it(
     monkeypatch.setattr(
         type(session.agent), "cancel", lambda self, thread_id=None: cancelled.append(thread_id) or 0
     )
-    turn = _Turn(number=1)
-    session._turn = turn
+    session._turn = _Turn(number=1)
+    call = SimpleNamespace(usage={"prompt_tokens": 1_000, "completion_tokens": 0}, cost_usd=None)
 
-    # One model call of a subagent, as the turn's own stream carries it: a dollar's worth.
-    inner = SimpleNamespace(
-        event_type="model_chunk",
-        done=True,
-        usage={"prompt_tokens": 1_000, "completion_tokens": 0},
-        cost_usd=None,
-    )
-    await session._on_subagent(SimpleNamespace(event=inner, tool_call_id="c1"), turn)
+    # One model call of a subagent: a dollar's worth.
+    session._child_call(call, "explore")
 
     assert session.spent == pytest.approx(1.0)
     assert cancelled == [session.id], "the turn ends, and the subagents it waits for with it"
     assert session.budget_stopped() == "$1.00 of $1.00 is spent"
+    assert session._turn.tokens.total == 1_000, "and the call is in the turn's own count"
 
     # Said once: a second call that was already under way does not cancel again.
-    await session._on_subagent(SimpleNamespace(event=inner, tool_call_id="c1"), turn)
+    session._child_call(call, "explore")
     assert cancelled == [session.id]
     session._turn = None
     await session.close()

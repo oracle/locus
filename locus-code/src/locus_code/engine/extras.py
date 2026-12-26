@@ -223,12 +223,6 @@ def skills_plugin(skills: list[Any], *, uses_locus: bool) -> Any:
     return SkillsPlugin(skills, catalog=True, router=route, placement="after_system")
 
 
-#: Hook events the settings may name that nothing fires yet. Saying so beats a
-#: hook that is accepted and silently never runs. ``PreCompact`` runs before
-#: ``/compact``; the compaction the agent does by itself mid-turn has no hook.
-NOT_RUN = ("SubagentStop", "Notification")
-
-
 def build_hooks(
     settings: Settings,
     *,
@@ -250,9 +244,6 @@ def build_hooks(
         problems.append(f"hooks: {exc}")
         return []
     problems.extend(f"hooks: {problem}" for problem in config.problems)
-    for event in NOT_RUN:
-        if config.has(event):
-            problems.append(f"hooks: {event} hooks are not run in this version")
     return [
         ExternalHooks(
             config,

@@ -53,6 +53,7 @@ function placeRows(state: AppState): Rows {
     rows.push(["Auto-mode check", status.autoCheck]);
   if (status.answerCheck) rows.push(["Answer check", status.answerCheck]);
   if (status.promptSuggestions) rows.push(["Suggestions", status.promptSuggestions]);
+  if (status.fallback) rows.push(["Fallback", status.fallback]);
   if (status.administrator) rows.push(["Administrator", status.administrator]);
   return rows;
 }

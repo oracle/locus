@@ -173,6 +173,11 @@ class Settings:
     #: ``{"maxTokens": 2000000}`` in tokens sent and received, or both. Read
     #: by :mod:`locus_code.engine.budget`.
     budget: dict[str, Any] = field(default_factory=dict)
+    #: The models asked, in order, when the session's own does not answer:
+    #: ``{"models": ["provider:model"]}``; ``{"after": 60}`` is how many
+    #: seconds a model may take to start answering. ``false`` turns it off.
+    #: Read by :mod:`locus_code.engine.fallback`.
+    fallback: dict[str, Any] = field(default_factory=dict)
     #: The files that were read, in order, and what was wrong with any of them.
     sources: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
@@ -342,6 +347,7 @@ def _merge_features(into: Settings, data: dict[str, Any], source: str) -> None:
         ("autoMode", into.auto_mode),
         ("answerCheck", into.answer_check),
         ("promptSuggestions", into.prompt_suggestions),
+        ("fallback", into.fallback),
     ):
         value = data.get(key)
         if isinstance(value, dict):
@@ -406,6 +412,7 @@ _WITHHELD_LABELS = {
     "promptSuggestions": "settings for the guess at your next message",
     "media": "settings for making pictures, speech and video",
     "budget": "the spending limit",
+    "fallback": "the models asked when yours does not answer",
     "sandbox": "sandbox settings",
     "prices": "model prices",
 }
@@ -542,6 +549,7 @@ _FIXED = {
     "promptSuggestions": "prompt_suggestions",
     "media": "media",
     "budget": "budget",
+    "fallback": "fallback",
     "sandbox": "sandbox",
 }
 #: What only the administrator's file can say: in any other file it is not used.

@@ -11,6 +11,7 @@ import json
 import os
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -371,8 +372,11 @@ async def test_what_is_spent_outside_the_agents_own_calls_counts(
     session.count_usage({"prompt_tokens": 500, "completion_tokens": 0})
     assert session.spent == pytest.approx(0.5) and not session._budget_out() and not stopped
 
-    # A subagent working in the background spends the rest.
-    session._background_usage({"prompt_tokens": 500, "completion_tokens": 0}, None)
+    # A subagent spends the rest.
+    session._child_call(
+        SimpleNamespace(usage={"prompt_tokens": 500, "completion_tokens": 0}, cost_usd=None),
+        "explore",
+    )
     assert session.spent == pytest.approx(1.0) and session._budget_out()
     assert stopped == [True], "the subagents in the background are stopped at the limit"
 
