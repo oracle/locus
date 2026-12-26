@@ -48,6 +48,14 @@ policy.
   and left out when it says the answer again; the transcript record keeps it
   as `left_out`. Text that says something new is shown as before.
 
+- **The check of an answer in Locus Code no longer warns about work the
+  answer says was not done.** "The tests were not run" and "the command was
+  refused" were now and then read as work no call shows, or as contradicted
+  by the call that tried and could not, and a notice came up under an answer
+  that was right. A sentence that says only that something was not done,
+  could not be done or was refused is no longer held against the answer, and
+  no request is spent on it.
+
 ## [6.13.1] - 2026-12-25
 
 ### Changed

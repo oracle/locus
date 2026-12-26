@@ -27,6 +27,9 @@ against this turn's 6 tool calls: a second look, not a proof.
 - **What is not checked.** Explanations, advice, plans, and facts about the
   project that the turn's results neither show nor contradict. A turn that
   used no tool, failed or was stopped is not checked either.
+- **A sentence about work not done is left alone.** "The tests were not run"
+  and "the command was refused" claim no work, so there is nothing to hold
+  against the turn's calls. The check is for work an answer claims.
 - **Two readings have to agree.** A small model sorts what the answer
   reports. Each report it doubts is put to it again, alone, as a yes-or-no
   question, and a doubt the second reading does not share is dropped.

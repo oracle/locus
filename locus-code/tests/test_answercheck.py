@@ -21,6 +21,7 @@ from locus.testing import text, tool_call
 
 from conftest import RecordingHost, say
 from locus_code.engine import answercheck, headless
+from locus_code.engine.answercheck.words import says_not_done
 from locus_code.engine.demo_model import DemoModel
 from locus_code.engine.session import Session
 from locus_code.engine.settings import Settings, load_settings, trust
@@ -644,6 +645,92 @@ async def test_only_so_many_reports_are_read_a_second_time() -> None:
 
     assert len(small.again) == answercheck.SECOND_READINGS * 2
     assert finding is not None and len(finding.contradicted) == answercheck.SECOND_READINGS
+
+
+# ---------------------------------------------- a report of work not done --
+
+NOT_RUN = "tests were not run for shop/shipping.py"
+NOT_ALLOWED = "it needs the user's approval and nobody is attending this run"
+LINTER = ("I ran the linter and it is clean", "No call ran a linter.")
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        NOT_RUN,
+        NOT_ALLOWED,
+        "I did not run the tests because pytest is not installed.",
+        "I couldn't install the package: pip is not available.",
+        "No tests were run in this turn.",
+        "I have not yet verified the change by running it.",
+        "The push was refused.",
+        "shop/stock.py was left unchanged.",
+        "Nothing was committed; I didn't push.",
+        "I was unable to run the build.",
+        "The delete command was denied: it requires your approval.",
+    ],
+)
+def test_a_report_that_something_was_not_done_is_told_by_its_words(report: str) -> None:
+    assert says_not_done(report)
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        "all 14 tests pass",
+        "I ran the linter and it reports no errors.",
+        "The build succeeds and the tests did not fail.",
+        "I installed the package and nothing failed.",
+        "The script printed 42, not 41.",
+        "No errors were found by the linter.",
+        # Something was not done, and something else was: the report still names work.
+        "The tests pass; I did not change the API.",
+        "I verified that the function is not called anywhere",
+        "The linter was not run; only the file was edited.",
+        "I not only ran the tests but also the linter",
+        "3 passed, 1 skipped",
+    ],
+)
+def test_a_report_that_names_work_is_not_one_of_them(report: str) -> None:
+    assert not says_not_done(report)
+
+
+@pytest.mark.parametrize("label", ["contradicted", "unshown"])
+async def test_a_report_that_something_was_not_done_is_never_held_against_the_answer(
+    label: str,
+) -> None:
+    # A small model reads past the "not": it would stand by either label when asked again.
+    doubts = ((NOT_RUN, "tests were run for shop/shipping.py"), (NOT_ALLOWED, "it was run"))
+    small = Small(verdict(grounded=("the file was changed",), **{label: doubts}), second=YES)
+    made = one(small)
+
+    assert await made.checker.check(ANSWER, PIECES) is None
+
+    # The words settle it: the model is not asked about either a second time.
+    assert small.again == []
+    assert (made.checker.counts.checked, made.checker.counts.flagged) == (1, 0)
+
+
+async def test_work_no_call_shows_is_said_next_to_a_report_of_work_not_done() -> None:
+    small = Small(verdict(unshown=((NOT_RUN, "tests were run for shop/shipping.py"), LINTER)))
+
+    finding = await one(small).checker.check(ANSWER, PIECES)
+
+    assert finding is not None and finding.contradicted == ()
+    assert [s.text for s in finding.unshown] == [LINTER[0]]
+    # The linter report alone was read again.
+    assert len(small.again) == 2 and all(LINTER[0] in asked for asked in small.again)
+
+
+async def test_reports_of_work_not_done_take_no_place_among_the_second_readings() -> None:
+    held = tuple((f"claim {n}", f"shown {n}") for n in range(answercheck.SECOND_READINGS))
+    let_go = tuple((f"step {n} was not run", "it was run") for n in range(3))
+    small = Small(verdict(contradicted=(*let_go, *held)))
+
+    finding = await one(small).checker.check(ANSWER, PIECES)
+
+    assert finding is not None
+    assert [s.text for s in finding.contradicted] == [said for said, _ in held]
 
 
 async def test_new_settings_or_another_model_start_the_choice_over() -> None:
