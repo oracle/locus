@@ -29,6 +29,9 @@ from locus_code.engine.views import (
     UsageView,
 )
 
+# The host a remote workspace is tested against: a fixture for any test file.
+from remote_support import host_machine  # noqa: F401
+
 SRC = Path(__file__).resolve().parents[1] / "src"
 
 
@@ -42,6 +45,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("LOCUS_CODE_OFFLINE", "1")
     monkeypatch.delenv("LOCUS_CODE_MODEL", raising=False)
     monkeypatch.delenv("LOCUS_CODE_BUDGET", raising=False)
+    monkeypatch.delenv("LOCUS_CODE_WORKSPACE", raising=False)
     # The machine the tests run on may have an administrator's settings file:
     # a test reads the one it wrote itself, and none otherwise.
     managed = tmp_path / "administrator" / settings_mod.MANAGED_FILE

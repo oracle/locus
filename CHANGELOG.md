@@ -48,6 +48,17 @@ policy.
   summary keeps. `SubagentStop` and `Notification` were accepted in the
   settings and never run.
 
+- **Locus Code works on another machine, or in an OpenShell sandbox.**
+  `locus --workspace ssh://[user@]host[:port]/folder` puts the file tools
+  and `bash` on a host reached over SSH, and
+  `--workspace openshell://[gateway]/[workspace/]sandbox` in an NVIDIA
+  OpenShell sandbox, made on request with `?create`. The permission modes
+  and rules hold as they do locally, read against paths there. The sandbox
+  of this machine is off for such a session and cannot be switched on;
+  language servers, worktrees, `/rewind` and the media tools are not
+  offered. A host's key has to be known or pinned, and no password is
+  taken. A session keeps its workspace when it is resumed.
+
 - **Locus Code asks another model when the session's does not answer.**
   `"fallback": {"models": [...], "after": 60}` in the settings names models
   to ask, in order, when the provider is overloaded, limits the rate,

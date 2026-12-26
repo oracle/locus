@@ -17,7 +17,7 @@ from locus_code.engine import (
 )
 from locus_code.engine import goal as goal_mod
 from locus_code.engine import settings as settings_mod
-from locus_code.engine.instructions import git_branch, git_root
+from locus_code.engine.instructions import git_branch
 from locus_code.engine.views import (
     CommandInfo,
     UsageView,
@@ -45,7 +45,7 @@ def status(self: Session) -> dict[str, Any]:
         "model": self.meta.model,
         "mode": self.meta.mode,
         "cwd": str(self.cwd),
-        "branch": git_branch(self.cwd),
+        "branch": git_branch(self.cwd) if self.remote is None else None,
         "worktree": (
             f"{self.worktree.name}, a worktree of {self.worktree.repo}"
             if self.worktree is not None
@@ -118,7 +118,7 @@ def command_infos(self: Session) -> list[CommandInfo]:
             commands_mod.WORKFLOW,
         )
     )
-    if git_root(self.cwd) is not None:
+    if self._git_top() is not None:
         infos.append(commands_mod.WORKTREE)
     if self.can_wake:
         infos.append(commands_mod.LOOP)

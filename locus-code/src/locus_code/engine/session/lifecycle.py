@@ -27,6 +27,7 @@ from locus_code.engine import (
 from locus_code.engine import effort as effort_mod
 from locus_code.engine import sandbox as sandbox_mod
 from locus_code.engine import settings as settings_mod
+from locus_code.engine.session import remoting
 from locus_code.engine.session.common import _error_text, log
 from locus_code.engine.settings import Settings, load_settings
 from locus_code.engine.store import SessionMeta, SessionStore, new_session_id
@@ -88,6 +89,7 @@ async def create(
         mode="default" if start_mode == BYPASS else start_mode,
         effort=_effort_named(effort),
     )
+    meta.workspace = remoting.workspace_at_start("")
     session = cls(cwd=cwd, host=host, store=store, meta=meta, settings=settings)
     session._budget_at_start()
     session._bypass_asked = mode == BYPASS
@@ -141,6 +143,8 @@ async def open_(
     bypassing = mode == BYPASS or meta.mode == BYPASS
     if meta.mode == BYPASS:
         meta.mode = "default"
+    remoting.not_moved(meta.workspace, meta.turns)
+    meta.workspace = remoting.workspace_at_start(meta.workspace)
     session = cls(cwd=cwd, host=host, store=store, meta=meta, settings=settings)
     session._budget_at_start()
     session._bypass_asked = mode == BYPASS
@@ -288,6 +292,11 @@ def _on_hook_run(self: Session, run: Any) -> None:
 def _box(self: Session) -> None:
     """The sandbox for shell commands, as the settings have it now."""
     policy = sandbox_mod.Policy.from_settings(self.settings.sandbox or None)
+    if self.remote is not None:
+        # It confines commands of this machine. One that runs on another host
+        # must never be taken for confined, so there it is off, whatever the
+        # settings say, and /sandbox does not switch it.
+        policy = sandbox_mod.Policy.from_settings({"enabled": False})
     if not hasattr(self, "shellbox"):
         self.shellbox = sandbox_mod.Sandbox(policy)
     elif policy != self.shellbox.policy:

@@ -203,6 +203,10 @@ LOCUS_OPTIONS: dict[str, list[str]] = {
         f"{BUDGET}::test_the_interface_is_started_under_the_limit_of_the_command_line",
         f"{BUDGET}::test_a_limit_nobody_can_read_starts_nothing",
     ],
+    "--workspace": [
+        "tests/test_remote.py::test_the_workspace_of_the_command_line_reaches_the_session_of_one_prompt",
+        "tests/test_remote.py::test_an_address_that_is_not_one_starts_nothing",
+    ],
     "--dangerously-skip-permissions": [
         f"{CLI}::test_skipping_permissions_lets_a_change_through_with_nobody_to_ask",
         f"{CLI}::test_the_interface_starts_in_bypass_when_permissions_are_skipped",

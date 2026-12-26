@@ -44,6 +44,7 @@ from locus_code.engine import ledger as ledger_mod
 from locus_code.engine import lsp as lsp_mod
 from locus_code.engine import memory as memory_mod
 from locus_code.engine import prompt as prompt_mod
+from locus_code.engine import remote as remote_mod
 from locus_code.engine import rewind as rewind_mod
 from locus_code.engine import sandbox as sandbox_mod
 from locus_code.engine import wake as wake_mod
@@ -70,6 +71,7 @@ from locus_code.engine.session import (
     media_made,
     metering,
     overview,
+    remoting,
     rewinding,
     sidedoors,
     signin,
@@ -330,6 +332,9 @@ class Session:
         return 0.0 if models.prices(self.meta.model, self.settings) is not None else None
 
     budget = property(budgeting.budget)
+    #: The remote workspace the session works on; ``None`` on this machine's folder.
+    remote: remote_mod.Target | None = None
+    workdir = property(remoting.workdir)
     #: Why the spending limit ended the turn at work (``""`` while it has not),
     #: a rough count of what joined the conversation since the last model call,
     #: and why no turn runs at all (a limit nobody could read).
@@ -575,6 +580,10 @@ class Session:
     _on_fallback = fallbacks._on_fallback
     fallback_status = fallbacks.fallback_status
     answered_by = fallbacks.answered_by
+
+    # A workspace on another machine: ``remoting``
+    _open_workspace = remoting._open_workspace
+    _git_top = remoting._git_top
 
     # The hook events only a session fires: ``hooking``
     _settings_hooks = hooking._settings_hooks

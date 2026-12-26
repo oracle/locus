@@ -119,6 +119,8 @@ async def replay(self: Session) -> None:
 
 
 def files(self: Session, query: str, limit: int = 20) -> list[str]:
+    if self.remote is not None:
+        return []  # the names it knows are of files on this machine
     return self._files.search(query, max(1, min(limit, 200)))
 
 
@@ -405,6 +407,15 @@ async def _sandbox_turn(self: Session, wanted: str) -> TurnResult:
     done = TurnResult(stop_reason="end_turn")
     box = self.shellbox
     word = wanted.strip().lower()
+    if self.remote is not None:
+        await self.host.notice(
+            "info",
+            "The sandbox does not apply here",
+            f"It confines commands on this machine, and this session's run on "
+            f"{self.remote.place}. It is off and cannot be switched on: a command there is "
+            "asked about as your permission mode and rules say.",
+        )
+        return done
     if word and word not in ("on", "off"):
         await self.host.notice(
             "warning",

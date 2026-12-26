@@ -36,6 +36,10 @@ dependencies = [
 # Part of every install now; the name is kept for those who ask for it.
 anthropic = ["locus-sdk[anthropic]>=6.13.1,<7"]
 browser = ["locus-sdk[browser]>=6.13.1,<7"]
+# A workspace on another machine (--workspace ssh://...): the SSH client.
+ssh = ["locus-sdk[ssh]>=6.13.1,<7"]
+# A workspace in an NVIDIA OpenShell sandbox (--workspace openshell://...): its client.
+openshell = ["locus-sdk[openshell]>=6.13.1,<7"]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6", "mypy>=1.10"]
 
 [project.scripts]

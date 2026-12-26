@@ -18,6 +18,7 @@ section_cards:
   interface.md: "The banner, the command list, prompt history, mentions of files, the status row."
   sessions.md: "Every session is saved as it runs. Continue, resume, rename and fork."
   worktrees.md: "A session, or a subagent, in a git worktree and branch of its own."
+  remote.md: "Work on a folder of another machine over SSH, or in an OpenShell sandbox."
   context.md: "How full the context window is, and what a summary of the older turns keeps."
   rewind.md: "Return to before a turn: the conversation, and the files the agent changed since."
   memory.md: "The instruction files you write, and the notes the agent keeps between sessions."

@@ -149,6 +149,12 @@ A colleague in the terminal: ask, watch, answer, stop, come back later.
     A session, or a subagent, in a git worktree and branch of its own, so
     parallel work does not collide.
 
+- {{ locus_glyph graph }} **[A workspace somewhere else](remote.md)**
+
+    ---
+    Work on a folder of another machine over SSH, or in an OpenShell
+    sandbox, under the same permission rules.
+
 - {{ locus_glyph oracle-memory }} **[Long conversations](context.md)**
 
     ---

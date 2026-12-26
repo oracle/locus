@@ -62,6 +62,7 @@ nav:
     - The interface: interface.md
     - Sessions: sessions.md
     - Worktrees: worktrees.md
+    - A workspace somewhere else: remote.md
     - Long conversations: context.md
     - Going back: rewind.md
     - Instructions and memory: memory.md

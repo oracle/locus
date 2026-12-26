@@ -25,7 +25,9 @@ if TYPE_CHECKING:
 def _on_change(self: Session, change: Any) -> None:
     """The harness is about to write a file: for the diff shown, and for undo."""
     self.gate.on_change(change)
-    self.journal.record(change)
+    if self.remote is None:
+        # Going back writes files on this machine: a change made somewhere else is not kept.
+        self.journal.record(change)
 
 
 async def _mark_turn(self: Session, number: int, text: str) -> None:
@@ -52,6 +54,14 @@ async def _mark_turn(self: Session, number: int, text: str) -> None:
 
 async def _rewind_turn(self: Session, arguments: str) -> TurnResult:
     """``/rewind``: the turns that can be gone back to; ``/rewind <turn>`` goes back."""
+    if self.remote is not None:
+        await self.host.notice(
+            "info",
+            "Going back is not offered here",
+            f"This session works on {self.remote.shown}, and /rewind puts files back on "
+            "this machine. Use the project's version control on the host.",
+        )
+        return TurnResult(stop_reason="end_turn")
     marks = self.journal.marks()
     wanted = arguments.strip().lower()
     if not marks:

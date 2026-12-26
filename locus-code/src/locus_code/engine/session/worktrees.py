@@ -52,6 +52,10 @@ async def enter_worktree(self: Session, name: str = "") -> str:
     instructions, the project's settings) is built for the new folder when
     the turn ends.
     """
+    if self.remote is not None:
+        raise worktree_mod.WorktreeError(
+            f"this session works on {self.remote.shown}, and a worktree is a folder of this machine"
+        )
     if self.worktree is not None:
         raise worktree_mod.WorktreeError(
             f"this session already works in the worktree {self.worktree.name}. Leave it first."

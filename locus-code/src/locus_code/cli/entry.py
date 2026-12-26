@@ -305,6 +305,15 @@ def main(argv: list[str] | None = None, *, shared: bool = False) -> int:
     if args.budget:
         # The engine reads it where it starts, in this process or under the interface.
         os.environ["LOCUS_CODE_BUDGET"] = args.budget
+    if args.workspace:
+        if args.worktree is not None:
+            print(
+                "locus: --worktree makes a folder on this machine, and --workspace works on "
+                "another one: name one of the two",
+                file=sys.stderr,
+            )
+            return 2
+        os.environ["LOCUS_CODE_WORKSPACE"] = args.workspace
     try:
         cwd = _folder(args)
         prompt = " ".join(args.prompt).strip()

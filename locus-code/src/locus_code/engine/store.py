@@ -98,6 +98,9 @@ class SessionMeta:
     #: The spending limit chosen for this session (``/budget``, ``--budget``);
     #: empty when it chose none and the settings decide.
     budget: dict[str, Any] = field(default_factory=dict)
+    #: The remote workspace the session works on, as its address was written
+    #: (``--workspace``); empty when it works on this machine.
+    workspace: str = ""
 
 
 _META_TYPES: dict[str, tuple[type, ...]] = {
@@ -116,6 +119,7 @@ _META_TYPES: dict[str, tuple[type, ...]] = {
     "origin": (str,),
     "effort": (str,),
     "budget": (dict,),
+    "workspace": (str,),
 }
 
 

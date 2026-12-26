@@ -49,6 +49,9 @@ It takes the settings of any other file, and three that only it can set:
   `/sandbox off` is refused. This holds for `sandbox`, `autoMode`,
   `answerCheck`, `memory`, `browser`, `webSearch`, `media`, `reasoning` and
   the other single settings.
+- With `"sandbox": true` in it, a [workspace somewhere else](remote.md) is
+  not offered: the sandbox does not confine a command that runs on another
+  machine, and that machine can be this one.
 - `"budget"` in it is the [spending limit](models.md#a-spending-limit) of
   every session on the machine: `/budget`, `--budget` and
   `LOCUS_CODE_BUDGET` do not change it. The limit is per session, not per
