@@ -266,6 +266,32 @@ async def test_the_persons_own_command_runs_on_the_host(project: Path, host_mach
     assert host_machine.closed == 1
 
 
+def test_a_stop_never_lets_the_next_step_of_a_command_line_run(host_machine: Host) -> None:
+    # Of `make test; git push`, a stop during the tests must not let the push run. A
+    # shell that is only asked to end sometimes starts its next step first, so the
+    # stop is tried a few times over.
+    backend = host_machine.connect(remote.parse(ADDRESS))
+    marker = host_machine.folder / "pushed"
+    for _ in range(6):
+        waiting = threading.Thread(
+            target=backend.run, args=("sleep 30; touch pushed",), kwargs={"timeout": 60}
+        )
+        waiting.start()
+        deadline = time.monotonic() + 10
+        while not backend.waited() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        time.sleep(0.2)  # the command line has reached its first step
+
+        assert backend.interrupt() == 1
+        waiting.join(timeout=15)
+
+        assert not waiting.is_alive()
+        time.sleep(0.3)
+        assert not marker.exists(), "the step after the one that was stopped ran"
+        backend.resume()
+    backend._stop()
+
+
 def test_a_remote_workspace_has_all_a_session_uses_of_one() -> None:
     # What the session's modules call on ``self.backend`` whichever kind it is.
     used = (

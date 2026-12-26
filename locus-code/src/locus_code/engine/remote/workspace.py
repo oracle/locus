@@ -49,6 +49,17 @@ top=$(cd -- "$r" 2>/dev/null && pwd -P) || {{ echo closed; exit 0; }}
 if [ "$real" = "$top$rest" ]; then echo plain; else echo link; fi
 """
 
+#: Kills the shells of a job outright: the one the SDK wraps the command in, whose pid
+#: is in the job's folder, and the one that reads the command line, its child.
+_HALT = """d={directory}; pg=$(cat "$d/pid" 2>/dev/null); [ -n "$pg" ] || exit 0
+if command -v pgrep >/dev/null 2>&1; then
+  kill -s KILL $(pgrep -P "$pg" 2>/dev/null) "$pg" 2>/dev/null
+else
+  kill -s KILL -- "-$pg" 2>/dev/null
+fi
+exit 0
+"""
+
 #: What a place answers that can be worked on: it runs a command, and its ``stat`` is
 #: the one the SDK lists files with (GNU coreutils or busybox; not the BSD one of macOS).
 LISTS = "lists"
@@ -185,9 +196,23 @@ class Remote:
             # A stop must not fail: a command that is gone, or a host that no
             # longer answers, is a command that is not running for us.
             with contextlib.suppress(Exception):
+                self._halt_shell(handle)
                 me.kill_background(handle)
                 stopped += 1
         return stopped
+
+    def _halt_shell(self, handle: str) -> None:
+        """Kill the shell of a running command outright, before what it started is asked to end.
+
+        The SDK stops a command by signalling its whole process group and
+        waiting. A shell that is asked to end may first see its step end and
+        start the next one: of ``make test; git push``, the push. A shell that
+        was killed starts nothing. Where the host cannot name the shell
+        (no ``pgrep``), the whole group is killed at once instead.
+        """
+        me: Any = self
+        directory = shlex.quote(me._job(handle).directory)
+        me._run(_HALT.format(directory=directory))
 
     def resume(self) -> None:
         """Let commands start again: a new turn, or the person's own command."""
