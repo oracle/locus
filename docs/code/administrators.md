@@ -52,6 +52,9 @@ It takes the settings of any other file, and three that only it can set:
 - With `"sandbox": true` in it, a [workspace somewhere else](remote.md) is
   not offered: the sandbox does not confine a command that runs on another
   machine, and that machine can be this one.
+- `"audit"` in it names the key every session's
+  [audit log is signed with](audit.md#sign-the-log). A session that cannot
+  use the key runs nothing.
 - `"telemetry"` in it decides where [traces of sessions](telemetry.md) go
   on the machine: one collector for everybody, or none with
   `"telemetry": false`. A person's own setting is not used beside it.

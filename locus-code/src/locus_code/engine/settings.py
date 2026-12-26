@@ -173,6 +173,11 @@ class Settings:
     #: ``{"maxTokens": 2000000}`` in tokens sent and received, or both. Read
     #: by :mod:`locus_code.engine.budget`.
     budget: dict[str, Any] = field(default_factory=dict)
+    #: Signing of the audit log: ``{"signingKey": "~/.locus/keys/audit.pem"}``
+    #: names an Ed25519 private key file every record is signed with;
+    #: ``{"keyId": "..."}`` is the name verifiers know the key by. Read by
+    #: :mod:`locus_code.engine.session.signing`.
+    audit: dict[str, Any] = field(default_factory=dict)
     #: Traces of a session at a collector the person names:
     #: ``{"otlpEndpoint": "http://localhost:4318"}``, or ``{"ociApm": true}``;
     #: ``{"content": true}`` also records prompts, answers and tool results,
@@ -361,6 +366,7 @@ def _merge_features(into: Settings, data: dict[str, Any], source: str) -> None:
         ("fallback", into.fallback),
         ("observationPack", into.observation_pack),
         ("telemetry", into.telemetry),
+        ("audit", into.audit),
     ):
         value = data.get(key)
         if isinstance(value, dict):
@@ -428,6 +434,7 @@ _WITHHELD_LABELS = {
     "fallback": "the models asked when yours does not answer",
     "observationPack": "settings for archiving large tool outputs",
     "telemetry": "where traces of your sessions are sent",
+    "audit": "the key the audit log is signed with",
     "sandbox": "sandbox settings",
     "prices": "model prices",
 }
@@ -567,6 +574,7 @@ _FIXED = {
     "fallback": "fallback",
     "observationPack": "observation_pack",
     "telemetry": "telemetry",
+    "audit": "audit",
     "sandbox": "sandbox",
 }
 #: What only the administrator's file can say: in any other file it is not used.

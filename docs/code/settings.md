@@ -114,6 +114,7 @@ guide shipped with the SDK.
 | `wake` | `background`: `true` or `false` (`true`) | turns nobody typed: [loops, schedules](schedules.md) and going on when background work ends |
 | `goal` | `model`: `"provider:model"` (the session's model). `checks`: 1 to 50 (`10`) | [`/goal`](goals.md) |
 | `answerCheck` | `mode`: `"notice"` or `"revise"` (`"notice"`). `model`: `"provider:model"`. `timeout`: seconds, 2 to 60 (`12`) | the [check of an answer](answer-check.md) against what the tools returned |
+| `audit` | `signingKey`: an Ed25519 private key file (none). `keyId`: the name verifiers know the key by (made from the key). Unsigned when no key is named | a [signed audit log](audit.md#sign-the-log) |
 | `telemetry` | `false`, or `otlpEndpoint`: an `http://` or `https://` address (none), `ociApm`: `true` or `false` (`false`), `serviceName` (`locus-code`), `content`: `true` or `false` (`false`). Off when no collector is named | [traces of your sessions](telemetry.md) at a collector you name |
 | `observationPack` | `true`, or `enabled`: `true` with `thresholdBytes`: 2,048 to 1,048,576 (`10240`) and `fullSends`: 0 to 20 (`2`). Off when left out | [old tool results sent as placeholders](context.md#old-results-as-placeholders) the agent reads back |
 | `fallback` | `false`, or `models`: a list of `"provider:model"`, asked in order (none). `after`: seconds a model may take to start answering, 5 to 600 (no limit) | the [models asked when yours does not answer](models.md#when-the-model-does-not-answer) |

@@ -77,6 +77,7 @@ from locus_code.engine.session import (
     rewinding,
     sidedoors,
     signin,
+    signing,
     skilluse,
     staged,
     suggestions,
@@ -338,6 +339,10 @@ class Session:
         return 0.0 if models.prices(self.meta.model, self.settings) is not None else None
 
     budget = property(budgeting.budget)
+    #: The id of the key the audit log is signed with (``""`` unsigned), and why
+    #: no turn runs when a key is named that cannot be used.
+    _audit_key: str = ""
+    _audit_broken: str = ""
     #: The traces of the session, where the settings name a collector.
     _tracing: telemetry_mod.Tracing | None = None
     #: The remote workspace the session works on; ``None`` on this machine's folder.
@@ -388,7 +393,9 @@ class Session:
     _remembers = lifecycle._remembers
     _started = lifecycle._started
     _lifecycle = lifecycle._lifecycle
-    _open_trail = lifecycle._open_trail
+    _open_trail = signing._open_trail
+    _signer = signing._signer
+    audit_signing = signing.audit_signing
     _connect = lifecycle._connect
     _on_hook_run = lifecycle._on_hook_run
     _box = lifecycle._box
@@ -426,7 +433,7 @@ class Session:
     prompt = turns.prompt
     _no_turn = turns._no_turn
     _stopped_outside = turns._stopped_outside
-    _unmanaged = turns._unmanaged
+    _unmanaged = signing._held
     wake = turns.wake
     _prompt = turns._prompt
     _too_long = turns._too_long

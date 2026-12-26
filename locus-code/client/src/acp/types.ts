@@ -96,6 +96,9 @@ export interface AuditResult {
   records: number | null;
   verified: boolean | null;
   path: string | null;
+  /** The id of the key the log is signed with, and how many records carry it. */
+  signedBy?: string;
+  signed?: number;
 }
 
 export interface AskOption {

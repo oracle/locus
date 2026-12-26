@@ -399,10 +399,14 @@ export class EngineConnection {
     if (response === undefined) return undefined;
     // `records` is the list of decisions; an engine may also send just a count.
     const records = response["records"];
+    const signedBy = str(response["signedBy"]);
+    const signed = num(response["signed"]);
     return {
       records: Array.isArray(records) ? records.length : (num(records) ?? null),
       verified: typeof response["verified"] === "boolean" ? response["verified"] : null,
       path: str(response["path"]) ?? null,
+      ...(signedBy !== undefined ? { signedBy } : {}),
+      ...(signed !== undefined ? { signed } : {}),
     };
   }
 }

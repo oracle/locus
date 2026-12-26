@@ -14,8 +14,6 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from locus.control import AuditTrail
-
 from locus_code.engine import (
     answercheck,
     autocheck,
@@ -28,7 +26,7 @@ from locus_code.engine import effort as effort_mod
 from locus_code.engine import sandbox as sandbox_mod
 from locus_code.engine import settings as settings_mod
 from locus_code.engine.session import remoting
-from locus_code.engine.session.common import _error_text, log
+from locus_code.engine.session.common import log
 from locus_code.engine.settings import Settings, load_settings
 from locus_code.engine.store import SessionMeta, SessionStore, new_session_id
 from locus_code.engine.views import (
@@ -219,27 +217,6 @@ async def _lifecycle(self: Session, event: str, payload: dict[str, Any]) -> str:
         log.info("%s hook failed: %s", event, exc)
         return ""
     return str(getattr(outcome, "additional_context", "") or "").strip()
-
-
-def _open_trail(self: Session) -> AuditTrail:
-    """The session's audit log, continued; a log that cannot be read is kept aside."""
-    path = self.store.audit_path
-    try:
-        return AuditTrail(path=path)
-    except Exception as exc:
-        kept = self.store.set_aside(path)
-        why = _error_text(exc)
-        if kept is None:
-            self.problems.append(
-                f"The audit log cannot be read ({why}) and could not be moved aside: "
-                "this session's permission decisions are not being recorded."
-            )
-            return AuditTrail()
-        self.problems.append(
-            f"The audit log could not be read ({why}). It is kept as {kept.name} and a "
-            "new log was started: the earlier decisions no longer verify."
-        )
-        return AuditTrail(path=path)
 
 
 async def _connect(self: Session) -> None:

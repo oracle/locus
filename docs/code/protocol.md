@@ -176,6 +176,7 @@ totalTokens, cachedReadTokens}}`.
 | `end_turn` | the agent finished, or the turn failed |
 | `cancelled` | `session/cancel`, or the person declined a request without feedback |
 | `max_turn_requests` | the turn reached its limit of model calls, or the session its spending limit |
+
 | `max_tokens` | the context window is exhausted |
 
 When the turn failed, `_meta.locus.error` holds the message and a notice with
@@ -302,7 +303,7 @@ Requests the **client** sends (all take `sessionId`):
 | `_locus/files` | `query`, `limit` | `{"files": ["rel/path", ...]}` for `@` completion, best match first |
 | `_locus/shell` | `command` | `{"exitCode", "output", "timedOut"}`; the `!` prefix: runs in the workspace on the person's behalf and is added to the conversation |
 | `_locus/compact` | `instructions?` | `{"before", "after", "compacted"}`: token counts, and whether a summary replaced the conversation. When it is too short to gain from one, `compacted` is `false`, the counts are equal and `reason` says why |
-| `_locus/audit` | | `{"records": [...], "verified": true, "path": "/abs/audit.jsonl"}`: the session's permission decisions as an array of records, and whether the chain is intact. `damaged` is added when there are logs that were set aside: their names |
+| `_locus/audit` | | `{"records": [...], "verified": true, "path": "/abs/audit.jsonl"}`: the session's permission decisions as an array of records, and whether the chain is intact. `damaged` is added when there are logs that were set aside: their names. `signedBy` and `signed` are added where the log is signed: the key's id, and how many records carry its signature |
 
 The status object:
 

@@ -181,6 +181,9 @@ def audit(self: Session) -> dict[str, Any]:
         "records": records,
         "verified": verified and not aside,
         "path": str(self.store.audit_path),
+        # Present only where the settings name a signing key: its id, and how
+        # many of the records carry its signature.
+        **self.audit_signing(),
     }
     if aside:
         report["damaged"] = aside

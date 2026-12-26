@@ -134,7 +134,7 @@ export function costRows(usage: Usage, budget?: string): Rows {
 }
 
 export function auditRows(audit: AuditResult): Rows {
-  return [
+  const rows: [string, string][] = [
     ["Records", audit.records === null ? "unknown" : String(audit.records)],
     [
       "Chain",
@@ -144,8 +144,14 @@ export function auditRows(audit: AuditResult): Rows {
           ? "verified"
           : "BROKEN: the log was altered after it was written",
     ],
-    ["File", audit.path ?? "unknown"],
   ];
+  if (audit.signedBy !== undefined) {
+    // A session resumed from before the key was named has records without a signature.
+    const of = audit.records === null ? "" : ` of ${audit.records}`;
+    rows.push(["Signed", `${audit.signed ?? 0}${of} records, with the key ${audit.signedBy}`]);
+  }
+  rows.push(["File", audit.path ?? "unknown"]);
+  return rows;
 }
 
 /** The keys that do nothing on this system: Windows cannot suspend a program. */

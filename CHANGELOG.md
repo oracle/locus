@@ -62,6 +62,15 @@ policy.
   has to be known or pinned, and no password is taken. A session keeps its
   workspace when it is resumed.
 
+- **A signed audit log in Locus Code.** With
+  `"audit": {"signingKey": "~/.locus/keys/audit.pem"}`, every permission
+  decision is signed with an Ed25519 key as it is written, and
+  `locus audit verify <audit.jsonl> --key <id>=<public key>` checks the log
+  on any machine: a record changed afterwards, or a log rebuilt around a
+  change, no longer verifies. A key that cannot be used stops the session
+  rather than leaving records unsigned. An untrusted project cannot name a
+  key, and an administrator's file can fix it.
+
 - **Traces of a Locus Code session at a collector you name.**
   `"telemetry": {"otlpEndpoint": "http://localhost:4318"}` sends an
   OpenTelemetry trace of each turn: the run, each model call with its token
