@@ -88,6 +88,7 @@ nav:
     - Security: security.md
     - What leaves the machine: privacy.md
     - Audit log: audit.md
+    - Traces of your sessions: telemetry.md
     - For administrators: administrators.md
     - Project files and settings: configuration.md
   - Automate:

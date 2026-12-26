@@ -31,7 +31,7 @@ from locus.harness import SKIP_DIRS, JobError, JobStatus, LocalBackend
 from locus.harness.backend import ExecResult, ExecUnsupportedError
 from locus.harness.local import Shell
 
-from locus_code.engine import connections, onpath, powershell, shells, winproc
+from locus_code.engine import connections, onpath, powershell, shells, telemetry, winproc
 from locus_code.engine.instructions import git_command
 from locus_code.engine.sandbox import Sandbox, SandboxError, Wrapped
 from locus_code.engine.winpaths import on_windows
@@ -48,7 +48,8 @@ def command_environment() -> dict[str, str]:
     which may be another provider's. ``env`` in the settings passes one to a
     project's commands on purpose.
     """
-    withheld = connections.key_variables()
+    # And not what signs the session in to a collector of its traces.
+    withheld = connections.key_variables() | telemetry.CREDENTIALS
     return {name: value for name, value in os.environ.items() if name not in withheld}
 
 

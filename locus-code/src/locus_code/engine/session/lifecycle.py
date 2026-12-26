@@ -360,6 +360,8 @@ async def close(self: Session) -> list[str]:
         await self.browser.close()
     if self.reviewer is not None:
         await self.reviewer.close()
+    with contextlib.suppress(Exception):
+        await self._tracing_close()
     self.shellbox.close()
     with contextlib.suppress(Exception):
         self.backend._stop()

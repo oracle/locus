@@ -47,6 +47,7 @@ from locus_code.engine import prompt as prompt_mod
 from locus_code.engine import remote as remote_mod
 from locus_code.engine import rewind as rewind_mod
 from locus_code.engine import sandbox as sandbox_mod
+from locus_code.engine import telemetry as telemetry_mod
 from locus_code.engine import wake as wake_mod
 from locus_code.engine import worktree as worktree_mod
 from locus_code.engine.instructions import Instruction
@@ -70,6 +71,7 @@ from locus_code.engine.session import (
     mcpturn,
     media_made,
     metering,
+    observing,
     overview,
     remoting,
     rewinding,
@@ -79,6 +81,7 @@ from locus_code.engine.session import (
     staged,
     suggestions,
     switches,
+    tracing,
     turns,
     watching,
     worktrees,
@@ -332,6 +335,8 @@ class Session:
         return 0.0 if models.prices(self.meta.model, self.settings) is not None else None
 
     budget = property(budgeting.budget)
+    #: The traces of the session, where the settings name a collector.
+    _tracing: telemetry_mod.Tracing | None = None
     #: The remote workspace the session works on; ``None`` on this machine's folder.
     remote: remote_mod.Target | None = None
     workdir = property(remoting.workdir)
@@ -580,6 +585,20 @@ class Session:
     _on_fallback = fallbacks._on_fallback
     fallback_status = fallbacks.fallback_status
     answered_by = fallbacks.answered_by
+
+    # Traces of the session, at a collector the person names: ``tracing``
+    _tracing_hook = tracing._tracing_hook
+    _traces_failed = tracing._traces_failed
+    _tracing_close = tracing._tracing_close
+    telemetry_status = tracing.telemetry_status
+
+    # Large old tool outputs as placeholders the agent reads back: ``observing``
+    _observation_config = observing._observation_config
+    _pack = observing._pack
+    _recall_tool = observing._recall_tool
+    _observation_archive = observing._observation_archive
+    _copy_archive = observing._copy_archive
+    observation_status = observing.observation_status
 
     # A workspace on another machine: ``remoting``
     _open_workspace = remoting._open_workspace

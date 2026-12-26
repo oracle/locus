@@ -1955,6 +1955,26 @@ describe("the status report", () => {
     expect(checked("default").map((row) => row[0])).not.toContain("Fallback");
   });
 
+  it("says what the observation pack archived, while it is on", () => {
+    const line = "on · 5 outputs archived, 586 KB not sent again, 0 read back";
+    const rows = statusRows(
+      run(baseState(), { type: "status", status: { observationPack: line } }),
+      null,
+    ).map((row) => [...row]);
+    expect(rows).toContainEqual(["Observation pack", line]);
+    expect(checked("default").map((row) => row[0])).not.toContain("Observation pack");
+  });
+
+  it("says where traces of the session go, when they go anywhere", () => {
+    const line = "traces to http://localhost:4318 · names, timings and token counts only";
+    const rows = statusRows(
+      run(baseState(), { type: "status", status: { telemetry: line } }),
+      null,
+    ).map((row) => [...row]);
+    expect(rows).toContainEqual(["Telemetry", line]);
+    expect(checked("default").map((row) => row[0])).not.toContain("Telemetry");
+  });
+
   it("shows the spending limit where the session has one", () => {
     const line = "$5.00 ($3.75 left), set by this session";
     const state = run(baseState(), { type: "status", status: { budget: line } });

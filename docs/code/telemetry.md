@@ -1,0 +1,99 @@
+---
+description: "Traces of your Locus Code sessions at a collector you name: OpenTelemetry over OTLP or OCI APM, off by default. What is sent and what never is."
+---
+
+# Traces of your sessions
+
+Locus Code reports nothing about its use. This page is about something else:
+OpenTelemetry traces of your own sessions, sent to a collector you name. It
+is off until a settings file of yours, or your administrator's, names one.
+
+```json
+{
+  "telemetry": {
+    "otlpEndpoint": "http://localhost:4318"
+  }
+}
+```
+
+Install the packages with `pip install 'locus-code[telemetry]'`. From then on
+every turn is one trace:
+
+| Span | What it is |
+|---|---|
+| `invoke_agent locus-code` | the turn |
+| `chat <model>` | one model call, with its input and output token counts |
+| `execute_tool <tool>` | one tool call |
+| `invoke_agent <subagent>` | a subagent's work, under the `task` call that started it |
+
+`/status` shows where traces go.
+
+## What is sent
+
+| Setting | On the spans |
+|---|---|
+| `"content": false`, the default | names of tools, models and agents, timings, token counts, and whether a call failed |
+| `"content": true` | also your prompt, the answer, and each tool's arguments and result |
+
+With `content` off, nothing you typed and nothing a tool read or printed is
+on a span. A failed call says that it failed and not what the tool said: its
+error text is taken off before the span leaves.
+
+Traces carry token counts, not cost. `/cost` has the cost.
+
+## Settings
+
+| Key | Value, with the value when left out |
+|---|---|
+| `otlpEndpoint` | the collector's OTLP/HTTP address, `http://` or `https://`. Spans are posted to `/v1/traces` under it |
+| `ociApm` | `true` sends to OCI Application Performance Monitoring when no `otlpEndpoint` is named (`false`) |
+| `serviceName` | the `service.name` the spans carry (`locus-code`) |
+| `content` | `true` records prompts, answers, tool arguments and tool results (`false`) |
+
+`"telemetry": false` turns it off.
+
+## Signing in to a collector
+
+A collector's credential is not a setting, so it is in no settings file:
+
+| Collector | Where its credential is read from |
+|---|---|
+| OTLP | `OTEL_EXPORTER_OTLP_HEADERS`, as in `authorization=Bearer <token>` |
+| OCI APM | `OCI_APM_DATA_UPLOAD_ENDPOINT` and `OCI_APM_PRIVATE_DATA_KEY` |
+
+Set them in the environment `locus` starts in. They are not shown by
+`/status`, not written to a log, and not passed to the commands the agent
+runs. An address with a user name or a password in it is refused.
+
+## Who can turn it on
+
+- You, in `~/.locus/settings.json`, or in the settings of a project you
+  trust.
+- A project you have not trusted cannot: its `telemetry` is held back with
+  the rest of what such a project asks for, and `/trust` names it.
+- Your administrator. What the administrator's file says about `telemetry`
+  replaces what any other file says, so it can name the one collector, or
+  forbid traces with `"telemetry": false`.
+
+## When the collector is down
+
+Nothing waits for the collector. Spans leave in the background, and a
+collector that does not answer costs a turn nothing. You are told once:
+`Traces are not being sent`. When a session closes, the last spans get two
+seconds.
+
+## Try it
+
+```bash
+docker run --rm -p 4318:4318 otel/opentelemetry-collector:latest
+```
+
+Then start `locus` with the setting above. The collector prints each trace
+it receives.
+
+## Related
+
+- [What leaves the machine](privacy.md): every request a session makes.
+- [For administrators](administrators.md): one settings file for a team.
+- [Audit log](audit.md): what the agent was allowed to do, kept on this
+  machine.

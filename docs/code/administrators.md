@@ -52,6 +52,9 @@ It takes the settings of any other file, and three that only it can set:
 - With `"sandbox": true` in it, a [workspace somewhere else](remote.md) is
   not offered: the sandbox does not confine a command that runs on another
   machine, and that machine can be this one.
+- `"telemetry"` in it decides where [traces of sessions](telemetry.md) go
+  on the machine: one collector for everybody, or none with
+  `"telemetry": false`. A person's own setting is not used beside it.
 - `"budget"` in it is the [spending limit](models.md#a-spending-limit) of
   every session on the machine: `/budget`, `--budget` and
   `LOCUS_CODE_BUDGET` do not change it. The limit is per session, not per

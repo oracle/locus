@@ -59,6 +59,24 @@ policy.
   offered. A host's key has to be known or pinned, and no password is
   taken. A session keeps its workspace when it is resumed.
 
+- **Traces of a Locus Code session at a collector you name.**
+  `"telemetry": {"otlpEndpoint": "http://localhost:4318"}` sends an
+  OpenTelemetry trace of each turn: the run, each model call with its token
+  counts, each tool call, a subagent's work under the call that started it.
+  `"ociApm": true` sends to OCI Application Performance Monitoring. Prompts,
+  answers and tool results are recorded only with `"content": true`. It is
+  off until a collector is named, an untrusted project cannot name one, an
+  administrator's file can fix or forbid it, and a collector's credential is
+  read from the environment and never shown.
+
+- **Old tool results as placeholders in Locus Code, behind a setting.**
+  With `"observationPack": true`, a large tool result is kept whole in the
+  session's folder and, once it is a few calls old, sent as a short
+  placeholder the agent reads back with `obs_recall`. The archive is kept,
+  resumed and forked with the session, `/compact` archives what it clears,
+  and `/status` shows what was archived. It is off unless turned on, and an
+  untrusted project cannot turn it on.
+
 - **Locus Code asks another model when the session's does not answer.**
   `"fallback": {"models": [...], "after": 60}` in the settings names models
   to ask, in order, when the provider is overloaded, limits the rate,

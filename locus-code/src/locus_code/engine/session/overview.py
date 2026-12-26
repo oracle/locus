@@ -68,6 +68,10 @@ def status(self: Session) -> dict[str, Any]:
         "budget": self.budget_status() or "",
         # The models asked when the session's own does not answer; "" without any.
         "fallback": self.fallback_status(),
+        # The observation pack: on, and what it has archived; "" while it is off.
+        "observationPack": self.observation_status(),
+        # Where traces of the session go; "" when none are sent.
+        "telemetry": self.telemetry_status(),
         "tokens": self.tokens.as_dict(),
         "tools": list(self._tool_names),
         "instructions": [item.shown for item in self.instructions],

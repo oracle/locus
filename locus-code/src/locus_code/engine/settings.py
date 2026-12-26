@@ -173,6 +173,17 @@ class Settings:
     #: ``{"maxTokens": 2000000}`` in tokens sent and received, or both. Read
     #: by :mod:`locus_code.engine.budget`.
     budget: dict[str, Any] = field(default_factory=dict)
+    #: Traces of a session at a collector the person names:
+    #: ``{"otlpEndpoint": "http://localhost:4318"}``, or ``{"ociApm": true}``;
+    #: ``{"content": true}`` also records prompts, answers and tool results,
+    #: ``{"serviceName": "..."}`` names the service. Read by
+    #: :mod:`locus_code.engine.telemetry`.
+    telemetry: dict[str, Any] = field(default_factory=dict)
+    #: Large old tool outputs sent as placeholders the agent reads back:
+    #: ``true`` turns it on; ``{"thresholdBytes": 10240}`` is the size from
+    #: which an output is archived, ``{"fullSends": 2}`` how many model calls
+    #: carry it whole first. Read by :mod:`locus_code.engine.session.observing`.
+    observation_pack: dict[str, Any] = field(default_factory=dict)
     #: The models asked, in order, when the session's own does not answer:
     #: ``{"models": ["provider:model"]}``; ``{"after": 60}`` is how many
     #: seconds a model may take to start answering. ``false`` turns it off.
@@ -348,6 +359,8 @@ def _merge_features(into: Settings, data: dict[str, Any], source: str) -> None:
         ("answerCheck", into.answer_check),
         ("promptSuggestions", into.prompt_suggestions),
         ("fallback", into.fallback),
+        ("observationPack", into.observation_pack),
+        ("telemetry", into.telemetry),
     ):
         value = data.get(key)
         if isinstance(value, dict):
@@ -413,6 +426,8 @@ _WITHHELD_LABELS = {
     "media": "settings for making pictures, speech and video",
     "budget": "the spending limit",
     "fallback": "the models asked when yours does not answer",
+    "observationPack": "settings for archiving large tool outputs",
+    "telemetry": "where traces of your sessions are sent",
     "sandbox": "sandbox settings",
     "prices": "model prices",
 }
@@ -550,6 +565,8 @@ _FIXED = {
     "media": "media",
     "budget": "budget",
     "fallback": "fallback",
+    "observationPack": "observation_pack",
+    "telemetry": "telemetry",
     "sandbox": "sandbox",
 }
 #: What only the administrator's file can say: in any other file it is not used.

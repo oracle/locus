@@ -314,6 +314,8 @@ The status object:
  "vision": true,
  "costUsd": 0.0123, "budget": "$5.00 ($4.99 left), set by this session",
  "fallback": "anthropic:claude-sonnet-5-5 · answered 2 calls",
+ "observationPack": "on · 5 outputs archived, 586 KB not sent again, 0 read back",
+ "telemetry": "traces to http://localhost:4318 · names, timings and token counts only",
  "tokens": {"input": 0, "output": 0, "cached": 0, "total": 0},
  "tools": ["read", "..."], "instructions": ["AGENTS.md"], "skills": ["..."],
  "title": "...", "sessionId": "...", "engine": "1.4.0", "problems": [],
@@ -345,6 +347,14 @@ for a person: the limit, what is left of it and who set it.
 `fallback` is an empty string where no model is asked when the session's
 own does not answer; else it is a line for a person: those models in order,
 and how many calls they answered.
+
+`telemetry` is an empty string while no traces are sent; else it is a line
+for a person: the collector, and whether content is recorded. It holds no
+credential.
+
+`observationPack` is an empty string while the observation pack is off;
+else it is a line for a person: how many tool results were archived, how
+much was not sent again, and how many were read back.
 
 `administrator` is `null` on a machine without an administrator's settings
 file; with one it is a line for a person: the file, and what it sets.

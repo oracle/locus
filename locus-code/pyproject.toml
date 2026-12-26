@@ -36,6 +36,8 @@ dependencies = [
 # Part of every install now; the name is kept for those who ask for it.
 anthropic = ["locus-sdk[anthropic]>=6.13.1,<7"]
 browser = ["locus-sdk[browser]>=6.13.1,<7"]
+# Traces of a session at a collector you name ("telemetry" in the settings).
+telemetry = ["locus-sdk[telemetry]>=6.13.1,<7"]
 # A workspace on another machine (--workspace ssh://...): the SSH client.
 ssh = ["locus-sdk[ssh]>=6.13.1,<7"]
 # A workspace in an NVIDIA OpenShell sandbox (--workspace openshell://...): its client.

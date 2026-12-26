@@ -45,6 +45,10 @@ export interface StatusObject {
   budget?: string;
   /** The models asked when the session's own does not answer. Empty without any. */
   fallback?: string;
+  /** The observation pack: on, and what it archived. Empty while it is off. */
+  observationPack?: string;
+  /** Where traces of the session go. Empty when none are sent. */
+  telemetry?: string;
   contextUsed?: number;
   contextSize?: number;
   costUsd?: number;
@@ -191,6 +195,8 @@ export function parseStatus(value: unknown): StatusObject {
   text("promptSuggestions");
   text("budget");
   text("fallback");
+  text("observationPack");
+  text("telemetry");
   text("title");
   text("sessionId");
   text("engine");

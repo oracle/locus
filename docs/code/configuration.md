@@ -75,6 +75,6 @@ reads are listed under [Environment variables](env.md).
 
 ## What leaves the machine
 
-Locus Code has no telemetry, no usage reporting and no check for a newer
-release. [What leaves the machine](privacy.md) lists every request a session
-makes.
+Locus Code has no usage reporting and no check for a newer release, and it
+sends [traces of a session](telemetry.md) only to a collector you name.
+[What leaves the machine](privacy.md) lists every request a session makes.

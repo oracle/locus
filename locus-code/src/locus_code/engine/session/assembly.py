@@ -55,6 +55,7 @@ from locus_code.engine.permissions import (
     PermissionGate,
     rules_from_settings,
 )
+from locus_code.engine.session import observing
 from locus_code.engine.session.common import _as_arguments, _harness_wrap, _wait_shell
 from locus_code.engine.session.owntools import gated_notes, gated_task
 from locus_code.engine.workspace import (
@@ -429,6 +430,14 @@ def _add_kept(self: Session, toolset: list[Tool], details: models.ModelInfo) -> 
             asset=lambda arguments: str(arguments.get("call_id") or "the conversation"),
         )
     )
+    if self._observation_config() is not None:
+        toolset.append(
+            self.gate.guard(
+                self._recall_tool(),
+                kind=KIND_READ,
+                asset=lambda arguments: str(arguments.get("id") or "an earlier output"),
+            )
+        )
     cuts = zoom.cutter(self.cwd) if details.vision and self.remote is None else None
     if cuts is not None:
         toolset.append(
@@ -461,6 +470,8 @@ def _finish_tools(
     tools_mod.make_portable(toolset)
     held_back = (
         "advisor",
+        # A subagent has an archive of its own, and the SDK gives it the tool that reads it.
+        observing.NAME,
         *((self.output.name,) if self.output is not None else ()),
         *tools_mod.MAIN_ONLY,
         *browser_mod.NAMES,
@@ -565,11 +576,16 @@ def _make_agent(
     cap = models.reply_cap(details)
     if cap is not None:
         config["max_tokens"] = cap
+    pack = self._observation_config()
+    if pack is not None:
+        config["observation_pack"] = pack
+        problems.extend(observing.problems(self.settings.observation_pack))
     if self.skills:
         config["plugins"] = [extras.skills_plugin(self.skills, uses_locus=self._uses_locus)]
     # A result the agent dropped is left out of what the model is sent. What
     # the person types meanwhile comes in with the result of the next call.
-    config["hooks"] = [*hooks, self._dropped, self._typed]
+    traced = self._tracing_hook(model)
+    config["hooks"] = [*hooks, self._dropped, self._typed, *([traced] if traced else [])]
     if self._raw_host.can_ask:
         # An answer to a question the agent did not wait for comes in with
         # the result of its next tool call.

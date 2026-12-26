@@ -14,8 +14,8 @@ NVIDIA's SoL-Pi paper (arXiv 2609.20519, repo `NVlabs/SoL-Pi`,
 mechanisms. ObservationPack was the best single one in their ablation:
 score 44.8 → 47.2 with 6% fewer tokens. It is also **lossless**: the model can
 always get the exact bytes back. We ported the idea to Python in the SDK
-(locus-sdk) and turned it on in locus-code, which is built entirely on the
-SDK.
+(locus-sdk). Locus Code, which is built on the SDK, offers it behind a
+setting that is off unless a person turns it on.
 
 ## What it does
 
@@ -152,7 +152,7 @@ a named agent such as a subagent. Per-session counters are also available from
 | Request transform | `_get_model_response` in `src/locus/agent/runtime_loop.py` |
 | Compaction hooks | `src/locus/memory/compaction.py` (`archive=` on `compact`) |
 | Tests | `tests/unit/test_observation_pack.py`; prefix-break bounds in `tests/unit/test_cache_prefix.py`; the archive's protection in `tests/unit/test_hardening_observation_pack.py` |
-| locus-code wiring | `src/locus_code/observation.py`; on by default; off with `LOCUS_CODE_OBSERVATION_PACK=0` or `"observationPack": false`; the result record has `observation_pack` and `mechanisms.observation_pack` |
+| Locus Code wiring | `locus-code/src/locus_code/engine/session/observing.py`; off by default; on with `"observationPack": true` in the settings; the archive is in the session's folder, `obs_recall` is behind the permission gate, and `/status` has an `observationPack` line |
 
 ## Status
 
@@ -188,13 +188,15 @@ a named agent such as a subagent. Per-session counters are also available from
   parent-run context (`enter_parent_run(observation_pack=...)`), and
   `_build_child` in `src/locus/agent/subagent.py` picks them up.
 
-locus-code needed no change: its `task` tool builds subagents through the
-SDK, and the inline limit comes from the SDK config.
+Locus Code builds subagents through the SDK, so a subagent gets its own
+archive and the SDK's `obs_recall` for it. The session's own `obs_recall`
+reads the session's archive and is not handed to subagents. The inline
+limit comes from the SDK config.
 
 ### Not started
 
 - **A real benchmark ablation.** Run the 14 tasks with
-  `LOCUS_CODE_OBSERVATION_PACK=1` and with `=0`, then compare input tokens,
+  `"observationPack": true` in the settings and without it, then compare input tokens,
   cache hits, cost and pass rate.
 - **Tuning.** Adjust `min_batch_bytes`, `cache_read_cost` /
   `cache_write_cost`, `horizon_requests` and `max_inline_chars` once those

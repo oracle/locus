@@ -49,6 +49,47 @@ the agent makes by itself runs no hook.
 [What the agent can reach](tools.md#tools-on-demand) says how long results
 and tools on demand work.
 
+### Old results as placeholders
+
+Every model call sends the whole conversation again, tool results included.
+In a long session a file that was read early is sent dozens of times. With
+the observation pack on, a large result is kept whole in the session's
+folder and, once it is a few calls old, a short placeholder is sent in its
+place: the tool it came from, its first and last lines, and an id. The agent
+reads the exact text back with `obs_recall` when it needs it again.
+
+```json
+{
+  "observationPack": true
+}
+```
+
+| Option | Meaning, with the value when left out |
+|---|---|
+| `thresholdBytes` | the size from which a result is archived, 2,048 to 1,048,576 (`10240`) |
+| `fullSends` | how many model calls carry a result whole before a placeholder goes, 0 to 20 (`2`) |
+
+Options alone do not turn it on: write
+`{"enabled": true, "thresholdBytes": 20480}`.
+
+- It is off unless the settings turn it on, and a project you have not
+  trusted cannot turn it on.
+- Nothing is lost: the archive holds every byte, and `/compact` archives
+  the results it clears as well, so they stay readable.
+- The archive is plain text in the session's folder, readable by you alone.
+  It is kept with the session, taken up again by `-c` and `-r`, copied by
+  `/fork` and removed with the session.
+- `/status` shows how many results were archived and how much was not sent
+  again.
+- A subagent has an archive of its own.
+- It helps where large results stay in the conversation for many calls.
+  With it on, a result of up to 128,000 characters is sent whole while it is
+  new, where it is otherwise cut on arrival, so a short session can send
+  more with it than without.
+- Placeholders go in batches, because swapping a result changes what the
+  provider has cached of the conversation. A result is therefore not always
+  replaced as soon as it is old enough.
+
 ## When it no longer fits
 
 A conversation that no longer fits the model's context window ends the turn

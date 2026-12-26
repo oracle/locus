@@ -54,6 +54,8 @@ function placeRows(state: AppState): Rows {
   if (status.answerCheck) rows.push(["Answer check", status.answerCheck]);
   if (status.promptSuggestions) rows.push(["Suggestions", status.promptSuggestions]);
   if (status.fallback) rows.push(["Fallback", status.fallback]);
+  if (status.observationPack) rows.push(["Observation pack", status.observationPack]);
+  if (status.telemetry) rows.push(["Telemetry", status.telemetry]);
   if (status.administrator) rows.push(["Administrator", status.administrator]);
   return rows;
 }
