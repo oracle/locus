@@ -139,6 +139,8 @@ export class Sessions {
       this.ctx.dispatch({ type: "session_update", update, now: this.ctx.now() });
     }
     this.early.clear();
+    // Taken up while its turn runs (the client that started it went): shown at work.
+    if (resumed && this.ctx.state.session.status.turnRunning) this.turns.rejoined();
     // The flags were sent with the request; an engine that ignored them is asked again.
     const { model, mode } = this.overrides;
     if (model && currentModel(this.ctx.state) !== model) await this.settings.setModel(model);

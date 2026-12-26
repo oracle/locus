@@ -49,6 +49,8 @@ export interface StatusObject {
   observationPack?: string;
   /** Where traces of the session go. Empty when none are sent. */
   telemetry?: string;
+  /** A turn is at work: one this client did not start, when it has just taken the session up. */
+  turnRunning?: boolean;
   contextUsed?: number;
   contextSize?: number;
   costUsd?: number;
@@ -204,6 +206,7 @@ export function parseStatus(value: unknown): StatusObject {
   text("sessionId");
   text("engine");
   if (typeof value["vision"] === "boolean") status.vision = value["vision"];
+  if (typeof value["turnRunning"] === "boolean") status.turnRunning = value["turnRunning"];
   if (Array.isArray(value["problems"]))
     status.problems = value["problems"].filter((t): t is string => typeof t === "string");
   if (Array.isArray(value["skills"]))

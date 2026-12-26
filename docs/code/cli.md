@@ -229,4 +229,5 @@ does not. [The protocol](protocol.md) is the contract.
 | `--mode <mode>` | the mode new sessions start in |
 | `--effort <level>` | how hard the model thinks in the sessions of this run |
 | `--port <port>` | speak the protocol on a WebSocket of this machine instead of standard input and output, at `ws://127.0.0.1:<port>/acp`; `0` takes any free port. See [An engine that is already running](editors.md#an-engine-that-is-already-running) |
+| `--idle-exit <seconds>` | with `--port`: end once no client has been connected, and no turn at work, for this long |
 | `--version` | print the engine's version |

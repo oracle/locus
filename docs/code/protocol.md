@@ -31,6 +31,24 @@ address are in `~/.locus/serve/<port>.json`:
 [An engine that is already running](editors.md#an-engine-that-is-already-running)
 says who may connect.
 
+Three things hold on a socket only:
+
+- **A session is open in one connection.** `session/load` and
+  `session/resume` of a session another connection has open are answered
+  with `-32602`.
+- **A turn outlives its connection for a while.** When the connection that
+  sent `session/prompt` closes, the turn goes on, and its answer has nobody
+  to go to. `session/request_permission` and `_locus/ask_user` are not sent
+  until a client takes the session up. `session/load` then replays the
+  conversation, sends a `tool_call` for each call still running and the
+  message being written, and answers with `turnRunning: true` in the status.
+  The requests that waited are sent after that.
+- **`_locus/turn_ended`.** A notification to the client that took up a
+  running turn, when the turn ends:
+  `{"sessionId": "...", "stopReason": "end_turn"}`, with `error` when the
+  turn failed. It stands for the answer to `session/prompt` that the first
+  client would have had.
+
 ## Rules
 
 - **Tools run in the engine.** The client advertises no `fs` and no `terminal`
@@ -324,7 +342,7 @@ The status object:
 {"model": "oci:openai.gpt-oss-120b", "mode": "default", "cwd": "/abs", "branch": "main",
  "worktree": null, "goal": null,
  "workspace": "your machine, in the project directory", "sandbox": null,
- "contextUsed": 1234, "contextSize": 1047576,
+ "turnRunning": false, "contextUsed": 1234, "contextSize": 1047576,
  "vision": true,
  "costUsd": 0.0123, "budget": "$5.00 ($4.99 left), set by this session",
  "fallback": "anthropic:claude-sonnet-5-5 · answered 2 calls",
@@ -354,6 +372,9 @@ the sandbox on it is a line for a person, such as
 `costUsd` is `null` when no price is known for the model, and `0` when it
 has one and nothing was spent yet. `problems` lists what the engine could
 not load from the settings.
+
+`turnRunning` says whether a turn is at work. A client that has just taken
+the session up shows it so; see [Over a socket](#over-a-socket).
 
 `budget` is an empty string without a spending limit; with one it is a line
 for a person: the limit, what is left of it and who set it.

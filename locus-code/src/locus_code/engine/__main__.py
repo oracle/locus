@@ -45,8 +45,16 @@ def main(argv: list[str] | None = None, *, prog: str = "python -m locus_code.eng
             "~/.locus/serve/<port>.json"
         ),
     )
+    parser.add_argument(
+        "--idle-exit",
+        type=float,
+        metavar="SECONDS",
+        help="with --port: end once no client has been connected for this long",
+    )
     parser.add_argument("--version", action="version", version=f"locus-code engine {__version__}")
     args = parser.parse_args(argv)
+    if args.idle_exit is not None and (args.port is None or args.idle_exit <= 0):
+        parser.error("--idle-exit is a number of seconds above zero, and goes with --port")
 
     # Standard output is the wire. Everything a person might read goes to
     # standard error, and nothing a library prints may land in the protocol.
@@ -69,7 +77,9 @@ def main(argv: list[str] | None = None, *, prog: str = "python -m locus_code.eng
         if not 0 <= args.port <= 65535:
             parser.error("--port is a port of this machine: 0 to 65535")
         try:
-            return asyncio.run(on_socket.serve_socket(port=args.port, **options))
+            return asyncio.run(
+                on_socket.serve_socket(port=args.port, idle_exit=args.idle_exit, **options)
+            )
         except on_socket.Unavailable as exc:
             print(f"locus acp: {exc}", file=sys.stderr)
             return 2

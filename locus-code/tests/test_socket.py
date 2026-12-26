@@ -11,8 +11,10 @@ a real socket, as an editor window or a desktop app would.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
+import shutil
 import signal
 import stat
 import sys
@@ -55,7 +57,21 @@ class SocketWire(Wire):
 
     def __init__(self, socket: Any) -> None:
         self.socket = socket
+        #: Every notification the engine sent, by its method.
+        self.notes: list[tuple[str, dict[str, Any]]] = []
         super().__init__(proc=None)  # type: ignore[arg-type]
+
+    def ended(self) -> list[dict[str, Any]]:
+        """What the engine said of turns that ended after their first client went."""
+        return [params for method, params in self.notes if method == "_locus/turn_ended"]
+
+    async def load(self, session: str, cwd: Path) -> dict[str, Any]:
+        """Take ``session`` up; returns the status the engine answers with."""
+        await self.initialize()
+        loaded = await self.request(
+            "session/load", {"sessionId": session, "cwd": str(cwd), "mcpServers": []}
+        )
+        return dict(loaded["_meta"]["locus"])
 
     async def _write(self, message: dict[str, Any]) -> None:
         await self.socket.send(json.dumps(message))
@@ -69,6 +85,7 @@ class SocketWire(Wire):
                     self._answering.add(asyncio.create_task(self._answer(message)))
                 elif "method" in message:
                     params = message.get("params") or {}
+                    self.notes.append((message["method"], params))
                     self.updates.append(params.get("update", params))
                 else:
                     future = self._pending.pop(message.get("id"), None)
@@ -86,18 +103,23 @@ class SocketWire(Wire):
         return 0, ""
 
 
-@pytest.fixture
-async def engine(home: Path) -> AsyncIterator[Engine]:
+@contextlib.asynccontextmanager
+async def started(home: Path, *options: str, **variables: str) -> AsyncIterator[Engine]:
+    """An engine that listens, started with ``options`` and ``variables``; ended afterwards."""
     env = dict(
         os.environ,
         LOCUS_CODE_HOME=str(home),
         LOCUS_CODE_DEMO_DELAY="0",
         LOCUS_CODE_OFFLINE="1",
         PYTHONPATH=str(SRC),
+        **variables,
     )
-    env.pop(on_socket.TOKEN_ENV, None)
+    if on_socket.TOKEN_ENV not in variables:
+        env.pop(on_socket.TOKEN_ENV, None)
+    command = (sys.executable, "-m", "locus_code.engine", "--port", "0", "--model", "demo:coder")
     proc = await asyncio.create_subprocess_exec(
-        *(sys.executable, "-m", "locus_code.engine", "--port", "0", "--model", "demo:coder"),
+        *command,
+        *options,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
@@ -116,6 +138,12 @@ async def engine(home: Path) -> AsyncIterator[Engine]:
         if proc.returncode is None:
             proc.terminate()
             await asyncio.wait_for(proc.wait(), 15)
+
+
+@pytest.fixture
+async def engine(home: Path) -> AsyncIterator[Engine]:
+    async with started(home) as made:
+        yield made
 
 
 async def new_session(wire: Wire, cwd: Path) -> str:
@@ -247,37 +275,132 @@ async def test_each_connection_is_a_client_of_its_own(engine: Engine, project: P
     ours, theirs = await new_session(first, project), await new_session(second, project)
     assert ours != theirs
 
-    # A session of one client is not the other's to drive.
+    # A session of one client is not the other's to drive, or to open beside it.
     with pytest.raises(RuntimeError):
         await second.prompt(ours, "hello")
+    with pytest.raises(RuntimeError, match="open in another client of this engine"):
+        await second.request(
+            "session/load", {"sessionId": ours, "cwd": str(project), "mcpServers": []}
+        )
     assert (await first.prompt(ours, "hello"))["stopReason"] == "end_turn"
     assert second.said() == "", "what one client's session says goes to that client"
     await first.close()
     await second.close()
 
 
-async def test_a_client_that_goes_stops_its_work_and_can_take_the_session_up_again(
+def runs(command: str) -> str:
+    """A prompt that has the demo model run ``command``."""
+    return "json " + json.dumps({"tool": "bash", "args": {"command": command}})
+
+
+async def test_a_turn_goes_on_when_its_client_goes_and_one_that_comes_back_finds_it_at_work(
     engine: Engine, project: Path
 ) -> None:
     first = await engine.client()
     session = await new_session(first, project)
     await first.prompt(session, "write notes.txt")
-    running = asyncio.create_task(first.prompt(session, "slow", timeout=60))
-    await first.until(lambda: len(first.of("tool_call")) >= 2)
+    asked = asyncio.create_task(first.prompt(session, runs("sleep 4; echo after-the-reload")))
+    await first.until(lambda: any("sleep 4" in str(u.get("title")) for u in first.of("tool_call")))
 
-    await first.close()  # the window is closed in the middle of a long command
-    running.cancel()
+    await first.close()  # the window is reloaded in the middle of the command
+    asked.cancel()
 
-    # The session was saved: a client that comes back goes on with it.
     again = await engine.client()
-    await again.initialize()
-    await again.request(
-        "session/load", {"sessionId": session, "cwd": str(project), "mcpServers": []}
-    )
-    replayed = [update["title"] for update in again.of("tool_call")]
-    assert "Write(notes.txt)" in replayed, "the conversation is there"
+    status = await again.load(session, project)
+    assert status["turnRunning"] is True
+    titles = [str(update.get("title")) for update in again.of("tool_call")]
+    assert "Write(notes.txt)" in titles, "the conversation so far is shown again"
+    assert any("sleep 4" in title for title in titles), "and the call that is still running"
+
+    # The command was not stopped: it ends, and the client is told how the turn did.
+    await again.until(lambda: bool(again.ended()), timeout=30)
+    assert again.ended() == [{"sessionId": session, "stopReason": "end_turn"}]
+    done = [u for u in again.of("tool_call_update") if u.get("status") == "completed"]
+    assert any("after-the-reload" in json.dumps(update) for update in done)
+    assert (await again.request("_locus/status", {"sessionId": session}))["turnRunning"] is False
     assert (await again.prompt(session, "hello"))["stopReason"] == "end_turn"
     await again.close()
+
+
+async def test_a_question_waits_for_a_client_and_nothing_is_approved_meanwhile(
+    engine: Engine, project: Path
+) -> None:
+    first = await engine.client()
+    session = await new_session(first, project)
+    first.handlers["session/request_permission"] = lambda params: asyncio.sleep(3600)
+    asked = asyncio.create_task(first.prompt(session, "write notes.txt"))
+    await first.until(lambda: bool(first.requests))
+
+    await first.close()  # gone with the question on its screen
+    asked.cancel()
+    await asyncio.sleep(1.5)
+    assert not (project / "notes.txt").exists(), "nobody said yes"
+
+    again = await engine.client()
+    await again.load(session, project)
+    await again.until(lambda: bool(again.requests))  # the same question, put to the one who came
+
+    assert [method for method, _ in again.requests] == ["session/request_permission"]
+    await again.until(lambda: bool(again.ended()), timeout=30)
+    assert (project / "notes.txt").is_file(), "written once the client that came back said yes"
+    await again.close()
+
+
+async def test_a_turn_nobody_comes_back_to_is_stopped_and_its_session_saved(
+    home: Path, project: Path
+) -> None:
+    async with started(home, LOCUS_CODE_SERVE_LINGER="1") as engine:
+        first = await engine.client()
+        session = await new_session(first, project)
+        asked = asyncio.create_task(first.prompt(session, runs("sleep 30; echo never > reached")))
+        await first.until(lambda: bool(first.of("tool_call")))
+        await first.close()
+        asked.cancel()
+
+        await asyncio.sleep(4)  # longer than the engine waits for a client
+
+        assert not (project / "reached").exists()
+        again = await engine.client()
+        status = await again.load(session, project)
+        assert status["turnRunning"] is False, "loaded from what was saved: nothing is at work"
+        assert again.ended() == []
+        assert (await again.prompt(session, "hello"))["stopReason"] == "end_turn"
+        await again.close()
+
+
+async def test_with_no_time_to_linger_a_turn_ends_with_its_connection(
+    home: Path, project: Path
+) -> None:
+    async with started(home, LOCUS_CODE_SERVE_LINGER="0") as engine:
+        first = await engine.client()
+        session = await new_session(first, project)
+        asked = asyncio.create_task(first.prompt(session, runs("sleep 30; echo never > reached")))
+        await first.until(lambda: bool(first.of("tool_call")))
+        await first.close()
+        asked.cancel()
+
+        again = await engine.client()
+        status = await again.load(session, project)
+
+        assert status["turnRunning"] is False
+        assert (await again.prompt(session, "hello"))["stopReason"] == "end_turn"
+        await again.close()
+
+
+async def test_an_engine_nobody_uses_ends_by_itself_when_asked_to(
+    home: Path, project: Path
+) -> None:
+    # The engine is started as `locus acp --port 0 --idle-exit 2` starts it.
+    async with started(home, "--idle-exit", "2") as engine:
+        wire = await engine.client()
+        session = await new_session(wire, project)
+        await asyncio.sleep(3.5)
+        assert engine.proc.returncode is None, "a client is connected: the engine stays"
+        assert (await wire.prompt(session, "hello"))["stopReason"] == "end_turn"
+        await wire.close()
+
+        assert await asyncio.wait_for(engine.proc.wait(), 20) == 0
+        assert not engine.file.exists(), "and its connection file goes with it"
 
 
 # ----------------------------------------------------------- the option --
@@ -300,6 +423,10 @@ def test_a_port_that_cannot_be_listened_on_is_said(capsys: pytest.CaptureFixture
     with pytest.raises(SystemExit):
         cli.main(["acp", "--port", "70000"])
     assert "0 to 65535" in capsys.readouterr().err
+    # Ending when idle is for an engine that listens.
+    with pytest.raises(SystemExit):
+        cli.main(["acp", "--idle-exit", "60"])
+    assert "goes with --port" in capsys.readouterr().err
 
 
 def test_without_the_websocket_package_the_engine_says_how_to_add_it(
@@ -312,3 +439,49 @@ def test_without_the_websocket_package_the_engine_says_how_to_add_it(
 
     assert cli.main(["acp", "--port", "0"]) == 2
     assert "pip install 'locus-code[serve]'" in capsys.readouterr().err
+
+
+# ------------------------------------------------- the client an editor has --
+
+PROBE = """
+import { readFileSync } from "node:fs";
+if (typeof WebSocket === "undefined") { console.log("no-websocket"); process.exit(0); }
+const info = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const attempt = (init) => new Promise((resolve) => {
+  const socket = new WebSocket(info.url, init);
+  const timer = setTimeout(() => { resolve("timed-out"); socket.close(); }, 10000);
+  socket.addEventListener("open", () => socket.send(JSON.stringify(
+    { jsonrpc: "2.0", id: 1, method: "initialize",
+      params: { protocolVersion: 1, clientCapabilities: {} } })));
+  socket.addEventListener("message", (event) => {
+    clearTimeout(timer);
+    resolve("protocol-" + JSON.parse(event.data).result.protocolVersion);
+    socket.close();
+  });
+  socket.addEventListener("error", () => { clearTimeout(timer); resolve("refused"); });
+});
+console.log(await attempt(undefined));
+console.log(await attempt({ headers: { Authorization: "Bearer " + info.token } }));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
+async def test_the_websocket_client_node_comes_with_connects_with_the_token(
+    engine: Engine, tmp_path: Path
+) -> None:
+    # What an editor's extension has at hand: no package, the client of its own runtime.
+    script = tmp_path / "probe.mjs"
+    script.write_text(PROBE, encoding="utf-8")
+    node = await asyncio.create_subprocess_exec(
+        str(shutil.which("node")),
+        str(script),
+        str(engine.file),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    out, err = await asyncio.wait_for(node.communicate(), 60)
+    said = out.decode().split()
+    if said == ["no-websocket"]:
+        pytest.skip("this Node.js has no WebSocket client of its own (it came with 22)")
+
+    assert said == ["refused", "protocol-1"], err.decode()

@@ -271,6 +271,10 @@ SUBCOMMANDS: dict[str, list[str]] = {
         "tests/test_socket.py::test_a_port_that_cannot_be_listened_on_is_said",
         "tests/test_socket.py::test_without_the_websocket_package_the_engine_says_how_to_add_it",
     ],
+    "acp --idle-exit": [
+        "tests/test_socket.py::test_an_engine_nobody_uses_ends_by_itself_when_asked_to",
+        "tests/test_socket.py::test_a_port_that_cannot_be_listened_on_is_said",
+    ],
     "acp --version": [f"{CLI}::test_acp_says_which_engine_it_is"],
     "sessions": [f"{CLI}::test_sessions_lists_this_folder_s_and_all_lists_every_project_s"],
     "sessions -h": [_HELP],

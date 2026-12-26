@@ -60,6 +60,8 @@ def status(self: Session) -> dict[str, Any]:
         "answerCheck": self.checker.status() if self.checker is not None else None,
         "promptSuggestions": self.suggester.status() if self.suggester is not None else None,
         "examples": self.examples(),
+        # Whether a turn is at work: a client that takes the session up shows it so.
+        "turnRunning": self._turn is not None or self._busy,
         "contextUsed": self.context_used,
         "contextSize": self.context_size,
         "vision": self.sees_pictures,

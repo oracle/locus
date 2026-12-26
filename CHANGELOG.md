@@ -68,8 +68,13 @@ policy.
   reach an engine it did not start, and several clients can at once. It
   listens on this machine only, a connection needs the token kept in
   `~/.locus/serve/<port>.json`, and one that carries an `Origin`, as a web
-  page's does, is refused. Each connection has its own sessions; when it
-  closes they are stopped and saved, and `session/load` takes one up again.
+  page's does, is refused. Each connection has its own sessions, and a
+  session is open in one of them at a time. A turn that was at work when its
+  client went goes on for two minutes: what it asks waits for a client, and
+  one that loads the session finds the turn running and is told when it
+  ends. `--idle-exit <seconds>` ends an engine nobody has used for that
+  long. The client core has the matching stream, `socketMessageStream`, and
+  finds running engines with `runningEngines`.
 
 - **A signed audit log in Locus Code.** With
   `"audit": {"signingKey": "~/.locus/keys/audit.pem"}`, every permission

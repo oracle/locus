@@ -22,6 +22,8 @@ const TYPED_MAX_CHARS = 8_000;
 
 export class Turns {
   private turnSeq = 0;
+  /** The turn in progress that this client did not start, by its number; null otherwise. */
+  private rejoinedSeq: number | null = null;
   private shellRunning = false;
   /** The conversation is being compacted: nothing else runs until it is. */
   compacting = false;
@@ -38,6 +40,32 @@ export class Turns {
   /** The answer of the turn that is running is not waited for any more. */
   abandon(): void {
     this.turnSeq += 1;
+    this.rejoinedSeq = null;
+  }
+
+  /**
+   * The session that was just taken up has a turn at work: another client
+   * started it and went. It is shown as running; the engine says when it ends.
+   */
+  rejoined(): void {
+    this.rejoinedSeq = this.turnSeq += 1;
+    this.ctx.dispatch({ type: "prompt_started", text: "", now: this.ctx.now(), echo: false });
+  }
+
+  /** The engine says a turn this client took up has ended, and how. */
+  turnEnded(params: Json): void {
+    if (str(params["sessionId"]) !== this.ctx.sessionId) return;
+    if (this.rejoinedSeq === null || this.rejoinedSeq !== this.turnSeq) return;
+    this.rejoinedSeq = null;
+    this.dialogs.cancelAll();
+    this.ctx.dispatch({
+      type: "prompt_finished",
+      stopReason: str(params["stopReason"]) ?? "end_turn",
+      error: str(params["error"]) ?? null,
+      now: this.ctx.now(),
+    });
+    // What the person typed meanwhile goes now, as after a turn of their own.
+    this.drainQueue();
   }
 
   /** Forgets the turns the engine asked for: they were for a session that is gone. */

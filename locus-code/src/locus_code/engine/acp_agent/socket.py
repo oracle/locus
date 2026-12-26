@@ -26,9 +26,9 @@ question:
   cannot talk to the engine.
 
 Each connection is a client of its own, with its own sessions. When it
-closes, its turns are stopped and its sessions are closed, as when an
-editor closes the engine's input; the sessions are saved, and a client that
-comes back takes one up again with ``session/load``.
+closes, its sessions are closed and saved, and a client that comes back takes
+one up again with ``session/load``. A turn that was at work goes on for a
+while without its client: :mod:`~locus_code.engine.acp_agent.lingering`.
 """
 
 from __future__ import annotations
@@ -41,12 +41,14 @@ import os
 import secrets
 import socket
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from locus_code.engine import installed, models
 from locus_code.engine.acp_agent.agent import LocusCodeAgent
 from locus_code.engine.acp_agent.base import STDIO_LIMIT_BYTES, log
+from locus_code.engine.acp_agent.lingering import Lingering
 from locus_code.engine.acp_agent.stdio import _ending_signals, checked_line
 from locus_code.engine.settings import home
 
@@ -133,7 +135,9 @@ def _may_connect(headers: Any, token: str) -> bool:
     return kind.lower() == "bearer" and hmac.compare_digest(given.strip(), token)
 
 
-def _app(token: str, options: dict[str, Any], agents: set[LocusCodeAgent]) -> Any:
+def _app(
+    token: str, options: dict[str, Any], agents: set[LocusCodeAgent], lingering: Lingering
+) -> Any:
     from acp.agent.connection import AgentSideConnection
     from starlette.applications import Starlette
     from starlette.routing import WebSocketRoute
@@ -143,7 +147,7 @@ def _app(token: str, options: dict[str, Any], agents: set[LocusCodeAgent]) -> An
             await websocket.close(code=REFUSED)
             return
         await websocket.accept()
-        agent = LocusCodeAgent(**options)
+        agent = LocusCodeAgent(**options, lingering=lingering)
         agents.add(agent)
         # The router finds the protocol's methods on the object by name, as on stdio.
         speaks: Any = agent
@@ -156,18 +160,38 @@ def _app(token: str, options: dict[str, Any], agents: set[LocusCodeAgent]) -> An
             agents.discard(agent)
             with contextlib.suppress(Exception):
                 await connection.close()
-            # The client is gone: nothing of its work goes on without it.
-            await agent.shutdown()
+            # The client is gone. A turn at work goes on for a while, in case it
+            # comes back; everything else of its is closed.
+            await lingering.park(agent)
 
     return Starlette(routes=[WebSocketRoute(PATH, serve_client)])
 
 
+async def _leave_when_idle(server: Any, busy: Callable[[], bool], seconds: float) -> None:
+    """End the engine once nobody has been connected, and no turn at work, for ``seconds``."""
+    loop = asyncio.get_running_loop()
+    quiet_since = loop.time()
+    while not server.should_exit:
+        await asyncio.sleep(min(1.0, seconds / 4))
+        if busy():
+            quiet_since = loop.time()
+        elif loop.time() - quiet_since >= seconds:
+            server.should_exit = True
+
+
 async def serve_socket(
-    *, port: int, model: str | None = None, mode: str | None = None, effort: str | None = None
+    *,
+    port: int,
+    model: str | None = None,
+    mode: str | None = None,
+    effort: str | None = None,
+    idle_exit: float | None = None,
 ) -> int:
     """Run the engine on a WebSocket of this machine until it is told to end.
 
-    ``port`` 0 takes any free one. Returns the exit code.
+    ``port`` 0 takes any free one. With ``idle_exit`` the engine ends by
+    itself once no client has been connected for that many seconds: a client
+    that starts an engine for itself need not stop it. Returns the exit code.
     """
     try:
         import uvicorn
@@ -188,7 +212,8 @@ async def serve_socket(
     port = listening.getsockname()[1]
     token = os.environ.get(TOKEN_ENV) or secrets.token_urlsafe(32)
     agents: set[LocusCodeAgent] = set()
-    app = _app(token, {"model": model, "mode": mode, "effort": effort}, agents)
+    lingering = Lingering(clients=agents)
+    app = _app(token, {"model": model, "mode": mode, "effort": effort}, agents, lingering)
 
     class Server(uvicorn.Server):
         """The server, with the signals left to the engine.
@@ -216,11 +241,11 @@ async def serve_socket(
     def on_signal(signum: int) -> None:
         # The commands first, and now: closing the connections takes a moment.
         ended_by.append(signum)
-        for agent in list(agents):
-            for session in list(agent.sessions.values()):
-                with contextlib.suppress(Exception):
-                    session.backend.interrupt()
-                    session.backend._stop()
+        running = [s for agent in list(agents) for s in agent.sessions.values()]
+        for session in [*running, *lingering.sessions()]:
+            with contextlib.suppress(Exception):
+                session.backend.interrupt()
+                session.backend._stop()
         server.should_exit = True
 
     loop = asyncio.get_running_loop()
@@ -230,13 +255,24 @@ async def serve_socket(
     path = _write_connection(port, token)
     # For the person, and without the token: a client reads that from the file.
     print(f"locus acp: listening on ws://{HOST}:{port}{PATH}; clients read {path}", file=sys.stderr)
+    watching = (
+        loop.create_task(
+            _leave_when_idle(server, lambda: bool(agents) or len(lingering) > 0, idle_exit)
+        )
+        if idle_exit
+        else None
+    )
     try:
         await server.serve(sockets=[listening])
     finally:
+        if watching is not None:
+            watching.cancel()
         with contextlib.suppress(OSError):
             path.unlink()
         for agent in list(agents):
             with contextlib.suppress(Exception):
                 await asyncio.shield(agent.shutdown())
+        with contextlib.suppress(Exception):
+            await asyncio.shield(lingering.close())
         log.debug("the socket is closed")
     return 128 + ended_by[0] if ended_by else 0

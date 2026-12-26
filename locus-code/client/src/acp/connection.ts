@@ -50,6 +50,11 @@ export interface ConnectionHandlers {
   /** Called with the raw params of `_locus/suggestion`: a guess at the next message. */
   onSuggestion?(params: Json): void;
   /**
+   * Called with the raw params of `_locus/turn_ended`: a turn this client took
+   * up while it ran (the client that started it had gone) has ended.
+   */
+  onTurnEnded?(params: Json): void;
+  /**
    * Called with the raw params of `_locus/typed`: the agent takes what the
    * person typed while it worked. Returns the messages, oldest first.
    */
@@ -145,6 +150,7 @@ export class EngineConnection {
         if (method === "_locus/wake" && isRecord(params)) handlers.onWake?.(params);
         if (method === "_locus/moved" && isRecord(params)) handlers.onMoved?.(params);
         if (method === "_locus/suggestion" && isRecord(params)) handlers.onSuggestion?.(params);
+        if (method === "_locus/turn_ended" && isRecord(params)) handlers.onTurnEnded?.(params);
       });
     const tapped = tapStream(stream, {
       trace,
