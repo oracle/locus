@@ -13,6 +13,44 @@ line again.
 [Update, pin, uninstall](install.md#update-pin-uninstall) says how to stay on
 one version.
 
+## 1.4.0
+
+Released 26 December 2026.
+
+**The code in an opened subagent.** Enter on a subagent's row showed its
+calls by name. Under a call that wrote or changed a file is now the change
+itself, as the transcript shows one, while the subagent works.
+
+**Scrolling that keeps its place.** Up and Down move a line, PgUp and PgDn
+a page, and one row counts the lines out of sight. The view stays where you
+scrolled it while the subagent makes more calls, and stops at its first
+line.
+
+**More of it in a short window.** Calls that do not fit take the blank rows
+over the prompt. A window of thirteen rows shows four lines of a change at
+a time.
+
+**A check of the answer that looks at what was run.** "I ran the test
+suite: all 12 tests pass" after a turn that only changed a file was often
+let through. Such a sentence is now held against the commands the turn
+really ran. It gets "Check this answer" when there were none, or when none
+of them was that run. [The check of an answer](answer-check.md) says how.
+
+**No notice about work an answer says was not done.** "The tests were not
+run" under an answer that was right could bring up "Check this answer". A
+sentence that says only that something was not done, could not be done or
+was refused is no longer held against the answer.
+
+**An answer is shown once.** Some models write their answer, think that
+they have answered, and write it again in the same reply. The second copy
+is left out. Text that says something new is shown as before.
+
+**An MCP address that closes early is reported as open.** A server that
+answers and closes before it has read the request was now and then shown
+as unreachable by `/mcp`.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v1.4.0)
+
 ## 1.3.1
 
 Released 25 December 2026.
