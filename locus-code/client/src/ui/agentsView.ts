@@ -33,6 +33,11 @@ export const AGENT_ROWS = 6;
  * two calls.
  */
 export const AGENT_VIEW_ROWS = 4;
+/**
+ * Rows of its calls an opened subagent shows before blank rows are kept
+ * around it: calls that do not fit in fewer take the blank rows too.
+ */
+const AGENT_ROOMY_ROWS = 8;
 
 const oneLine = (text: string): string => sanitize(text).replace(/\s*\n\s*/g, " ");
 
@@ -119,6 +124,8 @@ export interface AgentScroll extends BodyScroll {
 export interface AgentView {
   lines: Line[];
   scroll: AgentScroll;
+  /** Its calls do not fit and have few rows: the frame gives them its blank rows. */
+  tight: boolean;
 }
 
 /** Columns a call is set in from the head of its subagent. */
@@ -165,8 +172,9 @@ const below = (rows: number): string => `↓ ${plural(rows, "line")} below`;
  * The calls of one subagent, newest last, each with what it wrote or changed,
  * in at most `room` rows: what Enter on its row opens, in place of the
  * transcript's last rows. With one row it is the head alone, with two the
- * head and the newest row. Wherever it is scrolled to, a row of the calls is
- * among the rows: the counts of what is out of sight never take them all.
+ * head and the newest row. Calls that do not fit are a window on their rows,
+ * with one row that counts the lines out of sight: wherever it is scrolled
+ * to, a row of the calls is among the rows.
  */
 export function agentTranscript(
   agent: ToolItem,
@@ -175,7 +183,6 @@ export function agentTranscript(
   place: AgentPlace,
   cwd: string,
 ): AgentView {
-  if (room < 1) return { lines: [], scroll: { max: 0, page: 1, total: 0 } };
   const head: Line = truncateLine(
     [
       statusBullet(agent, ctx),
@@ -187,35 +194,36 @@ export function agentTranscript(
   const rows: Line[] = agent.children.flatMap((child) => callRows(child, ctx, cwd));
   if (rows.length === 0) rows.push(count("No call yet"));
   const total = rows.length;
-  // A short screen keeps the head and the newest rows, and gives up the blank row first.
-  const gap = room >= 3 ? 1 : 0;
+  // A short screen keeps the head and the newest rows, and gives up the blank
+  // row first: when there is no row for it, or when the calls do not fit and
+  // would have few rows under it.
+  const under = room - 2;
+  const short = total > under && under < AGENT_ROOMY_ROWS;
+  const gap = room >= 3 && !short ? 1 : 0;
   const space = room - 1 - gap;
-  if (space < 1) return { lines: [head], scroll: { max: 0, page: 1, total } };
   const top = [...(gap ? [BLANK] : []), head];
-  if (total <= space) return { lines: [...top, ...rows], scroll: { max: 0, page: 1, total } };
-  // Two rows that cannot hold every row are one row and one row of counts.
-  // A count above and a count below would leave no row between them.
-  const single = space <= 2;
-  const max = single ? total - 1 : total - space;
+  const view = (lines: Line[], most: number, page: number): AgentView => ({
+    lines: room < 1 ? [] : [...top, ...lines],
+    scroll: { max: most, page, total },
+    tight: short && total > space,
+  });
+  if (space < 1) return view([], 0, 1);
+  if (total <= space) return view(rows, 0, 1);
   // Rows added since it was scrolled do not move what is being read.
   const grown = place.scroll > 0 ? Math.max(0, total - (place.total ?? total)) : 0;
-  const back = Math.max(0, Math.min(place.scroll + grown, max));
-  const scroll: AgentScroll = { max, page: Math.max(1, space - 1), total };
-  if (single) {
-    const at = total - 1 - back;
-    const row = rows[at] ?? [];
-    if (space === 1) return { lines: [...top, row], scroll };
-    const counts = count(
-      [...(at > 0 ? [above(at)] : []), ...(at < total - 1 ? [below(total - 1 - at)] : [])].join(
-        " · ",
-      ),
-    );
-    return { lines: [...top, ...(at > 0 ? [counts, row] : [row, counts])], scroll };
-  }
-  const last = total - back;
-  const first = last - space;
-  const shown = rows.slice(first, last);
-  if (first > 0) shown[0] = count(above(first + 1));
-  if (last < total) shown[shown.length - 1] = count(below(total - last + 1));
-  return { lines: [...top, ...shown], scroll };
+  const back = (most: number): number => Math.max(0, Math.min(place.scroll + grown, most));
+  if (space === 1) return view([rows[total - 1 - back(total - 1)] ?? []], total - 1, 1);
+  // One row counts the lines out of sight, the others are rows of the calls.
+  // A count above and a count below would leave two rows no row between them.
+  const shown = space - 1;
+  const max = total - shown;
+  const last = total - back(max);
+  const first = last - shown;
+  const counts = count(
+    [...(first > 0 ? [above(first)] : []), ...(last < total ? [below(total - last)] : [])].join(
+      " · ",
+    ),
+  );
+  const inSight = rows.slice(first, last);
+  return view(first > 0 ? [counts, ...inSight] : [...inSight, counts], max, Math.max(1, shown - 1));
 }

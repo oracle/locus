@@ -24,8 +24,9 @@ policy.
   was only in the transcript, in the detail view, once the subagent had
   reported. The change is now under its call while the subagent works. The
   view scrolls a line at a time with Up and Down and a page at a time with
-  PgUp and PgDn, counts the lines out of sight, and stays where it was
-  scrolled while the subagent makes more calls.
+  PgUp and PgDn, counts the lines out of sight in one row, and stays where
+  it was scrolled while the subagent makes more calls. In a short window it
+  takes the blank rows over the prompt too.
 
 ### Fixed
 

@@ -99,14 +99,14 @@ each until it reports, so several at once leave the conversation on screen.
 - Enter shows the calls of the one chosen, newest last: the tool and what
   it was called on. Under a call that wrote or changed a file is the change
   itself, as the transcript shows one.
-- Up and Down scroll them a line at a time, PgUp and PgDn a page. A row at
-  either end counts the lines out of sight.
+- Up and Down scroll them a line at a time, PgUp and PgDn a page. One row
+  counts the lines out of sight, above and below.
 - The view stays where you scrolled it while the subagent makes more calls,
   and follows the newest call again once you are back at the end.
 - A long change is cut as in the transcript, and Ctrl+O shows it whole.
-- In a short window the rows give way to the calls, down to the row of the
-  subagent shown. With room for one line, the row beside it counts the lines
-  above and below.
+- In a short window the rows of the other subagents give way to the calls,
+  down to the row of the subagent shown, and so do the blank rows over the
+  prompt.
 - Esc goes back: from the calls to the rows, and from the rows to the
   prompt. Typing goes back to the prompt too.
 - A subagent's row goes when it reports, and its report is printed in the
