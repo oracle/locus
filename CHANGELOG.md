@@ -56,6 +56,13 @@ policy.
   could not be done or was refused is no longer held against the answer, and
   no request is spent on it.
 
+- **An MCP address that closes before it has read the request is no longer
+  reported as unreachable by Locus Code.** A server that answers and closes
+  early can cut the connection while the request is still being sent, which
+  shows as a broken pipe. `/mcp` took that for an address nothing listens
+  on. It now asks a second time with nothing left to send, as it does for a
+  connection that was reset.
+
 ## [6.13.1] - 2026-12-25
 
 ### Changed
