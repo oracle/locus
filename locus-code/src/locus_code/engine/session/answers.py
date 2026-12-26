@@ -62,7 +62,7 @@ def _check_later(self: Session, turn: _Turn) -> None:
 
 
 async def _check_now(
-    self: Session, checker: answercheck.Checker, answer: str, evidence: list[str]
+    self: Session, checker: answercheck.Checker, answer: str, evidence: list[answercheck.Piece]
 ) -> answercheck.Finding | None:
     try:
         finding = await checker.check(answer, evidence)

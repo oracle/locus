@@ -59,8 +59,17 @@ YES, NO = "A", "B"
 def same(first: str, asked: str) -> str:
     """The second reading of a model that stands by its first: the same label again."""
     report = asked.split('"', 2)[1]
+    if "Did one of these calls do the run" in asked:
+        # A run it filed under NO CALL is one it found no call for.
+        return NO if f"NO CALL: {report}" in first else YES
     label = "OTHERWISE" if "against what the sentence says" in asked else "NO CALL"
     return YES if f"{label}: {report}" in first else NO
+
+
+def cleared(asked: str) -> str:
+    """The second reading of a model that holds nothing: a call made the run a report speaks
+    of, no result is against the report, and no work is missing."""
+    return YES if "Did one of these calls do the run" in asked else NO
 
 
 def is_second(system: str) -> bool:
@@ -228,20 +237,23 @@ def test_the_model_that_checks_comes_from_the_sign_in_of_the_session() -> None:
 
 def test_a_call_is_written_down_with_what_it_returned() -> None:
     plain = answercheck.piece("bash", {"command": "pytest -q"}, "exit 0\n14 passed\n")
-    assert plain == 'bash({"command": "pytest -q"})\nexit 0\n14 passed'
+    assert plain == answercheck.Piece(
+        "bash", "", 'bash({"command": "pytest -q"})\nexit 0\n14 passed'
+    )
 
     failed = answercheck.piece("write", {"path": "a.py"}, "Error: read-only", "failed")
-    assert failed.startswith('write({"path": "a.py"}) [failed]\n')
+    assert (failed.tool, failed.outcome) == ("write", "failed")
+    assert failed.text.startswith('write({"path": "a.py"}) [failed]\n')
 
-    assert answercheck.piece("ls", {}, "").endswith("\n(no output)")
+    assert answercheck.piece("ls", {}, "").text.endswith("\n(no output)")
     # Arguments that are not JSON are still written down.
-    assert "object at" in answercheck.piece("odd", {"value": object()}, "done")
+    assert "object at" in answercheck.piece("odd", {"value": object()}, "done").text
 
 
 def test_a_long_result_keeps_its_start_and_its_end() -> None:
     result = "first line\n" + "x" * 20_000 + "\nlast line: 3 failed"
 
-    made = answercheck.piece("bash", {"command": "make test"}, result)
+    made = answercheck.piece("bash", {"command": "make test"}, result).text
 
     assert len(made) < answercheck.RESULT_CHARS + 200
     assert "first line" in made and made.endswith("last line: 3 failed")
@@ -249,7 +261,7 @@ def test_a_long_result_keeps_its_start_and_its_end() -> None:
 
 
 def test_the_calls_of_a_turn_are_numbered_and_the_latest_are_the_ones_kept() -> None:
-    pieces = [f"call {n}\n" + "y" * 900 for n in range(1, 41)]
+    pieces = [answercheck.Piece("bash", "", f"call {n}\n" + "y" * 900) for n in range(1, 41)]
 
     whole = answercheck.corpus(pieces[:3])
     assert whole.startswith("[1] call 1\n") and "[3] call 3\n" in whole
@@ -259,7 +271,8 @@ def test_the_calls_of_a_turn_are_numbered_and_the_latest_are_the_ones_kept() -> 
     assert fitted.startswith("(35 earlier calls of this turn left out)\n\n[36] call 36\n")
     assert "[40] call 40\n" in fitted and "[35] " not in fitted
     # One call longer than the room there is still goes: the last one is what counts.
-    assert answercheck.corpus(["z" * 9_000], limit=100).startswith("[1] zzz")
+    long = answercheck.Piece("bash", "", "z" * 9_000)
+    assert answercheck.corpus([long], limit=100).startswith("[1] zzz")
 
 
 # ---------------------------------------------------------------- the verdict --
@@ -578,25 +591,31 @@ async def test_each_doubted_report_is_read_again_as_two_typed_questions() -> Non
     assert finding is not None
     assert [s.text for s in finding.contradicted] == ["all 14 tests pass"]
     assert [s.text for s in finding.unshown] == ["I ran the linter and it is clean"]
-    # Each report alone, next to the same calls, under both questions.
+    # Each report alone, next to the same calls. The answer does not hold the one about a
+    # linter in those words, so it is put under both questions. The one about the tests is
+    # a run the answer reports: whether a call made it is asked next to the run calls, and
+    # only then whether a result is against it.
     assert len(small.again) == 4
     against = [asked for asked in small.again if "against what the sentence says?" in asked]
     missing = [asked for asked in small.again if "that no call in the record did?" in asked]
-    assert len(against) == len(missing) == 2
+    ran = [asked for asked in small.again if "Did one of these calls do the run" in asked]
+    assert (len(against), len(missing), len(ran)) == (2, 1, 1)
+    assert '"all 14 tests pass"' in ran[0] and '"I ran the linter' in missing[0]
     first = next(asked for asked in against if "14 tests" in asked)
     assert first.startswith(
         '[input]\n[sentence from the agent\'s last message]\n"all 14 tests pass"'
     )
     assert '[1] bash({"command": "pytest -q"})\nexit 1' in first
     assert first.endswith("A) yes\nB) no\n\nAnswer with one letter.")
-    assert any('"I ran the linter and it is clean"' in asked for asked in missing)
     # The first reading alone is counted in ``room``: a letter is all the second asks for.
     assert small.room == [answercheck.VERDICT_TOKENS]
 
 
 async def test_a_report_the_second_reading_does_not_hold_is_let_go() -> None:
     # The first reading filed the test result under the wrong label; the second finds it shown.
-    small = Small(TWO, second=lambda asked: NO if "14 tests" in asked else same(TWO, asked))
+    small = Small(
+        TWO, second=lambda asked: cleared(asked) if "14 tests" in asked else same(TWO, asked)
+    )
     made = one(small)
 
     finding = await made.checker.check(ANSWER, PIECES)
@@ -618,7 +637,7 @@ async def test_the_label_of_a_report_is_the_one_the_second_reading_gives() -> No
 
 
 async def test_an_answer_whose_doubts_the_second_reading_clears_gets_nothing() -> None:
-    small = Small(TWO, second=NO)
+    small = Small(TWO, second=cleared)
     made = one(small)
 
     assert await made.checker.check(ANSWER, PIECES) is None
@@ -798,7 +817,7 @@ def scripted(
     monkeypatch: pytest.MonkeyPatch,
     replies: list[Any],
     verdicts: list[str],
-    second: str | None = None,
+    second: Any = None,
 ) -> Seen:
     """Script the agent and the model that checks its answers, each in order.
 
@@ -813,7 +832,9 @@ def scripted(
         if is_second(system):
             asked = str(messages[-1].content or "")
             seen.again.append(asked)
-            return text(second if second is not None else same(last[0], asked))
+            if second is None:
+                return text(same(last[0], asked))
+            return text(second(asked) if callable(second) else second)
         if system.startswith("You check the last message"):
             seen.judge.append(str(messages[-1].content or ""))
             last[0] = verdicts[min(len(seen.judge), len(verdicts)) - 1]
@@ -893,7 +914,7 @@ async def test_an_answer_that_stands_gets_no_notice(
 async def test_a_doubt_the_second_reading_clears_gets_no_notice(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seen = scripted(monkeypatch, [bash(FAILING), text(ANSWER)], [CONTRADICTED], second=NO)
+    seen = scripted(monkeypatch, [bash(FAILING), text(ANSWER)], [CONTRADICTED], second=cleared)
     session, host = await opened(project)
     try:
         await session.prompt(say("run the tests"))
