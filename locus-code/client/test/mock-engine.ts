@@ -876,6 +876,29 @@ export function createMockAgent(options: MockOptions = {}): AgentApp {
           tool: "task",
           rawInput: { description: part },
         });
+        // The lexer's subagent changes a file first: the view of its calls has the change under it.
+        if (index === 1) {
+          const edit = await startCall(client, session, {
+            title: "Edit(src/lexer/tokens.py)",
+            kind: "edit",
+            tool: "edit",
+            rawInput: { path: "src/lexer/tokens.py" },
+            parent,
+            agentName: "explorer",
+          });
+          await endCall(client, session, edit, {
+            status: "completed",
+            summary: "Updated 1 line",
+            content: [
+              {
+                type: "diff",
+                path: `${session.cwd}/src/lexer/tokens.py`,
+                oldText: "def tokens(text):\n    return text.split()\n",
+                newText: "def tokens(text):\n    return text.split(None)\n",
+              },
+            ],
+          });
+        }
         for (let step = 1; step <= 6; step += 1) {
           const id = await startCall(client, session, {
             title: `Read(src/${part.split(" ")[2]}/file${step}.py)`,

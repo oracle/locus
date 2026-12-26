@@ -16,6 +16,8 @@ import { type Block, pinnedPlan } from "../state/selectors";
 import type { AppState } from "../state/types";
 import {
   AGENT_VIEW_ROWS,
+  type AgentScroll,
+  type AgentView,
   agentRows,
   agentTranscript,
   agentsHint,
@@ -36,6 +38,8 @@ export interface LiveFrame {
   cursor: Cursor | null;
   /** How far the body of the open dialog scrolls, when it is taller than the dialog. */
   scroll?: BodyScroll | undefined;
+  /** How far the calls of the opened subagent scroll, while one is open. */
+  agents?: AgentScroll | undefined;
 }
 
 /** Below this many rows for a dialog, the task list and the queue make way. */
@@ -215,20 +219,28 @@ export function renderLive(
 
   const { widget, trailer } = focusedWidget(app, ui, ctx, menu, menuRows, room);
   if (dialog) showHint(widget, ui, ctx);
-  const bottom: Line[] = [...middle, ...(gap ? [BLANK] : []), ...widget.lines, ...trailer];
+  const under: Line[] = [...widget.lines, ...trailer];
+  let between: Line[] = [...middle, ...(gap ? [BLANK] : [])];
   // An opened subagent takes the rows of the items still running: its calls, newest last.
-  const opened = !dialog && ui.agents?.open ? selectedAgent(app, ui.agents) : null;
-  const top = opened
-    ? agentTranscript(opened, ctx, limit - bottom.length, ui.agents?.scroll ?? 0)
-    : [
-        ...openingRows(app, ctx, limit - bottom.length),
-        ...liveRows(live, app, ctx, limit - bottom.length, dialog),
-      ];
+  const place = !dialog && ui.agents?.open ? ui.agents : null;
+  const opened = place ? selectedAgent(app, place) : null;
+  const callsIn = (rows: number): AgentView | null =>
+    opened && place ? agentTranscript(opened, ctx, rows, place, app.cwd) : null;
+  let view = callsIn(limit - between.length - under.length);
+  if (view?.tight) {
+    // Calls that do not fit on a short screen take the blank rows over the input too.
+    between = between.filter((row) => row !== BLANK);
+    view = callsIn(limit - between.length - under.length);
+  }
+  const free = limit - between.length - under.length;
+  const top = view
+    ? view.lines
+    : [...openingRows(app, ctx, free), ...liveRows(live, app, ctx, free, dialog)];
 
-  let lines = [...top, ...bottom].map((ln) =>
+  let lines = [...top, ...between, ...under].map((ln) =>
     lineWidth(ln) > width ? truncateLine(ln, width) : ln,
   );
-  const widgetStart = top.length + middle.length + gap;
+  const widgetStart = top.length + between.length;
   let cursor = widget.cursor
     ? { x: Math.min(widget.cursor.x, width - 1), y: widgetStart + widget.cursor.y }
     : null;
@@ -238,5 +250,5 @@ export function renderLive(
     lines = lines.slice(cut);
     if (cursor) cursor = { x: cursor.x, y: Math.max(0, cursor.y - cut) };
   }
-  return { lines, cursor, scroll: widget.scroll };
+  return { lines, cursor, scroll: widget.scroll, agents: view?.scroll };
 }

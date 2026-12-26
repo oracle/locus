@@ -16,12 +16,20 @@ import type { UiHooks } from "../app/types";
 import { EMPTY_EDITOR, insertText, isEmpty, moveDown } from "../input/buffer";
 import type { KeyEvent } from "../input/keys";
 import { runningAgents } from "../state/selectors";
-import type { AppState } from "../state/types";
+import type { AppState, ToolItem } from "../state/types";
+import type { AgentScroll } from "./agentsView";
 import { Composer } from "./composerKeys";
 import { PermissionKeys } from "./permissionKeys";
 import { PickerKeys } from "./pickerKeys";
 import { QuestionKeys } from "./questionKeys";
-import { type Focus, type UiState, focusOf, permissionUiFor, questionUiFor } from "./state";
+import {
+  type AgentsUi,
+  type Focus,
+  type UiState,
+  focusOf,
+  permissionUiFor,
+  questionUiFor,
+} from "./state";
 import { TypeAhead } from "./typeAhead";
 import { HINT_MS, type InteractionOptions, UiContext } from "./uiContext";
 
@@ -35,6 +43,8 @@ export class Interaction {
   private readonly permission: PermissionKeys;
   private readonly question: QuestionKeys;
   private lastCtrlC = 0;
+  /** How far the calls of the opened subagent scroll, as the view last laid them out. */
+  private agentScroll: AgentScroll | null = null;
 
   constructor(controller: Controller, options: InteractionOptions) {
     this.ui = new UiContext(controller, options);
@@ -71,6 +81,11 @@ export class Interaction {
   /** How far the open dialog's body scrolls and how many rows a page is, from the view. */
   setBodyScroll(max: number, page: number): void {
     this.permission.setScroll(max, page);
+  }
+
+  /** How far the calls of the opened subagent scroll, from the view; `null` when none is open. */
+  setAgentScroll(scroll: AgentScroll | null): void {
+    this.agentScroll = scroll;
   }
 
   private hooks(): UiHooks {
@@ -142,6 +157,37 @@ export class Interaction {
   }
 
   /**
+   * The opened subagent, moved one row or one page: back through its calls,
+   * or on towards the newest. Rows its calls have gained since it was last
+   * moved are under the place it holds, so they do not move what is read.
+   */
+  private scrolled(ui: AgentsUi, back: boolean, page: boolean): AgentsUi {
+    const view = this.agentScroll;
+    if (view === null) return { ...ui, scroll: Math.max(0, ui.scroll + (back ? 1 : -1)) };
+    const grown = ui.scroll > 0 ? Math.max(0, view.total - (ui.total ?? view.total)) : 0;
+    const step = page ? view.page : 1;
+    const scroll = Math.max(0, Math.min(view.max, ui.scroll + grown + (back ? step : -step)));
+    const place = { selected: ui.selected, open: true };
+    return scroll === 0 ? { ...place, scroll } : { ...place, scroll, total: view.total };
+  }
+
+  /** Down from the end of the prompt moves onto the subagents. True when the key did. */
+  private ontoAgents(ev: KeyEvent, agents: readonly ToolItem[]): boolean {
+    const first = agents[0];
+    const state = this.ui.state;
+    const enters =
+      ev.name === "down" &&
+      !ev.ctrl &&
+      !ev.alt &&
+      first !== undefined &&
+      state.menu === null &&
+      state.history.index === null &&
+      !moveDown(state.editor, this.ui.options.textWidth?.() ?? 80).moved;
+    if (enters) this.ui.set({ agents: { selected: first.toolCallId, open: false, scroll: 0 } });
+    return enters;
+  }
+
+  /**
    * The subagents under the input: Down from the end of the prompt moves onto
    * them, Up and Down choose one, Enter shows its calls, Esc goes back. Any
    * other key is the prompt's, and takes the keyboard back to it.
@@ -153,29 +199,24 @@ export class Interaction {
     if (ui === null || at < 0) {
       // The one pointed at has reported: the keyboard is the prompt's again.
       if (ui !== null) this.ui.set({ agents: null });
-      const first = agents[0];
-      const state = this.ui.state;
-      const enters =
-        ev.name === "down" &&
-        !ev.ctrl &&
-        !ev.alt &&
-        first !== undefined &&
-        state.menu === null &&
-        state.history.index === null &&
-        !moveDown(state.editor, this.ui.options.textWidth?.() ?? 80).moved;
-      if (enters) this.ui.set({ agents: { selected: first.toolCallId, open: false, scroll: 0 } });
-      return enters;
+      return this.ontoAgents(ev, agents);
     }
     if (ev.name === "escape") {
-      this.ui.set({ agents: ui.open ? { ...ui, open: false, scroll: 0 } : null });
+      this.ui.set({
+        agents: ui.open ? { selected: ui.selected, open: false, scroll: 0 } : null,
+      });
+      return true;
+    }
+    const pages = ev.name === "pageup" || ev.name === "pagedown";
+    if (ui.open && (pages || ev.name === "up" || ev.name === "down")) {
+      // Up goes back through its calls, Down towards the newest; a page with PgUp, PgDn or Shift.
+      const back = ev.name === "up" || ev.name === "pageup";
+      this.ui.set({ agents: this.scrolled(ui, back, pages || ev.shift) });
       return true;
     }
     if (ev.name === "up" || ev.name === "down") {
       const delta = ev.name === "up" ? -1 : 1;
-      if (ui.open) {
-        // Up goes back through its calls, Down towards the newest.
-        this.ui.set({ agents: { ...ui, scroll: Math.max(0, ui.scroll - delta) } });
-      } else if (at + delta < 0) {
+      if (at + delta < 0) {
         this.ui.set({ agents: null });
       } else {
         const next = agents[Math.min(agents.length - 1, at + delta)]!;
@@ -184,7 +225,7 @@ export class Interaction {
       return true;
     }
     if (ev.name === "enter") {
-      if (!ui.open) this.ui.set({ agents: { ...ui, open: true, scroll: 0 } });
+      if (!ui.open) this.ui.set({ agents: { selected: ui.selected, open: true, scroll: 0 } });
       return true;
     }
     this.ui.set({ agents: null });

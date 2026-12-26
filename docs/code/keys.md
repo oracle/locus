@@ -19,13 +19,13 @@ a dialog. `/help` in a session lists the main ones.
 | Up, Down | move within a message of several lines, then walk the [prompt history](interface.md#prompt-history-and-pastes) |
 | Up, on an empty prompt | take the last waiting message back, when one waits |
 | Ctrl+O | show tool output, diffs and thinking in full |
-| Down, at the end of the prompt, while subagents work | move onto their rows under the prompt; Up and Down choose one, Enter shows its calls, Esc goes back |
+| Down, at the end of the prompt, while subagents work | move onto their rows under the prompt; Up and Down choose one, Enter shows its calls and what they changed, Esc goes back |
 | Ctrl+L | clear the screen and draw it again |
 | Ctrl+C | clear the input; twice on an empty input quits |
 | Ctrl+D | quit, when the input is empty |
 | Ctrl+Z | suspend; `fg` in the shell brings the session back. Windows has no suspend: the key says so and the session stays |
 | Ctrl+V | paste a picture from the clipboard; Alt+V where the terminal keeps Ctrl+V. A picture file dragged into the terminal is attached too |
-| PgUp, PgDn | scroll a long change in an approval dialog; also Shift+Up and Shift+Down |
+| PgUp, PgDn | scroll a long change in an approval dialog, or the calls of an opened subagent, a page at a time; also Shift+Up and Shift+Down |
 | `@` | [mention a file or a folder](interface.md#mentions) |
 | `!` | [run a shell command yourself](interface.md#your-own-commands) |
 | `/` | commands |

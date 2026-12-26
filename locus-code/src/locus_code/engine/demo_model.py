@@ -149,15 +149,23 @@ class _Turn:
         self.edit_tool = "edit" if "edit" in self.offered else "apply_patch"
 
     def raw_call(self) -> ModelResponse | str | None:
-        """A raw tool call, for driving one tool exactly: ``json {"tool": ..., "args": {...}}``."""
+        """Raw tool calls, for driving tools exactly: ``json {"tool": ..., "args": {...}}``.
+
+        A list of them is made one call after the other, each once the one before
+        has its result.
+        """
         if not self.low.startswith("json "):
             return None
-        if self.step == 0:
-            try:
-                spec = json.loads(self.request[5:])
-                return _call(str(spec["tool"]), self.n, **dict(spec.get("args") or {}))
-            except (ValueError, KeyError, TypeError) as exc:
-                return f"Not a tool call: {exc}"
+        try:
+            spec = json.loads(self.request[5:])
+            calls = spec if isinstance(spec, list) else [spec]
+            if self.step < len(calls):
+                call = calls[self.step]
+                return _call(str(call["tool"]), self.n, **dict(call.get("args") or {}))
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            return f"Not a tool call: {exc}"
+        if not self.results:
+            return "Not a tool call: the list is empty"
         return f"Result:\n\n```\n{self.results[-1][:1500]}\n```"
 
     def planning(self) -> ModelResponse | str | None:

@@ -102,8 +102,10 @@ export interface AgentsUi {
   selected: string;
   /** Its calls are shown in place of the transcript's last rows. */
   open: boolean;
-  /** Rows the open view is scrolled back from its newest call. */
+  /** Rows the open view is scrolled back from its newest row; 0 follows the newest. */
   scroll: number;
+  /** The rows its calls took when it was scrolled: rows added since are under that place. */
+  total?: number;
 }
 
 export interface UiState {

@@ -163,6 +163,33 @@ async def test_a_subagents_calls_belong_to_the_task_call(
     assert "task_id=" not in (task.text or ""), "bookkeeping for the model is not shown"
 
 
+async def test_what_a_subagents_call_wrote_is_reported_on_that_call(
+    project: Path, host: RecordingHost
+) -> None:
+    """The client shows a subagent's changes under its calls: each change comes with its call."""
+    session = await Session.create(cwd=project, host=host, model="demo:coder", mode="auto")
+    steps = [
+        {"tool": "write", "args": {"path": "notes.txt", "content": "one\ntwo\n"}},
+        {"tool": "read", "args": {"path": "notes.txt"}},
+    ]
+    asked = {"description": "Take notes", "prompt": "json " + json.dumps(steps)}
+
+    await session.prompt(
+        say("json " + json.dumps({"tool": "task", "args": {**asked, "subagent_type": "general"}}))
+    )
+
+    (task,) = host.by_tool("task")
+    (wrote,) = host.by_tool("write")
+    (read,) = host.by_tool("read")
+    assert task.status == "completed"
+    assert wrote.parent_id == task.id and read.parent_id == task.id, "made one after the other"
+    assert [(Path(d.path).name, d.old, d.new) for d in wrote.diffs] == [
+        ("notes.txt", None, "one\ntwo\n")
+    ]
+    assert not read.diffs
+    await session.close()
+
+
 async def test_ask_user_reaches_the_host_and_returns_the_answer(
     session: Session, host: RecordingHost
 ) -> None:
