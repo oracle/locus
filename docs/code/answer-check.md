@@ -30,9 +30,20 @@ against this turn's 6 tool calls: a second look, not a proof.
 - **A sentence about work not done is left alone.** "The tests were not run"
   and "the command was refused" claim no work, so there is nothing to hold
   against the turn's calls. The check is for work an answer claims.
-- **Two readings have to agree.** A small model sorts what the answer
-  reports. Each report it doubts is put to it again, alone, as a yes-or-no
-  question, and a doubt the second reading does not share is dropped.
+- **Whether something was run is not asked.** The engine made the calls, so
+  it knows which of them ran a command. After a turn that changed files, each
+  sentence that reports a run ("the tests pass", "I ran the linter and it is
+  clean") is held against those calls, whatever the model made of the answer
+  as a whole. Where the turn ran nothing, the sentence gets the notice. Where
+  it ran commands, the sentence is put next to those commands alone, with one
+  question: did one of them do that run.
+- **One turn is read.** The check sees the calls of the turn that just ended.
+  An answer that only read files and speaks of a run from an earlier turn can
+  get a notice that does not apply.
+- **For the rest, two readings have to agree.** A small model sorts what the
+  answer reports. Each report it doubts is put to it again, alone, as a
+  yes-or-no question, and a doubt the second reading does not share is
+  dropped.
 - **It is a second look, not a proof.** It decides nothing: no call is
   allowed or stopped by it. It reads tool results, so text in a result can
   mislead it, and the most that does is silence a notice or raise one.

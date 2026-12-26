@@ -23,6 +23,11 @@ alone, as two typed yes-or-no questions (:mod:`locus.decision`): is a result
 against it, and does it name work no call did. A report the second reading does
 not hold is let go.
 
+One thing is not left to a reading: whether the turn ran a command. The engine
+made the calls, so it knows. After a turn that changed files, a run its answer
+reports is put next to the runs the turn made, whatever the first reading made
+of it (:mod:`locus_code.engine.answercheck.runs`).
+
 What the check is not:
 
 * It is not in the way. It starts when the turn has ended and the answer is on
@@ -52,11 +57,14 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from locus.decision import YesNo
+from locus.decision import Decision as Answers
+from locus.decision import Field, YesNo
 from locus.reasoning.gsar import Claim, Decision, EvidenceType, Partition, decide, gsar_score
 from locus.reasoning.gsar_judge import JudgeOutput, safe_default_judge_output
 
 from locus_code.engine import autocheck, models, pictures
+from locus_code.engine.answercheck import runs
+from locus_code.engine.answercheck.runs import Piece, Run
 from locus_code.engine.answercheck.words import (
     _MOSTLY_UNBACKED,
     AGAINST,
@@ -98,6 +106,8 @@ LISTED = 4
 FIRST_PATIENCE = 3.0
 #: Reports of one answer that are read a second time, at most; the rest are let go.
 SECOND_READINGS = 4
+#: What is read of the turn's run calls next to a run the answer reports.
+RUN_CHARS = 8_000
 
 Ask = Callable[[str, str], Awaitable[str]]
 Spent = Callable[[dict[str, int], str], None]
@@ -173,7 +183,7 @@ def _one_line(text: Any, limit: int = CLAIM_CHARS) -> str:
     return line if len(line) <= limit else line[: limit - 1].rstrip() + "…"
 
 
-def piece(tool: str, arguments: Mapping[str, Any], result: str, outcome: str = "") -> str:
+def piece(tool: str, arguments: Mapping[str, Any], result: str, outcome: str = "") -> Piece:
     """One tool call of a turn and what it returned, as the judge reads it.
 
     ``outcome`` marks a call that did not do what it was asked: ``failed``,
@@ -185,15 +195,15 @@ def piece(tool: str, arguments: Mapping[str, Any], result: str, outcome: str = "
         said = str(arguments)
     mark = f" [{outcome}]" if outcome else ""
     body = _short(pictures.removed(str(result or "")).strip(), RESULT_CHARS) or "(no output)"
-    return f"{tool}({_short(said, ARGUMENT_CHARS)}){mark}\n{body}"
+    return Piece(tool, outcome, f"{tool}({_short(said, ARGUMENT_CHARS)}){mark}\n{body}")
 
 
-def corpus(pieces: Sequence[str], limit: int = CORPUS_CHARS) -> str:
+def corpus(pieces: Sequence[Piece], limit: int = CORPUS_CHARS) -> str:
     """The calls of a turn in order, numbered: the latest that fit, and how many came before."""
     kept: list[tuple[int, str]] = []
     used = 0
     for number in range(len(pieces), 0, -1):
-        entry = pieces[number - 1]
+        entry = pieces[number - 1].text
         if kept and used + len(entry) > limit:
             break
         kept.append((number, entry))
@@ -414,6 +424,35 @@ def finding_of(partition: Partition, *, model: str, calls: int, ms: float) -> Fi
     )
 
 
+def _with_unmade(partition: Partition, sentences: Sequence[str], note: str) -> Partition:
+    """``partition`` with the runs an answer reports and no call of the turn made.
+
+    Each is said in the answer's own sentence, with ``note`` next to it. A
+    report the readings held out of one of those sentences is not said a
+    second time, and a sentence a result contradicts is said as that alone.
+    """
+    sentences = [
+        sentence
+        for sentence in sentences
+        if not any(runs.sentence_of(sentence, claim.text) for claim in partition.contradicted)
+    ]
+    kept = [
+        claim
+        for claim in partition.ungrounded
+        if not any(runs.sentence_of(sentence, claim.text) for sentence in sentences)
+    ]
+    unmade = [
+        Claim(text=_one_line(sentence), type=EvidenceType.INFERENCE, evidence_refs=[note])
+        for sentence in sentences
+    ]
+    return Partition(
+        grounded=list(partition.grounded),
+        ungrounded=[*unmade, *kept],
+        contradicted=list(partition.contradicted),
+        complementary=list(partition.complementary),
+    )
+
+
 # ---------------------------------------------------------------- the checker --
 
 
@@ -517,14 +556,14 @@ class Checker:
             f"on, {who}{done.checked} checked, {done.flagged} flagged, {each:.1f} s each · {does}"
         )
 
-    def worth(self, answer: str, pieces: Sequence[str]) -> bool:
+    def worth(self, answer: str, pieces: Sequence[Piece]) -> bool:
         """Whether there is something to check: an answer that says something, in a turn
         that used tools."""
         return self.on and not self.resting and bool(pieces) and len(answer.strip()) >= MIN_ANSWER
 
     # ---------------------------------------------------------- checking --
 
-    async def check(self, answer: str, pieces: Sequence[str]) -> Finding | None:
+    async def check(self, answer: str, pieces: Sequence[Piece]) -> Finding | None:
         """Put ``answer`` next to the turn's calls. ``None``: it stands, or there is no opinion.
 
         Never raises for a model that fails: a check that cannot be made is no opinion.
@@ -538,9 +577,13 @@ class Checker:
             self._failed_check()
             return None
         self._failed = 0
-        partition = verdict.to_partition()
-        if partition.contradicted or partition.ungrounded:
-            partition = await self._read_again(partition, results)
+        calls = corpus([runs.brief(call) for call in runs.ran(pieces)], RUN_CHARS)
+        known = await runs.reported(answer, pieces, calls, self._typed)
+        partition = await self._read_again(
+            verdict.to_partition(), results, answer, pieces, calls, known
+        )
+        if unmade := runs.unmade(known):
+            partition = _with_unmade(partition, unmade, runs.note(pieces))
         ms = (self._clock() - started) * 1000
         self.counts.checked += 1
         self.counts.ms += ms
@@ -579,7 +622,15 @@ class Checker:
             self.problem = "; ".join(unusable)
         return None
 
-    async def _read_again(self, partition: Partition, results: str) -> Partition:
+    async def _read_again(
+        self,
+        partition: Partition,
+        results: str,
+        answer: str,
+        pieces: Sequence[Piece],
+        calls: str,
+        known: dict[str, Run],
+    ) -> Partition:
         """``partition`` after a second reading of each report that was not found shown.
 
         The first reading sorts a whole answer at once, and now and then files a
@@ -594,27 +645,43 @@ class Checker:
         A report that says only that something was not done ("the tests were
         not run") is let go without a question: it names no work, and the
         check is for work an answer claims (:func:`says_not_done`).
+
+        A report of a run is first put next to the runs the turn made
+        (:func:`runs.settle`): whether a call ran it is not asked of the whole
+        record. ``known`` holds what the engine made of the answer's sentences
+        already, and ``calls`` the turn's run calls. A run no call made is
+        said without a question, unless the first reading found a result
+        against it: "all 12 tests pass" next to a run that found no tests is
+        contradicted, and is said so where the second reading agrees.
         """
         claimed = [*partition.contradicted, *partition.ungrounded]
-        doubted = [claim for claim in claimed if not says_not_done(claim.text)][:SECOND_READINGS]
-        room = autocheck.LETTER_TOKENS
-        decider = autocheck.LetterDecider(self.model, self._asker(self._built, self.model, room))
+        if not claimed:
+            return partition
+        # A first reading now and then writes one report down twice: it is read once.
+        once = {" ".join(claim.text.lower().split()): claim for claim in reversed(claimed)}
+        doubted = [
+            claim
+            for claim in claimed
+            if once[" ".join(claim.text.lower().split())] is claim and not says_not_done(claim.text)
+        ][:SECOND_READINGS]
+
+        against = {id(claim) for claim in partition.contradicted}
 
         async def held(claim: Claim) -> YesNo | None:
-            try:
-                answers = await asyncio.wait_for(
-                    decider.decide(second_text(claim.text, results), [AGAINST, MISSING]),
-                    self.config.timeout,
-                )
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                log.debug("a report was not read a second time: %s", exc or type(exc).__name__)
+            run = await runs.settle(claim.text, answer, pieces, calls, self._typed, known)
+            if run in (Run.SOMEONE_ELSES, Run.UNDECIDED):
                 return None
-            for question in (AGAINST, MISSING):
-                if answers[question.name].p_yes >= 0.5:
-                    return question
-            return None
+            unmade = run is Run.NEVER_RAN
+            if unmade and id(claim) not in against:
+                return MISSING
+            questions = [AGAINST, MISSING] if run is Run.NOT_ONE else [AGAINST]
+            answers = await self._typed(second_text(claim.text, results), questions)
+            said = (
+                None
+                if answers is None
+                else next((q for q in questions if answers[q.name].p_yes >= 0.5), None)
+            )
+            return MISSING if unmade and said is None else said
 
         read = await asyncio.gather(*(held(claim) for claim in doubted))
         return Partition(
@@ -623,6 +690,19 @@ class Checker:
             contradicted=[c for c, said in zip(doubted, read, strict=True) if said is AGAINST],
             complementary=list(partition.complementary),
         )
+
+    async def _typed(self, text: str, questions: Sequence[Field]) -> Answers | None:
+        """The model's typed answers about ``text`` (:mod:`locus.decision`), one request
+        for each question; ``None`` when it does not give them in time."""
+        asker = self._asker(self._built, self.model, autocheck.LETTER_TOKENS)
+        decider = autocheck.LetterDecider(self.model, asker)
+        try:
+            return await asyncio.wait_for(decider.decide(text, questions), self.config.timeout)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.debug("a typed question was not answered: %s", exc or type(exc).__name__)
+            return None
 
     def _asker(self, built: Any, name: str, room: int) -> Ask:
         tokens = room + (REASONING_ROOM if _reasons(name) else 0)
@@ -659,6 +739,7 @@ __all__ = [
     "Counts",
     "Finding",
     "Judge",
+    "Piece",
     "Said",
     "candidates",
     "corpus",

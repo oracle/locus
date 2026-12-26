@@ -63,6 +63,17 @@ policy.
   on. It now asks a second time with nothing left to send, as it does for a
   connection that was reset.
 
+- **The check of an answer in Locus Code catches a run that was reported and
+  never made.** "I ran the test suite: all 12 tests pass" after a turn that
+  only changed a file was often let through: the small model that reads the
+  answer took the change for the run. Whether a call ran a command is no
+  longer asked of it. The engine made the calls and knows. After a turn that
+  changed files, a sentence that reports a run is held against the calls that
+  ran a command. It gets the notice when there are none. Otherwise it is put
+  next to those calls alone, with one question: did one of them do that run.
+  A sentence about a run someone else made ("you ran the tests") is no longer
+  held against the answer.
+
 ## [6.13.1] - 2026-12-25
 
 ### Changed

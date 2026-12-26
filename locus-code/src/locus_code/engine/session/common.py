@@ -22,6 +22,7 @@ from locus_code.engine import goal as goal_mod
 from locus_code.engine import login as login_mod
 from locus_code.engine import sandbox as sandbox_mod
 from locus_code.engine import tools as tools_mod
+from locus_code.engine.answercheck.runs import Piece
 from locus_code.engine.permissions import (
     PermissionGate,
 )
@@ -204,7 +205,7 @@ class _Turn:
     goal_checks: int = 0
     #: The agent's own calls of this turn, each with what it returned, as the
     #: check of the answer reads them; and the answer that check has already seen.
-    evidence: list[str] = field(default_factory=list)
+    evidence: list[Piece] = field(default_factory=list)
     checked: str = ""
     #: What the person sent, as they typed it.
     asked: str = ""
