@@ -89,6 +89,7 @@ async def create(
         effort=_effort_named(effort),
     )
     session = cls(cwd=cwd, host=host, store=store, meta=meta, settings=settings)
+    session._budget_at_start()
     session._bypass_asked = mode == BYPASS
     if start_mode == BYPASS:
         session._start_in_bypass()
@@ -141,6 +142,7 @@ async def open_(
     if meta.mode == BYPASS:
         meta.mode = "default"
     session = cls(cwd=cwd, host=host, store=store, meta=meta, settings=settings)
+    session._budget_at_start()
     session._bypass_asked = mode == BYPASS
     if bypassing:
         session._start_in_bypass()

@@ -169,6 +169,10 @@ class Settings:
     #: in seconds, ``{"maxTokens": 100000}`` the most one session spends on
     #: guesses. Read by :mod:`locus_code.engine.suggest`.
     prompt_suggestions: dict[str, Any] = field(default_factory=dict)
+    #: The most a session may spend: ``{"maxCostUsd": 5}`` in US dollars,
+    #: ``{"maxTokens": 2000000}`` in tokens sent and received, or both. Read
+    #: by :mod:`locus_code.engine.budget`.
+    budget: dict[str, Any] = field(default_factory=dict)
     #: The files that were read, in order, and what was wrong with any of them.
     sources: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
@@ -354,6 +358,11 @@ def _merge_features(into: Settings, data: dict[str, Any], source: str) -> None:
         into.sandbox.update(boxed)
     elif boxed is not None:
         into.problems.append(f"{source}: sandbox is true, false or a set of options")
+    limit = data.get("budget")
+    if isinstance(limit, dict):
+        into.budget.update(limit)
+    elif limit is not None:
+        into.problems.append(f"{source}: budget is a set of limits (maxCostUsd, maxTokens)")
 
 
 def settings_files(cwd: Path) -> list[Path]:
@@ -396,6 +405,7 @@ _WITHHELD_LABELS = {
     "answerCheck": "settings for the check of an answer against the tool results",
     "promptSuggestions": "settings for the guess at your next message",
     "media": "settings for making pictures, speech and video",
+    "budget": "the spending limit",
     "sandbox": "sandbox settings",
     "prices": "model prices",
 }
@@ -531,6 +541,7 @@ _FIXED = {
     "answerCheck": "answer_check",
     "promptSuggestions": "prompt_suggestions",
     "media": "media",
+    "budget": "budget",
     "sandbox": "sandbox",
 }
 #: What only the administrator's file can say: in any other file it is not used.

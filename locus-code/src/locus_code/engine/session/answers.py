@@ -51,6 +51,7 @@ def _check_later(self: Session, turn: _Turn) -> None:
         or turn.looped
         or answer == turn.checked
         or not checker.worth(answer, turn.evidence)
+        or self._budget_out()
     ):
         return
     task = asyncio.get_running_loop().create_task(

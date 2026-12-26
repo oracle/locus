@@ -52,7 +52,7 @@ def _suggest_later(self: Session) -> None:
     Nothing waits for it, and the next turn takes it back (:meth:`_unsuggest`).
     """
     wanted, self._guess_after = self._guess_after, False
-    if not wanted or self.suggester is None:
+    if not wanted or self.suggester is None or self._budget_out():
         return
     self._suggesting = asyncio.get_running_loop().create_task(self._suggest_now(self.suggester))
 

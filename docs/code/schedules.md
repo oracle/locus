@@ -43,7 +43,9 @@ that names one is not run, and its schedule is ended.
 - A repeating schedule ends after seven days, or after three rounds in a row
   fail.
 - Every round is a model call. A short interval on a long conversation adds
-  up: `/cost` shows what the session has cost.
+  up: `/cost` shows what the session has cost, and a
+  [spending limit](models.md#a-spending-limit) ends the schedule when the
+  session reaches it.
 
 ## Turn it off
 

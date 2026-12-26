@@ -302,6 +302,9 @@ def main(argv: list[str] | None = None, *, shared: bool = False) -> int:
     args = build_parser(sdk_commands() if asks_help else frozenset()).parse_args(argv)
     if args.dangerously_skip_permissions:
         args.mode = "bypass"
+    if args.budget:
+        # The engine reads it where it starts, in this process or under the interface.
+        os.environ["LOCUS_CODE_BUDGET"] = args.budget
     try:
         cwd = _folder(args)
         prompt = " ".join(args.prompt).strip()

@@ -388,3 +388,57 @@ its cache price. Subagents, web searches and the advisor are included.
 The numbers are US dollars per million tokens, and the ones above are an
 example: take yours from your price list. `cacheRead` and `cacheWrite` are
 optional. A price in the settings also replaces a list price.
+
+### A spending limit
+
+A session can be held to a limit: the most it may cost, the most tokens it
+may use, or both. No model call starts past it.
+
+| Set it | With |
+|---|---|
+| For this session | `/budget 5` for five dollars, `/budget 500k tokens` for tokens |
+| For a run | `locus --budget 5`, or `LOCUS_CODE_BUDGET=5` |
+| For every session | `"budget": {"maxCostUsd": 5, "maxTokens": 2000000}` in the settings |
+
+`/budget` alone shows the limit, what is left of it and who set it. `/status`
+and `/cost` show it too. `/budget +2` allows two dollars more than was spent
+so far, and `/budget off` lifts the limit for the session.
+
+The limit counts everything the session pays for: the agent's own calls, its
+subagents, web searches, the advisor, and the calls nobody typed for, such as
+the suggested next message and the checks. Tokens are counted as sent plus
+received.
+
+What happens at the limit:
+
+- A turn at work ends after the step it is on, with the notice
+  `Stopped at the spending limit`. The subagents it waits for end with it,
+  and the ones working in the background are stopped.
+- The next turn is not run. The notice says what was spent and how to go on.
+- A [loop or schedule](schedules.md) that comes due is ended, so it does not
+  ask again at every round.
+- A run with `-p` ends with exit status `1`, and its result object has a
+  `budget` key. See [Output formats](output.md#the-result-object).
+
+A call starts only when the limit is not reached and sending the conversation
+as it stands would not pass it. The reply to that call is not known before it
+is written, so the limit can be passed by one reply, and by the reply of each
+call a subagent already had under way. It is not passed by more than that.
+
+A limit in dollars needs a price. For a model without one, such as a model
+served by OCI Generative AI, the cost cannot be measured, and nothing runs
+until you do one of three things:
+
+- say what the model costs under `prices`, as above;
+- limit tokens instead, or as well: `/budget 500k tokens`;
+- lift the limit: `/budget off`.
+
+The limit in force is the first of these that names one:
+
+1. the administrator's settings file, which nobody else changes
+2. the session: `/budget`, `--budget` or `LOCUS_CODE_BUDGET`, kept with the
+   session, so a resumed session has the limit it was left with
+3. `budget` in the settings
+
+The limit is per session. A new session starts counting from nothing, and a
+fork keeps what its original had spent.

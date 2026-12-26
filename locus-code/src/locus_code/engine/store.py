@@ -95,6 +95,9 @@ class SessionMeta:
     #: How hard the model thinks, where it was chosen for this session
     #: (``/effort``, ``--effort``); empty when it was not.
     effort: str = ""
+    #: The spending limit chosen for this session (``/budget``, ``--budget``);
+    #: empty when it chose none and the settings decide.
+    budget: dict[str, Any] = field(default_factory=dict)
 
 
 _META_TYPES: dict[str, tuple[type, ...]] = {
@@ -112,6 +115,7 @@ _META_TYPES: dict[str, tuple[type, ...]] = {
     "goal": (str,),
     "origin": (str,),
     "effort": (str,),
+    "budget": (dict,),
 }
 
 

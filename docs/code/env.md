@@ -14,6 +14,7 @@ what should hold every time belongs in a [settings file](settings.md), whose
 |---|---|
 | `LOCUS_CODE_MODEL` | the model to use when `--model` is not given |
 | `LOCUS_CODE_EFFORT` | the effort level to start at when `--effort` is not given |
+| `LOCUS_CODE_BUDGET` | the [spending limit](models.md#a-spending-limit) of the session, as `--budget` takes it: `5`, `500k tokens` or `off`. A value that is not a limit runs nothing |
 | `LOCUS_CODE_HOME` | where settings and sessions are kept, instead of `~/.locus` |
 | `LOCUS_CODE_TRUST` | `1` trusts the folder for this run, without recording it |
 | `LOCUS_CODE_SHELL` | `bash` or `powershell`: the shell the agent's commands run in, for this start. It comes before `"shell"` in the settings |

@@ -69,6 +69,7 @@ file that is not valid JSON is reported and left out.
 | `shell` | `"bash"`, `"powershell"` | the shell the agent's commands run in, when it is not the system's usual one. See [The shell commands run in](permissions.md#the-shell-commands-run-in) |
 | `providers` | an object by provider prefix | arguments for a provider's models, such as `{"oci": {"profile": "...", "region": "...", "compartment_id": "..."}}`. They come before a stored sign-in |
 | `prices` | an object by model | what a model costs in USD per million tokens, where the list price is unknown or is not what you pay: `{"oci:openai.gpt-oss-120b": {"input": 0.15, "output": 0.6}}`, with `cacheRead` and `cacheWrite` when known. See [Cost](models.md#cost) |
+| `budget` | an object | the most a session may spend: `{"maxCostUsd": 5}` in US dollars, `{"maxTokens": 2000000}` in tokens sent and received, or both. No model call starts past it. `/budget` and `--budget` hold over it for one session. See [A spending limit](models.md#a-spending-limit) |
 | `reasoning` | an object | `{"effort": "low" \| "medium" \| "high" \| "xhigh" \| "max" \| "default"}` is how hard the model thinks; `{"show": false}` does not ask for the reasoning; `{"carry": false}` does not send a step's reasoning back with the next step. See [Reasoning](models.md#reasoning) |
 
 ## Permissions

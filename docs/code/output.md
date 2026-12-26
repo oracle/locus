@@ -21,8 +21,8 @@ object carries it as `structuredOutput`. See
 
 | Exit status | Meaning |
 |---|---|
-| `0` | the run ended without an error. This includes a run in which calls were refused, and one that stopped at the step, time or cost limit or ran out of context |
-| `1` | the run failed: an error, an answer that does not match the schema, or a goal that was not met |
+| `0` | the run ended without an error. This includes a run in which calls were refused, and one that stopped at the step limit or ran out of context |
+| `1` | the run failed: an error, an answer that does not match the schema, a goal that was not met, or the [spending limit](models.md#a-spending-limit) reached before the work was done |
 | `2` | nothing ran: the command line was refused, no model is connected or the named model cannot be used, or `-r` names a session that does not exist |
 | `130` | the run was interrupted |
 
@@ -44,13 +44,14 @@ object carries it as `structuredOutput`. See
 | Key | Meaning |
 |---|---|
 | `result` | the agent's answer, as text. For a command that only reports, such as `/mcp list`, what it reported |
-| `stopReason` | why the turn ended: `end_turn`, `cancelled`, `max_turn_requests` at the step, time or cost limit, `max_tokens` when the conversation no longer fits the model |
+| `stopReason` | why the turn ended: `end_turn`, `cancelled`, `max_turn_requests` at the step limit or the spending limit, `max_tokens` when the conversation no longer fits the model |
 | `isError`, `error` | whether the run failed, and with what |
 | `sessionId` | the session, to go on with `-r` |
 | `model` | the model the run was on |
 | `effort` | the level the model ran at; only on a model that has the setting |
 | `usage` | `inputTokens`, `outputTokens` and `totalTokens` of the run |
 | `costUsd` | what the session has cost; `null` for a model without a price |
+| `budget` | the [spending limit](models.md#a-spending-limit): `maxCostUsd`, `maxTokens`, and `reached`, which is `true` when no further model call would start; only when the session has a limit |
 | `structuredOutput` | the answer as a value; only with `--json-schema` |
 | `produced` | the artifacts, findings and sources the run recorded; only when there are some |
 | `goal` | `met` and `reason`; only when a goal was checked |

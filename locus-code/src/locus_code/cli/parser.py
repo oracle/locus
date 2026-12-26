@@ -22,6 +22,23 @@ def version_line() -> str:
     return f"{PRODUCT} {__version__}{sdk}"
 
 
+_BUDGET_HELP = (
+    "the most this session may spend: dollars (5), tokens ('500k tokens'), or off. "
+    "No model call starts past it"
+)
+
+
+def _limit(word: str) -> str:
+    """A spending limit as the session reads it, or the reason it is not one."""
+    from locus_code.engine import budget
+
+    try:
+        budget.named_at_start(word)
+    except budget.BudgetError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+    return word
+
+
 def build_parser(sdk: frozenset[str] = frozenset()) -> argparse.ArgumentParser:
     """The parser of a session's command line. ``sdk`` names the SDK's commands for the help."""
     epilog = (
@@ -60,6 +77,7 @@ def build_parser(sdk: frozenset[str] = frozenset()) -> argparse.ArgumentParser:
         choices=EFFORT_LEVELS,
         help="how hard the model thinks in this run, on a model that has the setting",
     )
+    parser.add_argument("--budget", type=_limit, metavar="LIMIT", help=_BUDGET_HELP)
     parser.add_argument(
         "--dangerously-skip-permissions",
         action="store_true",

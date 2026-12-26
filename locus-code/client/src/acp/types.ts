@@ -41,6 +41,8 @@ export interface StatusObject {
   answerCheck?: string;
   /** The guess at the next message: who guesses, and how often one was shown. */
   promptSuggestions?: string;
+  /** The most the session may spend, what is left of it, and who set it. Empty without one. */
+  budget?: string;
   contextUsed?: number;
   contextSize?: number;
   costUsd?: number;
@@ -185,6 +187,7 @@ export function parseStatus(value: unknown): StatusObject {
   text("autoCheck");
   text("answerCheck");
   text("promptSuggestions");
+  text("budget");
   text("title");
   text("sessionId");
   text("engine");

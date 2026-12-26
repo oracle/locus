@@ -37,6 +37,9 @@ locus -p "fix the failing test" --mode auto --output-format json
   [Commands](commands.md#in-a-script).
 - `-c` takes up the most recent session of the folder and `-r <id>` a named
   one, so a script can ask a second question in the same conversation.
+- `--budget 5` holds the run to five dollars, and `--budget "500k tokens"` to
+  that many tokens. A run that reaches the limit before its work is done ends
+  with exit status `1`. See [A spending limit](models.md#a-spending-limit).
 
 The [exit status](output.md#exit-status) is `0` when the run ended without
 an error, and that includes a run in which calls were refused.

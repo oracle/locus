@@ -175,7 +175,7 @@ totalTokens, cachedReadTokens}}`.
 |---|---|
 | `end_turn` | the agent finished, or the turn failed |
 | `cancelled` | `session/cancel`, or the person declined a request without feedback |
-| `max_turn_requests` | the iteration, time or cost budget ran out |
+| `max_turn_requests` | the turn reached its limit of model calls, or the session its spending limit |
 | `max_tokens` | the context window is exhausted |
 
 When the turn failed, `_meta.locus.error` holds the message and a notice with
@@ -312,7 +312,8 @@ The status object:
  "workspace": "your machine, in the project directory", "sandbox": null,
  "contextUsed": 1234, "contextSize": 1047576,
  "vision": true,
- "costUsd": 0.0123, "tokens": {"input": 0, "output": 0, "cached": 0, "total": 0},
+ "costUsd": 0.0123, "budget": "$5.00 ($4.99 left), set by this session",
+ "tokens": {"input": 0, "output": 0, "cached": 0, "total": 0},
  "tools": ["read", "..."], "instructions": ["AGENTS.md"], "skills": ["..."],
  "title": "...", "sessionId": "...", "engine": "1.4.0", "problems": [],
  "administrator": null, "effort": "medium",
@@ -336,6 +337,9 @@ the sandbox on it is a line for a person, such as
 `costUsd` is `null` when no price is known for the model, and `0` when it
 has one and nothing was spent yet. `problems` lists what the engine could
 not load from the settings.
+
+`budget` is an empty string without a spending limit; with one it is a line
+for a person: the limit, what is left of it and who set it.
 
 `administrator` is `null` on a machine without an administrator's settings
 file; with one it is a line for a person: the file, and what it sets.

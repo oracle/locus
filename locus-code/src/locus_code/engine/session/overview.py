@@ -64,6 +64,8 @@ def status(self: Session) -> dict[str, Any]:
         "contextSize": self.context_size,
         "vision": self.sees_pictures,
         "costUsd": self.spent,
+        # A line, or "" without a limit: a client keeps a key it is not sent again.
+        "budget": self.budget_status() or "",
         "tokens": self.tokens.as_dict(),
         "tools": list(self._tool_names),
         "instructions": [item.shown for item in self.instructions],
@@ -95,6 +97,7 @@ def command_infos(self: Session) -> list[CommandInfo]:
     infos.extend(
         (
             commands_mod.ARTIFACTS,
+            commands_mod.BUDGET,
             commands_mod.COMPACT,
             commands_mod.EFFORT,
             commands_mod.EXPORT,

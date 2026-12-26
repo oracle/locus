@@ -73,6 +73,7 @@ function usageRows(state: AppState): Rows {
     state.usage.cost ? formatCost(state.usage.cost.amount, state.usage.cost.currency) : NO_PRICE,
   ]);
   if (state.usage.tokens) rows.push(["Tokens", tokenLine(state.usage.tokens)]);
+  if (state.session.status.budget) rows.push(["Spending limit", state.session.status.budget]);
   return rows;
 }
 
@@ -112,7 +113,8 @@ export function statusRows(state: AppState, sessionId: string | null): Rows {
   return [...placeRows(state), ...usageRows(state), ...setupRows(state, sessionId)];
 }
 
-export function costRows(usage: Usage): Rows {
+/** What the session has cost, and the limit on it when it has one (`/budget`). */
+export function costRows(usage: Usage, budget?: string): Rows {
   const rows: [string, string][] = [
     [
       "Cost",
@@ -123,6 +125,7 @@ export function costRows(usage: Usage): Rows {
   ];
   if (usage.tokens) rows.push(["Tokens", tokenLine(usage.tokens)]);
   else rows.push(["Tokens", "not reported"]);
+  rows.push(["Spending limit", budget ? budget : "none (/budget sets one)"]);
   return rows;
 }
 

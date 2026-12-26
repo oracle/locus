@@ -161,6 +161,9 @@ def result_object(
             "totalTokens": result.tokens.total,
         },
         "costUsd": session.spent,
+        # Present only when the session has a spending limit: the limit, and
+        # whether it stands in the way of another model call.
+        **({"budget": limit} if (limit := session.budget_report()) else {}),
         # Present only when the run was given a schema: the answer as a value.
         **({"structuredOutput": result.output} if session.output is not None else {}),
         # Present only when the run recorded some: files to take away, the
@@ -188,6 +191,10 @@ async def _session(store: SessionStore | None, *, cwd: Path, **given: Any) -> Se
 def _fail_unfinished(session: Session, result: TurnResult, schema: dict[str, Any] | None) -> None:
     """Nobody is there to send the agent on: what an attended turn would leave open is a
     failed run here."""
+    if result.error is None and result.stop_reason == "max_turn_requests":
+        stopped = session.budget_stopped()
+        if stopped:
+            result.error = f"stopped at the spending limit: {stopped}"
     if result.error is not None or result.stop_reason != "end_turn":
         return
     if schema is not None and not result.has_output:

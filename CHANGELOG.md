@@ -28,6 +28,17 @@ policy.
   it was scrolled while the subagent makes more calls. In a short window it
   takes the blank rows over the prompt too.
 
+- **A spending limit for a Locus Code session.** `/budget 5`, `--budget 5`
+  (`LOCUS_CODE_BUDGET`) and `"budget": {"maxCostUsd": 5, "maxTokens": 2000000}`
+  in the settings hold a session to a cost in dollars, a number of tokens, or
+  both. No model call starts past the limit: a turn at work ends after its
+  step, its subagents are stopped, the next turn is not run, and a schedule
+  that comes due is ended. Subagents, web searches and the calls nobody typed
+  for count toward it. A limit in dollars on a model without a price runs
+  nothing until a price or a token limit is set. An administrator's file can
+  fix the limit, and a run with `-p` that reaches it exits `1` with a
+  `budget` key in its result.
+
 ### Fixed
 
 - **The prompt of Locus Code no longer flashes while the agent works.** Each

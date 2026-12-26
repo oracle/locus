@@ -56,6 +56,7 @@ from locus_code.engine.session import (
     answers,
     assembly,
     attachments,
+    budgeting,
     bypass,
     effort_turns,
     events,
@@ -316,6 +317,14 @@ class Session:
             return round(self.cost_usd, 6)
         return 0.0 if models.prices(self.meta.model, self.settings) is not None else None
 
+    budget = property(budgeting.budget)
+    #: Why the spending limit ended the turn at work (``""`` while it has not),
+    #: a rough count of what joined the conversation since the last model call,
+    #: and why no turn runs at all (a limit nobody could read).
+    _budget_hit: str = ""
+    _budget_pending: int = 0
+    _budget_broken: str = ""
+
     @property
     def can_wake(self) -> bool:
         """Whether a turn can start without a message: the client can, and the settings allow."""
@@ -540,6 +549,20 @@ class Session:
     _login_turn = signin._login_turn
     _logout_turn = signin._logout_turn
     _trust_turn = signin._trust_turn
+
+    # The spending limit, what stops at it, and /budget: ``budgeting``
+    budget_standing = budgeting.budget_standing
+    budget_status = budgeting.budget_status
+    budget_report = budgeting.budget_report
+    budget_stopped = budgeting.budget_stopped
+    set_budget = budgeting.set_budget
+    _budget_out = budgeting._budget_out
+    _budget_added = budgeting._budget_added
+    _budget_watch = budgeting._budget_watch
+    _budget_ending = budgeting._budget_ending
+    _over_budget = budgeting._over_budget
+    _budget_at_start = budgeting._budget_at_start
+    _budget_turn = budgeting._budget_turn
 
     # The MCP servers, listed, added, signed in to and removed: ``mcpturn``
     _mcp_turn = mcpturn._mcp_turn

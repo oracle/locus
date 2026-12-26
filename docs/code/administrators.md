@@ -49,6 +49,10 @@ It takes the settings of any other file, and three that only it can set:
   `/sandbox off` is refused. This holds for `sandbox`, `autoMode`,
   `answerCheck`, `memory`, `browser`, `webSearch`, `media`, `reasoning` and
   the other single settings.
+- `"budget"` in it is the [spending limit](models.md#a-spending-limit) of
+  every session on the machine: `/budget`, `--budget` and
+  `LOCUS_CODE_BUDGET` do not change it. The limit is per session, not per
+  person or per day.
 - `model` and `defaultMode` in it say where a session starts, not where it
   stays. `--model`, `LOCUS_CODE_MODEL` and `/model` still choose another
   model, and `--mode` and Shift+Tab another mode. To hold them, use
