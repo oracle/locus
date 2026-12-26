@@ -267,6 +267,10 @@ SUBCOMMANDS: dict[str, list[str]] = {
     "acp --model": [_ACP, _ACP_LEVEL],
     "acp --mode": [_ACP, _ACP_LEVEL],
     "acp --effort": [_ACP_LEVEL],
+    "acp --port": [
+        "tests/test_socket.py::test_a_port_that_cannot_be_listened_on_is_said",
+        "tests/test_socket.py::test_without_the_websocket_package_the_engine_says_how_to_add_it",
+    ],
     "acp --version": [f"{CLI}::test_acp_says_which_engine_it_is"],
     "sessions": [f"{CLI}::test_sessions_lists_this_folder_s_and_all_lists_every_project_s"],
     "sessions -h": [_HELP],

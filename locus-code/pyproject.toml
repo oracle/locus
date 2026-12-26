@@ -36,6 +36,8 @@ dependencies = [
 # Part of every install now; the name is kept for those who ask for it.
 anthropic = ["locus-sdk[anthropic]>=6.13.1,<7"]
 browser = ["locus-sdk[browser]>=6.13.1,<7"]
+# The engine on a WebSocket of this machine (locus acp --port): what serves it.
+serve = ["websockets>=12"]
 # Traces of a session at a collector you name ("telemetry" in the settings).
 telemetry = ["locus-sdk[telemetry]>=6.13.1,<7"]
 # A workspace on another machine (--workspace ssh://...): the SSH client.

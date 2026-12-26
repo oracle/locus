@@ -62,6 +62,15 @@ policy.
   has to be known or pinned, and no password is taken. A session keeps its
   workspace when it is resumed.
 
+- **A Locus Code engine that is already running, on a socket.**
+  `locus acp --port 8765` speaks the Agent Client Protocol over a WebSocket
+  at `ws://127.0.0.1:8765/acp`, so that a desktop app or a second window can
+  reach an engine it did not start, and several clients can at once. It
+  listens on this machine only, a connection needs the token kept in
+  `~/.locus/serve/<port>.json`, and one that carries an `Origin`, as a web
+  page's does, is refused. Each connection has its own sessions; when it
+  closes they are stopped and saved, and `session/load` takes one up again.
+
 - **A signed audit log in Locus Code.** With
   `"audit": {"signingKey": "~/.locus/keys/audit.pem"}`, every permission
   decision is signed with an Ed25519 key as it is written, and

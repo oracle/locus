@@ -23,6 +23,7 @@ PARTS: dict[str, tuple[str, ...]] = {
     "ssh": ("paramiko",),
     "openshell": ("openshell",),
     "telemetry": ("opentelemetry-sdk", "opentelemetry-exporter-otlp"),
+    "serve": ("websockets",),
 }
 
 

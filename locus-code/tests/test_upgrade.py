@@ -142,4 +142,4 @@ def test_an_optional_part_is_added_in_the_words_for_the_install() -> None:
     # Every extra the engine names a part for is one the package has.
     extras = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
     for part in installed.PARTS:
-        assert f'\n{part} = ["locus-sdk[{part}]' in extras, part
+        assert f"\n{part} = [" in extras, part

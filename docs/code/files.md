@@ -24,6 +24,8 @@ Everything is under `~/.locus`, or under `LOCUS_CODE_HOME` when that is set.
 | `sessions/<project>/<session>/` | one session: its transcript, checkpoints, audit log, what it produced, and what `/rewind` needs |
 | `<repository>/.locus/worktrees/<name>/` | the checkout of a session started with `--worktree` (in the project, not under `~/.locus`) |
 | `locks/` | empty files that let two Locus Code processes take turns writing one file |
+| `serve/<port>.json` | the address and the token of an engine started with [`locus acp --port`](editors.md#an-engine-that-is-already-running), readable by you only, while it runs |
+| `keys/` | where you may keep the key the [audit log is signed with](audit.md#sign-the-log); nothing is put there for you |
 | `memory/<project>/`, `memory/user/` | the notes kept between sessions |
 | `logs/` | debug logs, with `--debug` |
 | `cache/docs/` | the index and the pages of the Locus documentation, fetched at most once a day |

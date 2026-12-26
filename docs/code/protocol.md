@@ -18,6 +18,19 @@ This page is the contract: which ACP messages are used, what goes in them, and
 the extensions under the `locus` key. Everything not listed here is unused and
 must be ignored when received.
 
+## Over a socket
+
+`locus acp --port <port>` speaks this protocol over a WebSocket of the
+machine instead: `ws://127.0.0.1:<port>/acp`, one JSON-RPC message in each
+text frame, no newline framing. A frame that is not a JSON object is
+answered with a parse error (`-32700`) and the connection holds. A
+connection has to carry `Authorization: Bearer <token>` and no `Origin`;
+any other is refused with HTTP 403 before it is accepted. The token and the
+address are in `~/.locus/serve/<port>.json`:
+`{"url": "ws://127.0.0.1:8765/acp", "token": "...", "pid": 4242}`.
+[An engine that is already running](editors.md#an-engine-that-is-already-running)
+says who may connect.
+
 ## Rules
 
 - **Tools run in the engine.** The client advertises no `fs` and no `terminal`

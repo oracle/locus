@@ -77,6 +77,7 @@ run with `-p` does not.
 | In a [workspace somewhere else](remote.md) the sandbox of this machine is off: a command there reaches whatever the user it runs as can. The file tools follow no symbolic link there, since a rule cannot see behind one | sign in to a host as a user that holds only what the work needs, or work in an OpenShell sandbox |
 | Secrets other than the keys Locus Code holds are not recognised in tool output | start `locus` without secrets in its environment, and keep secret files closed with the sandbox |
 | The audit log is signed only where you name a key, and whoever can read the key file can sign | [sign the log](audit.md#sign-the-log), keep the key file closed to the agent's commands, and copy the log off the machine as it is written where it has to hold as evidence |
+| An engine started with `locus acp --port` runs commands for whoever holds its token | it listens on this machine only and refuses a web page; keep `~/.locus/serve` to yourself, and stop the engine when it is not in use |
 | A command you run yourself with `!` is yours | it is not asked for, not confined and not held to the never-run list |
 
 ## Report a vulnerability
