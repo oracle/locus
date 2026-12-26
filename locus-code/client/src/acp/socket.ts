@@ -81,16 +81,19 @@ export function runningEngines(folder: string = serveFolder()): RunningEngine[] 
 
 /** A socket as the protocol library reads one: a stream of messages each way. */
 export function socketMessageStream(socket: SocketLike, trace?: Trace): Stream {
-  let closeReadable: (() => void) | null = null;
+  // Ended once, however it ends: the socket closes, fails, or the reader lets go. A
+  // socket says "close" after each of those, and a stream cannot be closed twice.
+  let finished = false;
+  let finish: () => void = () => {
+    finished = true;
+  };
   const readable = new ReadableStream<AnyMessage>({
     start(controller) {
-      let finished = false;
-      const finish = (): void => {
+      finish = (): void => {
         if (finished) return;
         finished = true;
         controller.close();
       };
-      closeReadable = finish;
       socket.addEventListener("message", (event) => {
         if (finished || typeof event.data !== "string") return;
         let message: unknown;
@@ -108,10 +111,16 @@ export function socketMessageStream(socket: SocketLike, trace?: Trace): Stream {
         controller.enqueue(message as AnyMessage);
       });
       // A socket that fails closes too: the end of the stream says both.
-      socket.addEventListener("close", finish);
-      socket.addEventListener("error", finish);
+      socket.addEventListener("close", () => {
+        finish();
+      });
+      socket.addEventListener("error", () => {
+        finish();
+      });
     },
     cancel() {
+      // The reader let go: the stream is closed already, and only the socket is left.
+      finished = true;
       socket.close();
     },
   });
@@ -122,11 +131,11 @@ export function socketMessageStream(socket: SocketLike, trace?: Trace): Stream {
     },
     close() {
       socket.close();
-      closeReadable?.();
+      finish();
     },
     abort() {
       socket.close();
-      closeReadable?.();
+      finish();
     },
   });
   return { readable, writable };

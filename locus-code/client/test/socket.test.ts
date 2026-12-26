@@ -89,6 +89,17 @@ describe("a socket as a stream of messages", () => {
     expect(await readAll(stream.readable)).toEqual([]);
   });
 
+  it("ends once, though the socket says it closed after the reader let go", async () => {
+    const socket = new FakeSocket();
+    const stream = socketMessageStream(socket);
+    await stream.readable.cancel(); // closes the socket, which then says so
+    expect(socket.closed).toBe(true);
+    expect(() => {
+      socket.emit("close");
+      socket.emit("error");
+    }).not.toThrow();
+  });
+
   it("ends when the socket fails, as when it closes", async () => {
     const socket = new FakeSocket();
     const stream = socketMessageStream(socket);
