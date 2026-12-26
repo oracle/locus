@@ -6,7 +6,61 @@
 
 from __future__ import annotations
 
+import re
+
 from locus.decision import YesNo
+
+#: Doing something: the work a report can say was not done.
+_DOING = (
+    r"(?:run\w*|ran|rerun|execute\w*|executing|tested|tests?|verif\w+|checked|check|"
+    r"install\w*|writ\w+|wrote|chang\w+|creat\w+|appl\w+|modif\w+|edit\w*|build\w*|built|"
+    r"compil\w+|lint\w*|commit\w*|push\w*|attempt\w*|perform\w*|done|made|make|start\w*|"
+    r"launch\w*|invok\w+|call\w*|touch\w*|open\w*|measur\w+|tried|try|deploy\w*|merg\w+|"
+    r"delete\w*|deleting|remov\w+|add\w*|update\w*|updating|fix\w*|implement\w*|"
+    r"complete\w*|completing|finish\w*)"
+)
+#: What may stand between the "not" and the doing: "not yet been run", "not able to run".
+_BEFORE = r"(?:(?:yet|been|be|being|have|actually|even|really|fully|able\s+to|get\s+to)\s+)*"
+_WAS = r"(?:was|were|is|are|has\s+been|have\s+been|got)"
+#: The words of a report that say something was not done, could not be done or was refused.
+_NOT_DONE = re.compile(
+    rf"\b(?:not|never)\s+{_BEFORE}{_DOING}\b"
+    rf"|n['\u2019]t\s+{_BEFORE}{_DOING}\b"
+    rf"|\bno\s+(?:[\w./-]+\s+){{1,3}}{_WAS}\s+{_DOING}\b"
+    rf"|\b(?:nothing|none)\s+(?:[\w./-]+\s+){{0,3}}{_WAS}\s+{_DOING}\b"
+    rf"|\bwithout\s+{_DOING}\b"
+    rf"|\b(?:unable|failed|refused|declined)\s+to\s+{_DOING}\b"
+    rf"|\b{_WAS}\s+(?:refused|denied|blocked|declined|rejected)\b"
+    r"|\b(?:needs?|requires?|awaiting|pending|waiting\s+for)\s+(?:\w+(?:['\u2019]s)?\s+){0,3}approval\b"
+    r"|\bnobody\s+is\s+attending\b"
+    r"|\bleft\s+(?:untested|unchanged|untouched|unverified|as\s+(?:it\s+is|is|they\s+are))\b"
+    r"|\b(?:untested|unverified)\b",
+    re.IGNORECASE,
+)
+#: Work a report says was done, or the outcome of doing it.
+_DID = re.compile(
+    r"\b(?:ran|rerun|executed|tested|verified|checked|installed|wrote|written|changed|created|"
+    r"applied|modified|edited|built|compiled|linted|committed|pushed|added|removed|deleted|"
+    r"updated|fixed|implemented|completed|finished|confirmed|done|made|pass(?:es|ed|ing)?|"
+    r"succe\w+|fail(?:s|ed|ing)?|green|works?|worked|prints?|printed|returns?|returned|shows?|"
+    r"showed|reports?|reported)\b",
+    re.IGNORECASE,
+)
+
+
+def says_not_done(report: str) -> bool:
+    """Whether ``report`` says only that something was not done, could not be done or was refused.
+
+    Such a report names no work: no call can be missing for it, and a call
+    that tried and could not is not against it. A small model reads past the
+    "not" often, in a first reading and in a second one, so it is not asked:
+    the words decide, and such a report is never held against the answer. A
+    report that also says something was done ("the tests pass, and I did not
+    change the API") is not one of these.
+    """
+    rest, found = _NOT_DONE.subn(" ", report)
+    return bool(found) and not _DID.search(rest)
+
 
 #: The second reading of one report the first reading did not find shown: the
 #: report alone next to the turn's calls, as one typed yes-or-no question.

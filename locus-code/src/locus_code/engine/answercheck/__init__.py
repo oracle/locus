@@ -64,6 +64,7 @@ from locus_code.engine.answercheck.words import (
     MISSING,
     SEND_BACK,
     SYSTEM,
+    says_not_done,
 )
 from locus_code.engine.settings import Settings
 
@@ -589,8 +590,13 @@ class Checker:
         second reading holds it against the answer too, and under the label
         the second reading gives it. One it does not hold, or does not answer,
         is let go.
+
+        A report that says only that something was not done ("the tests were
+        not run") is let go without a question: it names no work, and the
+        check is for work an answer claims (:func:`says_not_done`).
         """
-        doubted = [*partition.contradicted, *partition.ungrounded][:SECOND_READINGS]
+        claimed = [*partition.contradicted, *partition.ungrounded]
+        doubted = [claim for claim in claimed if not says_not_done(claim.text)][:SECOND_READINGS]
         room = autocheck.LETTER_TOKENS
         decider = autocheck.LetterDecider(self.model, self._asker(self._built, self.model, room))
 

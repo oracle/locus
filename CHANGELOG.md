@@ -41,6 +41,28 @@ policy.
   counts and no call. One row now counts the calls before and after, the
   other holds the call, and Up and Down walk every call.
 
+- **Locus Code no longer shows an answer twice.** Some models write their
+  answer, think that they have answered, and write it again in other words
+  inside the same reply. Both copies were shown, the second right behind the
+  first. Text that follows such a thought is now held until the reply ends
+  and left out when it says the answer again; the transcript record keeps it
+  as `left_out`. Text that says something new is shown as before.
+
+- **The check of an answer in Locus Code no longer warns about work the
+  answer says was not done.** "The tests were not run" and "the command was
+  refused" were now and then read as work no call shows, or as contradicted
+  by the call that tried and could not, and a notice came up under an answer
+  that was right. A sentence that says only that something was not done,
+  could not be done or was refused is no longer held against the answer, and
+  no request is spent on it.
+
+- **An MCP address that closes before it has read the request is no longer
+  reported as unreachable by Locus Code.** A server that answers and closes
+  early can cut the connection while the request is still being sent, which
+  shows as a broken pipe. `/mcp` took that for an address nothing listens
+  on. It now asks a second time with nothing left to send, as it does for a
+  connection that was reset.
+
 ## [6.13.1] - 2026-12-25
 
 ### Changed

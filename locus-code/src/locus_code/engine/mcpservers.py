@@ -353,9 +353,18 @@ def _answered(url: str, headers: dict[str, str] | None, *, greeting: bool) -> in
 
 
 def _cut_off(exc: BaseException) -> bool:
-    """Whether the connection was made and then lost before the answer was read."""
+    """Whether the connection was made and then lost before the answer was read.
+
+    A server that closes without reading the request can do so while the
+    request is still being sent: the loss then shows as a broken pipe.
+    """
     reason = getattr(exc, "reason", None)
-    lost = (ConnectionResetError, ConnectionAbortedError, http.client.RemoteDisconnected)
+    lost = (
+        ConnectionResetError,
+        ConnectionAbortedError,
+        BrokenPipeError,
+        http.client.RemoteDisconnected,
+    )
     return isinstance(exc, lost) or isinstance(reason, lost)
 
 

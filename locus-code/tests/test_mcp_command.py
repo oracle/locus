@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import http.client
 import json
 import os
 import secrets
@@ -1342,6 +1343,47 @@ def test_an_answer_lost_on_the_way_is_asked_for_again_with_nothing_to_leave_unre
     finally:
         server.stop()
     assert server.seen == ["POST", "GET"]
+
+
+@pytest.mark.parametrize(
+    "lost",
+    [
+        BrokenPipeError(32, "Broken pipe"),
+        urllib.error.URLError(BrokenPipeError(32, "Broken pipe")),
+        urllib.error.URLError(ConnectionResetError(54, "Connection reset by peer")),
+        http.client.RemoteDisconnected("Remote end closed connection without response"),
+    ],
+)
+def test_a_request_cut_off_while_it_was_sent_is_asked_again(
+    monkeypatch: pytest.MonkeyPatch, lost: Exception
+) -> None:
+    """A server that closes without reading can cut the request off mid-send, on a busy machine."""
+    asked: list[bool] = []
+
+    def answered(url: str, headers: dict[str, str] | None, *, greeting: bool) -> int:
+        asked.append(greeting)
+        if greeting:
+            raise lost
+        return 405
+
+    monkeypatch.setattr(mcpservers, "_answered", answered)
+    assert mcpservers.probe("http://127.0.0.1:9/mcp") == (mcpservers.OPEN, "")
+    assert asked == [True, False]
+
+
+def test_an_address_nothing_listens_on_is_not_asked_a_second_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[bool] = []
+
+    def answered(url: str, headers: dict[str, str] | None, *, greeting: bool) -> int:
+        asked.append(greeting)
+        raise urllib.error.URLError(ConnectionRefusedError(61, "Connection refused"))
+
+    monkeypatch.setattr(mcpservers, "_answered", answered)
+    answer, why = mcpservers.probe("http://127.0.0.1:9/mcp")
+    assert answer == mcpservers.UNREACHABLE and "Connection refused" in why
+    assert asked == [True]
 
 
 def test_an_address_that_drops_every_request_is_not_reached_and_says_why() -> None:
