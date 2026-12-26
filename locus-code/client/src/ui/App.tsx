@@ -127,6 +127,7 @@ export function App(props: AppProps): ReactElement {
     liveFrame.cursor ? { x: liveFrame.cursor.x, y: liveFrame.cursor.y } : undefined,
   );
   interaction.setBodyScroll(liveFrame.scroll?.max ?? 0, liveFrame.scroll?.page ?? DIALOG_PAGE_ROWS);
+  interaction.setAgentScroll(liveFrame.agents ?? null);
 
   return (
     <>

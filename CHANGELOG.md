@@ -19,6 +19,14 @@ policy.
   `benchmarks/workload.py` is a workload with a right answer: six tasks over
   generated data, scored on correctness, time, tokens and cost.
 
+- **An opened subagent in Locus Code shows what each call wrote or changed.**
+  Enter on a subagent's row listed its calls by name; the change a call made
+  was only in the transcript, in the detail view, once the subagent had
+  reported. The change is now under its call while the subagent works. The
+  view scrolls a line at a time with Up and Down and a page at a time with
+  PgUp and PgDn, counts the lines out of sight, and stays where it was
+  scrolled while the subagent makes more calls.
+
 ### Fixed
 
 - **The prompt of Locus Code no longer flashes while the agent works.** Each

@@ -16,6 +16,7 @@ import { type Block, pinnedPlan } from "../state/selectors";
 import type { AppState } from "../state/types";
 import {
   AGENT_VIEW_ROWS,
+  type AgentScroll,
   agentRows,
   agentTranscript,
   agentsHint,
@@ -36,6 +37,8 @@ export interface LiveFrame {
   cursor: Cursor | null;
   /** How far the body of the open dialog scrolls, when it is taller than the dialog. */
   scroll?: BodyScroll | undefined;
+  /** How far the calls of the opened subagent scroll, while one is open. */
+  agents?: AgentScroll | undefined;
 }
 
 /** Below this many rows for a dialog, the task list and the queue make way. */
@@ -217,9 +220,12 @@ export function renderLive(
   if (dialog) showHint(widget, ui, ctx);
   const bottom: Line[] = [...middle, ...(gap ? [BLANK] : []), ...widget.lines, ...trailer];
   // An opened subagent takes the rows of the items still running: its calls, newest last.
-  const opened = !dialog && ui.agents?.open ? selectedAgent(app, ui.agents) : null;
-  const top = opened
-    ? agentTranscript(opened, ctx, limit - bottom.length, ui.agents?.scroll ?? 0)
+  const place = !dialog && ui.agents?.open ? ui.agents : null;
+  const opened = place ? selectedAgent(app, place) : null;
+  const view =
+    opened && place ? agentTranscript(opened, ctx, limit - bottom.length, place, app.cwd) : null;
+  const top = view
+    ? view.lines
     : [
         ...openingRows(app, ctx, limit - bottom.length),
         ...liveRows(live, app, ctx, limit - bottom.length, dialog),
@@ -238,5 +244,5 @@ export function renderLive(
     lines = lines.slice(cut);
     if (cursor) cursor = { x: cursor.x, y: Math.max(0, cursor.y - cut) };
   }
-  return { lines, cursor, scroll: widget.scroll };
+  return { lines, cursor, scroll: widget.scroll, agents: view?.scroll };
 }

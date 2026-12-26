@@ -53,32 +53,31 @@ const update = (payload: Record<string, unknown>): Action => ({
   now: 2000,
 });
 
+const CWD = "/home/dev/a/rather/deep/project/directory/name";
+
 function baseState(): AppState {
-  return run(
-    initialState({ cwd: "/home/dev/a/rather/deep/project/directory/name", clientVersion: "0.1.0" }),
-    {
-      type: "session_opened",
-      sessionId: "s1",
-      modes: {
-        currentModeId: "accept-edits",
-        availableModes: [
-          { id: "default", name: "Ask before changes" },
-          { id: "accept-edits", name: "Accept edits" },
-        ],
-      },
-      configOptions: [
-        {
-          id: "model",
-          category: "model",
-          currentValue: "oci:openai.gpt-4.1",
-          options: [{ value: "oci:openai.gpt-4.1", name: "GPT-4.1" }],
-        },
+  return run(initialState({ cwd: CWD, clientVersion: "0.1.0" }), {
+    type: "session_opened",
+    sessionId: "s1",
+    modes: {
+      currentModeId: "accept-edits",
+      availableModes: [
+        { id: "default", name: "Ask before changes" },
+        { id: "accept-edits", name: "Accept edits" },
       ],
-      meta: { contextUsed: 52_000, contextSize: 128_000, costUsd: 1.2345 },
-      resumed: false,
-      now: 1000,
     },
-  );
+    configOptions: [
+      {
+        id: "model",
+        category: "model",
+        currentValue: "oci:openai.gpt-4.1",
+        options: [{ value: "oci:openai.gpt-4.1", name: "GPT-4.1" }],
+      },
+    ],
+    meta: { contextUsed: 52_000, contextSize: 128_000, costUsd: 1.2345 },
+    resumed: false,
+    now: 1000,
+  });
 }
 
 /** A transcript with one of everything, some of it very wide. */
@@ -666,14 +665,14 @@ describe("tool rows", () => {
     const [agent] = runningAgents(swarm(1, 8));
     if (!agent) throw new Error("no subagent at work");
     const view = (room: number, scroll: number): string[] =>
-      agentTranscript(agent, ctx(100), room, scroll).map(lineText);
+      agentTranscript(agent, ctx(100), room, { scroll }, CWD).lines.map(lineText);
     const call = (step: number): string => `  ● Bash(step ${step} of part 1)`;
 
     // Four rows are a blank row, the head and two rows for eight calls. A
     // count above and a count below once left no call between them.
-    expect(view(4, 0).slice(2)).toEqual(["  ↑ 7 earlier", call(8)]);
-    expect(view(4, 3).slice(2)).toEqual(["  ↑ 4 earlier · ↓ 3 later", call(5)]);
-    expect(view(4, 7).slice(2)).toEqual([call(1), "  ↓ 7 later"]);
+    expect(view(4, 0).slice(2)).toEqual(["  ↑ 7 lines above", call(8)]);
+    expect(view(4, 3).slice(2)).toEqual(["  ↑ 4 lines above · ↓ 3 lines below", call(5)]);
+    expect(view(4, 7).slice(2)).toEqual([call(1), "  ↓ 7 lines below"]);
 
     // Up walks every call, one at a time, and stops at the first.
     const walked: string[] = [];
@@ -688,6 +687,193 @@ describe("tool rows", () => {
           view(room, scroll).some((ln) => ln.startsWith("  ● Bash(step")),
           `a call in ${room} rows, scrolled ${scroll}`,
         ).toBe(true);
+  });
+
+  /** A call of the subagent `t1`, with what it wrote or changed. */
+  const callOf = (id: string, title: string, kind: string, content: unknown[] = []): Action =>
+    update({
+      sessionUpdate: "tool_call",
+      toolCallId: id,
+      title,
+      kind,
+      status: "completed",
+      content,
+      _meta: { locus: { parentToolCallId: "t1", agent: "general" } },
+    });
+
+  /** One subagent at work that has read a file, changed it and written another. */
+  function editing(...more: Action[]): AppState {
+    const changed = {
+      type: "diff",
+      path: `${CWD}/src/shapes.py`,
+      oldText: "def area(w, h):\n    return w + h\n",
+      newText: "def area(w, h):\n    return w * h\n",
+    };
+    const written = {
+      type: "diff",
+      path: `${CWD}/notes.md`,
+      oldText: null,
+      newText: "# Notes\nArea is width times height.\n",
+    };
+    return run(
+      swarm(1, 0),
+      callOf("r", "Read(src/shapes.py)", "read"),
+      callOf("e", "Edit(src/shapes.py)", "edit", [changed]),
+      callOf("w", "Write(notes.md)", "edit", [written]),
+      ...more,
+    );
+  }
+
+  /** The rows of the opened subagent of `app`, under its head. */
+  const opened = (app: AppState, room: number, place: { scroll: number; total?: number }) => {
+    const [agent] = runningAgents(app);
+    if (!agent) throw new Error("no subagent at work");
+    const view = agentTranscript(agent, ctx(100), room, place, CWD);
+    return { rows: view.lines.map(lineText).slice(2), scroll: view.scroll };
+  };
+
+  const CHANGES = [
+    "  ● Read(src/shapes.py)",
+    "  ● Edit(src/shapes.py)",
+    "    ⎿  Updated src/shapes.py with 1 addition and 1 removal",
+    "       1   def area(w, h):",
+    "       2 -     return w + h",
+    "       2 +     return w * h",
+    "  ● Write(notes.md)",
+    "    ⎿  Created notes.md with 2 lines",
+    "       1 + # Notes",
+    "       2 + Area is width times height.",
+  ];
+
+  it("shows what each call of an opened subagent wrote or changed, under the call", () => {
+    const view = opened(editing(), 40, { scroll: 0 });
+    expect(view.rows).toEqual(CHANGES);
+    expect(view.scroll).toEqual({ max: 0, page: 1, total: 10 });
+
+    // A call that has not been made yet says what it would change.
+    const proposed = run(
+      editing(),
+      update({
+        sessionUpdate: "tool_call",
+        toolCallId: "p",
+        title: "Write(todo.md)",
+        kind: "edit",
+        status: "in_progress",
+        content: [{ type: "diff", path: `${CWD}/todo.md`, oldText: null, newText: "- ship\n" }],
+        _meta: { locus: { parentToolCallId: "t1", agent: "general" } },
+      }),
+    );
+    expect(opened(proposed, 40, { scroll: 0 }).rows.slice(-3)).toEqual([
+      "  ● Write(todo.md)",
+      "    ⎿  Create todo.md (1 line)",
+      "       1 + - ship",
+    ]);
+  });
+
+  it("scrolls an opened subagent by the line, and counts the lines out of sight", () => {
+    const app = editing();
+    // Seven rows are a blank row, the head and five of the ten rows of its calls.
+    const newest = opened(app, 7, { scroll: 0 });
+    expect(newest.rows).toEqual(["  ↑ 6 lines above", ...CHANGES.slice(6)]);
+    expect(newest.scroll).toEqual({ max: 5, page: 4, total: 10 });
+    expect(opened(app, 7, { scroll: 2 }).rows).toEqual([
+      "  ↑ 4 lines above",
+      ...CHANGES.slice(4, 7),
+      "  ↓ 3 lines below",
+    ]);
+    // It stops at the first row, however far it is asked to go.
+    for (const scroll of [5, 6, 50])
+      expect(opened(app, 7, { scroll }).rows).toEqual([
+        ...CHANGES.slice(0, 4),
+        "  ↓ 6 lines below",
+      ]);
+
+    // One row beside the count walks every row, a change's rows among them.
+    const walked: string[] = [];
+    for (let scroll = 0; scroll < 10; scroll += 1) {
+      const rows = opened(app, 4, { scroll }).rows;
+      expect(rows).toHaveLength(2);
+      walked.push(...rows.filter((row) => !/^ {2}[↑↓] /.test(row)));
+    }
+    expect(walked).toEqual([...CHANGES].reverse());
+    expect(opened(app, 4, { scroll: 4 }).rows).toEqual([
+      "  ↑ 5 lines above · ↓ 4 lines below",
+      CHANGES[5],
+    ]);
+  });
+
+  it("keeps an opened subagent where it was scrolled to while it makes more calls", () => {
+    const before = opened(editing(), 7, { scroll: 2, total: 10 });
+    const more = editing(callOf("b", "Bash(pytest -q)", "execute"));
+    const after = opened(more, 7, { scroll: 2, total: 10 });
+    // The rows being read stay; the count under them grows by the row that was added.
+    expect(after.rows.slice(0, 4)).toEqual(before.rows.slice(0, 4));
+    expect(before.rows[4]).toBe("  ↓ 3 lines below");
+    expect(after.rows[4]).toBe("  ↓ 4 lines below");
+    expect(after.scroll).toEqual({ max: 6, page: 4, total: 11 });
+    // Unscrolled, it follows the newest call.
+    expect(opened(more, 7, { scroll: 0 }).rows.at(-1)).toBe("  ● Bash(pytest -q)");
+  });
+
+  it("moves an opened subagent by the row and by the page, and stops at either end", () => {
+    const controller = new Controller({ cwd: CWD, clientVersion: "0.1.0" });
+    const interaction = new Interaction(controller, { history: memoryHistory() });
+    let app = editing();
+    (controller as unknown as { getState: () => AppState }).getState = () => app;
+    const press = (name: string, shift = false): void => {
+      interaction.handleKey({ name, text: "", ctrl: false, alt: false, shift });
+    };
+    /** Draws the frame and tells the keys how far its calls scroll, as the mounted view does. */
+    const frame = (): string[] => {
+      const drawn = renderLive(app, interaction.getState(), partition(app).live, ctx(100, 15));
+      interaction.setAgentScroll(drawn.agents ?? null);
+      return drawn.lines.map(lineText);
+    };
+    const place = (): unknown => interaction.getState().agents;
+
+    press("down");
+    press("enter");
+    let text = frame();
+    // Fifteen rows leave four for the ten rows of its calls.
+    expect(text.slice(2, 6)).toEqual(["  ↑ 7 lines above", ...CHANGES.slice(7)]);
+
+    press("up");
+    expect(place()).toEqual({ selected: "t1", open: true, scroll: 1, total: 10 });
+    press("pageup");
+    expect(place()).toEqual({ selected: "t1", open: true, scroll: 4, total: 10 });
+    text = frame();
+    expect(text.slice(2, 6)).toEqual([
+      "  ↑ 3 lines above",
+      ...CHANGES.slice(3, 5),
+      "  ↓ 5 lines below",
+    ]);
+
+    // Up stops at the first row: the way back down is as long as the calls, and no longer.
+    for (let n = 0; n < 20; n += 1) press("up");
+    expect(place()).toEqual({ selected: "t1", open: true, scroll: 6, total: 10 });
+    expect(frame().slice(2, 6)).toEqual([...CHANGES.slice(0, 3), "  ↓ 7 lines below"]);
+
+    // A call made meanwhile is under the place it holds, and a page down still moves one page.
+    app = editing(callOf("b", "Bash(pytest -q)", "execute"));
+    expect(frame().slice(2, 6)).toEqual([...CHANGES.slice(0, 3), "  ↓ 8 lines below"]);
+    press("down", true);
+    expect(place()).toEqual({ selected: "t1", open: true, scroll: 4, total: 11 });
+    expect(frame().slice(2, 6)).toEqual([
+      "  ↑ 4 lines above",
+      ...CHANGES.slice(4, 6),
+      "  ↓ 5 lines below",
+    ]);
+
+    // Down past the newest row follows the calls again.
+    press("pagedown");
+    press("pagedown");
+    expect(place()).toEqual({ selected: "t1", open: true, scroll: 0 });
+    expect(frame()[5]).toBe("  ● Bash(pytest -q)");
+
+    // A subagent closed and opened again starts at its newest call.
+    press("up");
+    press("escape");
+    expect(place()).toEqual({ selected: "t1", open: false, scroll: 0 });
   });
 
   it("lists a subagent's calls in the transcript in the detail view", () => {

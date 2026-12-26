@@ -637,6 +637,16 @@ def mock_swarm_flow(run: Run) -> None:
     above = "\n".join(screen[:box])
     run.check("Read(src/parser/" not in above, "only the chosen subagent's calls are shown")
     run.check(" Map the lexer · explorer · " in above, "the view is headed by the subagent")
+    run.check("Edit(src/lexer/tokens.py)" in above, "the view lists the call that changed a file")
+    run.check(
+        "Updated src/lexer/tokens.py with 1 addition and 1 removal" in above,
+        "the change is under its call",
+    )
+    run.check(
+        bool(re.search(r"2 -\s+return text\.split\(\)", above))
+        and bool(re.search(r"2 \+\s+return text\.split\(None\)", above)),
+        "the lines it removed and added are shown",
+    )
     run.frame("swarm calls")
 
     run.step("esc goes back to the rows, then to the prompt")
@@ -1458,14 +1468,20 @@ def real_more_flow(run: Run) -> None:
     run.leave()
 
 
-#: Makes the demo model start a subagent that runs a command for a few seconds: long
-#: enough at work for its row to be read and the keys on it to be tried.
+#: Makes the demo model start a subagent that writes a file and then runs a command for
+#: a few seconds: long enough at work for its row to be read and the keys on it to be tried.
 SLOW_SUBAGENT = "json " + json.dumps(
     {
         "tool": "task",
         "args": {
             "description": "Slow part",
-            "prompt": "json " + json.dumps({"tool": "bash", "args": {"command": "sleep 6"}}),
+            "prompt": "json "
+            + json.dumps(
+                [
+                    {"tool": "write", "args": {"path": "part.txt", "content": "one\ntwo\n"}},
+                    {"tool": "bash", "args": {"command": "sleep 6"}},
+                ]
+            ),
             "subagent_type": "general",
         },
     }
@@ -1482,11 +1498,13 @@ def real_subagent_row_flow(run: Run) -> None:
     written, started = len(term.raw), time.monotonic()
     run.submit(SLOW_SUBAGENT)
     run.wait(" Slow part · general · ", 30)
+    # It writes its file at once; the command is what it is at for the seconds that follow.
+    run.wait("2 tool uses · Bash(", 30)
     screen = run.text().splitlines()
     box = max(i for i, ln in enumerate(screen) if ln.startswith("╰"))
     row = next((ln for ln in screen[box + 1 :] if " Slow part · general · " in ln), "")
     run.check(bool(row), "the subagent's row is under the prompt")
-    run.check("1 tool use" in row and "Bash(" in row, f"the row says what it is doing: {row!r}")
+    run.check("2 tool uses" in row and "Bash(" in row, f"the row says what it is doing: {row!r}")
     above = "\n".join(screen[:box])
     run.check("Task(Slow part)" in above, "the transcript keeps one row for it")
     run.check("Bash(sleep 6)" not in above, "its call is not listed above the prompt")
@@ -1499,7 +1517,14 @@ def real_subagent_row_flow(run: Run) -> None:
     run.wait("↑↓ to scroll", 5)
     screen = run.text().splitlines()
     box = max(i for i, ln in enumerate(screen) if ln.startswith("╰"))
-    run.check(any("Bash(sleep 6)" in ln for ln in screen[:box]), "enter shows the subagent's calls")
+    above = "\n".join(screen[:box])
+    run.check("Bash(sleep 6)" in above, "enter shows the subagent's calls")
+    run.check("Write(part.txt)" in above, "the call that wrote a file is among them")
+    run.check("Created part.txt with 2 lines" in above, "what it wrote is under its call")
+    run.check(
+        bool(re.search(r"1 \+ one", above)) and bool(re.search(r"2 \+ two", above)),
+        "the lines it wrote are shown",
+    )
     run.frame("subagent calls")
     term.send(ESC)
     run.wait("enter to view", 5)

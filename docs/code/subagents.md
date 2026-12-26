@@ -116,7 +116,8 @@ is held back. `/trust` puts it in force.
 - `/swarm <goal>` has the agent split a goal into parts and work on them
   with several subagents at once.
 - While subagents work, each has a row under the prompt, and Enter on a row
-  shows its calls. See [the interface](interface.md#subagents-at-work).
+  shows its calls with what they wrote or changed. See
+  [the interface](interface.md#subagents-at-work).
 - A team of subagents that proved useful can be saved and used again with
   `/team`.
 

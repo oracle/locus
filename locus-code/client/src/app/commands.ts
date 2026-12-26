@@ -39,7 +39,10 @@ export const HELP_KEYS: readonly [string, string][] = [
   ["esc", "interrupt the running turn, or close a menu"],
   ["shift+tab", "cycle modes: default, accept edits, plan, auto"],
   ["ctrl+o", "show tool output, diffs and thinking in full"],
-  ["pgup / pgdn", "scroll a long change in an approval dialog (also shift+up, shift+down)"],
+  [
+    "pgup / pgdn",
+    "scroll a long change in an approval dialog or an opened subagent (also shift+up, shift+down)",
+  ],
   ["ctrl+l", "clear the screen and redraw"],
   ["ctrl+z", "suspend; fg in the shell brings Locus Code back"],
   ["ctrl+c", "clear the input; twice on an empty input quits"],
