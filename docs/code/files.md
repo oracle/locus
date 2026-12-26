@@ -50,6 +50,7 @@ Everything is under `~/.locus`, or under `LOCUS_CODE_HOME` when that is set.
 | `produced.json` | the artifacts, findings and sources the session recorded |
 | `results/` | tool results too long to keep in the conversation, kept whole |
 | `rewind/` | what [`/rewind`](rewind.md) needs: the turns, the file changes of each, and the conversation before each |
+| `<session>/observation-pack/` | with [`observationPack`](context.md#old-results-as-placeholders) on: the tool results that were replaced by placeholders, whole, as plain text |
 | `schedules.json` | the session's [loops and schedules](schedules.md) |
 
 ## The administrator's file

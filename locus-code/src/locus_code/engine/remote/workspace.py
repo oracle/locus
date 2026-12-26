@@ -16,17 +16,43 @@ from __future__ import annotations
 import contextlib
 import os
 import re
+import shlex
 import threading
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from locus.deepagent.backends.protocol import BackendError
 from locus.harness.backend import ExecResult, ExecUnsupportedError, JobError, JobStatus
 from locus.harness.session import SessionBackend
 
-from locus_code.engine import shells
+from locus_code.engine import installed, shells
 from locus_code.engine.remote.target import SSH, Target, WorkspaceError
 from locus_code.engine.winpaths import on_windows
+
+#: How long a path that was found to have no link in it is taken to have none, in seconds:
+#: the several looks one tool call takes at its file cost one question to the host.
+LINK_CHECK_SECONDS = 2.0
+
+#: Asks the host whether a path is a symbolic link or lies behind one. ``p`` is the
+#: path and ``r`` the workspace folder, both as written; the answer is one word.
+_LINK_CHECK = """p={path}; r={root}
+if [ -L "$p" ]; then echo link; exit 0; fi
+d=$p
+[ -d "$d" ] || d=${{d%/*}}
+while [ -n "$d" ] && [ ! -d "$d" ]; do d=${{d%/*}}; done
+[ -n "$d" ] || d=/
+case "$d" in "$r") rest= ;; "$r"/*) rest=${{d#"$r"}} ;; *) echo out; exit 0 ;; esac
+real=$(cd -- "$d" 2>/dev/null && pwd -P) || {{ echo closed; exit 0; }}
+top=$(cd -- "$r" 2>/dev/null && pwd -P) || {{ echo closed; exit 0; }}
+if [ "$real" = "$top$rest" ]; then echo plain; else echo link; fi
+"""
+
+#: What a place answers that can be worked on: it runs a command, and its ``stat`` is
+#: the one the SDK lists files with (GNU coreutils or busybox; not the BSD one of macOS).
+LISTS = "lists"
+_READY = f"echo ready; if stat -c %F . >/dev/null 2>&1; then echo {LISTS}; fi"
 
 #: How long connecting to the host may take, and a new sandbox to be ready, in seconds.
 CONNECT_SECONDS = 20.0
@@ -47,9 +73,13 @@ class Remote:
     box: Any = None
     #: The place was made for this session a moment ago (an OpenShell sandbox).
     created = False
+    #: The session ended and the connection was let go.
+    _gone = False
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
+        #: The paths found to have no link in them, with when each was looked at.
+        self._plain: dict[str, float] = {}
         #: The commands the agent waits on, by handle, in the order they started.
         self._waited: dict[str, str] = {}
         self._waited_lock = threading.Lock()
@@ -61,6 +91,32 @@ class Remote:
     def root(self) -> Path:
         """The workspace folder, as a path on the host."""
         return Path(self.capabilities.root)  # type: ignore[attr-defined]
+
+    def resolve(self, path: str) -> str:
+        """``path`` inside the workspace folder, with no symbolic link on the way to it.
+
+        The SDK reads a path as it is written: ``..`` and ``~`` do not lead out
+        of the folder. A link does, and the permission gate cannot see one: it
+        weighs the name a call gives, on this machine, and the file behind a
+        link is another one. So the file tools take no link here. A path that
+        is one, or leads through one, is refused as a path outside the
+        workspace; a command can still follow it, and is asked about as a
+        command is.
+        """
+        joined: str = super().resolve(path)  # type: ignore[misc]
+        now = time.monotonic()
+        looked = self._plain.get(joined)
+        if looked is not None and now - looked < LINK_CHECK_SECONDS:
+            return joined
+        me: Any = self
+        _, said = me._run(_LINK_CHECK.format(path=shlex.quote(joined), root=shlex.quote(me._root)))
+        answer = said.decode(errors="replace").strip().rpartition("\n")[2]
+        if answer in ("link", "out"):
+            raise BackendError("invalid_path", path)
+        if len(self._plain) > 512:
+            self._plain.clear()
+        self._plain[joined] = now
+        return joined
 
     def start_background(
         self,
@@ -138,7 +194,14 @@ class Remote:
         self._halted.clear()
 
     def _stop(self) -> None:
-        """The session ends: stop what runs for it on the host, and let the connection go."""
+        """The session ends: stop what runs for it on the host, and let the connection go.
+
+        Asked for more than once (a signal, then the session's own closing),
+        it is done once: nothing can be stopped over a connection that is gone.
+        """
+        if self._gone:
+            return
+        self._gone = True
         try:
             super()._stop()  # type: ignore[misc]
         finally:
@@ -200,7 +263,7 @@ def _ssh(target: Target, env: Mapping[str, str]) -> Any:
     except ImportError:
         raise WorkspaceError(
             "A workspace reached over SSH needs the SSH client, which is not installed. "
-            "Install it with:  pip install 'locus-code[ssh]'"
+            + installed.adding("ssh")
         ) from None
     identity = os.path.expanduser(target.identity) if target.identity else None
     if identity and not os.path.isfile(identity):
@@ -299,7 +362,7 @@ def _openshell(target: Target, env: Mapping[str, str]) -> Any:
     except ImportError:
         raise WorkspaceError(
             "An OpenShell sandbox needs the openshell client, which is not installed. "
-            "Install it with:  pip install 'locus-code[openshell]'"
+            + installed.adding("openshell")
         ) from None
     except Exception as exc:
         raise WorkspaceError(
@@ -351,17 +414,23 @@ def connect(target: Target, env: Mapping[str, str] | None = None) -> Any:
         # One command, before the session is built on it: a place that is
         # there and runs nothing (a sandbox that is stopped, a login without
         # a shell) is said now, in words.
-        code, said = backend._run("echo ready")
+        code, said = backend._run(_READY)
     except Exception as exc:
         code, said = None, _said(exc).encode()
-    if code != 0:
-        with contextlib.suppress(Exception):
-            backend._destroy()
-        why = said.decode(errors="replace").strip()[-300:] or "it did not answer"
-        hint = (
-            f" `openshell sandbox get {target.sandbox}` shows its state."
-            if target.kind != SSH
-            else ""
+    answer = said.decode(errors="replace").strip()
+    if code == 0 and answer.endswith(LISTS):
+        return backend
+    with contextlib.suppress(Exception):
+        backend._destroy()
+    if code == 0:
+        raise WorkspaceError(
+            f"{target.shown} runs commands, but not with the tools of a Linux system: its "
+            "`stat` does not take `-c`, which the file listing needs. A macOS or BSD host "
+            "is not a workspace in this version."
         )
-        raise WorkspaceError(f"{target.shown} does not run commands: {why}.{hint}")
-    return backend
+    hint = (
+        f" `openshell sandbox get {target.sandbox}` shows its state." if target.kind != SSH else ""
+    )
+    raise WorkspaceError(
+        f"{target.shown} does not run commands: {answer[-300:] or 'it did not answer'}.{hint}"
+    )

@@ -288,6 +288,55 @@ async def test_pre_compact_runs_before_the_agent_compacts_by_itself(project: Pat
     assert not event.cancel, "a hook steers the summary; it does not stop it"
 
 
+async def test_pre_compact_runs_when_a_long_turn_makes_the_agent_compact(
+    project: Path, monkeypatch: Any
+) -> None:
+    from locus.memory.compaction import ContextCompactor
+    from locus.testing import text, tool_call
+
+    from locus_code.engine import models
+    from locus_code.engine.demo_model import DemoModel
+
+    files = 12
+    for number in range(1, files + 1):
+        lines = (f"file {number} line {n}: {'x' * 40}\n" for n in range(240))
+        (project / f"big{number}.txt").write_text("".join(lines), encoding="utf-8")
+    # A small window, so that a dozen files fill it: the agent has to summarize to go on.
+    monkeypatch.setattr(models, "working_window", lambda details: 60_000)
+    calls: list[int] = []
+    asked: list[str | None] = []
+
+    def script(model: Any, request: Any, prompt: str, results: list[str], offered: Any) -> Any:
+        calls.append(len(results))
+        return (
+            tool_call("read", path=f"big{len(calls)}.txt") if len(calls) <= files else text("Ok.")
+        )
+
+    compacting = ContextCompactor.compact
+
+    async def compact(self: Any, *given: Any, **more: Any) -> Any:
+        asked.append(more.get("instructions"))
+        return await compacting(self, *given, **more)
+
+    monkeypatch.setattr(DemoModel, "_script", script)
+    monkeypatch.setattr(ContextCompactor, "compact", compact)
+    log = hooked(project, PreCompact="keep-names")
+    host = RecordingHost()
+    session = await Session.create(cwd=project, host=host, model="demo:coder", mode="auto")
+
+    await session.prompt(say("read every big file"))
+    await session.close()
+
+    compacted = [title for _, title, _ in host.notices if title == "Conversation compacted"]
+    assert compacted, "the turn was long enough for the agent to compact by itself"
+    ran = seen(log, "PreCompact")
+    assert len(ran) == len(compacted), "once before each compaction"
+    assert {item["trigger"] for item in ran} == {"auto"}
+    assert ran[0]["session_id"] == session.id and ran[0]["permission_mode"] == "auto"
+    # What the hook answered is what the compaction was told to keep.
+    assert asked == ["keep every failing test name"] * len(compacted)
+
+
 async def test_what_a_pre_compact_hook_prints_reaches_the_summary_of_compact(
     project: Path, monkeypatch: Any
 ) -> None:

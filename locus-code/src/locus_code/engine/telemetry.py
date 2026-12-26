@@ -40,6 +40,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
+from locus_code.engine import installed
 from locus_code.engine.settings import Settings
 
 #: What a collector's credentials are kept in. A command the agent runs does not get them.
@@ -55,8 +56,6 @@ EXPORT_SECONDS = 2.0
 #: The loggers of the exporter. What they would print about a collector that
 #: is down is said once by the session instead, in its own words.
 _LOGGERS = ("opentelemetry.exporter.otlp", "opentelemetry.sdk.trace.export")
-
-INSTALL = "pip install 'locus-code[telemetry]'"
 
 
 @dataclass(frozen=True)
@@ -242,7 +241,7 @@ def start(
     except ImportError:
         problems.append(
             "telemetry: the OpenTelemetry packages are not installed, so no trace is sent. "
-            f"Install them with:  {INSTALL}"
+            + installed.adding("telemetry")
         )
     except Exception as exc:
         # The reason only: an exporter's own message may quote what it was given.

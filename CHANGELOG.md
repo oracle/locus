@@ -56,8 +56,11 @@ policy.
   and rules hold as they do locally, read against paths there. The sandbox
   of this machine is off for such a session and cannot be switched on;
   language servers, worktrees, `/rewind` and the media tools are not
-  offered. A host's key has to be known or pinned, and no password is
-  taken. A session keeps its workspace when it is resumed.
+  offered. The file tools follow no symbolic link there, so a link leads
+  neither out of the folder nor round a rule. The project's instruction
+  files are read from the remote folder. A host is a Linux system; its key
+  has to be known or pinned, and no password is taken. A session keeps its
+  workspace when it is resumed.
 
 - **Traces of a Locus Code session at a collector you name.**
   `"telemetry": {"otlpEndpoint": "http://localhost:4318"}` sends an

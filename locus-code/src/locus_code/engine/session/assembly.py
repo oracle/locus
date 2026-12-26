@@ -48,7 +48,7 @@ from locus_code.engine import tools as tools_mod
 from locus_code.engine import wake as wake_mod
 from locus_code.engine import workflows as workflows_mod
 from locus_code.engine import worktree as worktree_mod
-from locus_code.engine.instructions import git_branch, git_root, load_instructions
+from locus_code.engine.instructions import git_branch, git_root
 from locus_code.engine.permissions import (
     DISCARDS_WORK,
     KIND_SERVER,
@@ -508,7 +508,7 @@ def _system_prompt(
     self: Session, harness: Harness, servers: lsp_mod.Servers | None, consulted: str | None
 ) -> str:
     """The instructions the agent is given, from the project and from what this session has."""
-    self.instructions = load_instructions(self.cwd)
+    self.instructions = self._instructions()
     self.commands = commands_mod.load_commands(
         self.cwd, trusted=self.settings.trusted, withheld=self.settings.withheld
     )

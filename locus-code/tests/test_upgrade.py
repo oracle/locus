@@ -6,6 +6,9 @@
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 import pytest
 
 from locus_code import __version__
@@ -121,3 +124,22 @@ def test_source_checkout_is_refused(monkeypatch) -> None:
     monkeypatch.setattr(upgrade, "latest_version", lambda **_: "99.0.0")
     monkeypatch.setattr(upgrade, "install_kind", lambda: "source")
     assert entry.main(["upgrade"]) == 1
+
+
+def test_an_optional_part_is_added_in_the_words_for_the_install() -> None:
+    from locus_code.engine import installed
+
+    assert installed.adding("ssh", "pip") == "Add it with:  pip install 'locus-code[ssh]'"
+    assert installed.adding("ssh", "pipx") == "Add it with:  pipx inject locus-code paramiko"
+    # Into the Python the engine runs on, where npm set one up and in a checkout.
+    for kind in ("npm", "source"):
+        said = installed.adding("telemetry", kind)
+        assert said.startswith(f"Add it with:  {sys.executable} -m pip install ")
+        assert said.endswith("opentelemetry-sdk opentelemetry-exporter-otlp")
+    # The download has no package installer: no line is given that could not work.
+    alone = installed.adding("openshell", "standalone")
+    assert "pip install" not in alone and "pipx or npm" in alone
+    # Every extra the engine names a part for is one the package has.
+    extras = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    for part in installed.PARTS:
+        assert f'\n{part} = ["locus-sdk[{part}]' in extras, part

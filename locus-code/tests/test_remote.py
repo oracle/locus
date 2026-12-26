@@ -22,7 +22,7 @@ import pytest
 
 from conftest import RecordingHost, say
 from locus_code import cli
-from locus_code.engine import headless, models, remote
+from locus_code.engine import headless, installed, models, remote
 from locus_code.engine.remote import workspace as remote_workspace
 from locus_code.engine.session import Session
 from locus_code.engine.store import SessionStore
@@ -252,7 +252,8 @@ def test_a_stop_ends_the_command_the_agent_waits_on_where_it_runs(host_machine: 
     backend.resume()
     assert backend.run("echo back", timeout=10).output.strip() == b"back"
     backend._stop()
-    assert host_machine.closed == 1, "the connection is let go with the session"
+    backend._stop()  # a signal, and then the session's own closing
+    assert host_machine.closed == 1, "the connection is let go with the session, once"
 
 
 async def test_the_persons_own_command_runs_on_the_host(project: Path, host_machine: Host) -> None:
@@ -389,6 +390,8 @@ def test_what_went_wrong_with_the_connection_is_said_with_what_to_do(
     def missing() -> Any:
         raise ImportError("No module named 'paramiko'")
 
+    # ... in the words for this install: here, one made with pip.
+    monkeypatch.setattr(installed, "install_kind", lambda: "pip")
     monkeypatch.setattr(remote_workspace, "_ssh_class", missing)
     with pytest.raises(remote.WorkspaceError, match=r"pip install 'locus-code\[ssh\]'"):
         remote_workspace.connect(target)
@@ -471,6 +474,8 @@ def gateway(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Gateway:
 
     monkeypatch.setattr(remote_workspace, "_openshell_class", lambda: Sandbox)
     monkeypatch.setattr(remote_workspace, "_image_spec", lambda image: {"image": image})
+    # The sandbox is a Linux one, whatever machine plays it in this test.
+    monkeypatch.setattr(remote_workspace, "_READY", f"echo ready; echo {remote_workspace.LISTS}")
     return made
 
 
@@ -568,6 +573,21 @@ async def test_a_sandbox_that_runs_nothing_is_said_before_the_session_is_built(
         "openshell:///dev does not run commands: sandbox is not ready."
     ), "what the gateway said, without the transport's wrapping"
     assert "`openshell sandbox get dev` shows its state" in str(refused.value)
+    assert gateway.closed == 1, "the connection is let go"
+
+
+async def test_a_place_without_the_tools_of_a_linux_system_is_refused_in_words(
+    project: Path, gateway: Gateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # As a macOS host answers: it runs the command, and its stat takes no -c.
+    monkeypatch.setattr(remote_workspace, "_READY", "echo ready; if false; then echo lists; fi")
+    monkeypatch.setenv(remote.ENV, "openshell:///dev")
+
+    with pytest.raises(remote.WorkspaceError) as refused:
+        await Session.create(cwd=project, host=RecordingHost(), model="demo:coder")
+
+    assert "not with the tools of a Linux system" in str(refused.value)
+    assert "A macOS or BSD host is not a workspace in this version" in str(refused.value)
     assert gateway.closed == 1, "the connection is let go"
 
 

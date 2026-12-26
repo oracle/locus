@@ -45,18 +45,29 @@ class Reader:
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, *, recalls: bool = False) -> None:
         self.sent: list[list[str]] = []
+        #: Every tool result in each request, the ones of earlier turns included.
+        self.requests: list[list[str]] = []
         self.recalls = recalls
+        answer = DemoModel.complete
+
+        async def complete(model: Any, messages: Any, tools: Any = None, **more: Any) -> Any:
+            if tools:
+                held = [str(m.content) for m in messages if m.role.value == "tool"]
+                self.requests.append(held)
+            return await answer(model, messages, tools, **more)
+
         monkeypatch.setattr(DemoModel, "_script", self._script())
+        monkeypatch.setattr(DemoModel, "complete", complete)
 
     def _script(self) -> Callable[..., Any]:
         def script(model: Any, request: Any, prompt: str, results: list[str], offered: Any) -> Any:
             self.sent.append(list(results))
             call = len(self.sent)
             if call <= FILES:
-                return tool_call("read", path=f"big{call}.txt")
+                return tool_call("read", call_id=f"call_{call}", path=f"big{call}.txt")
             found = ID.search(results[0]) if results else None
             if self.recalls and call == FILES + 1 and found is not None:
-                return tool_call("obs_recall", id=found.group(0), line=300)
+                return tool_call("obs_recall", call_id="call_recall", id=found.group(0), line=300)
             return text("Done.")
 
         return script
@@ -208,3 +219,79 @@ async def test_the_options_are_held_to_what_makes_sense(
     off = await Session.create(cwd=project, host=RecordingHost(), model="demo:coder")
     assert off.status()["observationPack"] == "" and "obs_recall" not in off.status()["tools"]
     await off.close()
+
+
+async def test_a_result_that_is_dropped_beside_the_pack_is_not_lost(
+    project: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from locus_code.engine import dropped
+
+    big_files(project)
+    turned(home, True)
+    Reader(monkeypatch)
+    session = await read_them_all(project)
+    seen = session._dropped._seen
+    swapped = [item for item in seen.values() if ID.search(item.content[:400])]
+    whole = [item for item in seen.values() if not ID.search(item.content[:400])]
+    assert swapped and whole, "the drop tool sees both kinds"
+
+    # One that is still sent whole is dropped as before: its text is kept under the key.
+    said = session._dropped.drop(whole[0].call_id, "done with it")
+    assert said.startswith("Dropped ")
+    kept = session.store.kept_result(dropped.key_for(whole[0].call_id))
+    assert kept is not None and "line 300:" in kept
+
+    # One that already goes as a placeholder: whether the note is worth it or not,
+    # the id that reads the exact text back is still within reach.
+    said = session._dropped.drop(swapped[0].call_id)
+    found = ID.search(swapped[0].content)
+    assert found is not None
+    if said.startswith("Dropped "):
+        kept = session.store.kept_result(dropped.key_for(swapped[0].call_id))
+        assert kept is not None and found.group(0) in kept
+    else:
+        assert "too short to be worth a note" in said
+    recalled = await session._recall_tool().execute(id=found.group(0), line=300)
+    assert "line 299: " in str(recalled)
+    await session.close()
+
+
+async def test_the_placeholders_hold_when_the_agent_is_built_again(
+    project: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    big_files(project)
+    turned(home, True)
+    reader = Reader(monkeypatch)
+    session = await read_them_all(project)
+    before = [bool(ID.search(result[:400])) for result in reader.requests[-1]]
+    assert any(before)
+
+    # Another model: the agent, and its pack, are made anew.
+    await session.set_model("demo:backup")
+    await session.prompt(say("go on"))
+
+    after = [bool(ID.search(result[:400])) for result in reader.requests[-1]]
+    assert len(after) >= len(before)
+    for was, still in zip(before, after, strict=False):
+        assert still or not was, "what went as a placeholder does not go whole again"
+    assert "obs_recall" in session.status()["tools"]
+    await session.close()
+
+
+async def test_going_back_leaves_the_archive_readable(
+    project: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    big_files(project)
+    turned(home, True)
+    reader = Reader(monkeypatch)
+    session = await read_them_all(project)
+    found = ID.search(reader.sent[-1][0])
+    assert found is not None
+    await session.prompt(say("one more turn"))
+
+    await session.prompt(say("/rewind last"))
+
+    # The turn is undone; what was archived before it is still read back.
+    recalled = await session._recall_tool().execute(id=found.group(0))
+    assert "file 1 line 0: " in str(recalled)
+    await session.close()

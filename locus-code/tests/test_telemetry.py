@@ -23,7 +23,7 @@ from opentelemetry.sdk.trace.export import SpanExportResult
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from conftest import RecordingHost, say
-from locus_code.engine import telemetry
+from locus_code.engine import installed, telemetry
 from locus_code.engine.session import Session
 from locus_code.engine.settings import Settings
 
@@ -284,6 +284,7 @@ async def test_without_the_packages_the_session_starts_and_says_how_to_get_them(
         raise ImportError("No module named 'opentelemetry'")
 
     monkeypatch.setattr(telemetry, "Tracing", missing)
+    monkeypatch.setattr(installed, "install_kind", lambda: "pip")
     session = await Session.create(cwd=project, host=RecordingHost(), model="demo:coder")
 
     result = await session.prompt(say("hello"))

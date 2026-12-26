@@ -16,8 +16,18 @@ is off until a settings file of yours, or your administrator's, names one.
 }
 ```
 
-Install the packages with `pip install 'locus-code[telemetry]'`. From then on
-every turn is one trace:
+The OpenTelemetry packages are not part of every install:
+
+| Installed with | Add it |
+|---|---|
+| pip | `pip install 'locus-code[telemetry]'` |
+| pipx | `pipx inject locus-code opentelemetry-sdk opentelemetry-exporter-otlp` |
+| npm, or a source checkout | `<python> -m pip install opentelemetry-sdk opentelemetry-exporter-otlp`, where `<python>` is the one `locus doctor` names on its `python` line |
+| The one command | not available: the download brings a Python of its own, with no package installer. Install with pipx or npm |
+
+A session that lacks them says the line for your install.
+
+From then on every turn is one trace:
 
 | Span | What it is |
 |---|---|

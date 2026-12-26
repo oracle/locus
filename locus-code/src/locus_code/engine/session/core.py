@@ -134,8 +134,10 @@ class _Attended:
         return dismissed
 
     async def permission(self, request: PermissionRequest) -> PermissionReply:
-        about = request.view.title or request.view.tool
-        self._waiting(hooking.NEEDS_APPROVAL, f"Locus Code needs your approval: {about}")
+        if IN_BACKGROUND.get() or not self._stopped.is_set():
+            # Only where the question is put: once the turn is stopped it is not.
+            about = request.view.title or request.view.tool
+            self._waiting(hooking.NEEDS_APPROVAL, f"Locus Code needs your approval: {about}")
         if IN_BACKGROUND.get():
             # A background subagent is not part of the turn that was stopped.
             return await self._host.permission(request)
@@ -145,8 +147,9 @@ class _Attended:
         return reply
 
     async def ask(self, tool_call_id: str, questions: list[Question]) -> list[str] | None:
-        first = questions[0].question if questions else ""
-        self._waiting(hooking.ASKS, f"Locus Code has a question: {first}")
+        if not self._stopped.is_set():
+            first = questions[0].question if questions else ""
+            self._waiting(hooking.ASKS, f"Locus Code has a question: {first}")
         answers: list[str] | None = await self._race(self._host.ask(tool_call_id, questions), None)
         return answers
 
@@ -602,6 +605,7 @@ class Session:
 
     # A workspace on another machine: ``remoting``
     _open_workspace = remoting._open_workspace
+    _instructions = remoting._instructions
     _git_top = remoting._git_top
 
     # The hook events only a session fires: ``hooking``

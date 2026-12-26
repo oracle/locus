@@ -18,17 +18,22 @@ an [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) sandbox. From then
 on `read`, `write`, `edit`, the searches and `bash` act there, and nothing is
 written in the folder of this machine.
 
-The session itself stays here. Its settings, sign-ins, instructions, skills,
-memory and saved conversation are those of the folder you started in. The
-model is called from this machine: the other place needs no key and no
-network of its own.
+The session itself stays here. Its settings, sign-ins, skills, memory and
+saved conversation are those of the folder you started in. The model is
+called from this machine: the other place needs no key and no network of its
+own.
+
+The project's instructions are read where the project is: `AGENTS.md` and
+`LOCUS.md` of the remote folder, beside your own in `~/.locus`. The
+instruction files of the folder you started in are not used, since that
+folder may be another project's.
 
 ## What holds, and what is left off
 
 | | In a remote workspace |
 |---|---|
 | [Permissions](permissions.md) | the same modes and the same rules, in front of every tool. A rule with a path is read against paths there: `Read(.env)` is the `.env` of the remote folder |
-| File tools | stay inside the folder the session was started for. A path that leads out of it is refused |
+| File tools | stay inside the folder the session was started for. A path that leads out of it is refused, and so is one that is a symbolic link or leads through one: the rules weigh the name a call gives, and the file behind a link is another one. A command can follow a link, and is asked about as a command is |
 | Commands | run there, as the user you sign in as, or as the sandbox's user. A command can reach whatever that user can |
 | [The sandbox](sandbox.md) of this machine | off, and `/sandbox on` is refused. It confines commands of this machine, and a command that runs somewhere else is never taken for confined |
 | Esc | stops the command the agent is waiting on, where it runs. A server it started in the background goes on |
@@ -53,8 +58,19 @@ ssh://[user@]host[:port]/absolute/folder
 | `?identity=<file>` | a private key file on this machine. Left out, the SSH agent and the keys in `~/.ssh` are tried |
 | `?hostkey=<type> <base64>` | the host's public key, to pin it |
 
-The host needs `sshd` and the tools any Linux image has. Install the SSH
-client with `pip install 'locus-code[ssh]'`.
+The host is a Linux system with `sshd`: the tools any Linux image has are
+enough, GNU or busybox. A macOS or BSD host is refused when the session
+starts, because its `stat` cannot list files for the file tools. This
+machine needs the SSH client, which is not part of every install:
+
+| Installed with | Add it |
+|---|---|
+| pip | `pip install 'locus-code[ssh]'` |
+| pipx | `pipx inject locus-code paramiko` |
+| npm, or a source checkout | `<python> -m pip install paramiko`, where `<python>` is the one `locus doctor` names on its `python` line |
+| The one command | not available: the download brings a Python of its own, with no package installer. Install with pipx or npm |
+
+A session that lacks it says the line for your install.
 
 - **Signing in is with a key.** No password is taken, in the address or
   anywhere else.
@@ -79,8 +95,9 @@ openshell://[gateway]/[workspace/]sandbox
 | `?image=<image>` | with `?create`: the container image a new sandbox runs |
 | `?root=<folder>` | the folder inside the sandbox; `/sandbox` when left out |
 
-Install the client with `pip install 'locus-code[openshell]'`. The sign-in to
-a gateway is the `openshell` program's: `openshell gateway list` shows the
+The OpenShell client is added the same way as the SSH client above, with
+`openshell` for the package and `locus-code[openshell]` for pip. The sign-in
+to a gateway is the `openshell` program's: `openshell gateway list` shows the
 gateways this machine knows, and `openshell gateway login` signs in to one.
 
 - Without `?create`, a sandbox that is not there is not made, and the session
@@ -115,6 +132,8 @@ Only the run names it: no settings file does, a project's included.
 | `There is no sandbox <name>` | add `?create` to the address, or make it with `openshell sandbox create --name <name>` |
 | `The gateway could not make the sandbox` | the reason follows, in the gateway's words; `openshell gateway info` shows the gateway's state |
 | `does not run commands` | the place is there and runs nothing: a sandbox that is stopped, or a login without a shell |
+| `not with the tools of a Linux system` | the host is macOS or BSD. Work on a Linux host, or in an OpenShell sandbox |
+| `path escapes the workspace` for a file that is there | the path is a symbolic link or leads through one. Name the file it points to, inside the folder, or read it with a command |
 | `This session works on ...` | the saved session belongs to another place: leave `--workspace` out, or start a new session |
 | `Your administrator holds the sandbox on` | a workspace somewhere else is not offered on this machine: the sandbox would not confine its commands |
 | `not offered on Windows` | start the session from macOS, Linux or WSL |

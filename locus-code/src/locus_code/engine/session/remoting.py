@@ -17,7 +17,9 @@ from typing import TYPE_CHECKING, cast
 from locus_code.engine import remote as remote_mod
 from locus_code.engine import sandbox as sandbox_mod
 from locus_code.engine import shells
-from locus_code.engine.instructions import git_root
+from locus_code.engine.instructions import MAX_CHARS as INSTRUCTION_CHARS
+from locus_code.engine.instructions import NAMES as INSTRUCTION_NAMES
+from locus_code.engine.instructions import Instruction, git_root, load_instructions
 from locus_code.engine.workspace import Workspace
 
 if TYPE_CHECKING:
@@ -28,8 +30,9 @@ LEFT_OFF = (
     "Files are read and changed there, and commands run there, each behind the same "
     "permission rules. The sandbox of this machine does not reach it and is off. Language "
     "servers, worktrees, /rewind and the tools that make or cut pictures, speech and video "
-    "work on files of this machine and are not offered. Settings, instructions, skills and "
-    "memory are those of the folder you started in."
+    "work on files of this machine and are not offered. The file tools follow no symbolic "
+    "link there. Instructions are read from that folder; settings, skills and memory are "
+    "those of the folder you started in."
 )
 
 
@@ -91,6 +94,30 @@ def _open_workspace(self: Session) -> Workspace:
     # A session uses of a workspace what both kinds have: tests/test_remote.py
     # holds the remote one to the list.
     return cast("Workspace", backend)
+
+
+def _instructions(self: Session) -> list[Instruction]:
+    """The instruction files the agent is given.
+
+    On a remote workspace they are the person's own and the ones in the remote
+    folder: the project being worked on is there, and the folder the session
+    was started in may be another project's.
+    """
+    found = load_instructions(self.cwd)
+    if self.remote is None:
+        return found
+    own = [item for item in found if item.shown.startswith("~/")]
+    for name in INSTRUCTION_NAMES:
+        try:
+            text = self.backend.read_bytes(name).decode("utf-8", errors="replace").strip()
+        except Exception:  # not there, a link, or not to be read: no instructions from it
+            continue
+        if len(text) > INSTRUCTION_CHARS:
+            cut = f"[{name} is cut here: it is over {INSTRUCTION_CHARS:,} characters]"
+            text = f"{text[:INSTRUCTION_CHARS]}\n\n{cut}"
+        if text:
+            own.append(Instruction(path=self.backend.root / name, shown=name, text=text))
+    return own
 
 
 def workdir(self: Session) -> Path:
