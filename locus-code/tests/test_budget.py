@@ -20,8 +20,10 @@ from locus.testing import text, tool_call
 from conftest import RecordingHost, say
 from locus_code import cli
 from locus_code.engine import budget, headless, models
+from locus_code.engine import goal as goal_mod
 from locus_code.engine.demo_model import DemoModel
 from locus_code.engine.session import Session
+from locus_code.engine.session.common import _Turn
 from locus_code.engine.settings import Settings, load_settings
 from locus_code.engine.store import SessionStore
 
@@ -379,6 +381,17 @@ async def test_what_is_spent_outside_the_agents_own_calls_counts(
     )
     assert session.spent == pytest.approx(1.0) and session._budget_out()
     assert stopped == [True], "the subagents in the background are stopped at the limit"
+
+    # No summary is written past it either: /compact is a model call.
+    compacted = await session.prompt(say("/compact"))
+    assert compacted.stop_reason == "max_turn_requests" and model.calls == 0
+    # Nor is a goal checked, or the conversation looked through for notes.
+    turn = _Turn(number=1)
+    session.goal = goal_mod.Goal("the tests pass")
+    assert await session._goal_next(turn) is None and session.goal.checks == 0
+    session.goal = None
+    session._keep_later()
+    assert session._keeping is None
 
     # Nothing is guessed and nothing is checked past it, and no turn starts.
     session._guess_after = True

@@ -224,6 +224,10 @@ def _ssh_class() -> Any:
 
 def _openshell_class() -> Any:
     """The OpenShell backend with what a session adds."""
+    # The gateway is reached over gRPC, whose library writes its own notes to the
+    # terminal (one for every command the session starts once a channel is open).
+    # Its errors are still let through; a person who sets the variable keeps their choice.
+    os.environ.setdefault("GRPC_VERBOSITY", "ERROR")
     from locus.harness.openshell import OpenShellBackend
 
     class OpenShellWorkspace(Remote, OpenShellBackend):

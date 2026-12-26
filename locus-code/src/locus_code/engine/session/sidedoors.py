@@ -217,6 +217,9 @@ async def compact(self: Session, instructions: str = "") -> dict[str, Any]:
 
 
 async def _compact_turn(self: Session, instructions: str) -> TurnResult:
+    refused = await self._over_budget(None, "")
+    if refused is not None:
+        return refused  # the summary is a model call like any other
     if self._keep_wanted() and self.meta.turns > self._kept_turn:
         # What the summary leaves out cannot be looked through afterwards.
         await self._keep_pass(asked=False)
@@ -299,7 +302,7 @@ def _keep_wanted(self: Session) -> bool:
 
 def _keep_later(self: Session) -> None:
     """A turn ended: when enough of them have, look for notes behind the person."""
-    if not self._keep_wanted():
+    if not self._keep_wanted() or self._budget_out():
         return
     if self.meta.turns - self._kept_turn < keeper_mod.every(self.settings):
         return

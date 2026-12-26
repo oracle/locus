@@ -154,6 +154,7 @@ async def _goal_next(self: Session, turn: _Turn) -> str | None:
         or turn.error is not None
         or turn.looped
         or self._stopped.is_set()
+        or self._budget_out()  # the check is a model call: the goal stays set
     ):
         return None
     await self._flush_text(turn)
