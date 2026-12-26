@@ -407,6 +407,7 @@ class Session:
     count_usage = events.count_usage
     _spend = events._spend
     _flush_text = events._flush_text
+    _show_held = events._show_held
     _on_think = events._on_think
     _on_tool_start = events._on_tool_start
     _workspaces = events._workspaces

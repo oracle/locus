@@ -41,6 +41,13 @@ policy.
   counts and no call. One row now counts the calls before and after, the
   other holds the call, and Up and Down walk every call.
 
+- **Locus Code no longer shows an answer twice.** Some models write their
+  answer, think that they have answered, and write it again in other words
+  inside the same reply. Both copies were shown, the second right behind the
+  first. Text that follows such a thought is now held until the reply ends
+  and left out when it says the answer again; the transcript record keeps it
+  as `left_out`. Text that says something new is shown as before.
+
 ## [6.13.1] - 2026-12-25
 
 ### Changed

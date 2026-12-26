@@ -175,12 +175,19 @@ class _Turn:
     #: Text streamed during the current model call.
     streamed: str = ""
     thought: str = ""
+    #: What the model thought in this call after it had written text, and text
+    #: that came after such a thought and is held back until the call ends: it
+    #: may be the answer a second time (:mod:`~locus_code.engine.session.repeats`).
+    afterthought: str = ""
+    held: str = ""
     views: dict[str, ToolView] = field(default_factory=dict)
     running: set[str] = field(default_factory=set)
     #: Calls whose command was stopped because the person interrupted the turn.
     interrupted: set[str] = field(default_factory=set)
     tokens: Tokens = field(default_factory=Tokens)
     last_text: str = ""
+    #: The last message as the model wrote it, with a second copy that was left out.
+    last_whole: str = ""
     stop: str = "end_turn"
     error: str | None = None
     #: Calls the agent itself made this turn, each with what it returned.

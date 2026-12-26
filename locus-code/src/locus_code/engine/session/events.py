@@ -22,6 +22,7 @@ from locus_code.engine import (
     render,
 )
 from locus_code.engine import prompt as prompt_mod
+from locus_code.engine.session import repeats
 from locus_code.engine.session.common import (
     REPEATS_BEFORE_STOP,
     _as_arguments,
@@ -109,9 +110,17 @@ async def _on_chunk(self: Session, event: Any, turn: _Turn) -> None:
     reasoning = getattr(event, "reasoning", None)
     if reasoning:
         turn.thought += reasoning
+        if turn.streamed.strip():
+            turn.afterthought += reasoning
         await self.host.agent_thought(reasoning, turn.message_id + "-thought")
     content = getattr(event, "content", None)
-    if content:
+    if content and (turn.held or repeats.announced(turn.afterthought)):
+        # The model wrote text and then thought the question answered: what it
+        # writes now may be that answer again. It waits for the end of the call.
+        turn.held += content
+        if not repeats.may_repeat(turn.held, turn.streamed):
+            await self._show_held(turn)
+    elif content:
         turn.streamed += content
         await self.host.agent_text(content, turn.message_id)
     if getattr(event, "done", False):
@@ -167,8 +176,21 @@ def _spend(
     self.cost_usd = (self.cost_usd or 0.0) + cost
 
 
-async def _flush_text(self: Session, turn: _Turn) -> None:
-    """Close the message the model was writing."""
+async def _show_held(self: Session, turn: _Turn) -> None:
+    """Show the text that was held back: it is no second copy of the answer."""
+    text, turn.held, turn.afterthought = turn.held, "", ""
+    if text:
+        turn.streamed += text
+        await self.host.agent_text(text, turn.message_id)
+
+
+async def _flush_text(self: Session, turn: _Turn, *, repeat: str = "") -> None:
+    """Close the message the model was writing.
+
+    ``repeat`` is a second copy of the answer that was left out: it is kept
+    in the record of the session, beside the message it repeats.
+    """
+    await self._show_held(turn)
     if turn.thought.strip():
         # Kept with the conversation, so a resumed session shows it again.
         self.store.append(
@@ -176,9 +198,12 @@ async def _flush_text(self: Session, turn: _Turn) -> None:
         )
     if turn.streamed.strip():
         turn.last_text = turn.streamed
-        self.store.append("assistant", text=turn.streamed, message_id=turn.message_id)
+        turn.last_whole = turn.streamed + repeat
+        left_out = {"left_out": repeat} if repeat else {}
+        self.store.append("assistant", text=turn.streamed, message_id=turn.message_id, **left_out)
     turn.streamed = ""
     turn.thought = ""
+    turn.afterthought = ""
     turn.message_no += 1
 
 
@@ -189,7 +214,10 @@ async def _on_think(self: Session, event: Any, turn: _Turn) -> None:
         # A provider that did not stream: show what it said with its calls.
         turn.streamed = reasoning
         await self.host.agent_text(reasoning, turn.message_id)
-    await self._flush_text(turn)
+    repeat = ""
+    if turn.held and not calls and repeats.restates(turn.held, turn.streamed):
+        repeat, turn.held = turn.held, ""
+    await self._flush_text(turn, repeat=repeat)
     for call in calls:
         if call.id in turn.views:
             continue
@@ -462,7 +490,8 @@ async def _on_terminate(self: Session, event: Any, turn: _Turn) -> None:
     reason = str(getattr(event, "reason", "complete"))
     turn.stop = _STOP_REASONS.get(reason, "end_turn")
     final = getattr(event, "final_message", None)
-    if reason == "complete" and final and not turn.streamed.strip() and final != turn.last_text:
+    shown = (turn.last_text, turn.last_whole)
+    if reason == "complete" and final and not turn.streamed.strip() and final not in shown:
         # The answer did not arrive as chunks: show it whole.
         turn.streamed = final
         await self.host.agent_text(final, turn.message_id)
