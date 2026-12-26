@@ -1958,18 +1958,15 @@ describe("the status report", () => {
   it("shows the spending limit where the session has one", () => {
     const line = "$5.00 ($3.75 left), set by this session";
     const state = run(baseState(), { type: "status", status: { budget: line } });
-    expect(statusRows(state, null).map((row) => [...row])).toContainEqual(["Spending limit", line]);
-    expect(checked("default").map((row) => row[0])).not.toContain("Spending limit");
-    expect(costRows(state.usage, line).map((row) => [...row])).toContainEqual([
-      "Spending limit",
-      line,
-    ]);
+    expect(statusRows(state, null).map((row) => [...row])).toContainEqual(["Budget", line]);
+    expect(checked("default").map((row) => row[0])).not.toContain("Budget");
+    expect(costRows(state.usage, line).map((row) => [...row])).toContainEqual(["Budget", line]);
     // Lifted: the engine sends an empty line, and the rows say there is none.
     const lifted = run(state, { type: "status", status: { budget: "" } });
-    expect(statusRows(lifted, null).map((row) => row[0])).not.toContain("Spending limit");
+    expect(statusRows(lifted, null).map((row) => row[0])).not.toContain("Budget");
     expect(
       costRows(lifted.usage, lifted.session.status.budget).map((row) => [...row]),
-    ).toContainEqual(["Spending limit", "none (/budget sets one)"]);
+    ).toContainEqual(["Budget", "none (/budget sets one)"]);
   });
 
   it("has no line for the answer check from an engine that does not report one", () => {
