@@ -32,6 +32,7 @@ From then on every turn is one trace:
 | Span | What it is |
 |---|---|
 | `invoke_agent locus-code` | the turn |
+| `locus.iteration` | one step of the turn: a model call and the tool calls it asked for |
 | `chat <model>` | one model call, with its input and output token counts |
 | `execute_tool <tool>` | one tool call |
 | `invoke_agent <subagent>` | a subagent's work, under the `task` call that started it |

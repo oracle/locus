@@ -473,6 +473,11 @@ as it stands would not pass it. The reply to that call is not known before it
 is written, so the limit can be passed by one reply, and by the reply of each
 call a subagent already had under way. It is not passed by more than that.
 
+What sending the conversation would cost is worked out at the full input
+price, as if the provider had cached none of it. A provider that has cached
+it bills less, so a session can stop with a little of its limit unspent; it
+does not go over because a cache had expired.
+
 A limit in dollars needs a price. For a model without one, such as a model
 served by OCI Generative AI, the cost cannot be measured, and nothing runs
 until you do one of three things:

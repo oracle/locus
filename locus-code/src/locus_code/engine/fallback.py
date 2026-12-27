@@ -24,13 +24,14 @@ to, is left out and said so.
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Any
 
 from locus.models.fallback import HEALTH_REASONS, FallbackChain, FallbackEvent, served_tier
 
-from locus_code.engine import models
+from locus_code.engine import connections, models
 from locus_code.engine.settings import Settings
 
 #: How long a model may be given to start answering, in seconds.
@@ -157,11 +158,36 @@ def _falls_back(exc: BaseException, decision: Any) -> bool:
     )
 
 
+#: The provider's own sentence in the text of a failure, as the providers' clients
+#: write one: ``... {'code': '400', 'message': 'Proxy model is not enabled ...'}``.
+_MESSAGE = re.compile(r"""['"]message['"]:\s*(['"])(.+?)\1\s*[,}]""")
+
+#: The failures whose reason says little by itself: the provider's own words go with them.
+_SAYS_LITTLE = frozenset({"format_error", "unknown", ""})
+
+
+def provider_said(reason: str | None, error: str | None) -> str:
+    """The provider's own sentence about a failure that does not explain itself; else ``""``.
+
+    Shown to the person, so it is cleared of any key the provider repeated, and kept short.
+    """
+    if (reason or "") not in _SAYS_LITTLE or not error:
+        return ""
+    found = _MESSAGE.search(error)
+    if found is None:
+        return ""
+    return str(connections.scrub(found.group(2).strip()))[:160]
+
+
 def reason_in_words(reason: str | None, error: str | None = None) -> str:
     """Why a model did not answer, as a person reads it."""
     if reason == "unknown" and error and f" {NOT_FOUND} " in f" {error} ":
         reason = "model_not_found"
+    said = provider_said(reason, error)
+    if said:
+        return f'its provider refused the request ("{said}")'
     return {
+        "format_error": "its provider refused the request",
         "rate_limit": "its provider limits the rate",
         "overloaded": "its provider is overloaded",
         "server_error": "its provider returned an error",

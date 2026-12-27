@@ -89,6 +89,10 @@ Options alone do not turn it on: write
 - Placeholders go in batches, because swapping a result changes what the
   provider has cached of the conversation. A result is therefore not always
   replaced as soon as it is old enough.
+- Fewer tokens is not always less cost. A provider that bills cached input at
+  a discount bills what follows a swap at the full price again, so a session
+  can send fewer tokens and cost more. `/cost` shows both: compare a task
+  with the setting off and on before leaving it on.
 
 ## When it no longer fits
 

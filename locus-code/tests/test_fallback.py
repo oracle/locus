@@ -222,6 +222,40 @@ async def test_a_model_the_provider_does_not_know_is_passed_over(
     await session.close()
 
 
+async def test_a_refusal_that_does_not_explain_itself_is_said_in_the_providers_words(
+    project: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings_file(home)
+    # As OCI answers for a model the region does not serve.
+    words = (
+        "Error code: 400 - {'code': '400', 'message': 'Proxy model is not enabled in this region.'}"
+    )
+    models = Models(monkeypatch, Refused(400, words))
+    host = RecordingHost()
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+
+    result = await session.prompt(say("hello"))
+
+    assert result.text == "Answered by backup." and models.calls["backup"] == 1
+    assert notices(host, "demo:coder did not answer") == [
+        'Its provider refused the request ("Proxy model is not enabled in this region."). '
+        "demo:backup is asked instead."
+    ]
+    await session.close()
+
+
+def test_the_providers_words_are_shown_only_where_the_reason_says_little() -> None:
+    said = "{'code': '429', 'message': 'Rate limit reached for the organisation org-12345.'}"
+    # A reason that explains itself is not given more words, which may name an account.
+    assert fallback.reason_in_words("rate_limit", said) == "its provider limits the rate"
+    assert fallback.provider_said("format_error", "ValueError: no such thing") == ""
+    assert fallback.reason_in_words("format_error", "ValueError: x") == (
+        "its provider refused the request"
+    )
+    long = "{'message': '" + "x" * 500 + "'}"
+    assert len(fallback.provider_said("unknown", long)) == 160
+
+
 async def test_a_model_that_keeps_failing_is_left_out_for_a_while(
     project: Path, home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
