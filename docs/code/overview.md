@@ -149,6 +149,12 @@ A colleague in the terminal: ask, watch, answer, stop, come back later.
     A session, or a subagent, in a git worktree and branch of its own, so
     parallel work does not collide.
 
+- {{ locus_glyph graph }} **[A workspace somewhere else](remote.md)**
+
+    ---
+    Work on a folder of another machine over SSH, or in an OpenShell
+    sandbox, under the same permission rules.
+
 - {{ locus_glyph oracle-memory }} **[Long conversations](context.md)**
 
     ---
@@ -296,13 +302,19 @@ In the default mode nothing changes without your answer, and every decision is o
 - {{ locus_glyph local-models }} **[What leaves the machine](privacy.md)**
 
     ---
-    No telemetry and no update check. Every request a session makes, where
-    it goes and when.
+    No usage reporting and no update check. Every request a session makes,
+    where it goes and when.
 
 - {{ locus_glyph observability }} **[Audit log](audit.md)**
 
     ---
     Every permission decision as one line, each chained to the one before.
+
+- {{ locus_glyph observability }} **[Traces of your sessions](telemetry.md)**
+
+    ---
+    OpenTelemetry traces of your sessions at a collector you name. Off
+    until you name one.
 
 - {{ locus_glyph oci-genai }} **[For administrators](administrators.md)**
 

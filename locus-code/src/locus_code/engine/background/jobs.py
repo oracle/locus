@@ -130,19 +130,15 @@ def _took(seconds: float) -> str:
     return f"{seconds:.0f}s" if seconds < 120 else f"{seconds / 60:.0f}m"
 
 
-OnUsage = Callable[[dict[str, int] | None, float | None], None]
-
-
 OnDone = Callable[[Job], Awaitable[None]]
 
 
 class Jobs:
     """The background subagents of one session."""
 
-    def __init__(self, *, on_usage: OnUsage, on_done: OnDone) -> None:
+    def __init__(self, *, on_done: OnDone) -> None:
         self._jobs: dict[str, Job] = {}
         self._count = 0
-        self._on_usage = on_usage
         self._on_done = on_done
 
     # ------------------------------------------------------------ lookup --
@@ -282,8 +278,6 @@ class Jobs:
             job.doing = render.tool_title(
                 str(getattr(event, "tool_name", "")), dict(getattr(event, "arguments", None) or {})
             )
-        elif kind == "model_chunk" and getattr(event, "done", False):
-            self._on_usage(getattr(event, "usage", None), getattr(event, "cost_usd", None))
 
     # -------------------------------------------------------------- stop --
 

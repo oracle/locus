@@ -28,7 +28,119 @@ policy.
   it was scrolled while the subagent makes more calls. In a short window it
   takes the blank rows over the prompt too.
 
+- **A spending limit for a Locus Code session.** `/budget 5`, `--budget 5`
+  (`LOCUS_CODE_BUDGET`) and `"budget": {"maxCostUsd": 5, "maxTokens": 2000000}`
+  in the settings hold a session to a cost in dollars, a number of tokens, or
+  both. No model call starts past the limit: a turn at work ends after its
+  step, its subagents are stopped, the next turn is not run, and a schedule
+  that comes due is ended. Subagents, web searches and the calls nobody typed
+  for count toward it. A limit in dollars on a model without a price runs
+  nothing until a price or a token limit is set. An administrator's file can
+  fix the limit, and a run with `-p` that reaches it exits `1` with a
+  `budget` key in its result.
+
+- **Three more hook events run in Locus Code.** `SubagentStop` checks a
+  subagent's answer and can send it back to work, three times at most.
+  `Notification` runs when the session waits for the person: a call that
+  needs approval, a question the agent asked. `PreCompact` now also runs
+  before the agent compacts by itself in the middle of a turn, with
+  `trigger` `auto`, and the context it answers with is added to what the
+  summary keeps. `SubagentStop` and `Notification` were accepted in the
+  settings and never run.
+
+- **Locus Code works on another machine, or in an OpenShell sandbox.**
+  `locus --workspace ssh://[user@]host[:port]/folder` puts the file tools
+  and `bash` on a host reached over SSH, and
+  `--workspace openshell://[gateway]/[workspace/]sandbox` in an NVIDIA
+  OpenShell sandbox, made on request with `?create`. The permission modes
+  and rules hold as they do locally, read against paths there. The sandbox
+  of this machine is off for such a session and cannot be switched on;
+  language servers, worktrees, `/rewind` and the media tools are not
+  offered. The file tools follow no symbolic link there, so a link leads
+  neither out of the folder nor round a rule. The project's instruction
+  files are read from the remote folder. A host is a Linux system; its key
+  has to be known or pinned, and no password is taken. A session keeps its
+  workspace when it is resumed.
+
+- **A Locus Code engine that is already running, on a socket.**
+  `locus acp --port 8765` speaks the Agent Client Protocol over a WebSocket
+  at `ws://127.0.0.1:8765/acp`, so that a desktop app or a second window can
+  reach an engine it did not start, and several clients can at once. It
+  listens on this machine only, a connection needs the token kept in
+  `~/.locus/serve/<port>.json`, and one that carries an `Origin`, as a web
+  page's does, is refused. Each connection has its own sessions, and a
+  session is open in one of them at a time. A turn that was at work when its
+  client went goes on for two minutes: what it asks waits for a client, and
+  one that loads the session finds the turn running and is told when it
+  ends. `--idle-exit <seconds>` ends an engine nobody has used for that
+  long. The client core has the matching stream, `socketMessageStream`, and
+  finds running engines with `runningEngines`.
+
+- **A signed audit log in Locus Code.** With
+  `"audit": {"signingKey": "~/.locus/keys/audit.pem"}`, every permission
+  decision is signed with an Ed25519 key as it is written, and
+  `locus audit verify <audit.jsonl> --key <id>=<public key>` checks the log
+  on any machine: a record changed afterwards, or a log rebuilt around a
+  change, no longer verifies. A key that cannot be used stops the session
+  rather than leaving records unsigned. An untrusted project cannot name a
+  key, and an administrator's file can fix it.
+
+- **Traces of a Locus Code session at a collector you name.**
+  `"telemetry": {"otlpEndpoint": "http://localhost:4318"}` sends an
+  OpenTelemetry trace of each turn: the run, each model call with its token
+  counts, each tool call, a subagent's work under the call that started it.
+  `"ociApm": true` sends to OCI Application Performance Monitoring. Prompts,
+  answers and tool results are recorded only with `"content": true`. It is
+  off until a collector is named, an untrusted project cannot name one, an
+  administrator's file can fix or forbid it, and a collector's credential is
+  read from the environment and never shown.
+
+- **Old tool results as placeholders in Locus Code, behind a setting.**
+  With `"observationPack": true`, a large tool result is kept whole in the
+  session's folder and, once it is a few calls old, sent as a short
+  placeholder the agent reads back with `obs_recall`. The archive is kept,
+  resumed and forked with the session, `/compact` archives what it clears,
+  and `/status` shows what was archived. It is off unless turned on, and an
+  untrusted project cannot turn it on.
+
+- **Locus Code asks another model when the session's does not answer.**
+  `"fallback": {"models": [...], "after": 60}` in the settings names models
+  to ask, in order, when the provider is overloaded, limits the rate,
+  returns an error, does not start answering in time or rejects the
+  sign-in. The failed call is made again on the next model and the person is
+  told. A call is priced by the model that answered it. A project that is
+  not trusted cannot name such a model, and one the administrator does not
+  allow is left out.
+
 ### Fixed
+
+- **A command line Locus Code ends at its time limit does not run its next
+  step.** A `!` line that passed its time limit, and a command the agent
+  ended with `kill_shell` after it ran on, were stopped by a signal to the
+  whole process group. On a busy Mac the shell sometimes outlived that
+  signal long enough to start the step after the one it was in, as a stop
+  with Esc once did: of `make test; git push`, the push. The shell is now
+  killed first there too. Ending such a command also no longer fails with
+  `Operation not permitted` when only finished processes are left.
+
+- **What Locus Code clears to make room is kept, and the agent can read it
+  back.** When a conversation nears the model's context window, old tool
+  results are cleared first. A cleared result was replaced by a line that
+  said to call the tool again, and results that came back in one step were
+  cleared before the model had read them: a model that read twelve files
+  at once was left with three. Each cleared result is now kept whole in the
+  session's folder, and the note in its place names the key
+  `fetch_tool_result` reads it back by and says whether the model had read
+  it. And a step is held to what fits: once it has brought back half of the
+  room left in the window, each further result is held back whole under a
+  key, in the order asked for, so that nothing is cleared before the model
+  has read it.
+
+- **What a subagent spends is in the cost of a Locus Code session.** The
+  model calls of a subagent, one the agent waits for or one working in the
+  background, were left out of `/cost`, of the token totals and of the
+  result of a run with `-p`. Each is counted when it returns, at the price
+  of the model the subagent runs on.
 
 - **The prompt of Locus Code no longer flashes while the agent works.** Each
   frame erased every row under the transcript and wrote them back, the

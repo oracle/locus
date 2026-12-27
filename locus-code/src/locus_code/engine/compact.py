@@ -55,6 +55,8 @@ async def compact_thread(session: Session, instructions: str = "") -> tuple[int,
         iteration=0,
         tracker=CompactionTracker(),
         instructions=instructions.strip() or None,
+        # With the observation pack on, what is cleared stays readable with obs_recall.
+        archive=session._observation_archive(),
     )
     session.count_usage(outcome.usage if outcome is not None else None)
     if outcome is None or outcome.tokens_after >= outcome.tokens_before:

@@ -17,7 +17,7 @@ from locus_code.engine import (
 )
 from locus_code.engine import goal as goal_mod
 from locus_code.engine import settings as settings_mod
-from locus_code.engine.instructions import git_branch, git_root
+from locus_code.engine.instructions import git_branch
 from locus_code.engine.views import (
     CommandInfo,
     UsageView,
@@ -45,7 +45,7 @@ def status(self: Session) -> dict[str, Any]:
         "model": self.meta.model,
         "mode": self.meta.mode,
         "cwd": str(self.cwd),
-        "branch": git_branch(self.cwd),
+        "branch": git_branch(self.cwd) if self.remote is None else None,
         "worktree": (
             f"{self.worktree.name}, a worktree of {self.worktree.repo}"
             if self.worktree is not None
@@ -60,10 +60,20 @@ def status(self: Session) -> dict[str, Any]:
         "answerCheck": self.checker.status() if self.checker is not None else None,
         "promptSuggestions": self.suggester.status() if self.suggester is not None else None,
         "examples": self.examples(),
+        # Whether a turn is at work: a client that takes the session up shows it so.
+        "turnRunning": self._turn is not None or self._busy,
         "contextUsed": self.context_used,
         "contextSize": self.context_size,
         "vision": self.sees_pictures,
         "costUsd": self.spent,
+        # A line, or "" without a limit: a client keeps a key it is not sent again.
+        "budget": self.budget_status() or "",
+        # The models asked when the session's own does not answer; "" without any.
+        "fallback": self.fallback_status(),
+        # The observation pack: on, and what it has archived; "" while it is off.
+        "observationPack": self.observation_status(),
+        # Where traces of the session go; "" when none are sent.
+        "telemetry": self.telemetry_status(),
         "tokens": self.tokens.as_dict(),
         "tools": list(self._tool_names),
         "instructions": [item.shown for item in self.instructions],
@@ -95,6 +105,7 @@ def command_infos(self: Session) -> list[CommandInfo]:
     infos.extend(
         (
             commands_mod.ARTIFACTS,
+            commands_mod.BUDGET,
             commands_mod.COMPACT,
             commands_mod.EFFORT,
             commands_mod.EXPORT,
@@ -113,7 +124,7 @@ def command_infos(self: Session) -> list[CommandInfo]:
             commands_mod.WORKFLOW,
         )
     )
-    if git_root(self.cwd) is not None:
+    if self._git_top() is not None:
         infos.append(commands_mod.WORKTREE)
     if self.can_wake:
         infos.append(commands_mod.LOOP)

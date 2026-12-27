@@ -14,6 +14,10 @@ what should hold every time belongs in a [settings file](settings.md), whose
 |---|---|
 | `LOCUS_CODE_MODEL` | the model to use when `--model` is not given |
 | `LOCUS_CODE_EFFORT` | the effort level to start at when `--effort` is not given |
+| `LOCUS_CODE_SERVE_TOKEN` | the token clients of `locus acp --port` have to send, in place of one made when the engine starts. See [An engine that is already running](editors.md#an-engine-that-is-already-running) |
+| `LOCUS_CODE_SERVE_LINGER` | with `locus acp --port`: how many seconds a turn goes on after its client went, waiting for one to come back (`120`); `0` ends it with the connection |
+| `LOCUS_CODE_WORKSPACE` | the [workspace somewhere else](remote.md) to work on when `--workspace` is not given: an `ssh://` or `openshell://` address |
+| `LOCUS_CODE_BUDGET` | the [spending limit](models.md#a-spending-limit) of the session, as `--budget` takes it: `5`, `500k tokens` or `off`. A value that is not a limit runs nothing |
 | `LOCUS_CODE_HOME` | where settings and sessions are kept, instead of `~/.locus` |
 | `LOCUS_CODE_TRUST` | `1` trusts the folder for this run, without recording it |
 | `LOCUS_CODE_SHELL` | `bash` or `powershell`: the shell the agent's commands run in, for this start. It comes before `"shell"` in the settings |

@@ -18,6 +18,37 @@ This page is the contract: which ACP messages are used, what goes in them, and
 the extensions under the `locus` key. Everything not listed here is unused and
 must be ignored when received.
 
+## Over a socket
+
+`locus acp --port <port>` speaks this protocol over a WebSocket of the
+machine instead: `ws://127.0.0.1:<port>/acp`, one JSON-RPC message in each
+text frame, no newline framing. A frame that is not a JSON object is
+answered with a parse error (`-32700`) and the connection holds. A
+connection has to carry `Authorization: Bearer <token>` and no `Origin`;
+any other is refused with HTTP 403 before it is accepted. The token and the
+address are in `~/.locus/serve/<port>.json`:
+`{"url": "ws://127.0.0.1:8765/acp", "token": "...", "pid": 4242}`.
+[An engine that is already running](editors.md#an-engine-that-is-already-running)
+says who may connect.
+
+Three things hold on a socket only:
+
+- **A session is open in one connection.** `session/load` and
+  `session/resume` of a session another connection has open are answered
+  with `-32602`.
+- **A turn outlives its connection for a while.** When the connection that
+  sent `session/prompt` closes, the turn goes on, and its answer has nobody
+  to go to. `session/request_permission` and `_locus/ask_user` are not sent
+  until a client takes the session up. `session/load` then replays the
+  conversation, sends a `tool_call` for each call still running and the
+  message being written, and answers with `turnRunning: true` in the status.
+  The requests that waited are sent after that.
+- **`_locus/turn_ended`.** A notification to the client that took up a
+  running turn, when the turn ends:
+  `{"sessionId": "...", "stopReason": "end_turn"}`, with `error` when the
+  turn failed. It stands for the answer to `session/prompt` that the first
+  client would have had.
+
 ## Rules
 
 - **Tools run in the engine.** The client advertises no `fs` and no `terminal`
@@ -175,7 +206,8 @@ totalTokens, cachedReadTokens}}`.
 |---|---|
 | `end_turn` | the agent finished, or the turn failed |
 | `cancelled` | `session/cancel`, or the person declined a request without feedback |
-| `max_turn_requests` | the iteration, time or cost budget ran out |
+| `max_turn_requests` | the turn reached its limit of model calls, or the session its spending limit |
+
 | `max_tokens` | the context window is exhausted |
 
 When the turn failed, `_meta.locus.error` holds the message and a notice with
@@ -302,7 +334,7 @@ Requests the **client** sends (all take `sessionId`):
 | `_locus/files` | `query`, `limit` | `{"files": ["rel/path", ...]}` for `@` completion, best match first |
 | `_locus/shell` | `command` | `{"exitCode", "output", "timedOut"}`; the `!` prefix: runs in the workspace on the person's behalf and is added to the conversation |
 | `_locus/compact` | `instructions?` | `{"before", "after", "compacted"}`: token counts, and whether a summary replaced the conversation. When it is too short to gain from one, `compacted` is `false`, the counts are equal and `reason` says why |
-| `_locus/audit` | | `{"records": [...], "verified": true, "path": "/abs/audit.jsonl"}`: the session's permission decisions as an array of records, and whether the chain is intact. `damaged` is added when there are logs that were set aside: their names |
+| `_locus/audit` | | `{"records": [...], "verified": true, "path": "/abs/audit.jsonl"}`: the session's permission decisions as an array of records, and whether the chain is intact. `damaged` is added when there are logs that were set aside: their names. `signedBy` and `signed` are added where the log is signed: the key's id, and how many records carry its signature |
 
 The status object:
 
@@ -310,9 +342,13 @@ The status object:
 {"model": "oci:openai.gpt-oss-120b", "mode": "default", "cwd": "/abs", "branch": "main",
  "worktree": null, "goal": null,
  "workspace": "your machine, in the project directory", "sandbox": null,
- "contextUsed": 1234, "contextSize": 1047576,
+ "turnRunning": false, "contextUsed": 1234, "contextSize": 1047576,
  "vision": true,
- "costUsd": 0.0123, "tokens": {"input": 0, "output": 0, "cached": 0, "total": 0},
+ "costUsd": 0.0123, "budget": "$5.00 ($4.99 left), set by this session",
+ "fallback": "anthropic:claude-sonnet-5-5 · answered 2 calls",
+ "observationPack": "on · 5 outputs archived, 586 KB not sent again, 0 read back",
+ "telemetry": "traces to http://localhost:4318 · names, timings and token counts only",
+ "tokens": {"input": 0, "output": 0, "cached": 0, "total": 0},
  "tools": ["read", "..."], "instructions": ["AGENTS.md"], "skills": ["..."],
  "title": "...", "sessionId": "...", "engine": "1.4.0", "problems": [],
  "administrator": null, "effort": "medium",
@@ -336,6 +372,24 @@ the sandbox on it is a line for a person, such as
 `costUsd` is `null` when no price is known for the model, and `0` when it
 has one and nothing was spent yet. `problems` lists what the engine could
 not load from the settings.
+
+`turnRunning` says whether a turn is at work. A client that has just taken
+the session up shows it so; see [Over a socket](#over-a-socket).
+
+`budget` is an empty string without a spending limit; with one it is a line
+for a person: the limit, what is left of it and who set it.
+
+`fallback` is an empty string where no model is asked when the session's
+own does not answer; else it is a line for a person: those models in order,
+and how many calls they answered.
+
+`telemetry` is an empty string while no traces are sent; else it is a line
+for a person: the collector, and whether content is recorded. It holds no
+credential.
+
+`observationPack` is an empty string while the observation pack is off;
+else it is a line for a person: how many tool results were archived, how
+much was not sent again, and how many were read back.
 
 `administrator` is `null` on a machine without an administrator's settings
 file; with one it is a line for a person: the file, and what it sets.

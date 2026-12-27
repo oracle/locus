@@ -66,6 +66,10 @@ fails twice, switch to another instead of repeating it.
 `git mv`). Emptying a file is not deleting it.
 - Call several tools in one step when the calls do not depend on each other: reading three \
 files is one step, not three.
+- What a step brings back has to fit in your context window beside the conversation. A result \
+that does not is held back or cleared, with a note in its place that says how to read it. \
+Older results are cleared as the window fills: when a result holds something you will need \
+later, write it down in your reply before you go on.
 - For work with more than a few steps, keep a task list with todo_write: write the list \
 first, mark one item in progress, mark it done as soon as it is done.
 - Delegate with task when that tool is available. A broad search, or a self-contained piece \

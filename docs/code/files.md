@@ -24,6 +24,8 @@ Everything is under `~/.locus`, or under `LOCUS_CODE_HOME` when that is set.
 | `sessions/<project>/<session>/` | one session: its transcript, checkpoints, audit log, what it produced, and what `/rewind` needs |
 | `<repository>/.locus/worktrees/<name>/` | the checkout of a session started with `--worktree` (in the project, not under `~/.locus`) |
 | `locks/` | empty files that let two Locus Code processes take turns writing one file |
+| `serve/<port>.json` | the address and the token of an engine started with [`locus acp --port`](editors.md#an-engine-that-is-already-running), readable by you only, while it runs |
+| `keys/` | where you may keep the key the [audit log is signed with](audit.md#sign-the-log); nothing is put there for you |
 | `memory/<project>/`, `memory/user/` | the notes kept between sessions |
 | `logs/` | debug logs, with `--debug` |
 | `cache/docs/` | the index and the pages of the Locus documentation, fetched at most once a day |
@@ -50,6 +52,7 @@ Everything is under `~/.locus`, or under `LOCUS_CODE_HOME` when that is set.
 | `produced.json` | the artifacts, findings and sources the session recorded |
 | `results/` | tool results too long to keep in the conversation, kept whole |
 | `rewind/` | what [`/rewind`](rewind.md) needs: the turns, the file changes of each, and the conversation before each |
+| `<session>/observation-pack/` | with [`observationPack`](context.md#old-results-as-placeholders) on: the tool results that were replaced by placeholders, whole, as plain text |
 | `schedules.json` | the session's [loops and schedules](schedules.md) |
 
 ## The administrator's file

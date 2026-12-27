@@ -13,15 +13,23 @@ description: "Hooks reference for Locus Code: every event, the JSON a hook recei
 | `PreToolUse` | before a tool call | the call does not run, and the agent is told why |
 | `PostToolUse` | after a tool call | the reason is added to the result the agent reads |
 | `Stop` | the agent is about to end its turn | the agent is sent back to work with the reason |
-| `PreCompact` | before `/compact` summarizes the conversation | nothing |
+| `SubagentStop` | a subagent is about to hand in its answer | the subagent is sent back to work with the reason |
+| `PreCompact` | before the conversation is summarized: by `/compact`, or by the agent itself when the conversation nears the model's context window | nothing; the context the hook answers with is added to what the summary is told to keep |
+| `Notification` | the session waits for you: a call needs your approval, or the agent asked you a question | nothing |
 | `SessionEnd` | the session closes | nothing |
 
 - A `Stop` hook can send the agent back three times in one turn. After that
-  the turn ends.
-- `PreCompact` runs for `/compact`. The compaction the agent does by itself
-  in the middle of a turn has no hook.
-- `SubagentStop` and `Notification` can be named in the settings and are not
-  run in this version. The session says so when it starts.
+  the turn ends. A `SubagentStop` hook can send a subagent back three times
+  in one task.
+- `Stop` runs for the agent you talk to and `SubagentStop` for the subagents
+  it starts, those working in the background included. Neither runs for the
+  other's answers.
+- `PreCompact` steers the summary with `additionalContext` in its answer, as
+  in `{"hookSpecificOutput": {"additionalContext": "keep every failing test
+  name"}}`. Plain text it prints is not used.
+- Nothing waits for a `Notification` hook: the question is on the screen
+  while the hook runs. It does not run where nobody is asked, as for a call
+  that automatic mode lets through or a run with `-p`.
 - The tool events run for the calls a subagent makes as well as for the main
   agent's.
 
@@ -45,7 +53,9 @@ Each event adds its own:
 | `PreToolUse` | `tool_name`, `tool_input` (the arguments), `tool_use_id` |
 | `PostToolUse` | the same three, and `tool_response`: what the tool returned |
 | `Stop` | `last_assistant_message`, and `stop_hook_active`: `true` when a Stop hook already sent the agent back in this turn |
-| `PreCompact` | `trigger`: `manual`, and `custom_instructions`: what was typed after `/compact` |
+| `SubagentStop` | the same two, and `agent_type`: the kind of subagent, such as `explore`. `session_id` is the session's |
+| `PreCompact` | `trigger`: `manual` for `/compact`, `auto` when the agent compacts by itself; and `custom_instructions`: what was typed after `/compact` |
+| `Notification` | `notification_type`: `permission_prompt` or `question`; and `message`: one line on what you are asked |
 | `SessionEnd` | `reason`: `exit` |
 
 A command hook also has two environment variables: `LOCUS_PROJECT_DIR`, the

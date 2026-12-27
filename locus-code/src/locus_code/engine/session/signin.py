@@ -167,11 +167,12 @@ async def _trust_turn(self: Session) -> TurnResult:
     self._settings_before_moves = None
     self.problems = list(self.settings.problems)
     # The commands the agent runs get the project's environment from now on.
-    with contextlib.suppress(Exception):
-        self.backend._stop()
-    self.backend = Workspace(
-        self.cwd, env=self.settings.env, shell=shells.choose(self.settings.shell)
-    )
+    if self.remote is None:
+        with contextlib.suppress(Exception):
+            self.backend._stop()
+        self.backend = Workspace(
+            self.cwd, env=self.settings.env, shell=shells.choose(self.settings.shell)
+        )
     self._build()
     await self._connect()
     wanted_mode = self.settings.default_mode

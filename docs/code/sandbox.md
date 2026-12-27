@@ -22,6 +22,11 @@ does not confine anything: no command runs until the setting is turned off.
 An administrator's file with `"sandbox": true` has that effect on every such
 machine.
 
+The sandbox confines commands of this machine. A session that works
+[somewhere else](remote.md), on another machine or in an OpenShell sandbox,
+has it off, and `/sandbox on` is refused there: a command that runs
+elsewhere is never taken for confined.
+
 ## Turn it on
 
 ```json

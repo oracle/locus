@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { Controller } from "../src/app/controller";
-import { statusRows } from "../src/app/report";
+import { auditRows, costRows, statusRows } from "../src/app/report";
 import { editorFromText, insertImage, insertText, EMPTY_EDITOR } from "../src/input/buffer";
 import { memoryHistory } from "../src/input/history";
 import { lineText, lineWidth, type Line } from "../src/render/text";
@@ -1943,6 +1943,63 @@ describe("the status report", () => {
     ).map((row) => [...row]);
     expect(rows).toContainEqual(["Suggestions", line]);
     expect(checked("default").map((row) => row[0])).not.toContain("Suggestions");
+  });
+
+  it("names the models asked when the session's own does not answer", () => {
+    const line = "anthropic:claude-sonnet-5-5 · answered 2 calls";
+    const rows = statusRows(
+      run(baseState(), { type: "status", status: { fallback: line } }),
+      null,
+    ).map((row) => [...row]);
+    expect(rows).toContainEqual(["Fallback", line]);
+    expect(checked("default").map((row) => row[0])).not.toContain("Fallback");
+  });
+
+  it("says what the observation pack archived, while it is on", () => {
+    const line = "on · 5 outputs archived, 586 KB not sent again, 0 read back";
+    const rows = statusRows(
+      run(baseState(), { type: "status", status: { observationPack: line } }),
+      null,
+    ).map((row) => [...row]);
+    expect(rows).toContainEqual(["Observation pack", line]);
+    expect(checked("default").map((row) => row[0])).not.toContain("Observation pack");
+  });
+
+  it("says where traces of the session go, when they go anywhere", () => {
+    const line = "traces to http://localhost:4318 · names, timings and token counts only";
+    const rows = statusRows(
+      run(baseState(), { type: "status", status: { telemetry: line } }),
+      null,
+    ).map((row) => [...row]);
+    expect(rows).toContainEqual(["Telemetry", line]);
+    expect(checked("default").map((row) => row[0])).not.toContain("Telemetry");
+  });
+
+  it("names the key the audit log is signed with, and how many records carry it", () => {
+    const path = "/home/me/.locus/sessions/p/s/audit.jsonl";
+    const signed = auditRows({ records: 7, verified: true, path, signedBy: "audit-1", signed: 5 });
+    expect(signed.map((row) => [...row])).toEqual([
+      ["Records", "7"],
+      ["Chain", "verified"],
+      ["Signed", "5 of 7 records, with the key audit-1"],
+      ["File", path],
+    ]);
+    const unsigned = auditRows({ records: 7, verified: true, path });
+    expect(unsigned.map((row) => row[0])).toEqual(["Records", "Chain", "File"]);
+  });
+
+  it("shows the spending limit where the session has one", () => {
+    const line = "$5.00 ($3.75 left), set by this session";
+    const state = run(baseState(), { type: "status", status: { budget: line } });
+    expect(statusRows(state, null).map((row) => [...row])).toContainEqual(["Budget", line]);
+    expect(checked("default").map((row) => row[0])).not.toContain("Budget");
+    expect(costRows(state.usage, line).map((row) => [...row])).toContainEqual(["Budget", line]);
+    // Lifted: the engine sends an empty line, and the rows say there is none.
+    const lifted = run(state, { type: "status", status: { budget: "" } });
+    expect(statusRows(lifted, null).map((row) => row[0])).not.toContain("Budget");
+    expect(
+      costRows(lifted.usage, lifted.session.status.budget).map((row) => [...row]),
+    ).toContainEqual(["Budget", "none (/budget sets one)"]);
   });
 
   it("has no line for the answer check from an engine that does not report one", () => {

@@ -169,6 +169,31 @@ class Settings:
     #: in seconds, ``{"maxTokens": 100000}`` the most one session spends on
     #: guesses. Read by :mod:`locus_code.engine.suggest`.
     prompt_suggestions: dict[str, Any] = field(default_factory=dict)
+    #: The most a session may spend: ``{"maxCostUsd": 5}`` in US dollars,
+    #: ``{"maxTokens": 2000000}`` in tokens sent and received, or both. Read
+    #: by :mod:`locus_code.engine.budget`.
+    budget: dict[str, Any] = field(default_factory=dict)
+    #: Signing of the audit log: ``{"signingKey": "~/.locus/keys/audit.pem"}``
+    #: names an Ed25519 private key file every record is signed with;
+    #: ``{"keyId": "..."}`` is the name verifiers know the key by. Read by
+    #: :mod:`locus_code.engine.session.signing`.
+    audit: dict[str, Any] = field(default_factory=dict)
+    #: Traces of a session at a collector the person names:
+    #: ``{"otlpEndpoint": "http://localhost:4318"}``, or ``{"ociApm": true}``;
+    #: ``{"content": true}`` also records prompts, answers and tool results,
+    #: ``{"serviceName": "..."}`` names the service. Read by
+    #: :mod:`locus_code.engine.telemetry`.
+    telemetry: dict[str, Any] = field(default_factory=dict)
+    #: Large old tool outputs sent as placeholders the agent reads back:
+    #: ``true`` turns it on; ``{"thresholdBytes": 10240}`` is the size from
+    #: which an output is archived, ``{"fullSends": 2}`` how many model calls
+    #: carry it whole first. Read by :mod:`locus_code.engine.session.observing`.
+    observation_pack: dict[str, Any] = field(default_factory=dict)
+    #: The models asked, in order, when the session's own does not answer:
+    #: ``{"models": ["provider:model"]}``; ``{"after": 60}`` is how many
+    #: seconds a model may take to start answering. ``false`` turns it off.
+    #: Read by :mod:`locus_code.engine.fallback`.
+    fallback: dict[str, Any] = field(default_factory=dict)
     #: The files that were read, in order, and what was wrong with any of them.
     sources: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
@@ -338,6 +363,10 @@ def _merge_features(into: Settings, data: dict[str, Any], source: str) -> None:
         ("autoMode", into.auto_mode),
         ("answerCheck", into.answer_check),
         ("promptSuggestions", into.prompt_suggestions),
+        ("fallback", into.fallback),
+        ("observationPack", into.observation_pack),
+        ("telemetry", into.telemetry),
+        ("audit", into.audit),
     ):
         value = data.get(key)
         if isinstance(value, dict):
@@ -354,6 +383,11 @@ def _merge_features(into: Settings, data: dict[str, Any], source: str) -> None:
         into.sandbox.update(boxed)
     elif boxed is not None:
         into.problems.append(f"{source}: sandbox is true, false or a set of options")
+    limit = data.get("budget")
+    if isinstance(limit, dict):
+        into.budget.update(limit)
+    elif limit is not None:
+        into.problems.append(f"{source}: budget is a set of limits (maxCostUsd, maxTokens)")
 
 
 def settings_files(cwd: Path) -> list[Path]:
@@ -396,6 +430,11 @@ _WITHHELD_LABELS = {
     "answerCheck": "settings for the check of an answer against the tool results",
     "promptSuggestions": "settings for the guess at your next message",
     "media": "settings for making pictures, speech and video",
+    "budget": "the spending limit",
+    "fallback": "the models asked when yours does not answer",
+    "observationPack": "settings for archiving large tool outputs",
+    "telemetry": "where traces of your sessions are sent",
+    "audit": "the key the audit log is signed with",
     "sandbox": "sandbox settings",
     "prices": "model prices",
 }
@@ -531,6 +570,11 @@ _FIXED = {
     "answerCheck": "answer_check",
     "promptSuggestions": "prompt_suggestions",
     "media": "media",
+    "budget": "budget",
+    "fallback": "fallback",
+    "observationPack": "observation_pack",
+    "telemetry": "telemetry",
+    "audit": "audit",
     "sandbox": "sandbox",
 }
 #: What only the administrator's file can say: in any other file it is not used.

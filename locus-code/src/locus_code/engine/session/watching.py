@@ -16,7 +16,6 @@ from locus_code.engine import (
     render,
 )
 from locus_code.engine import prompt as prompt_mod
-from locus_code.engine.session.common import _tokens
 
 if TYPE_CHECKING:
     from locus_code.engine.session.core import Session
@@ -37,14 +36,6 @@ def _shell_note(ended: Any) -> str:
         code=ended.exit_code,
         seconds=ended.elapsed_s,
     )
-
-
-def _background_usage(self: Session, usage: dict[str, int] | None, cost: float | None) -> None:
-    """A background subagent made a model call: it counts like any other."""
-    if usage:
-        self.tokens.add(_tokens(usage))
-        self.meta.tokens = self.tokens.as_dict()
-    self._spend(usage, reported=cost)
 
 
 async def _background_done(self: Session, job: background.Job) -> None:

@@ -116,6 +116,9 @@ export class Controller {
       if (str(params["sessionId"]) !== this.ctx.sessionId) return;
       this.ctx.dispatch({ type: "suggestion", text: str(params["text"]) ?? "" });
     },
+    onTurnEnded: (params) => {
+      this.turns.turnEnded(params);
+    },
   };
 
   /** The session works in another folder now: a worktree, or back from one. */

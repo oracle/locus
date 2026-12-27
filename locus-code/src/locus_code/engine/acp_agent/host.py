@@ -9,9 +9,11 @@ notifications, and its questions become requests to the client.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+import acp
 from acp import schema as s
 
 from locus_code.engine import render
@@ -80,6 +82,73 @@ class AcpHost:
         self.can_wake = can_wake
         #: Held back while a saved conversation is replayed during ``session/load``.
         self.quiet = False
+        #: Set while the client is gone and may come back (an engine on a
+        #: socket): resolved with whether one did.
+        self._away: asyncio.Future[bool] | None = None
+
+    # ------------------------------------------- a client that goes and comes --
+
+    @property
+    def away(self) -> bool:
+        return self._away is not None
+
+    def leave(self) -> None:
+        """The client is gone. What is put to it from now on waits for one to come back."""
+        if self._away is None:
+            self._away = asyncio.get_running_loop().create_future()
+
+    def attach(self, conn: Any, owner: LocusCodeAgent, **can: bool) -> None:
+        """Another client took the session up: what the session says goes to it."""
+        self._conn, self._owner = conn, owner
+        self.can_ask = can.get("can_ask", self.can_ask)
+        self.can_secret = self.can_ask and can.get("can_secret", self.can_secret)
+        self.can_wake = can.get("can_wake", self.can_wake)
+
+    def back(self) -> None:
+        """The client has seen where the session stands: put to it what waits for an answer."""
+        self._settle(True)
+
+    def give_up(self) -> None:
+        """Nobody came back: what waits for an answer is taken as dismissed."""
+        self._settle(False)
+
+    def _settle(self, returned: bool) -> None:
+        away, self._away = self._away, None
+        if away is not None and not away.done():
+            away.set_result(returned)
+
+    async def _returns(self) -> bool:
+        """Whether a client comes back to answer what the one that went was asked."""
+        if self._owner._lingering is None:
+            return False
+        # The request fails a moment before the session is known to be without a client.
+        for _ in range(40):
+            if self._away is not None:
+                break
+            await asyncio.sleep(0.05)
+        away = self._away
+        return away is not None and await asyncio.shield(away)
+
+    async def _asked(self, ask: Callable[[Any], Awaitable[Any]]) -> Any:
+        """Put a question to the client; where it went and may come back, to the one that does."""
+        while True:
+            try:
+                return await ask(self._conn)
+            except acp.RequestError:
+                raise  # the client answered, with an error
+            except Exception:
+                if not await self._returns():
+                    raise
+
+    async def turn_ended(self, result: Any) -> None:
+        """Tell a client that took up a running turn how the turn ended."""
+        params = {"sessionId": self._id, "stopReason": result.stop_reason}
+        if result.error:
+            params["error"] = result.error
+        try:
+            await self._conn.ext_notification("locus/turn_ended", params)
+        except Exception:
+            log.debug("the end of the turn was not delivered", exc_info=True)
 
     async def _send(self, update: Any) -> None:
         try:
@@ -233,7 +302,9 @@ class AcpHost:
             s.PermissionOption(option_id=o.id, name=o.name, kind=o.kind) for o in request.options
         ]
         try:
-            response = await self._conn.request_permission(self._id, call, options)
+            response = await self._asked(
+                lambda conn: conn.request_permission(self._id, call, options)
+            )
         except Exception:
             log.debug("permission request failed", exc_info=True)
             return PermissionReply(option=None)
@@ -249,15 +320,13 @@ class AcpHost:
         return PermissionReply(option=option, feedback=feedback)
 
     async def ask(self, tool_call_id: str, questions: list[Question]) -> list[str] | None:
+        asked = {
+            "sessionId": self._id,
+            "toolCallId": tool_call_id,
+            "questions": [q.as_dict() for q in questions],
+        }
         try:
-            result = await self._conn.ext_method(
-                "locus/ask_user",
-                {
-                    "sessionId": self._id,
-                    "toolCallId": tool_call_id,
-                    "questions": [q.as_dict() for q in questions],
-                },
-            )
+            result = await self._asked(lambda conn: conn.ext_method("locus/ask_user", asked))
         except Exception:
             log.debug("ask_user request failed", exc_info=True)
             return None

@@ -28,6 +28,7 @@ it, move with the arrow keys, and press Enter to run the one that is marked.
 |---|---|
 | `/model [id]` | choose the model from a list, or name it |
 | `/effort [level]` | how hard the model thinks: `low`, `medium`, `high`, `xhigh`, `max`, or `default` to forget the choice. A list without a level |
+| `/budget [amount \| <n> tokens \| +amount \| off]` | show or set [the most this session may spend](models.md#a-spending-limit): dollars, tokens, that much more than was spent so far, or no limit |
 | `/suggest [provider:model \| off]` | choose the model that [suggests your next message](suggestions.md), a small model of your provider until you do, or turn the suggestions off. A list without a model, with what a suggestion costs |
 | `/mode [id]` | choose the permission mode from a list, or name it: `default`, `accept-edits`, `plan`, `auto` |
 | `/sandbox [on \| off]` | show what the sandbox lets the agent's commands do, or switch it for this session |
@@ -96,7 +97,7 @@ A scheduled prompt can run a command that is itself a prompt, as in
 
 The commands the engine answers itself are yours to run. `/loop` does not
 start on one, and a scheduled prompt that names one is not run:
-`/artifacts`, `/compact`, `/effort`, `/export`, `/fork`, `/goal`, `/login`,
+`/artifacts`, `/budget`, `/compact`, `/effort`, `/export`, `/fork`, `/goal`, `/login`,
 `/logout`, `/loop`, `/mcp`, `/memory`, `/rename`, `/rewind`, `/sandbox`,
 `/skills`, `/suggest`, `/tasks`, `/team`, `/trust`, `/workflow` and
 `/worktree`.

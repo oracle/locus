@@ -41,6 +41,16 @@ export interface StatusObject {
   answerCheck?: string;
   /** The guess at the next message: who guesses, and how often one was shown. */
   promptSuggestions?: string;
+  /** The most the session may spend, what is left of it, and who set it. Empty without one. */
+  budget?: string;
+  /** The models asked when the session's own does not answer. Empty without any. */
+  fallback?: string;
+  /** The observation pack: on, and what it archived. Empty while it is off. */
+  observationPack?: string;
+  /** Where traces of the session go. Empty when none are sent. */
+  telemetry?: string;
+  /** A turn is at work: one this client did not start, when it has just taken the session up. */
+  turnRunning?: boolean;
   contextUsed?: number;
   contextSize?: number;
   costUsd?: number;
@@ -88,6 +98,9 @@ export interface AuditResult {
   records: number | null;
   verified: boolean | null;
   path: string | null;
+  /** The id of the key the log is signed with, and how many records carry it. */
+  signedBy?: string;
+  signed?: number;
 }
 
 export interface AskOption {
@@ -185,10 +198,15 @@ export function parseStatus(value: unknown): StatusObject {
   text("autoCheck");
   text("answerCheck");
   text("promptSuggestions");
+  text("budget");
+  text("fallback");
+  text("observationPack");
+  text("telemetry");
   text("title");
   text("sessionId");
   text("engine");
   if (typeof value["vision"] === "boolean") status.vision = value["vision"];
+  if (typeof value["turnRunning"] === "boolean") status.turnRunning = value["turnRunning"];
   if (Array.isArray(value["problems"]))
     status.problems = value["problems"].filter((t): t is string => typeof t === "string");
   if (Array.isArray(value["skills"]))

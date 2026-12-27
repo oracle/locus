@@ -48,6 +48,8 @@ See [One command, shared with the SDK](install.md#one-command-shared-with-the-sd
 | `-m`, `--model <provider:model>` | the model to use, as in `oci:openai.gpt-oss-120b` |
 | `--mode <mode>` | the [permission mode](permissions.md#modes) to start in: `default`, `accept-edits`, `plan`, `auto` or `bypass` |
 | `--effort <level>` | how hard the model thinks in this run: `low`, `medium`, `high`, `xhigh` or `max`, on a model that has the setting |
+| `--budget <limit>` | the most this session may spend: dollars (`5`), tokens (`"500k tokens"`), or `off`. No model call starts past it. See [A spending limit](models.md#a-spending-limit) |
+| `--workspace <address>` | work [somewhere else](remote.md): `ssh://[user@]host[:port]/absolute/folder` for a folder of another machine, `openshell://[gateway]/[workspace/]sandbox` for an OpenShell sandbox. Not with `--worktree` |
 | `-c`, `--continue` | continue the most recent session of this folder |
 | `-r`, `--resume [id]` | resume a saved session: choose from a list, or name its id |
 | `-w`, `--worktree [name]` | work in a [git worktree of its own](worktrees.md#a-session-in-a-worktree-of-its-own), on its own branch: a new one, or the one named |
@@ -226,4 +228,6 @@ does not. [The protocol](protocol.md) is the contract.
 | `--model <provider:model>` | the model new sessions start on |
 | `--mode <mode>` | the mode new sessions start in |
 | `--effort <level>` | how hard the model thinks in the sessions of this run |
+| `--port <port>` | speak the protocol on a WebSocket of this machine instead of standard input and output, at `ws://127.0.0.1:<port>/acp`; `0` takes any free port. See [An engine that is already running](editors.md#an-engine-that-is-already-running) |
+| `--idle-exit <seconds>` | with `--port`: end once no client has been connected, and no turn at work, for this long |
 | `--version` | print the engine's version |

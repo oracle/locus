@@ -32,6 +32,7 @@ import locus_code
 from locus_code import __version__
 from locus_code.cli.base import PRODUCT
 from locus_code.engine import onpath
+from locus_code.engine.installed import install_kind
 
 REPOSITORY = "oracle/locus"
 RELEASES_API = f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=100"
@@ -177,21 +178,6 @@ def notice() -> str | None:
 
 
 # How it was installed ---------------------------------------------------------
-
-
-def install_kind(prefix: Path | None = None, package: Path | None = None) -> str:
-    """``standalone``, ``npm``, ``pipx``, ``source`` or ``pip``."""
-    prefix = Path(sys.prefix) if prefix is None else prefix
-    package = Path(locus_code.__file__).resolve().parent if package is None else package
-    if prefix.name == "python" and (prefix.parent / "PLATFORM").is_file():
-        return "standalone"
-    if prefix.name == "venv" and (prefix.parent / "installed.json").is_file():
-        return "npm"
-    if "site-packages" not in package.parts:
-        return "source"
-    if "pipx" in prefix.parts:
-        return "pipx"
-    return "pip"
 
 
 def wheel_url(version: str) -> str:

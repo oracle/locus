@@ -24,9 +24,12 @@ receives and how it answers.
 | refuse a tool call, change its arguments or put it to you | `PreToolUse` |
 | react to a tool call that ran: format, lint, add a note for the agent | `PostToolUse` |
 | keep the agent working until a check passes | `Stop` |
+| keep a subagent working until a check passes | `SubagentStop` |
+| be told when the session waits for you: a sound, a message on your phone | `Notification` |
 | hold back a message, or add context to it | `UserPromptSubmit` |
 | give a session context when it opens | `SessionStart` |
-| run something before `/compact`, or when the session closes | `PreCompact`, `SessionEnd` |
+| save the conversation, or say what a summary must keep, before it is compacted | `PreCompact` |
+| run something when the session closes | `SessionEnd` |
 
 ## A first hook
 
@@ -187,6 +190,32 @@ if done.returncode != 0:
 What the command prints reaches the agent with the first message of the
 session.
 
+### Be told when the session waits for you
+
+```json
+{
+  "hooks": {
+    "Notification": [
+      {"hooks": [{"type": "command", "command": "python3 ~/.locus/hooks/tell.py"}]}
+    ]
+  }
+}
+```
+
+```python
+import json
+import subprocess
+import sys
+
+event = json.load(sys.stdin)
+# On macOS: a notification with what the session asks.
+script = "display notification (item 1 of argv) with title \"Locus Code\""
+subprocess.run(["osascript", "-e", f"on run argv\n{script}\nend run", event["message"]], check=False)
+```
+
+The hook runs when a call needs your approval and when the agent asks you a
+question. The question does not wait for it.
+
 ## When a hook does not run
 
 | What you see | What to check |
@@ -194,8 +223,8 @@ session.
 | Nothing happens | the session was started after the file was saved; the folder is trusted (`/trust`); the matcher names the tool the agent used. An event name that is not one of the table above is reported when the session starts |
 | It runs for the wrong tools | the matcher has to match the whole tool name: `edit` does not match `multi_edit` |
 | It does not run for some file changes | the matcher names all five tools that change a file, `apply_patch` among them |
-| "hooks are not run in this version" at the start | the settings name `SubagentStop` or `Notification` |
-| The hook's block is ignored | the event is one where a block changes nothing: `SessionStart`, `PreCompact`, `SessionEnd` |
+| A `Notification` hook does not run | nobody was asked: the call ran without a question, as in automatic mode, or the run has no interface (`-p`) |
+| The hook's block is ignored | the event is one where a block changes nothing: `SessionStart`, `PreCompact`, `Notification`, `SessionEnd` |
 | A problem with the settings is reported | `hooks` is an object of events, each a list of entries with `hooks` in them |
 
 Run a hook by hand to see what it does: pipe a sample event into it and look

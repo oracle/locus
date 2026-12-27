@@ -82,6 +82,7 @@ async def fork(self: Session, title: str = "") -> SessionMeta:
         await FileCheckpointer(copy.checkpoints_dir).save(
             state, copy.session_id, metadata={"source": "fork", "of": self.id}
         )
+    self._copy_archive(copy.dir, copy.session_id)
     named = " ".join(title.split()) or f"{self.meta.title or 'Session'} (fork)"
     meta = replace(
         self.meta,

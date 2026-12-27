@@ -53,6 +53,9 @@ function placeRows(state: AppState): Rows {
     rows.push(["Auto-mode check", status.autoCheck]);
   if (status.answerCheck) rows.push(["Answer check", status.answerCheck]);
   if (status.promptSuggestions) rows.push(["Suggestions", status.promptSuggestions]);
+  if (status.fallback) rows.push(["Fallback", status.fallback]);
+  if (status.observationPack) rows.push(["Observation pack", status.observationPack]);
+  if (status.telemetry) rows.push(["Telemetry", status.telemetry]);
   if (status.administrator) rows.push(["Administrator", status.administrator]);
   return rows;
 }
@@ -73,6 +76,7 @@ function usageRows(state: AppState): Rows {
     state.usage.cost ? formatCost(state.usage.cost.amount, state.usage.cost.currency) : NO_PRICE,
   ]);
   if (state.usage.tokens) rows.push(["Tokens", tokenLine(state.usage.tokens)]);
+  if (state.session.status.budget) rows.push(["Budget", state.session.status.budget]);
   return rows;
 }
 
@@ -112,7 +116,8 @@ export function statusRows(state: AppState, sessionId: string | null): Rows {
   return [...placeRows(state), ...usageRows(state), ...setupRows(state, sessionId)];
 }
 
-export function costRows(usage: Usage): Rows {
+/** What the session has cost, and the limit on it when it has one (`/budget`). */
+export function costRows(usage: Usage, budget?: string): Rows {
   const rows: [string, string][] = [
     [
       "Cost",
@@ -123,11 +128,13 @@ export function costRows(usage: Usage): Rows {
   ];
   if (usage.tokens) rows.push(["Tokens", tokenLine(usage.tokens)]);
   else rows.push(["Tokens", "not reported"]);
+  // A label no wider than the others: a wider one moves every value of the box.
+  rows.push(["Budget", budget ? budget : "none (/budget sets one)"]);
   return rows;
 }
 
 export function auditRows(audit: AuditResult): Rows {
-  return [
+  const rows: [string, string][] = [
     ["Records", audit.records === null ? "unknown" : String(audit.records)],
     [
       "Chain",
@@ -137,8 +144,14 @@ export function auditRows(audit: AuditResult): Rows {
           ? "verified"
           : "BROKEN: the log was altered after it was written",
     ],
-    ["File", audit.path ?? "unknown"],
   ];
+  if (audit.signedBy !== undefined) {
+    // A session resumed from before the key was named has records without a signature.
+    const of = audit.records === null ? "" : ` of ${audit.records}`;
+    rows.push(["Signed", `${audit.signed ?? 0}${of} records, with the key ${audit.signedBy}`]);
+  }
+  rows.push(["File", audit.path ?? "unknown"]);
+  return rows;
 }
 
 /** The keys that do nothing on this system: Windows cannot suspend a program. */

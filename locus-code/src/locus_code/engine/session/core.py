@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -43,8 +44,10 @@ from locus_code.engine import ledger as ledger_mod
 from locus_code.engine import lsp as lsp_mod
 from locus_code.engine import memory as memory_mod
 from locus_code.engine import prompt as prompt_mod
+from locus_code.engine import remote as remote_mod
 from locus_code.engine import rewind as rewind_mod
 from locus_code.engine import sandbox as sandbox_mod
+from locus_code.engine import telemetry as telemetry_mod
 from locus_code.engine import wake as wake_mod
 from locus_code.engine import worktree as worktree_mod
 from locus_code.engine.instructions import Instruction
@@ -56,22 +59,30 @@ from locus_code.engine.session import (
     answers,
     assembly,
     attachments,
+    budgeting,
     bypass,
     effort_turns,
     events,
+    fallbacks,
     forking,
+    hooking,
     lifecycle,
     loops,
     mcpturn,
     media_made,
+    metering,
+    observing,
     overview,
+    remoting,
     rewinding,
     sidedoors,
     signin,
+    signing,
     skilluse,
     staged,
     suggestions,
     switches,
+    tracing,
     turns,
     watching,
     worktrees,
@@ -95,9 +106,13 @@ from locus_code.engine.workspace import (
 class _Attended:
     """The host, with every question answered "no" once the turn is stopped."""
 
-    def __init__(self, host: Host, stopped: asyncio.Event) -> None:
+    def __init__(
+        self, host: Host, stopped: asyncio.Event, waiting: Callable[[str, str], None]
+    ) -> None:
         self._host = host
         self._stopped = stopped
+        #: Told what the person is about to be asked: a hook may tell them too.
+        self._waiting = waiting
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._host, name)
@@ -120,6 +135,10 @@ class _Attended:
         return dismissed
 
     async def permission(self, request: PermissionRequest) -> PermissionReply:
+        if IN_BACKGROUND.get() or not self._stopped.is_set():
+            # Only where the question is put: once the turn is stopped it is not.
+            about = request.view.title or request.view.tool
+            self._waiting(hooking.NEEDS_APPROVAL, f"Locus Code needs your approval: {about}")
         if IN_BACKGROUND.get():
             # A background subagent is not part of the turn that was stopped.
             return await self._host.permission(request)
@@ -129,6 +148,9 @@ class _Attended:
         return reply
 
     async def ask(self, tool_call_id: str, questions: list[Question]) -> list[str] | None:
+        if not self._stopped.is_set():
+            first = questions[0].question if questions else ""
+            self._waiting(hooking.ASKS, f"Locus Code has a question: {first}")
         answers: list[str] | None = await self._race(self._host.ask(tool_call_id, questions), None)
         return answers
 
@@ -162,7 +184,7 @@ class Session:
         #: A stop cut the turn's task and nothing has answered for it yet.
         self._cut = False
         self._raw_host = host
-        self.host: Host = cast("Host", _Attended(host, self._stopped))
+        self.host: Host = cast("Host", _Attended(host, self._stopped, self._needs_person))
         self.tokens = Tokens(
             input=int(meta.tokens.get("input", 0)),
             output=int(meta.tokens.get("output", 0)),
@@ -202,7 +224,7 @@ class Session:
         self._background: set[asyncio.Task[Any]] = set()
         #: The subagents working in the background, and the conversation of
         #: every subagent this session started, kept when the agent is rebuilt.
-        self.jobs = background.Jobs(on_usage=self._background_usage, on_done=self._background_done)
+        self.jobs = background.Jobs(on_done=self._background_done)
         self._task_registry = TaskRegistry()
         #: What the file tools changed in each turn, so a turn can be undone,
         #: and the conversation as it was before each turn.
@@ -316,6 +338,32 @@ class Session:
             return round(self.cost_usd, 6)
         return 0.0 if models.prices(self.meta.model, self.settings) is not None else None
 
+    budget = property(budgeting.budget)
+    #: The id of the key the audit log is signed with (``""`` unsigned), and why
+    #: no turn runs when a key is named that cannot be used.
+    _audit_key: str = ""
+    _audit_broken: str = ""
+    #: Holds the results of a step to what fits in the window: ``engine.fitting``.
+    _fitting: Any = None
+    #: The traces of the session, where the settings name a collector.
+    _tracing: telemetry_mod.Tracing | None = None
+    #: The remote workspace the session works on; ``None`` on this machine's folder.
+    remote: remote_mod.Target | None = None
+    workdir = property(remoting.workdir)
+    #: Why the spending limit ended the turn at work (``""`` while it has not),
+    #: a rough count of what joined the conversation since the last model call,
+    #: and why no turn runs at all (a limit nobody could read).
+    _budget_hit: str = ""
+    _budget_pending: int = 0
+    _budget_broken: str = ""
+    #: The fallback models behind the session's own, as the agent was last built.
+    _fallback_names: tuple[str, ...] = ()
+    #: The model each kind of subagent runs on, where its file names one; and
+    #: how many calls each fallback model answered. Both are replaced whole,
+    #: never changed in place.
+    _subagent_models: dict[str, str] = {}  # noqa: RUF012
+    _answered: dict[str, int] = {}  # noqa: RUF012
+
     @property
     def can_wake(self) -> bool:
         """Whether a turn can start without a message: the client can, and the settings allow."""
@@ -347,7 +395,9 @@ class Session:
     _remembers = lifecycle._remembers
     _started = lifecycle._started
     _lifecycle = lifecycle._lifecycle
-    _open_trail = lifecycle._open_trail
+    _open_trail = signing._open_trail
+    _signer = signing._signer
+    audit_signing = signing.audit_signing
     _connect = lifecycle._connect
     _on_hook_run = lifecycle._on_hook_run
     _box = lifecycle._box
@@ -385,7 +435,7 @@ class Session:
     prompt = turns.prompt
     _no_turn = turns._no_turn
     _stopped_outside = turns._stopped_outside
-    _unmanaged = turns._unmanaged
+    _unmanaged = signing._held
     wake = turns.wake
     _prompt = turns._prompt
     _too_long = turns._too_long
@@ -500,7 +550,7 @@ class Session:
     _rewind_turn = rewinding._rewind_turn
 
     # Background work as the session sees it: ``watching``
-    _background_usage = watching._background_usage
+    _child_call = metering._child_call
     _background_done = watching._background_done
     _wake_for_background = watching._wake_for_background
     _background_notes = watching._background_notes
@@ -540,6 +590,51 @@ class Session:
     _login_turn = signin._login_turn
     _logout_turn = signin._logout_turn
     _trust_turn = signin._trust_turn
+
+    # The models that answer when the session's own does not: ``fallbacks``
+    _with_fallback = fallbacks._with_fallback
+    _served_by = fallbacks._served_by
+    _on_fallback = fallbacks._on_fallback
+    fallback_status = fallbacks.fallback_status
+    answered_by = fallbacks.answered_by
+
+    # Traces of the session, at a collector the person names: ``tracing``
+    _tracing_hook = tracing._tracing_hook
+    _traces_failed = tracing._traces_failed
+    _tracing_close = tracing._tracing_close
+    telemetry_status = tracing.telemetry_status
+
+    # Large old tool outputs as placeholders the agent reads back: ``observing``
+    _observation_config = observing._observation_config
+    _pack = observing._pack
+    _recall_tool = observing._recall_tool
+    _observation_archive = observing._observation_archive
+    _copy_archive = observing._copy_archive
+    observation_status = observing.observation_status
+
+    # A workspace on another machine: ``remoting``
+    _open_workspace = remoting._open_workspace
+    _instructions = remoting._instructions
+    _git_top = remoting._git_top
+
+    # The hook events only a session fires: ``hooking``
+    _settings_hooks = hooking._settings_hooks
+    _subagent_stop = hooking._subagent_stop
+    _needs_person = hooking._needs_person
+
+    # The spending limit, what stops at it, and /budget: ``budgeting``
+    budget_standing = budgeting.budget_standing
+    budget_status = budgeting.budget_status
+    budget_report = budgeting.budget_report
+    budget_stopped = budgeting.budget_stopped
+    set_budget = budgeting.set_budget
+    _budget_out = budgeting._budget_out
+    _budget_added = budgeting._budget_added
+    _budget_watch = budgeting._budget_watch
+    _budget_ending = budgeting._budget_ending
+    _over_budget = budgeting._over_budget
+    _budget_at_start = budgeting._budget_at_start
+    _budget_turn = budgeting._budget_turn
 
     # The MCP servers, listed, added, signed in to and removed: ``mcpturn``
     _mcp_turn = mcpturn._mcp_turn

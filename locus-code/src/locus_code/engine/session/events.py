@@ -50,6 +50,8 @@ _STOP_REASONS = {
     "context_exhausted": "max_tokens",
     "time_budget": "max_turn_requests",
     "cost_budget": "max_turn_requests",
+    # The session's own limit (``/budget``) ended the turn: see ``budgeting``.
+    "budget": "max_turn_requests",
     "error": "end_turn",
 }
 
@@ -126,7 +128,8 @@ async def _on_chunk(self: Session, event: Any, turn: _Turn) -> None:
     if getattr(event, "done", False):
         usage = getattr(event, "usage", None)
         self._count(usage, turn, main=True)
-        self._spend(usage, reported=getattr(event, "cost_usd", None))
+        answered = self._served_by(event)
+        self._spend(usage, model=answered, reported=getattr(event, "cost_usd", None))
         await self.host.usage(self.usage())
 
 
@@ -140,6 +143,7 @@ def _count(self: Session, usage: dict[str, int] | None, turn: _Turn, *, main: bo
     if main and sent + said:
         # What the next call will carry: everything sent, plus the reply.
         self.context_used = sent + said
+        self._budget_pending = 0
 
 
 def count_usage(self: Session, usage: dict[str, int] | None, model: str | None = None) -> None:
@@ -166,14 +170,13 @@ def _spend(
     The event stream carries a cost only where the provider reports one,
     so for everyone else it is worked out here from the token counts.
     """
+    price = None if reported is not None else models.prices(model or self.meta.model, self.settings)
     if reported is not None:
-        cost = float(reported)
-    else:
-        price = models.prices(model or self.meta.model, self.settings)
-        if price is None or not usage:
-            return
-        cost = models.cost_of(price, usage)
-    self.cost_usd = (self.cost_usd or 0.0) + cost
+        self.cost_usd = (self.cost_usd or 0.0) + float(reported)
+    elif price is not None and usage:
+        self.cost_usd = (self.cost_usd or 0.0) + models.cost_of(price, usage)
+    # Every model call of the session ends here, priced or not: the limit is checked.
+    self._budget_watch()
 
 
 async def _show_held(self: Session, turn: _Turn) -> None:
@@ -459,6 +462,10 @@ async def _on_tool_complete(self: Session, event: Any, turn: _Turn) -> None:
         else ""
     )
     turn.evidence.append(answercheck.piece(view.tool, view.raw_input, result, outcome))
+    if view.parent_id is None:
+        # The agent's own call: its result joins the conversation the next call sends.
+        # A subagent's stays in the subagent's own.
+        self._budget_added(produced)
     if view.tool == "todo_write" and view.parent_id is None and not record.refused:
         await self._publish_plan()
 
@@ -481,14 +488,13 @@ async def _on_subagent(self: Session, event: Any, turn: _Turn) -> None:
         await self._on_tool_start(inner, turn, parent=parent, agent=agent)
     elif kind == "tool_complete":
         await self._on_tool_complete(inner, turn)
-    elif kind == "model_chunk" and getattr(inner, "done", False):
-        usage = getattr(inner, "usage", None)
-        self._count(usage, turn, main=False)
-        self._spend(usage, reported=getattr(inner, "cost_usd", None))
+    # What a subagent's model calls cost is counted call by call: ``metering``.
 
 
 async def _on_terminate(self: Session, event: Any, turn: _Turn) -> None:
     reason = str(getattr(event, "reason", "complete"))
+    if reason == "cancelled" and self._budget_hit and not self._stopped.is_set():
+        reason = "budget"  # stopped by the session at its limit, not by the person
     turn.stop = _STOP_REASONS.get(reason, "end_turn")
     final = getattr(event, "final_message", None)
     shown = (turn.last_text, turn.last_whole)
@@ -498,7 +504,7 @@ async def _on_terminate(self: Session, event: Any, turn: _Turn) -> None:
         await self.host.agent_text(final, turn.message_id)
     if reason == "error":
         turn.error = str(getattr(event, "error", None) or final or "the agent stopped on an error")
-    notice = _STOP_NOTICES.get(reason)
+    notice = self._budget_ending() if reason == "budget" else _STOP_NOTICES.get(reason)
     if notice is not None:
         await self.host.notice("warning", notice[0], notice[1])
         self.store.append("notice", severity="warning", title=notice[0], text=notice[1])

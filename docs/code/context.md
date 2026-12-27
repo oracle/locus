@@ -17,10 +17,15 @@ is, as `42% context`, beside the model, the effort level and the cost.
 
 ## When the window fills
 
-- When the conversation nears the limit, the older turns are summarized
-  and the work goes on. A notice says so, with the size before and after in
+- When the conversation nears the limit, the agent makes room by itself and
+  the work goes on. A notice says so, with the size before and after in
   tokens.
-- `/compact` does the same when you ask. The session's model writes the
+- It clears old tool results first: that is usually enough, and costs no
+  model call. Only when it is not are the older turns summarized.
+- A result that was cleared is not lost. It is kept whole in the session's
+  folder, and the agent is sent a note in its place that names the key
+  `fetch_tool_result` reads it back by, a page at a time.
+- `/compact` summarizes when you ask. The session's model writes the
   summary, the last two turns are kept word for word, and everything older
   becomes the summary.
 - `/compact keep the decisions about the schema` tells the summary what to
@@ -31,9 +36,35 @@ is, as `42% context`, beside the model, the effort level and the cost.
 - `/clear` starts a new session when the task has changed.
 
 Before `/compact` writes its summary, [the look behind the conversation](memory.md#the-look-behind-the-conversation)
-saves what a later session would want, and a
-[`PreCompact` hook](hooks-reference.md#events) of yours runs. The summary
-the agent makes by itself runs no hook.
+saves what a later session would want. A
+[`PreCompact` hook](hooks-reference.md#events) of yours runs before
+`/compact` and before the agent makes room by itself.
+
+### More in one step than the window holds
+
+A model can ask for many tools at once: a dozen files, read in one step.
+What comes back may be more than the window has room for. The results of a
+step are therefore held to what fits:
+
+- They are taken in the order the model asked for them. The first ones are
+  sent whole.
+- Once the step has brought back as much as fits, each further result is
+  held back: kept whole in the session's folder, with a note in its place
+  that says so and names the key `fetch_tool_result` reads it by.
+- The model reads what it was given and asks for the rest in later steps, a
+  few at a time. Nothing is cleared before the model has read it.
+
+What fits is half of the room left in the window, so that the model can take
+further steps before room has to be made. Where little is left, it is as
+much as stays whole when room is made. On a model with a large window a step
+is rarely held back at all.
+
+A long task on a small window still asks something of the model: results it
+has read are cleared as the window fills, so it has to write down what it
+found as it goes. The agent is told so. A model that does not will read the
+same results again, or answer from what it no longer has. For work on many
+large files, choose a model with a large window, or say in your prompt to
+search rather than read whole files.
 
 ## What keeps a conversation small
 
@@ -48,6 +79,51 @@ the agent makes by itself runs no hook.
 
 [What the agent can reach](tools.md#tools-on-demand) says how long results
 and tools on demand work.
+
+### Old results as placeholders
+
+Every model call sends the whole conversation again, tool results included.
+In a long session a file that was read early is sent dozens of times. With
+the observation pack on, a large result is kept whole in the session's
+folder and, once it is a few calls old, a short placeholder is sent in its
+place: the tool it came from, its first and last lines, and an id. The agent
+reads the exact text back with `obs_recall` when it needs it again.
+
+```json
+{
+  "observationPack": true
+}
+```
+
+| Option | Meaning, with the value when left out |
+|---|---|
+| `thresholdBytes` | the size from which a result is archived, 2,048 to 1,048,576 (`10240`) |
+| `fullSends` | how many model calls carry a result whole before a placeholder goes, 0 to 20 (`2`) |
+
+Options alone do not turn it on: write
+`{"enabled": true, "thresholdBytes": 20480}`.
+
+- It is off unless the settings turn it on, and a project you have not
+  trusted cannot turn it on.
+- Nothing is lost: the archive holds every byte, and `/compact` archives
+  the results it clears as well, so they stay readable.
+- The archive is plain text in the session's folder, readable by you alone.
+  It is kept with the session, taken up again by `-c` and `-r`, copied by
+  `/fork` and removed with the session.
+- `/status` shows how many results were archived and how much was not sent
+  again.
+- A subagent has an archive of its own.
+- It helps where large results stay in the conversation for many calls.
+  With it on, a result of up to 128,000 characters is sent whole while it is
+  new, where it is otherwise cut on arrival, so a short session can send
+  more with it than without.
+- Placeholders go in batches, because swapping a result changes what the
+  provider has cached of the conversation. A result is therefore not always
+  replaced as soon as it is old enough.
+- Fewer tokens is not always less cost. A provider that bills cached input at
+  a discount bills what follows a swap at the full price again, so a session
+  can send fewer tokens and cost more. `/cost` shows both: compare a task
+  with the setting off and on before leaving it on.
 
 ## When it no longer fits
 

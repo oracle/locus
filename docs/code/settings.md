@@ -69,6 +69,7 @@ file that is not valid JSON is reported and left out.
 | `shell` | `"bash"`, `"powershell"` | the shell the agent's commands run in, when it is not the system's usual one. See [The shell commands run in](permissions.md#the-shell-commands-run-in) |
 | `providers` | an object by provider prefix | arguments for a provider's models, such as `{"oci": {"profile": "...", "region": "...", "compartment_id": "..."}}`. They come before a stored sign-in |
 | `prices` | an object by model | what a model costs in USD per million tokens, where the list price is unknown or is not what you pay: `{"oci:openai.gpt-oss-120b": {"input": 0.15, "output": 0.6}}`, with `cacheRead` and `cacheWrite` when known. See [Cost](models.md#cost) |
+| `budget` | an object | the most a session may spend: `{"maxCostUsd": 5}` in US dollars, `{"maxTokens": 2000000}` in tokens sent and received, or both. No model call starts past it. `/budget` and `--budget` hold over it for one session. See [A spending limit](models.md#a-spending-limit) |
 | `reasoning` | an object | `{"effort": "low" \| "medium" \| "high" \| "xhigh" \| "max" \| "default"}` is how hard the model thinks; `{"show": false}` does not ask for the reasoning; `{"carry": false}` does not send a step's reasoning back with the next step. See [Reasoning](models.md#reasoning) |
 
 ## Permissions
@@ -113,6 +114,10 @@ guide shipped with the SDK.
 | `wake` | `background`: `true` or `false` (`true`) | turns nobody typed: [loops, schedules](schedules.md) and going on when background work ends |
 | `goal` | `model`: `"provider:model"` (the session's model). `checks`: 1 to 50 (`10`) | [`/goal`](goals.md) |
 | `answerCheck` | `mode`: `"notice"` or `"revise"` (`"notice"`). `model`: `"provider:model"`. `timeout`: seconds, 2 to 60 (`12`) | the [check of an answer](answer-check.md) against what the tools returned |
+| `audit` | `signingKey`: an Ed25519 private key file (none). `keyId`: the name verifiers know the key by (made from the key). Unsigned when no key is named | a [signed audit log](audit.md#sign-the-log) |
+| `telemetry` | `false`, or `otlpEndpoint`: an `http://` or `https://` address (none), `ociApm`: `true` or `false` (`false`), `serviceName` (`locus-code`), `content`: `true` or `false` (`false`). Off when no collector is named | [traces of your sessions](telemetry.md) at a collector you name |
+| `observationPack` | `true`, or `enabled`: `true` with `thresholdBytes`: 2,048 to 1,048,576 (`10240`) and `fullSends`: 0 to 20 (`2`). Off when left out | [old tool results sent as placeholders](context.md#old-results-as-placeholders) the agent reads back |
+| `fallback` | `false`, or `models`: a list of `"provider:model"`, asked in order (none). `after`: seconds a model may take to start answering, 5 to 600 (no limit) | the [models asked when yours does not answer](models.md#when-the-model-does-not-answer) |
 | `promptSuggestions` | `false`, or `model`: `"provider:model"` (none: a small model of your provider, or what `/suggest` chose). `timeout`: seconds, 2 to 30 (`8`). `maxTokens`: 5,000 to 2,000,000 (`100000`) | the [suggested next message](suggestions.md); a file that sets it holds over `/suggest` |
 
 ## Keys only the administrator's file can set

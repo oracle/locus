@@ -183,7 +183,7 @@ export class ClientCommands {
     this.ctx.dispatch({
       type: "add_info",
       title: "Session cost",
-      rows: costRows(this.ctx.state.usage),
+      rows: costRows(this.ctx.state.usage, this.ctx.state.session.status.budget),
     });
   }
 

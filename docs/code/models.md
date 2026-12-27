@@ -240,6 +240,54 @@ keywords, and the tools it calls are real.
 | `markdown`, `think about it` | prints formatted text, shows reasoning before the answer |
 | `slow` | runs a long command, to try Esc |
 
+### When the model does not answer
+
+A provider can be overloaded, limit your rate, return an error or reject a
+sign-in that has run out. Without more, the call is tried again a few times
+and then the turn fails. `fallback` in the settings names other models to ask
+instead, in order:
+
+```json
+{
+  "fallback": {
+    "models": ["anthropic:claude-sonnet-5-5", "oci:openai.gpt-oss-120b"],
+    "after": 60
+  }
+}
+```
+
+- The call that failed is made again on the next model, and the work goes
+  on. You are told: `oci:openai.gpt-5.5 did not answer`, with the reason and
+  the model asked instead. The session's model stays the one you chose, and
+  is asked first at every call.
+- `after` is how many seconds a model may take to start answering before the
+  next one is asked, from 5 to 600. Left out, a model is waited for as long
+  as its provider keeps the call open.
+- A model that failed three times within a minute is left out for half a
+  minute, then tried again with one call.
+- A request the provider refuses because of the request is not sent to
+  another model: a conversation too long for it, a picture it cannot read.
+  An answer that has begun is never continued by another model.
+- Subagents and `/compact` fall back the same way. A subagent whose file
+  names a model of its own runs on that model alone.
+- A call is priced by the model that answered it, in `/cost` and against a
+  [spending limit](#a-spending-limit). `/status` shows the models and how
+  many calls they answered, and the result of a run with `-p` has an
+  `answeredBy` key.
+
+Choose models you would have chosen for the work:
+
+- Each is another provider that reads the conversation. See
+  [What leaves the machine](privacy.md).
+- Each has to be signed in to, and allowed by your administrator where there
+  is a list. One that is not is left out, and the session says so when it
+  starts.
+- The tools and the context window are those of the session's model. A
+  conversation that no longer fits a smaller model fails there as it would
+  have failed anywhere.
+
+`"fallback": false` turns it off.
+
 ## Dedicated AI Clusters
 
 A Dedicated AI Cluster of OCI Generative AI hosts a model for your tenancy,
@@ -388,3 +436,62 @@ its cache price. Subagents, web searches and the advisor are included.
 The numbers are US dollars per million tokens, and the ones above are an
 example: take yours from your price list. `cacheRead` and `cacheWrite` are
 optional. A price in the settings also replaces a list price.
+
+### A spending limit
+
+A session can be held to a limit: the most it may cost, the most tokens it
+may use, or both. No model call starts past it.
+
+| Set it | With |
+|---|---|
+| For this session | `/budget 5` for five dollars, `/budget 500k tokens` for tokens |
+| For a run | `locus --budget 5`, or `LOCUS_CODE_BUDGET=5` |
+| For every session | `"budget": {"maxCostUsd": 5, "maxTokens": 2000000}` in the settings |
+
+`/budget` alone shows the limit, what is left of it and who set it. `/status`
+and `/cost` show it too. `/budget +2` allows two dollars more than was spent
+so far, and `/budget off` lifts the limit for the session.
+
+The limit counts everything the session pays for: the agent's own calls, its
+subagents, web searches, the advisor, and the calls nobody typed for, such as
+the suggested next message and the checks. Tokens are counted as sent plus
+received.
+
+What happens at the limit:
+
+- A turn at work ends after the step it is on, with the notice
+  `Stopped at the spending limit`. The subagents it waits for end with it,
+  and the ones working in the background are stopped.
+- The next turn is not run. The notice says what was spent and how to go on.
+- A [loop or schedule](schedules.md) that comes due is ended, so it does not
+  ask again at every round.
+- A run with `-p` ends with exit status `1`, and its result object has a
+  `budget` key. See [Output formats](output.md#the-result-object).
+
+A call starts only when the limit is not reached and sending the conversation
+as it stands would not pass it. The reply to that call is not known before it
+is written, so the limit can be passed by one reply, and by the reply of each
+call a subagent already had under way. It is not passed by more than that.
+
+What sending the conversation would cost is worked out at the full input
+price, as if the provider had cached none of it. A provider that has cached
+it bills less, so a session can stop with a little of its limit unspent; it
+does not go over because a cache had expired.
+
+A limit in dollars needs a price. For a model without one, such as a model
+served by OCI Generative AI, the cost cannot be measured, and nothing runs
+until you do one of three things:
+
+- say what the model costs under `prices`, as above;
+- limit tokens instead, or as well: `/budget 500k tokens`;
+- lift the limit: `/budget off`.
+
+The limit in force is the first of these that names one:
+
+1. the administrator's settings file, which nobody else changes
+2. the session: `/budget`, `--budget` or `LOCUS_CODE_BUDGET`, kept with the
+   session, so a resumed session has the limit it was left with
+3. `budget` in the settings
+
+The limit is per session. A new session starts counting from nothing, and a
+fork keeps what its original had spent.

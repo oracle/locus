@@ -1,11 +1,12 @@
 ---
-description: "What leaves the machine with Locus Code: no telemetry, no usage reporting, no update check. Every request a session makes, where it goes and when."
+description: "What leaves the machine with Locus Code: no usage reporting, no update check. Every request a session makes, where it goes and when."
 ---
 
 # What leaves the machine
 
-Locus Code has no telemetry. It reports nothing about its use: there is no
-usage reporting, no crash report and no check for a newer release. A running
+Locus Code reports nothing about its use: there is no usage reporting, no
+crash report and no check for a newer release. Traces of a session are sent
+only to a collector you name yourself, and to nobody until you do. A running
 session reaches the network for the following, and for nothing else.
 
 ## Every request a session makes
@@ -13,6 +14,9 @@ session reaches the network for the following, and for nothing else.
 | What | Goes to | When |
 |---|---|---|
 | The conversation, with what the tools returned | the model provider the session is signed in to, and the provider of a model you name for a feature or a subagent | every model call |
+| The same, when the session's model does not answer | the provider of the next model under [`fallback`](models.md#when-the-model-does-not-answer) in your settings; a project you have not trusted cannot name one | a model call the session's own provider failed |
+| What the file tools and commands are asked to do, and the files they write, in a [workspace somewhere else](remote.md) | the host or the OpenShell gateway your `--workspace` names | when the agent uses a tool there |
+| [Traces of the session](telemetry.md): names, timings and token counts, and prompts and tool results only with `"content": true` | the collector your `telemetry` setting names; a project you have not trusted cannot name one | after each turn, while the setting names a collector |
 | A key you enter, to check it | the provider it is for, or the address you gave for an endpoint of your own | once, when you sign in with a key |
 | A call and what you typed, for [the check on automatic mode](auto-mode.md) | the same provider | in `auto` mode |
 | Your last four messages, the agent's answers to them and the names of its tool calls, for [the suggested next message](suggestions.md) | the same provider: a small model of it, or the model you chose with `/suggest` | after each of your turns, once Locus Code has said that it will; `/suggest off` or `"promptSuggestions": false` turns it off |

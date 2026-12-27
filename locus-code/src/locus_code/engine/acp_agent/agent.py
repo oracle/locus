@@ -18,6 +18,7 @@ from locus_code.engine import models
 from locus_code.engine.acp_agent.base import LIST_PAGE, PROTOCOL_VERSION, _sdk_version
 from locus_code.engine.acp_agent.content import _block, _os_error
 from locus_code.engine.acp_agent.host import AcpHost
+from locus_code.engine.acp_agent.lingering import Lingering, catch_up
 from locus_code.engine.acp_agent.options import config_options, mode_state
 from locus_code.engine.session import Session
 from locus_code.engine.store import (
@@ -32,8 +33,16 @@ class LocusCodeAgent:
     """The ACP agent: one per connection, any number of sessions."""
 
     def __init__(
-        self, *, model: str | None = None, mode: str | None = None, effort: str | None = None
+        self,
+        *,
+        model: str | None = None,
+        mode: str | None = None,
+        effort: str | None = None,
+        lingering: Lingering | None = None,
     ) -> None:
+        #: Where the sessions at work go when the client does (an engine on a
+        #: socket); ``None`` where the engine ends with its client.
+        self._lingering = lingering
         self._default_model = model
         self._default_mode = mode
         #: How hard the model thinks in the sessions of this run, where the
@@ -112,6 +121,31 @@ class LocusCodeAgent:
             raise acp.RequestError.invalid_params({"message": f"unknown session {session_id}"})
         return session
 
+    async def _caught_up(self, session: Session) -> None:
+        """A client took up a session whose turn is running: show what the turn has under
+        way, then put to the client what waits for an answer."""
+        host = self._hosts.get(session.id)
+        if host is not None and host.away:
+            await catch_up(session)
+            host.back()
+
+    async def _turn(self, session: Session, wake_id: Any, blocks: list[Any]) -> Any:
+        """Run one turn of ``session``.
+
+        On a socket the turn is not the request's own: it goes on when the
+        client goes, and a client that comes back finds it at work.
+        """
+        work = (
+            session.wake(wake_id)
+            if isinstance(wake_id, str) and wake_id
+            else session.prompt(blocks)
+        )
+        if self._lingering is None:
+            return await work
+        turn = asyncio.ensure_future(work)
+        self._lingering.started(session, turn)
+        return await asyncio.shield(turn)
+
     def _later(self, session: Session) -> None:
         """Send the first-screen updates once the response to this request is out."""
 
@@ -160,6 +194,26 @@ class LocusCodeAgent:
         existing = self.sessions.get(session_id)
         if existing is not None:
             return existing
+        if self._lingering is not None and self._lingering.open_in_another(session_id, self):
+            raise acp.RequestError.invalid_params(
+                {
+                    "message": "this session is open in another client of this engine. Close "
+                    "it there, or fork it for a second line of work"
+                }
+            )
+        parked = self._lingering.take(session_id) if self._lingering is not None else None
+        if parked is not None:
+            # At work without a client since its own went: taken up as it is.
+            parked.host.attach(
+                self._conn,
+                self,
+                can_ask=self._can_ask,
+                can_secret=self._can_secret,
+                can_wake=self._can_wake,
+            )
+            self._hosts[session_id] = parked.host
+            self.sessions[session_id] = parked.session
+            return parked.session
         if not valid_session_id(session_id):
             raise acp.RequestError.resource_not_found("session")
         store = SessionStore(Path(cwd).resolve(), session_id)
@@ -193,6 +247,7 @@ class LocusCodeAgent:
     async def load_session(self, cwd: str, session_id: str, **kwargs: Any) -> s.LoadSessionResponse:
         session = await self._reopen(session_id, cwd, kwargs)
         await session.replay()
+        await self._caught_up(session)
         self._later(session)
         return s.LoadSessionResponse(
             modes=mode_state(session),
@@ -204,6 +259,7 @@ class LocusCodeAgent:
         self, session_id: str, cwd: str, **kwargs: Any
     ) -> s.ResumeSessionResponse:
         session = await self._reopen(session_id, cwd, kwargs)
+        await self._caught_up(session)
         self._later(session)
         return s.ResumeSessionResponse(
             modes=mode_state(session),
@@ -283,10 +339,7 @@ class LocusCodeAgent:
         asked = kwargs.get("locus")
         wake_id = asked.get("wake") if isinstance(asked, dict) else None
         try:
-            if isinstance(wake_id, str) and wake_id:
-                result = await session.wake(wake_id)
-            else:
-                result = await session.prompt(blocks)
+            result = await self._turn(session, wake_id, blocks)
         except RuntimeError as exc:
             raise acp.RequestError.invalid_request({"message": str(exc)}) from exc
         meta = {"locus": {"error": result.error}} if result.error else None

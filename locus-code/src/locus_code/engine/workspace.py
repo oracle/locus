@@ -31,7 +31,7 @@ from locus.harness import SKIP_DIRS, JobError, JobStatus, LocalBackend
 from locus.harness.backend import ExecResult, ExecUnsupportedError
 from locus.harness.local import Shell
 
-from locus_code.engine import connections, onpath, powershell, shells, winproc
+from locus_code.engine import connections, onpath, powershell, shells, telemetry, winproc
 from locus_code.engine.instructions import git_command
 from locus_code.engine.sandbox import Sandbox, SandboxError, Wrapped
 from locus_code.engine.winpaths import on_windows
@@ -48,7 +48,8 @@ def command_environment() -> dict[str, str]:
     which may be another provider's. ``env`` in the settings passes one to a
     project's commands on purpose.
     """
-    withheld = connections.key_variables()
+    # And not what signs the session in to a collector of its traces.
+    withheld = connections.key_variables() | telemetry.CREDENTIALS
     return {name: value for name, value in os.environ.items() if name not in withheld}
 
 
@@ -416,6 +417,34 @@ class Workspace(LocalBackend):
             timed_out=timed_out,
             duration_s=status.elapsed_s,
         )
+
+    def kill_background(self, handle: str) -> JobStatus:
+        """End a command and what it started.
+
+        A command line that was waited on has its shell killed first, as a
+        stop does (:meth:`_halt_shell`): the person's own command that passed
+        its time limit, and one of the agent's that ran on past its limit and
+        is ended with ``kill_shell``. Ending it must not start the step after
+        the one it was in. A command started in the background, a server, is
+        asked to end as before and gets the time to.
+
+        Ending a command does not fail because the system refused a signal to
+        a group in which only finished processes are left, as macOS does: the
+        command is over, which is what was asked for.
+        """
+        key = handle.strip()
+        with self._foreground_lock:
+            waited_on = key in self._foreground
+        if waited_on:
+            self._halt_shell(key)
+        try:
+            return super().kill_background(handle)
+        except OSError:
+            shell = self._get(handle)
+            if shell.proc.poll() is None:
+                raise  # the shell itself still runs: the command was not ended
+            shell.wait(STOP_GRACE_SECONDS)
+            return shell.status()
 
     def interrupt(self) -> int:
         """Stop every command the agent is waiting on. Returns how many."""

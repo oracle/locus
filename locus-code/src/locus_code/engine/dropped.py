@@ -17,6 +17,22 @@ Nothing is lost. The result is kept whole in the session's result store and
 conversation is not changed either: the note stands in for the result on the
 way to the model (a ``before model call`` hook), so a session that is resumed
 drops the same results, and one that is exported still has them.
+
+What compaction clears is kept the same way
+--------------------------------------------
+
+When the conversation nears the model's context window, the agent compacts
+it by itself, and the first thing that does is clear old tool results: each
+becomes a line that names the call. The SDK keeps the newest result and as
+many before it as fit, whether the model has read them or not. A step that
+brings back more than fits (a dozen files read at once) therefore loses
+results the model never saw, and "call the tool again" brings the same flood
+back.
+
+So every result is noted before a compaction (``on_before_compaction``), and
+one that comes out of it cleared is kept whole under a key, like a dropped
+one. The model is sent a note that names the key, says whether it had read
+the result, and, where it had not, asks for fewer results in a step.
 """
 
 from __future__ import annotations
@@ -30,6 +46,7 @@ from pathlib import Path
 from typing import Any
 
 from locus.hooks.provider import HookPriority, HookProvider
+from locus.memory.compaction import CLEARED_OUTPUT_KEY
 from locus.tools.decorator import Tool, tool
 
 log = logging.getLogger("locus_code.dropped")
@@ -92,6 +109,37 @@ def _about(arguments: Any) -> str:
     return ""
 
 
+def cleared_note(seen: Seen, *, read: bool) -> str:
+    """What the model is sent in place of a result that compaction cleared."""
+    what = f"{seen.size:,} characters from {seen.tool}" + (f" ({seen.about})" if seen.about else "")
+    if read:
+        how = "This result was cleared when the conversation was compacted to make room"
+        advice = ""
+    else:
+        how = (
+            "This result was cleared before you could read it: more came back in one step "
+            "than the context window holds"
+        )
+        advice = (
+            " Read such results one at a time, each in a step of its own: several at once "
+            "are cleared again before you see them."
+        )
+    return (
+        f"[{how}: {what}. It is kept whole: read it, a page at a time, with "
+        f'fetch_tool_result(key="{key_for(seen.call_id)}").{advice}]'
+    )
+
+
+def _lossy_stub(message: Any, content: str) -> bool:
+    """Whether ``message`` is a result compaction cleared with nothing to read it back by."""
+    metadata = getattr(message, "metadata", None) or {}
+    return (
+        bool(metadata.get(CLEARED_OUTPUT_KEY))
+        and content.startswith("[output cleared to free context:")
+        and "fetch_tool_result(" not in content
+    )
+
+
 def note(seen: Seen, reason: str) -> str:
     """What the model is sent in place of a dropped result."""
     why = f" Reason: {' '.join(reason.split())[:200]}." if reason.strip() else ""
@@ -114,6 +162,10 @@ class Dropped(HookProvider):
         self._notes: dict[str, str] = {}
         #: The results in the conversation as of the latest model call.
         self._seen: dict[str, Seen] = {}
+        #: The results as they were when the latest compaction began, and which
+        #: of them the model had been sent by then.
+        self._before: dict[str, Seen] = {}
+        self._read: frozenset[str] = frozenset()
         self._load()
 
     @property
@@ -140,12 +192,11 @@ class Dropped(HookProvider):
 
     # ------------------------------------------------------------ the hook --
 
-    async def on_before_model_call(self, event: Any) -> None:
-        """Note what the model is about to be sent; put a note in place of what was dropped."""
-        messages = list(event.messages)
+    @staticmethod
+    def _results(messages: list[Any]) -> list[tuple[int, Any, Seen]]:
+        """The tool results among ``messages``: where each is, the message, and what it holds."""
         calls: dict[str, tuple[str, Any]] = {}
-        seen: dict[str, Seen] = {}
-        changed = False
+        found = []
         for index, message in enumerate(messages):
             role = _role(message)
             if role == "assistant":
@@ -156,15 +207,50 @@ class Dropped(HookProvider):
             content = getattr(message, "content", None)
             if role != "tool" or not call_id or not isinstance(content, str):
                 continue
-            standing = self._notes.get(call_id)
+            name, arguments = calls.get(call_id, ("a tool", None))
+            found.append((index, message, Seen(call_id, name, _about(arguments), content)))
+        return found
+
+    async def on_before_compaction(self, event: Any) -> None:
+        """The conversation is about to be compacted: note every result as it is now."""
+        self._before = {
+            item.call_id: item
+            for _, message, item in self._results(list(event.messages))
+            if item.call_id not in self._notes and not _lossy_stub(message, item.content)
+        }
+        self._read = frozenset(self._seen)
+
+    def _keep_cleared(self, call_id: str) -> str | None:
+        """Keep whole a result compaction cleared; the note that goes in its place, if it was
+        noted before the compaction."""
+        item = self._before.pop(call_id, None)
+        if item is None:
+            return None
+        self._save(key_for(call_id), item.content)
+        self._notes[call_id] = cleared_note(item, read=call_id in self._read)
+        return self._notes[call_id]
+
+    async def on_before_model_call(self, event: Any) -> None:
+        """Note what the model is about to be sent; put a note in place of what was dropped,
+        and of what a compaction cleared."""
+        messages = list(event.messages)
+        seen: dict[str, Seen] = {}
+        changed = kept = False
+        for index, message, item in self._results(messages):
+            standing = self._notes.get(item.call_id)
+            if standing is None and _lossy_stub(message, item.content):
+                standing = self._keep_cleared(item.call_id)
+                kept = kept or standing is not None
             if standing is not None:
-                if content != standing:
+                if item.content != standing:
                     messages[index] = message.model_copy(update={"content": standing})
                     changed = True
                 continue
-            name, arguments = calls.get(call_id, ("a tool", None))
-            seen[call_id] = Seen(call_id, name, _about(arguments), content)
+            seen[item.call_id] = item
         self._seen = seen
+        self._before = {}
+        if kept:
+            self._store()
         if changed:
             event.messages = messages
 
@@ -224,6 +310,19 @@ class Dropped(HookProvider):
             + f". From the next step on a short note stands in its place. It is kept whole "
             f'under the key "{key}" for fetch_tool_result.'
         )
+
+    def stand(self, call_id: str, note: str, *, content: str | None = None) -> None:
+        """Let ``note`` stand for the result of ``call_id`` from now on.
+
+        For a result that never reaches the model as it was: one held back
+        because its step had brought back all that fits
+        (:mod:`~locus_code.engine.fitting`). With ``content`` the result is
+        kept whole under its key first.
+        """
+        if content is not None:
+            self._save(key_for(call_id), content)
+        self._notes[call_id] = note
+        self._store()
 
     @property
     def count(self) -> int:

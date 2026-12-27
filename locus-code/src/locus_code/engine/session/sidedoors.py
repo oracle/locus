@@ -119,6 +119,8 @@ async def replay(self: Session) -> None:
 
 
 def files(self: Session, query: str, limit: int = 20) -> list[str]:
+    if self.remote is not None:
+        return []  # the names it knows are of files on this machine
     return self._files.search(query, max(1, min(limit, 200)))
 
 
@@ -179,6 +181,9 @@ def audit(self: Session) -> dict[str, Any]:
         "records": records,
         "verified": verified and not aside,
         "path": str(self.store.audit_path),
+        # Present only where the settings name a signing key: its id, and how
+        # many of the records carry its signature.
+        **self.audit_signing(),
     }
     if aside:
         report["damaged"] = aside
@@ -194,9 +199,12 @@ async def compact(self: Session, instructions: str = "") -> dict[str, Any]:
     """
     from locus_code.engine.compact import NothingToCompact, compact_thread
 
-    await self._lifecycle(
+    said = await self._lifecycle(
         "PreCompact", {"trigger": "manual", "custom_instructions": instructions.strip()}
     )
+    if said:
+        # The context a hook answers with is added to what the summary is told to keep.
+        instructions = f"{instructions.strip()}\n{said}".strip()
     try:
         before, after = await compact_thread(self, instructions)
     except NothingToCompact as exc:
@@ -212,6 +220,9 @@ async def compact(self: Session, instructions: str = "") -> dict[str, Any]:
 
 
 async def _compact_turn(self: Session, instructions: str) -> TurnResult:
+    refused = await self._over_budget(None, "")
+    if refused is not None:
+        return refused  # the summary is a model call like any other
     if self._keep_wanted() and self.meta.turns > self._kept_turn:
         # What the summary leaves out cannot be looked through afterwards.
         await self._keep_pass(asked=False)
@@ -294,7 +305,7 @@ def _keep_wanted(self: Session) -> bool:
 
 def _keep_later(self: Session) -> None:
     """A turn ended: when enough of them have, look for notes behind the person."""
-    if not self._keep_wanted():
+    if not self._keep_wanted() or self._budget_out():
         return
     if self.meta.turns - self._kept_turn < keeper_mod.every(self.settings):
         return
@@ -402,6 +413,15 @@ async def _sandbox_turn(self: Session, wanted: str) -> TurnResult:
     done = TurnResult(stop_reason="end_turn")
     box = self.shellbox
     word = wanted.strip().lower()
+    if self.remote is not None:
+        await self.host.notice(
+            "info",
+            "The sandbox does not apply here",
+            f"It confines commands on this machine, and this session's run on "
+            f"{self.remote.place}. It is off and cannot be switched on: a command there is "
+            "asked about as your permission mode and rules say.",
+        )
+        return done
     if word and word not in ("on", "off"):
         await self.host.notice(
             "warning",

@@ -34,7 +34,6 @@ from locus_code.engine import (
     knowledge,
     mcpres,
     models,
-    shells,
     websearch,
     zoom,
 )
@@ -49,17 +48,17 @@ from locus_code.engine import tools as tools_mod
 from locus_code.engine import wake as wake_mod
 from locus_code.engine import workflows as workflows_mod
 from locus_code.engine import worktree as worktree_mod
-from locus_code.engine.instructions import git_branch, git_root, load_instructions
+from locus_code.engine.instructions import git_branch, git_root
 from locus_code.engine.permissions import (
     DISCARDS_WORK,
     KIND_SERVER,
     PermissionGate,
     rules_from_settings,
 )
+from locus_code.engine.session import observing
 from locus_code.engine.session.common import _as_arguments, _harness_wrap, _wait_shell
 from locus_code.engine.session.owntools import gated_notes, gated_task
 from locus_code.engine.workspace import (
-    Workspace,
     command_environment,
     describe,
 )
@@ -112,26 +111,26 @@ def _model(self: Session) -> tuple[models.ModelInfo, Any]:
     if details.vision and not models.carries_pictures(model):
         details = replace(details, vision=False)
     self._model_info = details
-    return details, model
+    return details, self._with_fallback(model)
 
 
 def _gate(self: Session) -> None:
     """The workspace and the permission gate, with the rules as the settings have them now."""
     settings = self.settings
     if not hasattr(self, "backend"):
-        self.backend = Workspace(self.cwd, env=settings.env, shell=shells.choose(settings.shell))
+        self.backend = self._open_workspace()
     shell = self.backend.shell
     if shell.problem and shell.problem not in self.problems:
         self.problems.append(shell.problem)
     # One entry at a time: a rule that cannot be read is reported and left
     # out, and every other rule stays in force.
     unread: list[str] = []
-    rules = rules_from_settings(settings.permissions, self.cwd, unread)
+    rules = rules_from_settings(settings.permissions, self.workdir, unread)
     self.problems.extend(p for p in unread if p not in self.problems)
     if not hasattr(self, "gate"):
         self.store.dir.mkdir(parents=True, exist_ok=True)
         self.gate = PermissionGate(
-            cwd=self.cwd,
+            cwd=self.workdir,
             mode=self.meta.mode,
             rules=rules,
             host=self.host,
@@ -159,7 +158,7 @@ def _harness(self: Session, details: models.ModelInfo) -> Harness:
         wrap=_harness_wrap(self.gate, self.shellbox),
         config=HarnessConfig(
             on_change=self._on_change,
-            environment="local",
+            environment="local" if self.remote is None else "remote",
             # `read` hands a picture file to a model that can see it.
             vision=details.vision,
             # A command's output too long to show is kept whole, and
@@ -197,13 +196,14 @@ def _add_subagents(
     specs = tools_mod.subagent_specs(
         self.cwd, problems, trusted=settings.trusted, withheld=settings.withheld
     )
+    self._subagent_models = {spec.name: spec.model for spec in specs if spec.model}
     self.problems.extend(problems)
     # What the task tools are given: an agent file's own effort level rides on the model name.
     wired = [self._wired(spec) for spec in specs]
     # Filled once every tool is made: a subagent chooses from the same
     # tools as the agent the person talks to, knowledge and servers included.
     subagent_pool: list[Any] = []
-    child_options = {"context_window": models.working_window(details)}
+    child_options = {"context_window": models.working_window(details), **self._subagent_stop()}
     waiting_task = tools_mod.make_task(
         specs=wired,
         pool=lambda: subagent_pool,
@@ -230,7 +230,7 @@ def _add_subagents(
             background.Isolation(
                 make=self._isolated_make, end=self._isolated_end, again=self._isolated_again
             )
-            if git_root(self.cwd) is not None
+            if self._git_top() is not None
             else None
         ),
     )
@@ -241,7 +241,7 @@ def _add_subagents(
 
 def _add_worktrees(self: Session, toolset: list[Tool]) -> None:
     """Entering and leaving a git worktree, in a repository."""
-    if git_root(self.cwd) is not None:
+    if self._git_top() is not None:
         enter, leave = worktree_mod.make_tools(self)
         toolset.append(
             self.gate.guard(
@@ -361,6 +361,8 @@ def _add_browser(self: Session, toolset: list[Tool]) -> None:
 def _add_code_intelligence(self: Session, toolset: list[Tool]) -> lsp_mod.Servers | None:
     """The ``lsp`` tool, where a language server is installed."""
     settings = self.settings
+    if self.remote is not None:
+        return None  # a server of this machine reads this machine's files
     if not self._servers_found:
         found = lsp_mod.find_servers(settings, project=self.cwd)
         if found:
@@ -419,7 +421,8 @@ def _add_memory(self: Session, toolset: list[Tool]) -> None:
 def _add_kept(self: Session, toolset: list[Tool], details: models.ModelInfo) -> None:
     """What a session records and looks at again: its ledger, media, dropped results, pictures."""
     toolset.extend(ledger_mod.make_tools(self.ledger, lambda: self.cwd))
-    toolset.extend(self._media_tools())
+    if self.remote is None:  # they write their files on this machine
+        toolset.extend(self._media_tools())
     toolset.append(
         self.gate.guard(
             dropped.make_tool(self._dropped),
@@ -427,7 +430,15 @@ def _add_kept(self: Session, toolset: list[Tool], details: models.ModelInfo) -> 
             asset=lambda arguments: str(arguments.get("call_id") or "the conversation"),
         )
     )
-    cuts = zoom.cutter(self.cwd) if details.vision else None
+    if self._observation_config() is not None:
+        toolset.append(
+            self.gate.guard(
+                self._recall_tool(),
+                kind=KIND_READ,
+                asset=lambda arguments: str(arguments.get("id") or "an earlier output"),
+            )
+        )
+    cuts = zoom.cutter(self.cwd) if details.vision and self.remote is None else None
     if cuts is not None:
         toolset.append(
             self.gate.guard(
@@ -459,6 +470,8 @@ def _finish_tools(
     tools_mod.make_portable(toolset)
     held_back = (
         "advisor",
+        # A subagent has an archive of its own, and the SDK gives it the tool that reads it.
+        observing.NAME,
         *((self.output.name,) if self.output is not None else ()),
         *tools_mod.MAIN_ONLY,
         *browser_mod.NAMES,
@@ -495,16 +508,16 @@ def _system_prompt(
     self: Session, harness: Harness, servers: lsp_mod.Servers | None, consulted: str | None
 ) -> str:
     """The instructions the agent is given, from the project and from what this session has."""
-    self.instructions = load_instructions(self.cwd)
+    self.instructions = self._instructions()
     self.commands = commands_mod.load_commands(
         self.cwd, trusted=self.settings.trusted, withheld=self.settings.withheld
     )
-    top = git_root(self.cwd)
+    top = self._git_top()
     self.worktree = worktree_mod.describe(self.cwd) if top is not None else None
     system = prompt_mod.system_prompt(
-        cwd=self.cwd,
+        cwd=self.workdir,
         model=self.meta.model,
-        branch=git_branch(self.cwd),
+        branch=git_branch(self.cwd) if self.remote is None else None,
         is_git=top is not None,
         workspace_label=describe(self.backend),
         shell=self.backend.shell,
@@ -544,9 +557,9 @@ def _make_agent(
     toolset: list[Tool],
     details: models.ModelInfo,
     problems: list[str],
+    hooks: list[Any],
 ) -> None:
     """The agent itself, with its hooks and the check on its final answer."""
-    settings = self.settings
     #: The instructions the agent was last built with.
     self.system_prompt = system
     if not hasattr(self, "checkpointer"):
@@ -563,30 +576,20 @@ def _make_agent(
     cap = models.reply_cap(details)
     if cap is not None:
         config["max_tokens"] = cap
+    pack = self._observation_config()
+    if pack is not None:
+        config["observation_pack"] = pack
+        problems.extend(observing.problems(self.settings.observation_pack))
     if self.skills:
         config["plugins"] = [extras.skills_plugin(self.skills, uses_locus=self._uses_locus)]
-    hooks = extras.build_hooks(
-        settings,
-        cwd=self.cwd,
-        session_id=self.id,
-        gate=self.gate,
-        problems=problems,
-        mode=lambda: self.meta.mode,
-        on_run=self._on_hook_run,
-    )
-    self._hooks = hooks[0] if hooks else None
-    self._program_hooks[:] = hooks
-    self._stop_check = None
     # A result the agent dropped is left out of what the model is sent. What
     # the person types meanwhile comes in with the result of the next call.
-    config["hooks"] = [*hooks, self._dropped, self._typed]
+    traced = self._tracing_hook(model)
+    config["hooks"] = [*hooks, self._dropped, self._typed, *([traced] if traced else [])]
     if self._raw_host.can_ask:
         # An answer to a question the agent did not wait for comes in with
         # the result of its next tool call.
         config["hooks"].append(self._answers)
-    if hooks and hooks[0].config.has("Stop"):
-        # A Stop hook that blocks sends the model back to work.
-        self._stop_check = hooks[0].verifier("Stop")
     config["final_answer_verifier"] = self._check_answer
     config["final_answer_verifier_max_replans"] = STOP_HOOK_ROUNDS
     for problem in problems:
@@ -599,6 +602,7 @@ def _build(self: Session) -> None:
     """Build the workspace, the gate, the tools and the agent."""
     details, model = _model(self)
     _gate(self)
+    hooks = self._settings_hooks()  # before the subagents: their answers are checked by one
     harness = _harness(self, details)
     toolset = _first_tools(self, harness)
     specs, subagent_pool, stays = _add_subagents(self, toolset, details, model)
@@ -614,4 +618,4 @@ def _build(self: Session) -> None:
     _add_output(self, toolset)
     _finish_tools(self, toolset, specs, subagent_pool)
     system = _system_prompt(self, harness, servers, consulted)
-    _make_agent(self, system, model, toolset, details, problems)
+    _make_agent(self, system, model, toolset, details, problems, hooks)

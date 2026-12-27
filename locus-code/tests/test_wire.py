@@ -65,6 +65,7 @@ async def test_new_session_describes_modes_model_and_status(wire: Wire, project:
     assert names == [
         "artifacts",
         "autofix-pr",
+        "budget",
         "compact",
         "effort",
         "export",

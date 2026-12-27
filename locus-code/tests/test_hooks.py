@@ -12,8 +12,11 @@ writes the event it was given to a file, so a test reads what the hook saw.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +42,9 @@ def answer(**specific):
 
 if how == "context":
     print("The build server is down today: do not push.")
+elif how == "slow":
+    import time
+    time.sleep(3)
 elif how == "refuse-locks" and path.endswith(".lock"):
     print("lock files are generated", file=sys.stderr)
     sys.exit(2)
@@ -47,6 +53,8 @@ elif how == "crash":
     sys.exit(7)
 elif how == "add-context":
     answer(additionalContext="the formatter ran")
+elif how == "keep-names":
+    answer(additionalContext="keep every failing test name")
 elif how == "block-result":
     print(json.dumps({"decision": "block", "reason": "the file fails the linter"}))
 elif how == "once-more" and not event.get("stop_hook_active"):
@@ -92,6 +100,18 @@ def hooked(project: Path, **events: Any) -> Path:
     (project / ".locus" / "settings.json").write_text(json.dumps({"hooks": table}))
     trust(project)
     return folder / "seen.jsonl"
+
+
+#: How long the hook that answers ``slow`` takes.
+SLOW_HOOK_SECONDS = 3
+
+
+async def until(true: Callable[[], bool], seconds: float = 10.0) -> None:
+    """Wait for what a hook nobody waits for has written."""
+    deadline = time.monotonic() + seconds
+    while not true() and time.monotonic() < deadline:
+        await asyncio.sleep(0.02)
+    assert true(), "the hook did not run"
 
 
 def seen(log: Path, event: str = "") -> list[dict[str, Any]]:
@@ -159,13 +179,200 @@ async def test_a_matcher_has_to_match_the_whole_tool_name(project: Path) -> None
     assert seen(log, "PreToolUse") == [], "edit is not write, and not a part of multi_edit"
 
 
-async def test_an_event_that_is_not_run_is_said_at_the_start(project: Path) -> None:
-    hooked(project, Notification="")
+async def test_a_notification_hook_runs_when_the_session_waits_for_the_person(
+    project: Path,
+) -> None:
+    log = hooked(project, Notification="")
+    host = RecordingHost("allow_once")
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+    assert not any("Notification" in problem for problem in session.problems)
 
-    session = await Session.create(cwd=project, host=RecordingHost(), model="demo:coder")
-
-    assert any("Notification" in problem for problem in session.problems)
+    # A change in the default mode is asked about: the person is waited for.
+    await session.prompt(call("write", path="notes.txt", content="x"))
+    await until(lambda: len(seen(log, "Notification")) >= 1)
+    # And so is a question the agent puts to them.
+    await session.prompt(
+        call("ask_user", questions=[{"question": "Which database?", "options": []}])
+    )
+    await until(lambda: len(seen(log, "Notification")) >= 2)
     await session.close()
+
+    asked, question = seen(log, "Notification")
+    assert asked["notification_type"] == "permission_prompt"
+    assert asked["message"].startswith("Locus Code needs your approval: ")
+    assert "notes.txt" in asked["message"]
+    assert asked["session_id"] == session.id and asked["permission_mode"] == "default"
+    assert question["notification_type"] == "question"
+    assert question["message"] == "Locus Code has a question: Which database?"
+
+
+async def test_a_notification_hook_does_not_hold_up_the_question(project: Path) -> None:
+    hooked(project, Notification="slow")
+    host = RecordingHost("allow_once")
+    session = await Session.create(cwd=project, host=host, model="demo:coder")
+
+    started = time.monotonic()
+    await session.prompt(call("write", path="notes.txt", content="x"))
+
+    assert (project / "notes.txt").read_text() == "x", "the person was asked and answered"
+    assert time.monotonic() - started < SLOW_HOOK_SECONDS, "nothing waited for the hook"
+    await session.close()
+
+
+async def test_no_notification_runs_where_nobody_is_asked(project: Path) -> None:
+    log = hooked(project, Notification="")
+    session = await Session.create(
+        cwd=project, host=RecordingHost(), model="demo:coder", mode="auto"
+    )
+
+    # In automatic mode the change runs without a question: nobody is waited for.
+    await session.prompt(call("write", path="notes.txt", content="x"))
+    await session.close()
+
+    assert seen(log, "Notification") == []
+
+
+async def test_a_subagent_stop_hook_sends_the_subagent_back_once(project: Path) -> None:
+    log = hooked(project, SubagentStop="once-more")
+    session = await Session.create(
+        cwd=project, host=RecordingHost(), model="demo:coder", mode="auto"
+    )
+    assert not any("SubagentStop" in problem for problem in session.problems)
+
+    await session.prompt(say("explore the project"))
+    await session.close()
+
+    stops = seen(log, "SubagentStop")
+    assert [bool(item["stop_hook_active"]) for item in stops] == [False, True], (
+        "refused once, then told it is the second time"
+    )
+    assert {item["agent_type"] for item in stops} == {"explore"}
+    assert all(item["session_id"] == session.id for item in stops)
+    assert all(item["last_assistant_message"] for item in stops)
+    # The hook of the subagent's answer is not the hook of the agent's own.
+    assert seen(log, "Stop") == []
+
+
+async def test_a_subagent_runs_as_before_without_a_subagent_stop_hook(project: Path) -> None:
+    log = hooked(project, Stop="")
+    session = await Session.create(
+        cwd=project, host=RecordingHost(), model="demo:coder", mode="auto"
+    )
+
+    await session.prompt(say("explore the project"))
+    await session.close()
+
+    assert session._subagent_stop() == {}
+    assert seen(log, "SubagentStop") == [] and len(seen(log, "Stop")) == 1
+
+
+async def test_pre_compact_runs_before_the_agent_compacts_by_itself(project: Path) -> None:
+    log = hooked(project, PreCompact="keep-names")
+    session = await Session.create(
+        cwd=project, host=RecordingHost(), model="demo:coder", mode="auto"
+    )
+    await session.prompt(say("hello"))
+    state = await session.agent.get_state(session.id)
+
+    # What the agent does when the conversation nears the model's window.
+    event = await session.agent._orch().run_before_compaction(
+        list(state.messages), tokens=900, threshold=800, context_window=1000, iteration=3
+    )
+    await session.close()
+
+    (ran,) = seen(log, "PreCompact")
+    assert (ran["trigger"], ran["custom_instructions"]) == ("auto", "")
+    assert ran["session_id"] == session.id
+    # The context the hook answers with is what the summary is told to keep.
+    assert event.instructions == "keep every failing test name"
+    assert not event.cancel, "a hook steers the summary; it does not stop it"
+
+
+async def test_pre_compact_runs_when_a_long_turn_makes_the_agent_compact(
+    project: Path, monkeypatch: Any
+) -> None:
+    from locus.memory.compaction import ContextCompactor
+    from locus.testing import text, tool_call
+
+    from locus_code.engine import models
+    from locus_code.engine.demo_model import DemoModel
+
+    files = 12
+    for number in range(1, files + 1):
+        lines = (f"file {number} line {n}: {'x' * 40}\n" for n in range(240))
+        (project / f"big{number}.txt").write_text("".join(lines), encoding="utf-8")
+    # A small window, so that a dozen files fill it: the agent has to summarize to go on.
+    monkeypatch.setattr(models, "working_window", lambda details: 60_000)
+    calls: list[int] = []
+    asked: list[str | None] = []
+
+    def script(model: Any, request: Any, prompt: str, results: list[str], offered: Any) -> Any:
+        calls.append(len(results))
+        return (
+            tool_call("read", path=f"big{len(calls)}.txt") if len(calls) <= files else text("Ok.")
+        )
+
+    compacting = ContextCompactor.compact
+
+    async def compact(self: Any, *given: Any, **more: Any) -> Any:
+        asked.append(more.get("instructions"))
+        return await compacting(self, *given, **more)
+
+    monkeypatch.setattr(DemoModel, "_script", script)
+    monkeypatch.setattr(ContextCompactor, "compact", compact)
+    log = hooked(project, PreCompact="keep-names")
+    host = RecordingHost()
+    session = await Session.create(cwd=project, host=host, model="demo:coder", mode="auto")
+
+    await session.prompt(say("read every big file"))
+    await session.close()
+
+    compacted = [title for _, title, _ in host.notices if title == "Conversation compacted"]
+    assert compacted, "the turn was long enough for the agent to compact by itself"
+    ran = seen(log, "PreCompact")
+    assert len(ran) == len(compacted), "once before each compaction"
+    assert {item["trigger"] for item in ran} == {"auto"}
+    assert ran[0]["session_id"] == session.id and ran[0]["permission_mode"] == "auto"
+    # What the hook answered is what the compaction was told to keep.
+    assert asked == ["keep every failing test name"] * len(compacted)
+
+
+async def test_what_a_pre_compact_hook_prints_reaches_the_summary_of_compact(
+    project: Path, monkeypatch: Any
+) -> None:
+    from locus_code.engine import compact
+
+    hooked(project, PreCompact="keep-names")
+    told: list[str] = []
+
+    async def compact_thread(session: Session, instructions: str = "") -> tuple[int, int]:
+        told.append(instructions)
+        return 900, 300
+
+    monkeypatch.setattr(compact, "compact_thread", compact_thread)
+    session = await Session.create(
+        cwd=project, host=RecordingHost(), model="demo:coder", mode="auto"
+    )
+
+    await session.prompt(say("hello"))
+    await session.prompt(say("/compact keep the file names"))
+    await session.close()
+
+    assert told == ["keep the file names\nkeep every failing test name"]
+
+
+async def test_no_compaction_hook_is_installed_without_a_pre_compact_hook(project: Path) -> None:
+    hooked(project, Stop="")
+    session = await Session.create(
+        cwd=project, host=RecordingHost(), model="demo:coder", mode="auto"
+    )
+
+    event = await session.agent._orch().run_before_compaction(
+        [], tokens=900, threshold=800, context_window=1000, iteration=0
+    )
+    await session.close()
+
+    assert event.instructions is None
 
 
 # -------------------------------------------------------- what a hook says

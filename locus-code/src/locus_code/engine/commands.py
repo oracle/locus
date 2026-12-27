@@ -299,6 +299,15 @@ WORKTREE = CommandInfo(
     hint="[enter [name] | exit [keep | remove | discard]]",
 )
 
+BUDGET = CommandInfo(
+    name="budget",
+    description=(
+        "Show or set the most this session may spend: an amount in dollars, a number of "
+        "tokens, that much more than was spent so far, or off. Nothing calls a model past it"
+    ),
+    hint="[amount | <n> tokens | +amount | off]",
+)
+
 EFFORT = CommandInfo(
     name="effort",
     description=(
@@ -372,6 +381,7 @@ ENGINE_HANDLED = frozenset(
     info.name
     for info in (
         ARTIFACTS,
+        BUDGET,
         COMPACT,
         EFFORT,
         EXPORT,

@@ -14,8 +14,6 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from locus.control import AuditTrail
-
 from locus_code.engine import (
     answercheck,
     autocheck,
@@ -27,7 +25,8 @@ from locus_code.engine import (
 from locus_code.engine import effort as effort_mod
 from locus_code.engine import sandbox as sandbox_mod
 from locus_code.engine import settings as settings_mod
-from locus_code.engine.session.common import _error_text, log
+from locus_code.engine.session import remoting
+from locus_code.engine.session.common import log
 from locus_code.engine.settings import Settings, load_settings
 from locus_code.engine.store import SessionMeta, SessionStore, new_session_id
 from locus_code.engine.views import (
@@ -88,7 +87,9 @@ async def create(
         mode="default" if start_mode == BYPASS else start_mode,
         effort=_effort_named(effort),
     )
+    meta.workspace = remoting.workspace_at_start("")
     session = cls(cwd=cwd, host=host, store=store, meta=meta, settings=settings)
+    session._budget_at_start()
     session._bypass_asked = mode == BYPASS
     if start_mode == BYPASS:
         session._start_in_bypass()
@@ -140,7 +141,10 @@ async def open_(
     bypassing = mode == BYPASS or meta.mode == BYPASS
     if meta.mode == BYPASS:
         meta.mode = "default"
+    remoting.not_moved(meta.workspace, meta.turns)
+    meta.workspace = remoting.workspace_at_start(meta.workspace)
     session = cls(cwd=cwd, host=host, store=store, meta=meta, settings=settings)
+    session._budget_at_start()
     session._bypass_asked = mode == BYPASS
     if bypassing:
         session._start_in_bypass()
@@ -215,27 +219,6 @@ async def _lifecycle(self: Session, event: str, payload: dict[str, Any]) -> str:
     return str(getattr(outcome, "additional_context", "") or "").strip()
 
 
-def _open_trail(self: Session) -> AuditTrail:
-    """The session's audit log, continued; a log that cannot be read is kept aside."""
-    path = self.store.audit_path
-    try:
-        return AuditTrail(path=path)
-    except Exception as exc:
-        kept = self.store.set_aside(path)
-        why = _error_text(exc)
-        if kept is None:
-            self.problems.append(
-                f"The audit log cannot be read ({why}) and could not be moved aside: "
-                "this session's permission decisions are not being recorded."
-            )
-            return AuditTrail()
-        self.problems.append(
-            f"The audit log could not be read ({why}). It is kept as {kept.name} and a "
-            "new log was started: the earlier decisions no longer verify."
-        )
-        return AuditTrail(path=path)
-
-
 async def _connect(self: Session) -> None:
     """Connect the configured MCP servers and give the agent their tools."""
     await extras.close_mcp(self._mcp_clients)
@@ -286,6 +269,11 @@ def _on_hook_run(self: Session, run: Any) -> None:
 def _box(self: Session) -> None:
     """The sandbox for shell commands, as the settings have it now."""
     policy = sandbox_mod.Policy.from_settings(self.settings.sandbox or None)
+    if self.remote is not None:
+        # It confines commands of this machine. One that runs on another host
+        # must never be taken for confined, so there it is off, whatever the
+        # settings say, and /sandbox does not switch it.
+        policy = sandbox_mod.Policy.from_settings({"enabled": False})
     if not hasattr(self, "shellbox"):
         self.shellbox = sandbox_mod.Sandbox(policy)
     elif policy != self.shellbox.policy:
@@ -349,6 +337,8 @@ async def close(self: Session) -> list[str]:
         await self.browser.close()
     if self.reviewer is not None:
         await self.reviewer.close()
+    with contextlib.suppress(Exception):
+        await self._tracing_close()
     self.shellbox.close()
     with contextlib.suppress(Exception):
         self.backend._stop()

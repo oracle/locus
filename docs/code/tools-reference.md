@@ -122,6 +122,7 @@ See [Code intelligence](tools.md#code-intelligence) and
 |---|---|---|
 | `fetch_tool_result` | reads the rest of a result that was too long to keep in the conversation | a read |
 | `drop_tool_result` | takes a result the agent no longer needs out of the conversation | nothing to decide |
+| `obs_recall` | reads back the exact text of an earlier result that was [archived and replaced by a placeholder](context.md#old-results-as-placeholders). Offered while `observationPack` is on | a read |
 | `tool_search` | finds and loads an MCP tool that was held back | a read |
 
 ## Pictures, speech and video

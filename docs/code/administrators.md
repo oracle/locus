@@ -49,6 +49,19 @@ It takes the settings of any other file, and three that only it can set:
   `/sandbox off` is refused. This holds for `sandbox`, `autoMode`,
   `answerCheck`, `memory`, `browser`, `webSearch`, `media`, `reasoning` and
   the other single settings.
+- With `"sandbox": true` in it, a [workspace somewhere else](remote.md) is
+  not offered: the sandbox does not confine a command that runs on another
+  machine, and that machine can be this one.
+- `"audit"` in it names the key every session's
+  [audit log is signed with](audit.md#sign-the-log). A session that cannot
+  use the key runs nothing.
+- `"telemetry"` in it decides where [traces of sessions](telemetry.md) go
+  on the machine: one collector for everybody, or none with
+  `"telemetry": false`. A person's own setting is not used beside it.
+- `"budget"` in it is the [spending limit](models.md#a-spending-limit) of
+  every session on the machine: `/budget`, `--budget` and
+  `LOCUS_CODE_BUDGET` do not change it. The limit is per session, not per
+  person or per day.
 - `model` and `defaultMode` in it say where a session starts, not where it
   stays. `--model`, `LOCUS_CODE_MODEL` and `/model` still choose another
   model, and `--mode` and Shift+Tab another mode. To hold them, use
@@ -56,9 +69,13 @@ It takes the settings of any other file, and three that only it can set:
 - Its rules, hooks, MCP servers and environment variables are added to
   everybody's. A `deny` or `ask` rule holds whoever wrote it, and its value
   of an environment variable wins.
-- The model list covers every model a session calls: the one it talks to, a
+- The model list covers every model a session calls: the one it talks to,
+  the ones under `fallback` that are asked when it does not answer, a
   subagent's, the advisor, the one that searches the web, and the ones that
   make pictures, speech and video.
+- `"fallback"` in it is the only list of such models: with
+  `"fallback": false` there, no session sends its conversation to a second
+  provider when the first fails.
 - It also covers the models of the check on automatic mode and of the check
   of an answer. Where the list leaves out the model a check would use, that
   check is off and `/status` says so. Allow the model, or name an allowed

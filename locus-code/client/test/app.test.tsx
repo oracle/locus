@@ -735,6 +735,7 @@ describe("the client's own commands", () => {
     await s.submit("/cost");
     await s.waitFor("● Session cost");
     expect(s.screen()).toMatch(/Tokens {2}0 total · 0 in · 0 out · 0 cached/);
+    expect(s.screen()).toContain("Budget  none (/budget sets one)");
     await s.submit("hello");
     await s.waitFor("That is the whole fix");
     await s.waitFor(() => !s.controller.getState().turn.running);

@@ -59,6 +59,7 @@ TERMINAL = "tests/test_login_terminal.py"
 WORKTREE = "tests/test_worktree.py"
 EVALS = "tests/test_evals.py"
 EFFORT = "tests/test_effort.py"
+BUDGET = "tests/test_budget.py"
 UPGRADE = "tests/test_upgrade.py"
 APP = "client/test/app.test.tsx"
 ARGS = "client/test/args.test.ts"
@@ -67,6 +68,11 @@ ARGS = "client/test/args.test.ts"
 ENGINE_COMMANDS: dict[str, list[str]] = {
     "/artifacts": [f"{LEDGER}::test_a_review_ends_with_findings_the_person_can_list"],
     "/autofix-pr": [f"{LEARN}::test_autofix_pr_is_a_prompt_a_schedule_can_run"],
+    "/budget": [
+        f"{BUDGET}::test_budget_shows_the_limit_raises_it_and_lifts_it",
+        f"{BUDGET}::test_the_limit_of_a_session_is_kept_with_it",
+        f"{BUDGET}::test_the_administrators_limit_is_not_changed_by_anyone",
+    ],
     "/compact": [
         f"{SESSION}::test_compacting_a_short_conversation_is_an_answer_not_a_failure",
         "tests/test_keeper.py::test_compacting_looks_first_at_what_the_summary_would_leave_out",
@@ -192,6 +198,15 @@ LOCUS_OPTIONS: dict[str, list[str]] = {
         f"{EFFORT}::test_the_level_of_the_command_line_reaches_the_session_of_one_prompt",
         _LAUNCH,
     ],
+    "--budget": [
+        f"{BUDGET}::test_the_limit_of_the_command_line_reaches_the_session_of_one_prompt",
+        f"{BUDGET}::test_the_interface_is_started_under_the_limit_of_the_command_line",
+        f"{BUDGET}::test_a_limit_nobody_can_read_starts_nothing",
+    ],
+    "--workspace": [
+        "tests/test_remote.py::test_the_workspace_of_the_command_line_reaches_the_session_of_one_prompt",
+        "tests/test_remote.py::test_an_address_that_is_not_one_starts_nothing",
+    ],
     "--dangerously-skip-permissions": [
         f"{CLI}::test_skipping_permissions_lets_a_change_through_with_nobody_to_ask",
         f"{CLI}::test_the_interface_starts_in_bypass_when_permissions_are_skipped",
@@ -252,6 +267,14 @@ SUBCOMMANDS: dict[str, list[str]] = {
     "acp --model": [_ACP, _ACP_LEVEL],
     "acp --mode": [_ACP, _ACP_LEVEL],
     "acp --effort": [_ACP_LEVEL],
+    "acp --port": [
+        "tests/test_socket.py::test_a_port_that_cannot_be_listened_on_is_said",
+        "tests/test_socket.py::test_without_the_websocket_package_the_engine_says_how_to_add_it",
+    ],
+    "acp --idle-exit": [
+        "tests/test_socket.py::test_an_engine_nobody_uses_ends_by_itself_when_asked_to",
+        "tests/test_socket.py::test_a_port_that_cannot_be_listened_on_is_said",
+    ],
     "acp --version": [f"{CLI}::test_acp_says_which_engine_it_is"],
     "sessions": [f"{CLI}::test_sessions_lists_this_folder_s_and_all_lists_every_project_s"],
     "sessions -h": [_HELP],
