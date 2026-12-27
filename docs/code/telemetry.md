@@ -76,6 +76,33 @@ Set them in the environment `locus` starts in. They are not shown by
 `/status`, not written to a log, and not passed to the commands the agent
 runs. An address with a user name or a password in it is refused.
 
+## OCI Application Performance Monitoring
+
+```json
+{
+  "telemetry": {
+    "ociApm": true,
+    "serviceName": "locus-code"
+  }
+}
+```
+
+Start `locus` with the two variables of the APM domain set:
+
+```bash
+export OCI_APM_DATA_UPLOAD_ENDPOINT="https://<domain>.apm-agt.<region>.oci.oraclecloud.com"
+export OCI_APM_PRIVATE_DATA_KEY="<a private data key of the domain>"
+locus
+```
+
+- The endpoint is the domain's *Data upload endpoint*, and the key is one of
+  its *private* data keys. Both are on the domain's page in the OCI console.
+- The traces are in the domain's Trace Explorer, under the service name you
+  set.
+- A domain that was created a moment ago refuses spans for a few minutes
+  after the console shows it as active. A session started in that time says
+  `Traces are not being sent` once; a session started later sends them.
+
 ## Who can turn it on
 
 - You, in `~/.locus/settings.json`, or in the settings of a project you
@@ -90,8 +117,9 @@ runs. An address with a user name or a password in it is refused.
 
 Nothing waits for the collector. Spans leave in the background, and a
 collector that does not answer costs a turn nothing. You are told once:
-`Traces are not being sent`. When a session closes, the last spans get two
-seconds.
+`Traces are not being sent`. The session goes on trying, and says nothing
+more when the collector takes them again. When a session closes, the last
+spans get two seconds.
 
 ## Try it
 
