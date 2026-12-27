@@ -166,7 +166,7 @@ The last line names the model that sessions start on.
 <picture>
 <source srcset="img/first-session-poster.png" media="(prefers-reduced-motion: reduce)">
 <source srcset="img/first-session-animated.avif" type="image/avif">
-<img class="locus-term__screen" src="img/first-session-poster.png" width="992" height="652" loading="lazy" alt="A Locus Code session on oci:google.gemini-2.5-pro, from its start screen. It answers what the project does. Then the request: add volume discounts of 5% from 50 units, 10% from 100 and 15% from 500, and test the boundaries. Each edit to pricing.py and to its tests is shown as a diff and approved, and each command asks before it runs. Three expected totals in the new tests are corrected, and the session ends with seven tests, the linter and the formatter passing.">
+<img class="locus-term__screen" src="img/first-session-poster.png" width="992" height="652" loading="lazy" alt="A Locus Code session on oci:google.gemini-2.5-pro, from its start screen. It answers what the project does. Then the request: add volume discounts of 5% from 50 units, 10% from 100 and 15% from 500, and test the boundaries. Each edit to pricing.py and to its tests is shown as a diff and approved, and each command asks before it runs. One expected total in the new tests is corrected, and the session ends with seven tests, the linter and the formatter passing.">
 </picture>
 </figure>
 
@@ -196,7 +196,7 @@ Reading never asks. A file change shows its diff, a command shows its line, and 
 
 [Permissions](permissions.md){ .lh-go }
 
-<div class="lh-tile__show lh-tile__show--shot"><img src="img/first-change.png" width="992" height="652" loading="lazy" alt="A dialog of Locus Code named Edit file: Update pricing.py, 21 additions, 1 removal. The change is shown as a diff. The added lines, in green, name a constant NO_DISCOUNT and a typed table VOLUME_DISCOUNTS of three tiers, 15% from 500 units, 10% from 100 and 5% from 50, and begin a function volume_discount_rate. It asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead."></div>
+<div class="lh-tile__show lh-tile__show--shot"><img src="img/first-change.png" width="992" height="652" loading="lazy" alt="A dialog of Locus Code named Edit file: Update pricing.py, 16 additions, 1 removal. The change is shown as a diff. The added lines, in green, are a typed table VOLUME_DISCOUNTS of three tiers, 15% from 500 units, 10% from 100 and 5% from 50, and a constant NO_DISCOUNT. It asks: Do you want to proceed? 1. Yes. 2. Yes, and accept edits for the rest of this session. 3. No, and tell the agent what to do instead."></div>
 
 </div>
 <div class="lh-card lh-tile lh-tile--big" markdown>
