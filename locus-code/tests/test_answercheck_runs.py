@@ -103,6 +103,23 @@ def test_a_run_call_is_read_by_its_call_and_the_ends_of_what_it_returned() -> No
     assert runs.brief(PYTEST) == PYTEST
 
 
+def test_a_script_that_runs_its_tests_after_a_long_preamble_is_read_to_that_run() -> None:
+    # Issue #806: a check of the files came first, and the call that ran the
+    # functions was cut off before it, both in the record and in the run question.
+    preamble = "; ".join(f"ast.parse(open('m{n}.py').read())" for n in range(40))
+    command = f'python3 -c "import ast; {preamble}" && pytest -q tests/'
+    assert 1_200 < len(command) < answercheck.RUN_ARGUMENT_CHARS
+
+    script = answercheck.piece("bash", {"command": command}, "12 passed in 0.5s")
+
+    assert "pytest -q tests/" in script.text
+    assert "pytest -q tests/" in runs.brief(script).text
+    # A call that runs nothing is read as before: a written file is not its whole content.
+    written = answercheck.piece("write", {"path": "a.py", "content": "x = 1\n" * 1_000}, "ok")
+    assert "characters left out" in written.text
+    assert len(written.text) < answercheck.ARGUMENT_CHARS + 200
+
+
 # ------------------------------------------------------------ what the words say --
 
 

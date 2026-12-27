@@ -59,7 +59,9 @@ OTHER_RUNS = "none of the commands this turn ran shows it"
 SENTENCES = 5
 #: What the model reads of one run call when it is asked whether that call made
 #: a run: this much of the call, and the first and last lines of what it returned.
-CALL_CHARS = 300
+#: A script often runs its tests after a long preamble, so the call is read whole
+#: up to the length :func:`~locus_code.engine.answercheck.piece` keeps of it.
+CALL_CHARS = 4_000
 LINE_CHARS = 200
 EDGE_LINES = 3
 

@@ -93,6 +93,9 @@ MIN_ANSWER = 12
 #: of the turn's calls together.
 ANSWER_CHARS = 6_000
 ARGUMENT_CHARS = 1_200
+#: What is read of the arguments of a call that may have run a command: a
+#: script whose run comes after a long preamble is read to that run.
+RUN_ARGUMENT_CHARS = 4_000
 RESULT_CHARS = 2_500
 CORPUS_CHARS = 24_000
 #: Tokens for a verdict, and room for a model that reasons before it writes one.
@@ -195,7 +198,8 @@ def piece(tool: str, arguments: Mapping[str, Any], result: str, outcome: str = "
         said = str(arguments)
     mark = f" [{outcome}]" if outcome else ""
     body = _short(pictures.removed(str(result or "")).strip(), RESULT_CHARS) or "(no output)"
-    return Piece(tool, outcome, f"{tool}({_short(said, ARGUMENT_CHARS)}){mark}\n{body}")
+    limit = ARGUMENT_CHARS if tool in runs.NEVER_RUNS else RUN_ARGUMENT_CHARS
+    return Piece(tool, outcome, f"{tool}({_short(said, limit)}){mark}\n{body}")
 
 
 def corpus(pieces: Sequence[Piece], limit: int = CORPUS_CHARS) -> str:
