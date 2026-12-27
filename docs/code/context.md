@@ -17,10 +17,15 @@ is, as `42% context`, beside the model, the effort level and the cost.
 
 ## When the window fills
 
-- When the conversation nears the limit, the older turns are summarized
-  and the work goes on. A notice says so, with the size before and after in
+- When the conversation nears the limit, the agent makes room by itself and
+  the work goes on. A notice says so, with the size before and after in
   tokens.
-- `/compact` does the same when you ask. The session's model writes the
+- It clears old tool results first: that is usually enough, and costs no
+  model call. Only when it is not are the older turns summarized.
+- A result that was cleared is not lost. It is kept whole in the session's
+  folder, and the agent is sent a note in its place that names the key
+  `fetch_tool_result` reads it back by, a page at a time.
+- `/compact` summarizes when you ask. The session's model writes the
   summary, the last two turns are kept word for word, and everything older
   becomes the summary.
 - `/compact keep the decisions about the schema` tells the summary what to
@@ -31,9 +36,26 @@ is, as `42% context`, beside the model, the effort level and the cost.
 - `/clear` starts a new session when the task has changed.
 
 Before `/compact` writes its summary, [the look behind the conversation](memory.md#the-look-behind-the-conversation)
-saves what a later session would want, and a
-[`PreCompact` hook](hooks-reference.md#events) of yours runs. The summary
-the agent makes by itself runs no hook.
+saves what a later session would want. A
+[`PreCompact` hook](hooks-reference.md#events) of yours runs before
+`/compact` and before the agent makes room by itself.
+
+### More in one step than the window holds
+
+A model can ask for many tools at once: a dozen files, read in one step.
+When what comes back is more than the window holds, room has to be made
+before the model has read any of it. The newest results are kept whole, as
+many as fit. The others are kept in the session's folder, and the note in
+place of each says that it was cleared before it could be read, names its
+key, and asks for such results one at a time.
+
+- A model that reads the results back a few at a time, and writes down what
+  it found, finishes the task.
+- A model that asks for all of them at once again gets the same flood, and
+  the same notes. It may end with an answer it could not have read. The
+  smaller the model's context window, the sooner this happens: for work on
+  many large files, choose a model with a large window, or say in your
+  prompt to search rather than read whole files.
 
 ## What keeps a conversation small
 
