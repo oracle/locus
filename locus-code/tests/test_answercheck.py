@@ -897,6 +897,35 @@ async def test_an_answer_its_own_results_contradict_gets_a_notice(
         await session.close()
 
 
+async def test_the_calls_of_a_subagent_are_read_with_the_agents_own(project: Path) -> None:
+    # Issue #806: an answer that passed on a subagent's work was read against
+    # the task call alone, and its writes and checks were "work no call did".
+    from types import SimpleNamespace
+
+    from locus_code.engine.session.common import _Turn
+
+    session, _ = await opened(project)
+    try:
+        turn = _Turn(number=1, asked="have a subagent do it")
+        calls = [
+            ("s1", "write", {"path": "geo1.py", "content": "def area(): ..."}, "t1"),
+            ("s2", "bash", {"command": "python3 -c 'import geo1'"}, "t1"),
+            ("t1", "task", {"description": "write geo1.py"}, None),
+        ]
+        for call_id, tool, arguments, parent in calls:
+            started = SimpleNamespace(tool_call_id=call_id, tool_name=tool, arguments=arguments)
+            await session._on_tool_start(started, turn, parent=parent, agent=None)
+            done = SimpleNamespace(
+                tool_call_id=call_id, tool_name=tool, result="ok", error=None, duration_ms=1.0
+            )
+            await session._on_tool_complete(done, turn)
+
+        assert [piece.tool for piece in turn.evidence] == ["write", "bash", "task"]
+        assert all(piece.outcome == "" for piece in turn.evidence)
+    finally:
+        await session.close()
+
+
 async def test_an_answer_that_stands_gets_no_notice(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -446,18 +446,19 @@ async def _on_tool_complete(self: Session, event: Any, turn: _Turn) -> None:
             view.text = None
     await self.host.tool(view, started=False)
     self.store.append("tool", view=_view_dict(view))
-    if view.parent_id is None:
-        # The agent's own call: what the check of its answer is read against.
-        outcome = (
-            "refused"
-            if record.refused
-            else "interrupted"
-            if call_id in turn.interrupted
-            else "failed"
-            if error or view.is_error
-            else ""
-        )
-        turn.evidence.append(answercheck.piece(view.tool, view.raw_input, result, outcome))
+    # What the check of the answer is read against: every call of the turn. The
+    # calls of a subagent or of a program are among them, since an answer that
+    # passes on their work reports it.
+    outcome = (
+        "refused"
+        if record.refused
+        else "interrupted"
+        if call_id in turn.interrupted
+        else "failed"
+        if error or view.is_error
+        else ""
+    )
+    turn.evidence.append(answercheck.piece(view.tool, view.raw_input, result, outcome))
     if view.tool == "todo_write" and view.parent_id is None and not record.refused:
         await self._publish_plan()
 
