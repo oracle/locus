@@ -287,6 +287,12 @@ class FakeApi:
     def terminate(self, job: int) -> None:
         self._asked("terminate", job)
         for pid in self.members[job]:
+            # A job ends the shell and all it started in one step. A signal to a
+            # process group of this machine does not: on a busy Mac the shell
+            # outlives it for a moment often enough to start its next step. So
+            # the shell is killed first, and then what it started.
+            with contextlib.suppress(OSError):
+                os.kill(pid, SIGKILL)
             with contextlib.suppress(OSError):
                 KILLPG(pid, SIGKILL)
 

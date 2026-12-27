@@ -26,6 +26,10 @@ prints it: the last lines under the command, more with Ctrl+O. When the
 command ends, its result takes their place.
 
 - A command you run yourself with `!` shows its output when it ends.
+- A command line that is stopped does not go on to its next step: of
+  `make test; git push`, a stop during the tests never lets the push run.
+  That holds for Esc, for a `!` line that passes its time limit, and for a
+  command the agent ends after it ran past its own.
 - A run without the interface reports a command's result only.
 - On a task of several steps the agent keeps a task list. It stays in view
   while the agent works, and each step is marked as it is done.

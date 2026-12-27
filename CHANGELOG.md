@@ -114,6 +114,15 @@ policy.
 
 ### Fixed
 
+- **A command line Locus Code ends at its time limit does not run its next
+  step.** A `!` line that passed its time limit, and a command the agent
+  ended with `kill_shell` after it ran on, were stopped by a signal to the
+  whole process group. On a busy Mac the shell sometimes outlived that
+  signal long enough to start the step after the one it was in, as a stop
+  with Esc once did: of `make test; git push`, the push. The shell is now
+  killed first there too. Ending such a command also no longer fails with
+  `Operation not permitted` when only finished processes are left.
+
 - **What Locus Code clears to make room is kept, and the agent can read it
   back.** When a conversation nears the model's context window, old tool
   results are cleared first. A cleared result was replaced by a line that
