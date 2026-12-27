@@ -13,6 +13,74 @@ line again.
 [Update, pin, uninstall](install.md#update-pin-uninstall) says how to stay on
 one version.
 
+## 1.5.0
+
+Released 27 December 2026.
+
+**A spending limit.** `/budget 5`, `--budget 5` or `"budget"` in the
+settings holds a session to a cost in dollars, a number of tokens, or both.
+No model call starts past it: the turn at work ends after its step, the
+subagents are stopped, and a schedule that comes due is ended.
+[A spending limit](models.md#a-spending-limit) says how it counts.
+
+**Another model when yours does not answer.** `"fallback"` names models to
+ask, in order, when the provider is overloaded, limits the rate, returns an
+error or rejects the sign-in. Each call is priced by the model that
+answered it. See
+[When the model does not answer](models.md#when-the-model-does-not-answer).
+
+**A workspace somewhere else.** `locus --workspace ssh://host/folder` puts
+the file tools and `bash` on another machine, and
+`--workspace openshell:///name` in an NVIDIA OpenShell sandbox. The
+permission modes and rules hold there as they do here.
+[A workspace somewhere else](remote.md) has the addresses and what is left
+off.
+
+**Traces of your sessions.** `"telemetry"` sends an OpenTelemetry trace of
+each turn to a collector you name, or to OCI Application Performance
+Monitoring. Nothing is sent until you name one, and prompts and tool
+results only when you ask for them. See
+[Traces of your sessions](telemetry.md).
+
+**A signed audit log.** With `"audit": {"signingKey": ...}` every
+permission decision is signed as it is written, and
+`locus audit verify` checks the log on any machine.
+[Sign the log](audit.md#sign-the-log) says what that proves.
+
+**An engine that is already running.** `locus acp --port 8765` speaks the
+protocol over a WebSocket of this machine, for a client that did not start
+the engine. A turn that is at work when its client goes keeps going for two
+minutes, and a client that comes back takes it up. See
+[An engine that is already running](editors.md#an-engine-that-is-already-running).
+
+**Three more hook events.** `SubagentStop` checks a subagent's answer,
+`Notification` runs when the session waits for you, and `PreCompact` now
+also runs before the agent makes room by itself.
+[The events](hooks-reference.md#events) lists what each is given.
+
+**Old tool results as placeholders.** With `"observationPack": true`, a
+large result that is a few calls old is sent as a short placeholder the
+agent reads back. It is off unless you turn it on: it sends fewer tokens,
+which is not always less cost. See
+[Old results as placeholders](context.md#old-results-as-placeholders).
+
+**What a subagent spends is counted.** The model calls of a subagent were
+left out of `/cost` and of the token totals. Each is now counted as it
+returns.
+
+**Nothing is lost when room is made.** When a conversation nears the
+model's context window, old tool results are cleared. A cleared result is
+now kept whole and can be read back, and a step that asks for more than
+fits is given what fits, with the rest held for later steps.
+[When the window fills](context.md#when-the-window-fills) says how.
+
+**A stopped command line does not run its next step.** Of
+`make test; git push`, a stop during the tests never lets the push run.
+That held for Esc. It now holds for a `!` line that passes its time limit
+and for a command the agent ends, and on a remote workspace.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v1.5.0)
+
 ## 1.4.0
 
 Released 26 December 2026.
