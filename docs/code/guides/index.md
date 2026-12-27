@@ -60,13 +60,13 @@ Start here
 
     One turn, step by step, and what a session reads when it starts.
 
-    ![A Locus Code session. The agent has read pricing.py, the first lines of the file are shown, and it answers what the project does.](../img/first-question.png){ width="992" height="652" loading="lazy" style="--from: -0.02" }
+    ![A Locus Code session. The agent has read README.md, the first lines of the file are shown, and it answers what the project does.](../img/first-question.png){ width="992" height="652" loading="lazy" style="--from: 0.27" }
 
 - [Working with the agent](../working.md)
 
     Asking, steering, approving, stopping: a turn from your side.
 
-    ![A Locus Code session. A command that runs the linter and the formatter has passed, and the agent reports that the volume discounts are added and their boundaries tested.](../img/first-session-poster.png){ width="992" height="652" loading="lazy" style="--from: 0.33" }
+    ![A Locus Code session. The linter and the check of the formatting have passed, and the agent reports that the volume discounts and their tests are added and that all tests and checks pass.](../img/first-session-poster.png){ width="992" height="652" loading="lazy" style="--from: 0.26" }
 
 - [Permissions](../permissions.md)
 
