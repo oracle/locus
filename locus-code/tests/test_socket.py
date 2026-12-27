@@ -403,6 +403,33 @@ async def test_an_engine_nobody_uses_ends_by_itself_when_asked_to(
         assert not engine.file.exists(), "and its connection file goes with it"
 
 
+async def test_the_engine_listens_before_it_says_where(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import socket as sockets
+
+    reached: list[bool] = []
+    write = on_socket._write_connection
+
+    def connect_at_once(port: int, token: str) -> Path:
+        # What a client does that was waiting for the file: it connects the moment it is there.
+        try:
+            sockets.create_connection(("127.0.0.1", port), timeout=2).close()
+            reached.append(True)
+        except OSError:
+            reached.append(False)
+        return write(port, token)
+
+    monkeypatch.setattr(on_socket, "_write_connection", connect_at_once)
+
+    code = await asyncio.wait_for(
+        on_socket.serve_socket(port=0, model="demo:coder", idle_exit=0.4), 30
+    )
+
+    assert reached == [True], "the connection was taken, not refused"
+    assert code == 0 and not list((home / "serve").glob("*.json"))
+
+
 # ----------------------------------------------------------- the option --
 
 

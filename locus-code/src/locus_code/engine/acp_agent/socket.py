@@ -59,6 +59,9 @@ PATH = "/acp"
 #: The variable that names the token, for a client that cannot read the file.
 TOKEN_ENV = "LOCUS_CODE_SERVE_TOKEN"
 
+#: How many connections may wait to be taken up.
+BACKLOG = 64
+
 #: WebSocket close code for a connection that may not be made.
 REFUSED = 1008
 
@@ -206,6 +209,10 @@ async def serve_socket(
     listening.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         listening.bind((HOST, port))
+        # Listening from here on, before the file that says where is written: a
+        # client that reads the file and connects at once waits its turn, and is
+        # not refused because the server had not taken the socket up yet.
+        listening.listen(BACKLOG)
     except OSError as exc:
         listening.close()
         raise Unavailable(f"Port {port} on this machine cannot be listened on: {exc}") from None
@@ -226,10 +233,12 @@ async def serve_socket(
         def capture_signals(self) -> Any:
             yield
 
+    # The implementation uvicorn keeps up, where this uvicorn has it; its first one otherwise.
+    known = getattr(uvicorn.config, "WS_PROTOCOLS", {})
     server = Server(
         uvicorn.Config(
             app,
-            ws="websockets",
+            ws="websockets-sansio" if "websockets-sansio" in known else "websockets",
             ws_max_size=STDIO_LIMIT_BYTES,
             lifespan="off",
             access_log=False,
