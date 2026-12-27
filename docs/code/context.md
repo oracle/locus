@@ -43,19 +43,28 @@ saves what a later session would want. A
 ### More in one step than the window holds
 
 A model can ask for many tools at once: a dozen files, read in one step.
-When what comes back is more than the window holds, room has to be made
-before the model has read any of it. The newest results are kept whole, as
-many as fit. The others are kept in the session's folder, and the note in
-place of each says that it was cleared before it could be read, names its
-key, and asks for such results one at a time.
+What comes back may be more than the window has room for. The results of a
+step are therefore held to what fits:
 
-- A model that reads the results back a few at a time, and writes down what
-  it found, finishes the task.
-- A model that asks for all of them at once again gets the same flood, and
-  the same notes. It may end with an answer it could not have read. The
-  smaller the model's context window, the sooner this happens: for work on
-  many large files, choose a model with a large window, or say in your
-  prompt to search rather than read whole files.
+- They are taken in the order the model asked for them. The first ones are
+  sent whole.
+- Once the step has brought back as much as fits, each further result is
+  held back: kept whole in the session's folder, with a note in its place
+  that says so and names the key `fetch_tool_result` reads it by.
+- The model reads what it was given and asks for the rest in later steps, a
+  few at a time. Nothing is cleared before the model has read it.
+
+What fits is half of the room left in the window, so that the model can take
+further steps before room has to be made. Where little is left, it is as
+much as stays whole when room is made. On a model with a large window a step
+is rarely held back at all.
+
+A long task on a small window still asks something of the model: results it
+has read are cleared as the window fills, so it has to write down what it
+found as it goes. The agent is told so. A model that does not will read the
+same results again, or answer from what it no longer has. For work on many
+large files, choose a model with a large window, or say in your prompt to
+search rather than read whole files.
 
 ## What keeps a conversation small
 

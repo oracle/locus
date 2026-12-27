@@ -122,7 +122,10 @@ policy.
   at once was left with three. Each cleared result is now kept whole in the
   session's folder, and the note in its place names the key
   `fetch_tool_result` reads it back by and says whether the model had read
-  it.
+  it. And a step is held to what fits: once it has brought back half of the
+  room left in the window, each further result is held back whole under a
+  key, in the order asked for, so that nothing is cleared before the model
+  has read it.
 
 - **What a subagent spends is in the cost of a Locus Code session.** The
   model calls of a subagent, one the agent waits for or one working in the

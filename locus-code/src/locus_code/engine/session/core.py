@@ -343,6 +343,8 @@ class Session:
     #: no turn runs when a key is named that cannot be used.
     _audit_key: str = ""
     _audit_broken: str = ""
+    #: Holds the results of a step to what fits in the window: ``engine.fitting``.
+    _fitting: Any = None
     #: The traces of the session, where the settings name a collector.
     _tracing: telemetry_mod.Tracing | None = None
     #: The remote workspace the session works on; ``None`` on this machine's folder.

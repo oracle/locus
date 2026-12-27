@@ -21,7 +21,7 @@ from locus.models.base import ModelResponse
 from locus.testing import text, tool_call
 
 from conftest import RecordingHost, say
-from locus_code.engine import dropped, models
+from locus_code.engine import dropped, fitting, models
 from locus_code.engine.demo_model import DemoModel
 from locus_code.engine.session import Session
 from locus_code.engine.store import SessionStore
@@ -30,6 +30,7 @@ FILES = 12
 KEY = re.compile(r'fetch_tool_result\(key="([^"]+)"\)')
 READ = "[This result was cleared when the conversation was compacted to make room: "
 UNREAD = "[This result was cleared before you could read it: "
+HELD = "[Held back, not read yet: "
 
 
 @pytest.fixture
@@ -139,9 +140,86 @@ async def test_the_agent_reads_a_cleared_result_back_by_its_key(
     await session.close()
 
 
+async def test_a_step_that_asks_for_more_than_fits_is_given_what_fits_and_the_rest_is_held(
+    project: Path, small_window: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = Scripted(monkeypatch, all_at_once)
+    host = RecordingHost()
+    session = await run(project, host)
+
+    last = model.requests[-1]
+    whole = [result for result in last if " line 239: " in result]
+    held = model.notes(HELD)
+    assert whole and held and len(whole) + len(held) == FILES
+    # In the order they were asked for: the first files whole, the later ones held.
+    assert [" line 0: " in result for result in last] == [True] * len(whole) + [False] * len(held)
+    assert "file 1 line 0: " in whole[0]
+    # Nothing was cleared before the model could read it, and no room had to be made.
+    assert not model.notes(UNREAD) and not compacted(host)
+    for note in held:
+        assert "This step had already brought back as much as fits" in note
+        key = KEY.search(note)
+        assert key is not None
+        kept = session.store.kept_result(key.group(1))
+        assert kept is not None and " line 239: " in kept, "kept whole, to be read later"
+    await session.close()
+
+
+async def test_what_was_held_is_read_in_later_steps_a_few_at_a_time(
+    project: Path, small_window: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def steps(call: int, results: list[str]) -> Any:
+        if call == 1:
+            return all_at_once(call, results)
+        waiting = [KEY.search(note) for note in results if note.startswith(HELD)]
+        keys = [found.group(1) for found in waiting if found is not None]
+        if call == 2 and keys:
+            # A model that asks for everything at once again.
+            calls = [
+                ToolCall(id=f"fetch_{n}", name="fetch_tool_result", arguments={"key": key})
+                for n, key in enumerate(keys)
+            ]
+            return ModelResponse(
+                message=Message.assistant(content=None, tool_calls=calls),
+                usage={"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+                stop_reason="tool_calls",
+            )
+        return text("Done.")
+
+    model = Scripted(monkeypatch, steps)
+    session = await run(project)
+
+    fetched = [r for r in model.requests[-1] if r.startswith("[fetch_tool_result")]
+    assert fetched, "the pages it asked for came back, as many as fit"
+    assert not model.notes(UNREAD), "and again none was cleared unread"
+    # A page that did not fit is not kept a second time: it is asked for again.
+    again = [r for r in model.requests[-1] if "Ask for it again in a later step" in r]
+    assert all("fetch_tool_result(key=" not in note for note in again)
+    await session.close()
+
+
+async def test_a_window_with_room_holds_nothing_back(
+    project: Path, small_window: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(models, "working_window", lambda details: 1_000_000)
+    model = Scripted(monkeypatch, all_at_once)
+    host = RecordingHost()
+    session = await run(project, host)
+
+    assert len([r for r in model.requests[-1] if " line 239: " in r]) == FILES
+    assert not model.notes(HELD) and not compacted(host) and session._dropped.count == 0
+    await session.close()
+
+
 async def test_results_cleared_before_the_model_read_them_say_so_and_are_kept(
     project: Path, small_window: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The step is not held to what fits, as when the figures cannot be had: room is
+    # then made by clearing, and what was cleared unread still has a way back.
+    async def through(self: Any, event: Any) -> None:
+        return None
+
+    monkeypatch.setattr(fitting.Fitting, "on_after_tool_call", through)
     model = Scripted(monkeypatch, all_at_once)
     host = RecordingHost()
     session = await run(project, host)
@@ -209,3 +287,128 @@ def test_the_note_says_whether_the_result_was_read() -> None:
     assert "one at a time" not in read
     for note in (read, unread):
         assert f'fetch_tool_result(key="{dropped.key_for("call_9")}")' in note
+
+
+# ------------------------------------------------------------ what fits --
+
+
+def test_the_note_for_a_held_result_says_how_to_read_it() -> None:
+    kept = fitting.held_note("read", "big7.txt", 15_489, dropped.key_for("read_7"))
+    again = fitting.held_note("fetch_tool_result", "", 16_000, None)
+
+    assert kept.startswith(HELD + "15,489 characters from read (big7.txt).")
+    assert f'fetch_tool_result(key="{dropped.key_for("read_7")}")' in kept
+    assert "write down what you need from each" in kept
+    # A page that was read back is not kept a second time.
+    assert "Ask for it again in a later step" in again and "key=" not in again
+
+
+async def test_each_run_has_room_of_its_own(
+    project: Path, small_window: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    model = Scripted(monkeypatch, lambda call, results: text("Done."))
+    session = await run(project)
+    hook = fitting.of(session)
+    assert fitting.of(session) is hook, "one for the session, whatever agents it builds"
+    answer = SimpleNamespace(message=Message.assistant(content="ok"), usage={})
+    big = "x" * 400_000
+
+    async def step(thread: str, call: str) -> str:
+        run_ = SimpleNamespace(thread_id=thread)
+        await hook.on_before_model_call(SimpleNamespace(messages=[], tools=None, run=run_))
+        await hook.on_after_model_call(SimpleNamespace(response=answer, messages=[], run=run_))
+        said = []
+        for n in range(2):
+            event = SimpleNamespace(
+                tool_name="read",
+                tool_call_id=f"{call}_{n}",
+                arguments={"path": "big.txt"},
+                result=big,
+                run=run_,
+            )
+            await hook.on_after_tool_call(event)
+            said.append(event.result)
+        return "".join("whole " if result is big else "held " for result in said)
+
+    # The first result of a step goes through whatever its size; the second does not
+    # fit. A subagent's step is counted apart from the agent's own.
+    assert await step(session.id, "main") == "whole held "
+    assert await step(f"{session.id}:explore-1", "sub") == "whole held "
+    assert session.store.kept_result(dropped.key_for("sub_1")) == big
+    assert model.requests, "the session ran"
+    await session.close()
+
+
+async def test_a_note_for_a_held_result_is_not_taken_for_the_result(
+    project: Path, small_window: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A later compaction clears old results, notes included. The note for a held
+    # result must come back as it was: its key must go on naming the result.
+    model = Scripted(monkeypatch, all_at_once)
+    session = await run(project)
+    held = model.notes(HELD)
+    key = KEY.search(held[0])
+    assert key is not None
+    before = session.store.kept_result(key.group(1))
+
+    model.steps = one_at_a_time_from(len(model.requests))
+    await session.prompt(say("now read them one at a time"))
+
+    assert session.store.kept_result(key.group(1)) == before, "the result, not its note"
+    assert held[0] in model.requests[-1], "and the note stands as it was"
+    await session.close()
+
+
+def one_at_a_time_from(done: int) -> Any:
+    """Read the files one per step, as a second turn: enough to make room more than once."""
+
+    def steps(call: int, results: list[str]) -> Any:
+        n = call - done
+        if n <= FILES:
+            return tool_call("read", call_id=f"again_{n}", path=f"big{n}.txt")
+        return text("Done.")
+
+    return steps
+
+
+async def test_a_short_result_is_never_held_back_and_old_runs_are_forgotten(
+    project: Path, small_window: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    Scripted(monkeypatch, lambda call, results: text("Done."))
+    session = await run(project)
+    hook = fitting.of(session)
+    answer = SimpleNamespace(message=Message.assistant(content="ok"), usage={})
+
+    async def begin(thread: str) -> Any:
+        run_ = SimpleNamespace(thread_id=thread)
+        await hook.on_before_model_call(SimpleNamespace(messages=[], tools=None, run=run_))
+        await hook.on_after_model_call(SimpleNamespace(response=answer, messages=[], run=run_))
+        return run_
+
+    async def result(run_: Any, call: str, content: str) -> str:
+        event = SimpleNamespace(
+            tool_name="bash", tool_call_id=call, arguments={}, result=content, run=run_
+        )
+        await hook.on_after_tool_call(event)
+        return "whole" if event.result is content else "held"
+
+    main = await begin(session.id)
+    assert await result(main, "c1", "x" * 400_000) == "whole"  # fills the step
+    assert await result(main, "c2", "x" * 50_000) == "held"
+    # A few words would be replaced by a longer note: they go through.
+    assert await result(main, "c3", "exit 0") == "whole"
+    assert await result(main, "c4", "x" * (dropped.MIN_CHARS - 1)) == "whole"
+    assert session.store.kept_result(dropped.key_for("c3")) is None
+
+    # Many subagents later the record is no longer than its limit, and the run that
+    # is in the middle of a step is still held to what fits.
+    for n in range(fitting.MAX_RUNS + 20):
+        await begin(f"{session.id}:sub-{n}")
+        if n % 50 == 0:
+            assert await result(main, f"again_{n}", "x" * 50_000) == "held"
+    assert len(hook._steps) == fitting.MAX_RUNS and session.id in hook._steps
+    await session.close()

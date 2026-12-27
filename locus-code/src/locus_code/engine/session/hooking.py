@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from locus.hooks.provider import HookPriority, HookProvider
 
-from locus_code.engine import extras
+from locus_code.engine import extras, fitting
 from locus_code.engine.session.assembly import STOP_HOOK_ROUNDS
 from locus_code.engine.session.metering import Meter
 
@@ -82,9 +82,12 @@ def _settings_hooks(self: Session) -> list[Any]:
         # A Stop hook that blocks sends the model back to work.
         self._stop_check = hooks[0].verifier("Stop")
     self.problems.extend(problem for problem in problems if problem not in self.problems)
+    # Every session has these two: what the subagents spend is counted, and a
+    # step is held to what fits in the window.
+    own = [Meter(self), fitting.of(self)]
     if hooks and hooks[0].config.has("PreCompact"):
-        return [*hooks, BeforeCompaction(self), Meter(self)]
-    return [*hooks, Meter(self)]
+        return [*hooks, BeforeCompaction(self), *own]
+    return [*hooks, *own]
 
 
 def _subagent_stop(self: Session) -> dict[str, Any]:

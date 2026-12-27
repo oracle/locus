@@ -311,6 +311,19 @@ class Dropped(HookProvider):
             f'under the key "{key}" for fetch_tool_result.'
         )
 
+    def stand(self, call_id: str, note: str, *, content: str | None = None) -> None:
+        """Let ``note`` stand for the result of ``call_id`` from now on.
+
+        For a result that never reaches the model as it was: one held back
+        because its step had brought back all that fits
+        (:mod:`~locus_code.engine.fitting`). With ``content`` the result is
+        kept whole under its key first.
+        """
+        if content is not None:
+            self._save(key_for(call_id), content)
+        self._notes[call_id] = note
+        self._store()
+
     @property
     def count(self) -> int:
         return len(self._notes)
