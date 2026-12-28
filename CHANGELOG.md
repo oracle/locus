@@ -8,6 +8,21 @@ policy.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A compaction keeps the results of the turn in progress when the finished
+  turns make room.** When a conversation reaches the threshold, tool results
+  older than the newest `tool_output_keep_tokens` are cleared. A result
+  counted as old once an assistant message followed it. In a turn of several
+  steps the results of its first step were cleared with those of earlier
+  turns, though the model had only asked for more tools since and had not
+  answered from them. The results since the user's latest message are now
+  cleared last: those of finished turns go first, and where that makes room
+  enough the turn's own stay whole. Where it does not, they are cleared as
+  before. `clear_tool_outputs` takes `turn_fit_tokens`, the size under which
+  the turn keeps its results; the `ClearToolResults` tier passes its own
+  trigger.
+
 ## [6.13.2] - 2026-12-28
 
 ### Added

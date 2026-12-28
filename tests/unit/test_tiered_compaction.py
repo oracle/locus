@@ -312,6 +312,45 @@ async def test_clear_tool_results_marks_what_does_not_fit_under_the_highest_line
     _assert_pairs(outcome.messages)
 
 
+async def test_clear_tool_results_keeps_the_turn_in_progress_when_the_finished_ones_make_room() -> (
+    None
+):
+    # The line is at 4k of the 8k usable, and nothing is kept for being new.
+    compactor = _tiered([ClearToolResults(0.5, keep_tokens=0)])
+    first = _conversation(3, output=3_900)
+    second = [
+        Message.assistant(content="Ported."),
+        Message.user("SECOND: now the tests"),
+        *[m for i in range(3, 6) for m in _turn(i, output="o" * 3_900)],
+    ]
+
+    outcome = await _compact(compactor, [*first, *second])
+
+    assert outcome is not None
+    assert not outcome.exhausted
+    results = [m for m in outcome.messages if m.role == Role.TOOL]
+    assert [bool(m.metadata.get(CLEARED_OUTPUT_KEY)) for m in results] == [True] * 3 + [False] * 3
+    assert outcome.messages[-6:] == second[-6:], "the turn in progress is untouched"
+    _assert_pairs(outcome.messages)
+
+
+async def test_clear_tool_results_clears_a_turn_that_does_not_come_under_its_own_line() -> None:
+    compactor = _tiered([ClearToolResults(0.5, keep_tokens=0), Summarize(0.9)])
+    first = _conversation(1, output=3_900)
+    second = [
+        Message.assistant(content="Ported."),
+        Message.user("SECOND: now the tests"),
+        *[m for i in range(1, 6) for m in _turn(i, output="o" * 3_900)],  # 5k against a 4k line
+    ]
+
+    outcome = await _compact(compactor, [*first, *second])
+
+    assert outcome is not None
+    assert [t.tier for t in outcome.tiers] == ["clear_tool_results"]
+    results = [m for m in outcome.messages if m.role == Role.TOOL]
+    assert [bool(m.metadata.get(CLEARED_OUTPUT_KEY)) for m in results] == [True] * 5 + [False]
+
+
 async def test_clear_tool_results_honours_its_own_keep_budget() -> None:
     generous = _tiered([ClearToolResults(0.5, keep_tokens=6_000)])
     tight = _tiered([ClearToolResults(0.5, keep_tokens=0)])
