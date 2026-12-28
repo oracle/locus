@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "locus-code"
-version = "1.5.0"
+version = "1.5.1"
 description = "Locus Code: a terminal coding agent built on the Locus SDK, for OCI Generative AI and every model the SDK reaches."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -25,7 +25,7 @@ dependencies = [
   # The engine: the agent loop, the coding harness, the gate, checkpoints.
   # The sign-in offers OCI Generative AI and Claude first, and MCP servers are
   # a settings key: all three work in a plain install, without naming an extra.
-  "locus-sdk[oci,mcp,anthropic]>=6.13.1,<7",
+  "locus-sdk[oci,mcp,anthropic]>=6.13.2,<7",
   # The wire to the terminal client and to editors. Held under 1.2: from that
   # release the answer to a prompt has no field for token usage, where the
   # engine sends the tokens of a turn.
@@ -36,16 +36,16 @@ dependencies = [
 
 [project.optional-dependencies]
 # Part of every install now; the name is kept for those who ask for it.
-anthropic = ["locus-sdk[anthropic]>=6.13.1,<7"]
-browser = ["locus-sdk[browser]>=6.13.1,<7"]
+anthropic = ["locus-sdk[anthropic]>=6.13.2,<7"]
+browser = ["locus-sdk[browser]>=6.13.2,<7"]
 # The engine on a WebSocket of this machine (locus acp --port): what serves it.
 serve = ["websockets>=12"]
 # Traces of a session at a collector you name ("telemetry" in the settings).
-telemetry = ["locus-sdk[telemetry]>=6.13.1,<7"]
+telemetry = ["locus-sdk[telemetry]>=6.13.2,<7"]
 # A workspace on another machine (--workspace ssh://...): the SSH client.
-ssh = ["locus-sdk[ssh]>=6.13.1,<7"]
+ssh = ["locus-sdk[ssh]>=6.13.2,<7"]
 # A workspace in an NVIDIA OpenShell sandbox (--workspace openshell://...): its client.
-openshell = ["locus-sdk[openshell]>=6.13.1,<7"]
+openshell = ["locus-sdk[openshell]>=6.13.2,<7"]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6", "mypy>=1.10"]
 
 [project.scripts]
