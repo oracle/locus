@@ -26,9 +26,11 @@ three-method adapter. :class:`SessionBackend` builds the whole
   a single ``exec``; nothing has to stay connected while it runs.
 
 The scripts need what any Linux image has: ``sh``, coreutils or busybox
-(``stat -c``, ``tail``, ``head``, ``base64``, ``timeout``, ``mkfifo``,
-``sha256sum``), ``find``, ``grep`` and ``awk``; ``setsid`` is used when
-present and is not required (macOS and the BSDs lack it). Search uses
+(``stat``, ``tail``, ``head``, ``base64``, ``timeout``, ``mkfifo``,
+``sha256sum``), ``find``, ``grep`` and ``awk``. A macOS or BSD host works
+where its tools differ: ``stat`` is asked with ``-c`` (coreutils, busybox) or
+with ``-f`` (macOS, the BSDs), whichever it takes, and ``setsid`` is used when
+present and is not required. Search uses
 ripgrep when the sandbox has it, and ``grep -P`` (Perl-compatible, the
 closest to Python's ``re``) otherwise, falling back to ``grep -E``.
 
@@ -73,7 +75,7 @@ from locus.harness.sandbox import SandboxMixin
 from locus.tools.path_safety import starts_with_home_mark
 
 
-__all__ = ["SessionBackend", "SessionLike"]
+__all__ = ["ListingUnsupportedError", "SessionBackend", "SessionLike"]
 
 #: How long an internal operation (stat, a listing, a status check) may take.
 OP_TIMEOUT = 60.0
@@ -90,7 +92,37 @@ _q = shlex.quote
 _NOT_FOUND = 20
 _IS_DIR = 21
 _DENIED = 22
+_NO_STAT = 23
 _CODES: dict[int, ErrorCode] = {_NOT_FOUND: "file_not_found", _IS_DIR: "is_directory"}
+
+# Finds the ``stat`` the sandbox has. GNU coreutils and busybox print a format
+# given with ``-c``; macOS and the BSDs print one given with ``-f``, in letters
+# of their own. Sets ``$sf`` to the flag, and ``$row``, ``$sz`` and ``$mt`` to
+# the formats of a listing row (kind|size|mtime|path), a size and a
+# modification time. ``$sf`` is empty when ``stat`` takes neither.
+_FIND_STAT = (
+    "if stat -c %s / >/dev/null 2>&1; then sf=-c; row='%F|%s|%Y|%n'; sz=%s; mt=%Y; "
+    "elif stat -f %z / >/dev/null 2>&1; then sf=-f; row='%HT|%z|%m|%N'; sz=%z; mt=%m; "
+    "else sf=; fi; "
+)
+
+
+class ListingUnsupportedError(BackendError):
+    """The sandbox has no ``stat`` this backend can ask, so it cannot list files.
+
+    Raised rather than answered with an empty listing, which reads as an
+    empty workspace.
+    """
+
+    def __init__(self, label: str, path: str) -> None:
+        super().__init__("permission_denied", path)
+        self.label = label
+
+    def __str__(self) -> str:
+        return (
+            f"the {self.label} workspace cannot list files: its stat prints a format "
+            "neither with -c (GNU coreutils, busybox) nor with -f (macOS, the BSDs)"
+        )
 
 
 @runtime_checkable
@@ -310,8 +342,10 @@ class SessionBackend(SandboxMixin, WorkspaceTextMixin):
         code, out = self._run(
             f'p={_q(target)}; if [ -d "$p" ]; then echo d; exit 0; fi; '
             'if [ ! -e "$p" ]; then echo n; exit 0; fi; '
-            's=$(stat -c %s "$p" 2>/dev/null || wc -c < "$p"); '
-            'm=$(stat -c %Y "$p" 2>/dev/null || echo 0); h=; '
+            f"{_FIND_STAT}s=; m=; "
+            'if [ -n "$sf" ]; then s=$(stat "$sf" "$sz" "$p" 2>/dev/null); '
+            'm=$(stat "$sf" "$mt" "$p" 2>/dev/null); fi; '
+            '[ -n "$s" ] || s=$(wc -c < "$p"); [ -n "$m" ] || m=0; h=; '
             f'if [ "$s" -le {HASH_LIMIT} ]; then '
             'h=$( (sha256sum "$p" 2>/dev/null || shasum -a 256 "$p" 2>/dev/null) | cut -d" " -f1); fi; '
             'echo "f $s $m ${h:--}"'
@@ -373,18 +407,22 @@ class SessionBackend(SandboxMixin, WorkspaceTextMixin):
         max_depth = "" if recursive and depth is None else f"-maxdepth {depth or 1}"
         code, out = self._run(
             f'p={_q(target)}; [ -e "$p" ] || exit {_NOT_FOUND}; '
+            f'{_FIND_STAT}[ -n "$sf" ] || exit {_NO_STAT}; '
             f'if [ -d "$p" ]; then find "$p" -mindepth 1 {max_depth} {prune} '
-            "-exec stat -c '%F|%s|%Y|%n' {} +; "
-            "else stat -c '%F|%s|%Y|%n' \"$p\"; fi"
+            '-exec stat "$sf" "$row" {} +; '
+            'else stat "$sf" "$row" "$p"; fi'
         )
         if code == _NOT_FOUND:
             raise BackendError("file_not_found", target)
+        if code == _NO_STAT:
+            raise ListingUnsupportedError(self._label, target)
         infos: list[FileInfo] = []
         for raw in out.decode(errors="replace").splitlines():
             kind, size, mtime, name = (raw.split("|", 3) + ["", "", "", ""])[:4]
             if not name.startswith("/"):
                 continue
-            is_dir = kind.startswith("directory")
+            # "directory" from coreutils and busybox, "Directory" from a BSD stat.
+            is_dir = kind.lower().startswith("directory")
             infos.append(
                 FileInfo(
                     path=name,

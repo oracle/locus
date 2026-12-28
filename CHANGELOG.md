@@ -192,6 +192,24 @@ policy.
   A sentence about a run someone else made ("you ran the tests") is no longer
   held against the answer.
 
+- **`SessionBackend` lists files on a macOS or BSD host.** Listings asked
+  `stat` for a format with `-c`, which GNU coreutils and busybox take. On
+  macOS and the BSDs `stat` takes `-f`, so `ls`, `glob` and recursive walks
+  came back empty with no error, and `stat` reported no modification time.
+  The scripts now ask in whichever form the host's `stat` takes. A host whose
+  `stat` takes neither raises `ListingUnsupportedError`, a `BackendError`,
+  where it returned an empty listing.
+
+- **Ending a command does not let its shell start the next step, and does not
+  fail on macOS.** `kill_group`, which ends a command that passed its time
+  limit and one stopped with `kill_background`, signalled the process group.
+  A signal reaches the members of a group one after another. On a busy Mac
+  the shell sometimes saw its step end before its own signal arrived, and
+  started the next one: of `make test; git push`, the push. The group is now
+  stopped before it is signalled and let go after, so no member sees another
+  end. A signal macOS refuses because only finished processes are left in
+  the group is taken for an end, where it raised `PermissionError`.
+
 ## [6.13.1] - 2026-12-25
 
 ### Changed

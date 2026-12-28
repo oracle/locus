@@ -184,6 +184,10 @@ with `setsid`, with their output in a file and their input on a FIFO, so
 nothing has to stay connected while they run. The sandbox needs `sh`,
 coreutils or busybox, `find`, `grep` and `awk`.
 
+A macOS or BSD host works where its tools differ from a Linux image's:
+`stat` is asked in whichever form it takes, and `setsid` is used when
+present and is not required.
+
 The `glob` and `grep` tools start a ripgrep only from a folder of the
 `PATH` that lies outside the workspace root, by its absolute path. One
 inside the workspace is not used; the search falls back to the walk.

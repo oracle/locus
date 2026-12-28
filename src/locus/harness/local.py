@@ -83,6 +83,10 @@ MAX_FINISHED = 32
 #: How long a killed process group gets to go quietly before SIGKILL.
 KILL_GRACE_SECONDS = 2.0
 
+#: How long a shell gets to be found finished after a signal to its group was
+#: refused, before the refusal is taken for a real one.
+REFUSED_SIGNAL_SECONDS = 0.5
+
 #: Files larger than this are not hashed by :meth:`LocalBackend.stat`; size
 #: and modification time stand in. Hashing a 2 GB log to learn whether it
 #: changed costs more than the read it guards.
@@ -252,6 +256,24 @@ class Shell:
         self.wait(KILL_GRACE_SECONDS)
 
 
+def _signal_group(proc: subprocess.Popen[bytes], sig: int) -> bool:
+    """Send ``sig`` to the command's process group. False when nothing is left to take it."""
+    try:
+        os.killpg(proc.pid, sig)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        # macOS refuses a signal to a group in which only finished processes
+        # are left, where Linux says there is no such group. The command is
+        # over either way. A refusal while its shell still runs is a real one.
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=REFUSED_SIGNAL_SECONDS)
+        if proc.returncode is None:
+            raise
+        return False
+    return True
+
+
 def kill_group(proc: subprocess.Popen[bytes]) -> None:
     """Stop a command and everything it started.
 
@@ -259,20 +281,29 @@ def kill_group(proc: subprocess.Popen[bytes]) -> None:
     in a loop — are in its process group, not its process. Killing only the
     shell leaves them running and holding the output pipe open, which is how
     a timed-out command keeps a caller waiting anyway.
+
+    The group is held still before it is signalled. A signal reaches the
+    members of a group one after another, and a shell that sees its step end
+    before its own signal arrives starts the next one: of ``make test; git
+    push``, the push. A stopped process sees nothing end, and when it is let
+    go the signal is already waiting for it.
     """
     if not hasattr(os, "killpg"):  # pragma: no cover - Windows has no process groups
         proc.kill()
         return
-    try:
-        os.killpg(proc.pid, signal.SIGTERM)
-    except ProcessLookupError:
+    if not _signal_group(proc, signal.SIGSTOP):
         return
+    try:
+        _signal_group(proc, signal.SIGTERM)
+    finally:
+        # Never left stopped, whatever the signal above came to.
+        _signal_group(proc, signal.SIGCONT)
     with contextlib.suppress(subprocess.TimeoutExpired):
         proc.wait(timeout=KILL_GRACE_SECONDS)
     # SIGKILL the group even when the shell itself has exited: a child that
-    # ignored SIGTERM is still in it.
-    with contextlib.suppress(ProcessLookupError):
-        os.killpg(proc.pid, signal.SIGKILL)
+    # ignored SIGTERM is still in it. Held still first, as above.
+    if _signal_group(proc, signal.SIGSTOP):
+        _signal_group(proc, signal.SIGKILL)
 
 
 def _kill_all(shells: dict[str, Shell]) -> None:
