@@ -186,6 +186,14 @@ policy.
   A sentence about a run someone else made ("you ran the tests") is no longer
   held against the answer.
 
+- **`SessionBackend` lists files on a macOS or BSD host.** Listings asked
+  `stat` for a format with `-c`, which GNU coreutils and busybox take. On
+  macOS and the BSDs `stat` takes `-f`, so `ls`, `glob` and recursive walks
+  came back empty with no error, and `stat` reported no modification time.
+  The scripts now ask in whichever form the host's `stat` takes. A host whose
+  `stat` takes neither raises `ListingUnsupportedError`, a `BackendError`,
+  where it returned an empty listing.
+
 ## [6.13.1] - 2026-12-25
 
 ### Changed
