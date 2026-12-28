@@ -15,7 +15,10 @@ the way established coding-agent harnesses (opencode, Codex) do:
    results older than the newest ``tool_output_keep_tokens`` become a one-line
    stub naming the call. That is free, and on a tool-heavy run it is usually
    enough. It counts only when it frees a tenth of the usable window, so the
-   prompt cache is not broken on every turn for a few hundred tokens.
+   prompt cache is not broken on every turn for a few hundred tokens. The
+   results of the latest step, which the model has not been sent yet, are not
+   old: they stay whole as far as the window holds them, and one that does
+   not fit is cleared to a stub that says it was never shown.
 2. **Summarise the older history.** When clearing is not enough, the model
    writes a summary built for carrying on the task (goal, decisions, files,
    what was verified, what is left, open errors, the next step). It updates the
@@ -61,6 +64,7 @@ __all__ = [
     "CLEARED_OUTPUT_KEY",
     "PINNED_KEY",
     "SUMMARY_MESSAGE_KEY",
+    "UNREAD_OUTPUT_KEY",
     "CompactionOutcome",
     "CompactionStage",
     "CompactionTracker",
@@ -94,6 +98,10 @@ SUMMARY_MESSAGE_KEY = "locus_compaction_summary"
 #: not cleared (and counted) twice.
 CLEARED_OUTPUT_KEY = "locus_compaction_cleared"
 
+#: ``Message.metadata`` key on a cleared tool result the model was never sent:
+#: its step returned more than the window holds. The stub says so.
+UNREAD_OUTPUT_KEY = "locus_compaction_unread"
+
 #: ``Message.metadata`` key on a message compaction must keep verbatim through
 #: every stage and tier. Set it with :func:`pin`, or write ``{"pin": True}``.
 PINNED_KEY = "locus_pinned"
@@ -111,6 +119,21 @@ _AUTOMATED_NOTE_KEY = "locus_automated_note"
 # A tool result this small costs about as much as the stub that would replace
 # it, so clearing it loses information and frees nothing.
 _MIN_CLEARABLE_TOKENS = 64
+
+# Follows the stub of a result that was cleared before the model was sent it.
+# Without it the stub reads like any old output, and the model answers as if
+# it had seen the result.
+_UNREAD_NOTE = (
+    "[You have NOT been shown this result: the step returned more than the "
+    "context window holds. Do not guess what it says or answer for it. The "
+    "results you were shown in this step are cleared as soon as you read more, "
+    "so begin your reply by writing out everything you need from them; then "
+    "{how}, with few calls in one step.]"
+)
+# How the model gets a result it was not shown: from where it is kept, when the
+# stub names an archive id or a stored handle, and from the tool otherwise.
+_READ_IT_BACK = "read this one back the way this line names"
+_CALL_AGAIN = "call the tool again for this one"
 
 # How much of each message the summariser reads. A tool output is evidence for
 # the summary, not something to reproduce, and the head of a long output
@@ -317,7 +340,9 @@ class ContextCompactor(ConversationManager):
         tail_token_fraction: Most of the usable window the verbatim tail may
             take; fewer turns are kept when they are larger (never fewer than one).
         tool_output_keep_tokens: Newest tool output kept when clearing. Default:
-            ``min(40_000, usable // 4)``.
+            ``min(40_000, usable // 4)``. The results of the latest step, which
+            the model has not been sent yet, are kept beyond it, as far as the
+            window holds them.
         summary_max_tokens: Output cap for each summary call. Default:
             ``min(4_096, context_length // 10)``.
         min_iterations_between_summaries: A summary needed again within this
@@ -513,9 +538,12 @@ class ContextCompactor(ConversationManager):
         # though: clearing one output per turn would change an old message on
         # every request, which defeats the provider's prompt cache each time,
         # and only postpones the summary by a turn.
-        cleared = self.clear_tool_outputs(original, archive)
+        enough = threshold - self.usable_tokens // 10
+        cleared = self.clear_tool_outputs(
+            original, archive, fit_tokens=int(enough / scale) - tool_tokens
+        )
         after_clearing = int((self.tokens(cleared) + tool_tokens) * scale)
-        if after_clearing < threshold - self.usable_tokens // 10:
+        if after_clearing < enough:
             tracker.forget_report()
             return CompactionOutcome(
                 messages=cleared,
@@ -622,19 +650,32 @@ class ContextCompactor(ConversationManager):
         archive: OutputArchive | None = None,
         *,
         keep_tokens: int | None = None,
+        fit_tokens: int | None = None,
     ) -> list[Message]:
         """Replace tool outputs older than the newest ``keep_tokens`` of output.
 
         Stage 1 of :meth:`compact`, also run by the
         :class:`~locus.memory.tiers.ClearToolResults` tier. ``keep_tokens``
         defaults to ``tool_output_keep_tokens``.
+
+        The results after the last assistant message are the latest step's,
+        and the model has not been sent them. They are not cleared for being
+        over ``keep_tokens``. When the conversation would not come under
+        ``fit_tokens`` with all of them (this compactor's estimate, without
+        the tool definitions), the largest are cleared until it does, each to
+        a stub that says the model was never shown it; the newest stays whole.
+        ``fit_tokens`` defaults to the size stage 1 has to reach.
         """
         budget = self.tool_output_keep_tokens if keep_tokens is None else keep_tokens
+        if fit_tokens is None:
+            fit_tokens = self.threshold - self.usable_tokens // 10
         calls = {tc.id: tc for m in messages if m.role == Role.ASSISTANT for tc in m.tool_calls}
+        sent = max((i for i, m in enumerate(messages) if m.role == Role.ASSISTANT), default=-1)
         out = list(messages)
         kept = 0
         full = False
         newest = True
+        unread: list[tuple[int, int]] = []
         for index in range(len(out) - 1, -1, -1):
             message = out[index]
             if message.role != Role.TOOL or message.metadata.get(CLEARED_OUTPUT_KEY):
@@ -646,23 +687,59 @@ class ContextCompactor(ConversationManager):
                 continue
             # The newest output is always kept whole: the model is about to act
             # on it, and a stub there would make it call the tool again forever.
-            if newest or (not full and kept + size <= budget):
+            if newest:
                 kept += size
                 newest = False
                 continue
+            if index > sent:
+                kept += size
+                unread.append((index, size))
+                continue
+            if not full and kept + size <= budget:
+                kept += size
+                continue
             full = True
-            call = calls.get(message.tool_call_id or "")
-            recallable = (
-                archive.clear(message, _call_label(call, message.name)) if archive else None
-            )
-            out[index] = (
-                recallable.model_copy(
-                    update={"metadata": {**recallable.metadata, CLEARED_OUTPUT_KEY: True}}
-                )
-                if recallable is not None
-                else _stub(message, call)
-            )
+            out[index] = self._clear(message, calls, archive)
+        if unread:
+            # More came back in one step than fits. The largest go first, so
+            # that as many results as possible reach the model whole.
+            total = self.tokens(out)
+            for index, size in sorted(unread, key=lambda entry: (-entry[1], entry[0])):
+                if total < fit_tokens:
+                    break
+                stub = self._clear(out[index], calls, archive, unread=True)
+                total -= size - self._count(stub)
+                out[index] = stub
         return out
+
+    def _clear(
+        self,
+        message: Message,
+        calls: Mapping[str, Any],
+        archive: OutputArchive | None,
+        *,
+        unread: bool = False,
+    ) -> Message:
+        """``message`` as the stub that stands in for its output."""
+        call = calls.get(message.tool_call_id or "")
+        recallable = archive.clear(message, _call_label(call, message.name)) if archive else None
+        stub = (
+            recallable.model_copy(
+                update={"metadata": {**recallable.metadata, CLEARED_OUTPUT_KEY: True}}
+            )
+            if recallable is not None
+            else _stub(message, call)
+        )
+        if unread:
+            kept = recallable is not None or offload_handle(message) is not None
+            note = _UNREAD_NOTE.format(how=_READ_IT_BACK if kept else _CALL_AGAIN)
+            stub = stub.model_copy(
+                update={
+                    "content": f"{stub.content} {note}",
+                    "metadata": {**stub.metadata, UNREAD_OUTPUT_KEY: True},
+                }
+            )
+        return stub
 
     async def summarise_history(
         self,

@@ -114,6 +114,24 @@ policy.
 
 ### Fixed
 
+- **Compaction no longer clears tool results the model has not read.** When a
+  conversation reaches the threshold, old tool results are cleared first and
+  the newest `tool_output_keep_tokens` are kept. The results of the latest
+  step were held to that too, though the model had not been sent them. A step
+  that brought back several files lost most of them unread, each to a line
+  that read like any old output, and the model answered as if it had seen
+  them. The results that follow the last assistant message now stay whole as
+  far as the window holds them, and output the model has read is cleared to
+  make the room.
+
+  Where one step returns more than the window holds, the largest results are
+  cleared and the newest stays. Each stub says the model was never shown the
+  result and carries `locus_compaction_unread` (`UNREAD_OUTPUT_KEY`) in its
+  metadata. It tells the model to read the result back where the stub names
+  an archive id or a stored handle, and to call the tool again otherwise.
+  `clear_tool_outputs` takes `fit_tokens`, the size the conversation has to
+  come under.
+
 - **A command line Locus Code ends at its time limit does not run its next
   step.** A `!` line that passed its time limit, and a command the agent
   ended with `kill_shell` after it ran on, were stopped by a signal to the

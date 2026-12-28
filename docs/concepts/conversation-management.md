@@ -147,6 +147,12 @@ In the `ContextCompactor`, old tool output is cleared first and, when that
 is not enough, older turns are summarised by the agent's own model (or
 `compaction.summary_model`) and the run carries on.
 
+The results of the latest step are not old output: the model has not been
+sent them yet. They stay whole as far as the window holds them, and output
+the model has already read is cleared to make the room. When one step
+returns more than the window holds, the largest results are cleared to a
+stub that says the model was never shown them, and the newest stays whole.
+
 The other cases:
 
 - With `compaction=False` it gets `LLMCompactor(context_length=<model window>)` with no summariser instead: stale tool output is pruned and a token-budgeted tail is kept, with no extra model calls.
@@ -203,7 +209,7 @@ has none, and wins when both are given.
 
 | Tier | Default trigger | What it does |
 |---|---|---|
-| `ClearToolResults` | 0.5 | Tool outputs older than the newest `keep_tokens` become one-line stubs. The newest output is kept whole; an offloaded one keeps its handle; a pinned one is never cleared. |
+| `ClearToolResults` | 0.5 | Tool outputs older than the newest `keep_tokens` become one-line stubs. The newest output is kept whole; an offloaded one keeps its handle; a pinned one is never cleared. The results of the latest step, which the model has not read yet, stay whole as far as the window holds them. |
 | `SlidingWindow` | 0.7 | Turns older than the newest `keep_turns` (30) are dropped; a note says how many. |
 | `Summarize` | 0.85 | Older history is folded into a model-written summary, by the agent's own model (`summary_model=AGENT_MODEL`) or the one you name; `None` drops it with a note instead. |
 | `Relevance` | 0.95 | Only the `keep_turns` (8) turns most relevant to the current task stay, scored by an `embedder=` when you pass one and by recency otherwise. |

@@ -205,7 +205,10 @@ class ClearToolResults(CompactionTier):
     Free, and on a tool-heavy run usually enough. The newest output is always
     kept whole; a pinned one is never cleared; an offloaded one keeps its
     handle in the stub, and with an ObservationPack archive the stub names
-    the archive id. Below ``min_gain`` of the usable window the clearing is
+    the archive id. The results of the latest step, which the model has not
+    been sent yet, stay whole as far as the window holds them; one that does
+    not fit is cleared to a stub that says it was never shown. Below
+    ``min_gain`` of the usable window the clearing is
     skipped unless a later tier is about to run anyway: changing one old
     message per request defeats the provider's prompt cache for a few
     hundred tokens.
@@ -233,8 +236,14 @@ class ClearToolResults(CompactionTier):
         self.min_gain = min_gain
 
     async def run(self, ctx: TierContext) -> TierResult | None:
+        # What the model has not been sent yet stays whole as far as the
+        # highest line allows: over it the run would end as exhausted.
+        highest = int(ctx.usable * max(tier.trigger for tier in ctx.compactor.tiers))
         cleared = ctx.compactor.clear_tool_outputs(
-            ctx.messages, ctx.archive, keep_tokens=self.keep_tokens
+            ctx.messages,
+            ctx.archive,
+            keep_tokens=self.keep_tokens,
+            fit_tokens=int(highest / ctx.scale) - ctx.tool_tokens,
         )
         if cleared == ctx.messages:
             return None

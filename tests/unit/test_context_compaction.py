@@ -21,14 +21,16 @@ import pytest
 
 from locus.agent import Agent, CompactionConfig
 from locus.core.events import CompactionEvent, TerminateEvent
-from locus.core.messages import Message, Role, ToolCall
+from locus.core.messages import Message, Role, ToolCall, ToolResult
 from locus.memory.compaction import (
     CLEARED_OUTPUT_KEY,
     SUMMARY_SYSTEM_PROMPT,
+    UNREAD_OUTPUT_KEY,
     CompactionTracker,
     ContextCompactor,
     is_summary_message,
 )
+from locus.memory.offload import ToolResultOffload, conversation_holds_handle, offload_handle
 from locus.models.base import ModelResponse
 from locus.testing import FunctionModel, text, tool_call
 from locus.tools.decorator import tool
@@ -79,6 +81,33 @@ def _conversation(steps: int, *, said: int = 0, output: int = 0) -> list[Message
     for i in range(steps):
         messages += _turn(i, said=f"step {i} " + "s" * said, output=f"out{i} " + "o" * output)
     return messages
+
+
+def _step(sizes: list[int]) -> list[Message]:
+    """One step in which the model asked for several files at once.
+
+    The results follow the last assistant message: none has been in a request.
+    """
+    calls = [
+        ToolCall(id=f"r{n}", name="read_file", arguments={"path": f"log{n}.txt"})
+        for n in range(len(sizes))
+    ]
+    return [
+        Message.assistant(content=None, tool_calls=calls),
+        *[
+            Message(
+                role=Role.TOOL,
+                tool_call_id=f"r{n}",
+                name="read_file",
+                content=f"log{n} " + "x" * size,
+            )
+            for n, size in enumerate(sizes)
+        ],
+    ]
+
+
+def _whole(message: Message) -> bool:
+    return not message.metadata.get(CLEARED_OUTPUT_KEY)
 
 
 def _assert_pairs(messages: list[Message]) -> None:
@@ -189,6 +218,159 @@ async def test_old_tool_output_is_cleared_first_and_named_in_a_stub() -> None:
     assert results[-1].content == messages[-1].content, "the newest output is kept whole"
     assert len(outcome.messages) == len(messages)
     _assert_pairs(outcome.messages)
+
+
+@pytest.mark.asyncio
+async def test_results_the_model_has_not_read_are_not_cleared_for_being_many() -> None:
+    compactor = _compactor(Summariser())
+    # Three earlier steps the model has read, then one step of five results,
+    # about 1,000 tokens each: more than the 2k kept, well inside the window.
+    messages = [*_conversation(3, output=3_900), *_step([3_900] * 5)]
+
+    outcome = await compactor.compact(messages, iteration=4, tracker=CompactionTracker())
+
+    assert outcome is not None
+    assert outcome.stage == "prune"
+    assert not outcome.exhausted
+    results = [m for m in outcome.messages if m.role == Role.TOOL]
+    assert [_whole(m) for m in results] == [False] * 3 + [True] * 5
+    assert results[3:] == messages[-5:], "the step the model has not read is untouched"
+    assert not any(m.metadata.get(UNREAD_OUTPUT_KEY) for m in results)
+    _assert_pairs(outcome.messages)
+
+
+@pytest.mark.asyncio
+async def test_a_step_larger_than_the_window_keeps_what_fits_and_marks_the_rest() -> None:
+    compactor = _compactor(Summariser())
+    messages = [
+        Message.system("SYSTEM PROMPT"),
+        Message.user("TASK: find the error in each log"),
+        *_step([3_900] * 12),  # twelve results of about 1,000 tokens in a 10k window
+    ]
+
+    outcome = await compactor.compact(messages, iteration=1, tracker=CompactionTracker())
+
+    assert outcome is not None
+    assert outcome.stage == "prune"
+    assert not outcome.exhausted
+    assert outcome.tokens_after < outcome.threshold
+    results = [m for m in outcome.messages if m.role == Role.TOOL]
+    whole = [n for n, m in enumerate(results) if _whole(m)]
+    assert len(whole) > 2, "more than the 2k of output a clearing keeps"
+    assert whole == list(range(12 - len(whole), 12)), "the newest are the ones kept"
+    for n, stub in enumerate(results[: 12 - len(whole)]):
+        assert stub.metadata.get(UNREAD_OUTPUT_KEY)
+        content = stub.content or ""
+        assert content.startswith(f"[output cleared to free context: read_file(path='log{n}.txt')")
+        assert "You have NOT been shown this result" in content
+        assert "call the tool again for this one, with few calls in one step" in content
+    _assert_pairs(outcome.messages)
+
+    # The next compaction finds them read: the stubs are left as they are.
+    again = compactor.clear_tool_outputs(outcome.messages)
+    assert again == outcome.messages
+
+
+def test_the_largest_unread_result_is_set_aside_first() -> None:
+    compactor = _compactor()
+    # 500 tokens, 500, 6,000, 500, 500: only the large one has to go.
+    messages = [Message.user("TASK"), *_step([2_000, 2_000, 24_000, 2_000, 2_000])]
+
+    cleared = compactor.clear_tool_outputs(messages)
+
+    results = [m for m in cleared if m.role == Role.TOOL]
+    assert [_whole(m) for m in results] == [True, True, False, True, True]
+    assert results[2].metadata.get(UNREAD_OUTPUT_KEY)
+
+
+def test_the_newest_result_stays_whole_whatever_its_size() -> None:
+    compactor = _compactor()
+    messages = [Message.user("TASK"), *_step([2_000, 2_000, 40_000])]
+
+    cleared = compactor.clear_tool_outputs(messages)
+
+    results = [m for m in cleared if m.role == Role.TOOL]
+    assert _whole(results[-1])
+    assert results[-1] == messages[-1]
+
+
+def test_twelve_files_read_in_one_step_of_a_128k_window() -> None:
+    compactor = ContextCompactor(context_length=128_000)
+    messages = [
+        Message.system("You are a coding agent."),
+        Message.user("Find the ERROR line in each of the twelve logs."),
+        *_step([38_000] * 12),
+    ]
+
+    cleared = compactor.clear_tool_outputs(messages)
+
+    results = [m for m in cleared if m.role == Role.TOOL]
+    assert sum(_whole(m) for m in results) == 9
+    assert all(m.metadata.get(UNREAD_OUTPUT_KEY) for m in results if not _whole(m))
+    assert compactor.tokens(cleared) < compactor.threshold - compactor.usable_tokens // 10
+
+
+class _Archive:
+    """An archive that keeps what is cleared and names it in the stub."""
+
+    def __init__(self) -> None:
+        self.kept: dict[str, str] = {}
+
+    def clear(self, message: Message, label: str) -> Message | None:
+        name = f"obs_{message.tool_call_id}"
+        self.kept[name] = message.content or ""
+        return message.model_copy(
+            update={
+                "content": f"[archived as {name}: {label}]",
+                "metadata": {**message.metadata, "archive_id": name},
+            }
+        )
+
+    def recall_id(self, message: Message) -> str | None:
+        return None
+
+
+def test_an_unread_result_set_aside_with_an_archive_is_kept_and_named() -> None:
+    compactor = _compactor()
+    archive = _Archive()
+    messages = [Message.user("TASK"), *_step([2_000, 24_000, 2_000])]
+
+    cleared = compactor.clear_tool_outputs(messages, archive)
+
+    stub = next(m for m in cleared if m.role == Role.TOOL and not _whole(m))
+    assert archive.kept == {"obs_r1": messages[3].content}  # user, the call, r0, r1
+    assert (stub.content or "").startswith("[archived as obs_r1: read_file(path='log1.txt')] ")
+    assert "You have NOT been shown this result" in (stub.content or "")
+    # It is kept, so the model reads it back; the tool is not run a second time.
+    assert "read this one back the way this line names" in (stub.content or "")
+    assert "call the tool again" not in (stub.content or "")
+    assert stub.metadata["archive_id"] == "obs_r1"
+    assert stub.metadata[UNREAD_OUTPUT_KEY] is True
+
+
+def test_an_unread_result_that_is_stored_keeps_its_handle_and_is_read_back() -> None:
+    compactor = _compactor()
+    offload = ToolResultOffload(threshold_chars=30_000, preview_chars=24_000)
+    stored = offload.offload(
+        ToolResult(tool_call_id="r1", name="read_file", content="log1 " + "x" * 40_000),
+        run_id="run-1",
+        iteration=1,
+    )
+    handle = offload_handle(stored)
+    assert handle is not None
+    step = _step([2_000, 0, 2_000])
+    step[2] = step[2].model_copy(update={"content": stored.content})
+    messages = [Message.user("TASK"), *step]
+
+    cleared = compactor.clear_tool_outputs(messages)
+
+    stub = next(m for m in cleared if m.role == Role.TOOL and not _whole(m))
+    assert stub.tool_call_id == "r1"
+    assert f"handle={handle} " in (stub.content or "")
+    assert "You have NOT been shown this result" in (stub.content or "")
+    assert "read this one back the way this line names" in (stub.content or "")
+    assert "call the tool again" not in (stub.content or "")
+    assert conversation_holds_handle(cleared, handle), "fetch_tool_result still serves it"
 
 
 # --- stage 2: the summary -----------------------------------------------------
@@ -420,6 +602,73 @@ async def test_the_run_continues_after_a_summary_and_finishes() -> None:
     after = agent_calls[-1]
     assert any(is_summary_message(m) for m in after)
     assert after[-1].role == Role.TOOL, "the model picks up from the latest result, unprompted"
+
+
+@tool
+def read_log(n: int) -> str:
+    """Read one log."""
+    return f"log{n}: " + "x" * 3_000
+
+
+@pytest.mark.asyncio
+async def test_a_step_that_returns_more_than_the_window_is_read_in_full_over_more_steps() -> None:
+    seen: set[int] = set()
+    cleared_unseen: list[int] = []
+    requests = 0
+
+    def handler(messages: list[Message], tools: list[dict[str, Any]]) -> Any:
+        nonlocal requests
+        if _is_summary_call(messages):
+            return "summary"
+        requests += 1
+        calls = {tc.id: tc for m in messages if m.role == Role.ASSISTANT for tc in m.tool_calls}
+        results = [
+            (calls[m.tool_call_id or ""].arguments["n"], m.content or "")
+            for m in messages
+            if m.role == Role.TOOL
+        ]
+        seen.update(n for n, content in results if content.startswith(f"log{n}: "))
+        marked = [n for n, content in results if "You have NOT been shown this result" in content]
+        # A result that is gone, was never here whole and does not say so: the
+        # model would answer as if it had read it.
+        cleared_unseen.extend(n for n, content in results if n not in seen and n not in marked)
+        # The first step asks for all twelve at once; after that, as the note
+        # asks, for a few of the ones it has not been shown.
+        wanted = (
+            list(range(12))
+            if requests == 1
+            else list(dict.fromkeys(n for n in marked if n not in seen))[:3]
+        )
+        if not wanted:
+            return text(f"read {len(seen)} logs")
+        return ModelResponse(
+            message=Message.assistant(
+                content=None,
+                tool_calls=[
+                    ToolCall(id=f"r{requests}_{n}", name="read_log", arguments={"n": n})
+                    for n in wanted
+                ],
+            ),
+            usage={},
+            stop_reason="tool_calls",
+        )
+
+    agent = Agent(
+        model=FunctionModel(handler),
+        tools=[read_log],
+        system_prompt="You are a coding agent.",
+        reflexion=False,
+        grounding=False,
+        context_window=8_000,  # twelve results are about 9,000 tokens
+        max_iterations=60,
+    )
+    result = await agent.arun("find the error in each of the twelve logs")
+
+    assert result.stop_reason == "complete"
+    assert cleared_unseen == []
+    assert seen == set(range(12))
+    assert result.message == "read 12 logs"
+    assert requests > 2, "it took more than one step to read them all"
 
 
 @pytest.mark.asyncio
