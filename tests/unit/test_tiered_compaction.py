@@ -27,6 +27,7 @@ from locus.core.messages import Message, Role, ToolCall
 from locus.memory.compaction import (
     CLEARED_OUTPUT_KEY,
     SUMMARY_SYSTEM_PROMPT,
+    UNREAD_OUTPUT_KEY,
     CompactionTracker,
     ContextCompactor,
     is_pinned,
@@ -257,6 +258,57 @@ async def test_clear_tool_results_stubs_old_outputs_and_keeps_the_newest() -> No
     assert results[-1].content == messages[-1].content
     assert all(m.metadata.get(CLEARED_OUTPUT_KEY) for m in results[:-2])
     assert not outcome.exhausted
+    _assert_pairs(outcome.messages)
+
+
+def _step(count: int, chars: int) -> list[Message]:
+    """One step of ``count`` results the model has not been sent yet."""
+    calls = [
+        ToolCall(id=f"r{n}", name="read_file", arguments={"path": f"log{n}.txt"})
+        for n in range(count)
+    ]
+    return [
+        Message.assistant(content=None, tool_calls=calls),
+        *[
+            Message(role=Role.TOOL, tool_call_id=f"r{n}", name="read_file", content="x" * chars)
+            for n in range(count)
+        ],
+    ]
+
+
+async def test_clear_tool_results_keeps_what_the_model_has_not_read() -> None:
+    # Nothing is kept for being new, and the line is at 4k of the 8k usable.
+    compactor = _tiered([ClearToolResults(0.5, keep_tokens=0)])
+    messages = [*_conversation(2, output=3_900), *_step(3, 3_900)]
+
+    outcome = await _compact(compactor, messages)
+
+    assert outcome is not None
+    assert not outcome.exhausted
+    results = [m for m in outcome.messages if m.role == Role.TOOL]
+    assert [bool(m.metadata.get(CLEARED_OUTPUT_KEY)) for m in results] == [True, True] + [False] * 3
+    assert results[2:] == messages[-3:]
+    _assert_pairs(outcome.messages)
+
+
+async def test_clear_tool_results_marks_what_does_not_fit_under_the_highest_line() -> None:
+    compactor = _tiered([ClearToolResults(0.5, keep_tokens=0)])
+    messages = [*_conversation(2, output=3_900), *_step(6, 3_900)]  # 6k against a 4k line
+
+    outcome = await _compact(compactor, messages)
+
+    assert outcome is not None
+    assert not outcome.exhausted, "what was kept whole fits under the line"
+    results = [m for m in outcome.messages if m.role == Role.TOOL][2:]
+    marked = [bool(m.metadata.get(UNREAD_OUTPUT_KEY)) for m in results]
+    assert 1 <= sum(marked) < 6
+    assert marked == sorted(marked, reverse=True), "the newest are the ones kept whole"
+    assert all(
+        "You have NOT been shown this result" in (m.content or "")
+        for m, was in zip(results, marked, strict=True)
+        if was
+    )
+    assert results[-1] == messages[-1]
     _assert_pairs(outcome.messages)
 
 
