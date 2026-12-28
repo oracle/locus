@@ -13,6 +13,27 @@ line again.
 [Update, pin, uninstall](install.md#update-pin-uninstall) says how to stay on
 one version.
 
+## 1.5.1
+
+Released 28 December 2026.
+
+**The protocol package Locus Code was built on.** From
+`agent-client-protocol` 1.2 the answer to a prompt has no field for token
+usage. An install made after that release took 1.2, and the answer to each
+prompt went out without the tokens of the turn. The package is held under
+1.2.
+
+**Built on `locus-sdk` 6.13.2.** Three fixes of the SDK come with it:
+
+- a session on a macOS or BSD machine lists and finds its files;
+- ending a command on macOS does not let its shell start the next step,
+  and does not fail;
+- a compaction keeps the tool results the model has not read.
+
+`locus upgrade` and the install line bring the SDK with them.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v1.5.1)
+
 ## 1.5.0
 
 Released 27 December 2026.

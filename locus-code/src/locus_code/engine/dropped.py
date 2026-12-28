@@ -23,9 +23,9 @@ What compaction clears is kept the same way
 
 When the conversation nears the model's context window, the agent compacts
 it by itself, and the first thing that does is clear old tool results: each
-becomes a line that names the call. The SDK keeps the newest result and as
-many before it as fit, whether the model has read them or not. A step that
-brings back more than fits (a dozen files read at once) therefore loses
+becomes a line that names the call. The SDK clears what the model has read
+first, and keeps whole the results it has not read while they fit. A step
+that brings back more than fits (a dozen files read at once) still loses
 results the model never saw, and "call the tool again" brings the same flood
 back.
 
