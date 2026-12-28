@@ -8,6 +8,8 @@ policy.
 
 ## [Unreleased]
 
+## [6.13.2] - 2026-12-28
+
 ### Added
 
 - **A benchmark of framework overhead, with its date.**
