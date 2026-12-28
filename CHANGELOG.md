@@ -194,6 +194,16 @@ policy.
   `stat` takes neither raises `ListingUnsupportedError`, a `BackendError`,
   where it returned an empty listing.
 
+- **Ending a command does not let its shell start the next step, and does not
+  fail on macOS.** `kill_group`, which ends a command that passed its time
+  limit and one stopped with `kill_background`, signalled the process group.
+  A signal reaches the members of a group one after another. On a busy Mac
+  the shell sometimes saw its step end before its own signal arrived, and
+  started the next one: of `make test; git push`, the push. The group is now
+  stopped before it is signalled and let go after, so no member sees another
+  end. A signal macOS refuses because only finished processes are left in
+  the group is taken for an end, where it raised `PermissionError`.
+
 ## [6.13.1] - 2026-12-25
 
 ### Changed

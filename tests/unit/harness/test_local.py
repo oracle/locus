@@ -56,6 +56,121 @@ def test_a_group_that_ignores_sigterm_gets_sigkill(tmp_path: Path) -> None:
     assert time.monotonic() - started < 10
 
 
+def _refuse(group: int, sig: int) -> None:
+    """What macOS answers for a group in which only finished processes are left."""
+    raise PermissionError(1, "Operation not permitted")
+
+
+def test_ending_a_command_line_does_not_start_its_next_step(tmp_path: Path) -> None:
+    backend = LocalBackend(tmp_path)
+    job = backend.start_background("sleep 30; echo x > late")
+    time.sleep(0.2)
+    status = backend.kill_background(job.handle)
+    assert not status.running
+    time.sleep(0.2)
+    assert not (tmp_path / "late").exists()
+
+
+def test_the_group_is_held_still_while_it_is_signalled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent: list[str] = []
+    killpg = os.killpg
+
+    def recording(group: int, sig: int) -> None:
+        sent.append(signal.Signals(sig).name)
+        killpg(group, sig)
+
+    monkeypatch.setattr(os, "killpg", recording)
+    proc = subprocess.Popen(  # noqa: S603
+        ["sh", "-c", "sleep 30; echo x > late"],  # noqa: S607
+        cwd=tmp_path,
+        start_new_session=True,
+    )
+    time.sleep(0.2)
+    kill_group(proc)
+    assert proc.wait(timeout=5) == -signal.SIGTERM
+    # Stopped, signalled, let go; then stopped again for the SIGKILL, which a
+    # group that is gone by then no longer takes.
+    assert sent[:4] == ["SIGSTOP", "SIGTERM", "SIGCONT", "SIGSTOP"]
+    assert sent[4:] in ([], ["SIGKILL"])
+    assert not (tmp_path / "late").exists()
+
+
+def test_a_refused_signal_to_a_finished_command_is_quiet(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    proc = subprocess.Popen(["true"], start_new_session=True)  # noqa: S607
+    time.sleep(0.2)  # finished, and not collected yet
+    monkeypatch.setattr(os, "killpg", _refuse)
+    kill_group(proc)
+    assert proc.returncode == 0
+
+
+def test_a_refused_signal_to_a_running_command_is_raised(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from locus.harness import local
+
+    proc = subprocess.Popen(["sleep", "30"], start_new_session=True)  # noqa: S607
+    monkeypatch.setattr(local, "REFUSED_SIGNAL_SECONDS", 0.05)
+    monkeypatch.setattr(os, "killpg", _refuse)
+    try:
+        with pytest.raises(PermissionError):
+            kill_group(proc)
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_a_command_is_let_go_when_its_signal_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from locus.harness import local
+
+    sent: list[str] = []
+    killpg = os.killpg
+
+    def refusing_sigterm(group: int, sig: int) -> None:
+        sent.append(signal.Signals(sig).name)
+        if sig == signal.SIGTERM:
+            _refuse(group, sig)
+        killpg(group, sig)
+
+    proc = subprocess.Popen(["sleep", "30"], start_new_session=True)  # noqa: S607
+    monkeypatch.setattr(local, "REFUSED_SIGNAL_SECONDS", 0.05)
+    monkeypatch.setattr(os, "killpg", refusing_sigterm)
+    try:
+        with pytest.raises(PermissionError):
+            kill_group(proc)
+        # Not left stopped: the SIGCONT went out although the SIGTERM was refused.
+        assert sent == ["SIGSTOP", "SIGTERM", "SIGCONT"]
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_kill_background_is_quiet_when_the_last_signal_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = LocalBackend(tmp_path)
+    job = backend.start_background("sleep 30")
+    time.sleep(0.2)
+    sent: list[int] = []
+    killpg = os.killpg
+
+    def refusing_once_over(group: int, sig: int) -> None:
+        sent.append(sig)
+        if len(sent) > 3:
+            _refuse(group, sig)
+        killpg(group, sig)
+
+    monkeypatch.setattr(os, "killpg", refusing_once_over)
+    status = backend.kill_background(job.handle)
+    assert not status.running
+    assert status.exit_code == -signal.SIGTERM
+
+
 def test_close_kills_what_is_still_running(tmp_path: Path) -> None:
     backend = LocalBackend(tmp_path)
     job = backend.start_background("sleep 30")
