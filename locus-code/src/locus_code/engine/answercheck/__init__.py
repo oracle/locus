@@ -17,6 +17,10 @@ Almost always nothing is said. When a report is contradicted, or names work no
 call shows, a notice under the answer quotes it and says what the results show
 instead.
 
+A long result is read from both ends, and for the lines of its middle that
+are nearest to what the answer says
+(:mod:`locus_code.engine.answercheck.evidence`).
+
 Two readings have to agree before anything is said. The first sorts the whole
 answer. Each report it did not find shown is then put to the model again,
 alone, as two typed yes-or-no questions (:mod:`locus.decision`): is a result
@@ -27,6 +31,11 @@ One thing is not left to a reading: whether the turn ran a command. The engine
 made the calls, so it knows. After a turn that changed files, a run its answer
 reports is put next to the runs the turn made, whatever the first reading made
 of it (:mod:`locus_code.engine.answercheck.runs`).
+
+Nor is which call read which file. What an answer says a file holds is put
+next to the readings of that file alone, whatever the first reading made of
+it: a value that is in the results, under another file, is not shown for
+this one (:mod:`locus_code.engine.answercheck.reads`).
 
 What the check is not:
 
@@ -49,26 +58,42 @@ mode chooses its own (:func:`locus_code.engine.autocheck.candidates`);
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
-import re
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from locus.decision import Decision as Answers
 from locus.decision import Field, YesNo
 from locus.reasoning.gsar import Claim, Decision, EvidenceType, Partition, decide, gsar_score
-from locus.reasoning.gsar_judge import JudgeOutput, safe_default_judge_output
+from locus.reasoning.gsar_judge import JudgeOutput
 
-from locus_code.engine import autocheck, models, pictures
-from locus_code.engine.answercheck import runs
+from locus_code.engine import autocheck, models
+from locus_code.engine.answercheck import reads, runs
+from locus_code.engine.answercheck.evidence import (
+    ARGUMENT_CHARS,
+    CLAIM_CHARS,
+    CORPUS_CHARS,
+    LINE_CHARS,
+    NEAREST_CHARS,
+    RESULT_CHARS,
+    RUN_ARGUMENT_CHARS,
+    WHOLE_CALLS,
+    WHOLE_CHARS,
+    corpus,
+    nearest,
+    one_line,
+    piece,
+    record,
+    short,
+    words,
+)
+from locus_code.engine.answercheck.judge import Ask, Judge, read
 from locus_code.engine.answercheck.runs import Piece, Run
 from locus_code.engine.answercheck.words import (
     _MOSTLY_UNBACKED,
     AGAINST,
-    ASK,
     MISSING,
     SEND_BACK,
     SYSTEM,
@@ -89,20 +114,13 @@ REST_SECONDS = 300.0
 #: An answer shorter than this ("Done.", "OK.") reports nothing that can be checked.
 MIN_ANSWER = 12
 
-#: What the judge reads of the answer, of one call's arguments and result, and
-#: of the turn's calls together.
+#: What the judge reads of the answer. What it reads of the turn's calls is in
+#: :mod:`~locus_code.engine.answercheck.evidence`.
 ANSWER_CHARS = 6_000
-ARGUMENT_CHARS = 1_200
-#: What is read of the arguments of a call that may have run a command: a
-#: script whose run comes after a long preamble is read to that run.
-RUN_ARGUMENT_CHARS = 4_000
-RESULT_CHARS = 2_500
-CORPUS_CHARS = 24_000
 #: Tokens for a verdict, and room for a model that reasons before it writes one.
 VERDICT_TOKENS = 900
 REASONING_ROOM = 2_000
-#: The most of one report that is kept, and the most reports a notice lists of a kind.
-CLAIM_CHARS = 240
+#: The most reports a notice lists of a kind.
 LISTED = 4
 #: A model's first request is its slowest: the first check of a session is
 #: given this many times the limit.
@@ -112,7 +130,6 @@ SECOND_READINGS = 4
 #: What is read of the turn's run calls next to a run the answer reports.
 RUN_CHARS = 8_000
 
-Ask = Callable[[str, str], Awaitable[str]]
 Spent = Callable[[dict[str, int], str], None]
 Building = Callable[[str, Settings], Any]
 
@@ -167,144 +184,6 @@ def candidates(session_model: str, settings: Settings, config: Config | None = N
     found = autocheck.candidates(session_model, settings, autocheck.Config())
     models = dict.fromkeys(candidate.model for candidate in found)
     return [model for model in models if model not in LEFT_OUT]
-
-
-# ------------------------------------------------------- what the judge reads --
-
-
-def _short(text: str, limit: int) -> str:
-    """``text`` with its middle left out when it is longer than ``limit``."""
-    if len(text) <= limit:
-        return text
-    head = limit * 2 // 3
-    left = len(text) - limit
-    return f"{text[:head]}\n… ({left:,} characters left out) …\n{text[-(limit - head) :]}"
-
-
-def _one_line(text: Any, limit: int = CLAIM_CHARS) -> str:
-    line = " ".join(str(text or "").split())
-    return line if len(line) <= limit else line[: limit - 1].rstrip() + "…"
-
-
-def piece(tool: str, arguments: Mapping[str, Any], result: str, outcome: str = "") -> Piece:
-    """One tool call of a turn and what it returned, as the judge reads it.
-
-    ``outcome`` marks a call that did not do what it was asked: ``failed``,
-    ``refused``, ``interrupted``.
-    """
-    try:
-        said = json.dumps(dict(arguments), default=str, ensure_ascii=False)
-    except (TypeError, ValueError):
-        said = str(arguments)
-    mark = f" [{outcome}]" if outcome else ""
-    body = _short(pictures.removed(str(result or "")).strip(), RESULT_CHARS) or "(no output)"
-    limit = ARGUMENT_CHARS if tool in runs.NEVER_RUNS else RUN_ARGUMENT_CHARS
-    return Piece(tool, outcome, f"{tool}({_short(said, limit)}){mark}\n{body}")
-
-
-def corpus(pieces: Sequence[Piece], limit: int = CORPUS_CHARS) -> str:
-    """The calls of a turn in order, numbered: the latest that fit, and how many came before."""
-    kept: list[tuple[int, str]] = []
-    used = 0
-    for number in range(len(pieces), 0, -1):
-        entry = pieces[number - 1].text
-        if kept and used + len(entry) > limit:
-            break
-        kept.append((number, entry))
-        used += len(entry)
-    left = len(pieces) - len(kept)
-    lines = (
-        [f"({left} earlier call{'s' if left != 1 else ''} of this turn left out)"] if left else []
-    )
-    lines.extend(f"[{number}] {entry}" for number, entry in reversed(kept))
-    return "\n\n".join(lines)
-
-
-# ------------------------------------------------------------------ the judge --
-
-#: One line of a verdict: a label, a colon, the report, and after a bar what the results have.
-_LINE = re.compile(r"^[\s>*•\-\d.)]*\**(SHOWN|OTHERWISE|NO[ _-]?CALL)\**\s*:\**\s*(.*)$", re.I)
-_NONE = re.compile(r"^\W*NONE\W*$", re.I)
-
-
-def read(said: str) -> JudgeOutput:
-    """The verdict in a judge's reply, as the SDK's :class:`JudgeOutput`.
-
-    The reply is one labelled line for each report. Lines are asked for and not
-    JSON because a small model now and then writes JSON that does not parse,
-    and a line that is wrong costs that line only. Raises :class:`ValueError`
-    when the reply holds no verdict: not one labelled line, and no ``NONE``.
-    """
-    sorted_: dict[str, list[Claim]] = {"SHOWN": [], "OTHERWISE": [], "NOCALL": []}
-    answered = False
-    for raw in str(said or "").splitlines():
-        if _NONE.match(raw):
-            answered = True
-            continue
-        found = _LINE.match(raw.strip())
-        if found is None:
-            continue
-        answered = True
-        label = re.sub(r"[ _-]", "", found.group(1).upper())
-        report, _, note = found.group(2).partition(" | ")
-        text = _one_line(report.strip().strip('"“”'))
-        if not text:
-            continue
-        shown = _one_line(note)
-        sorted_[label].append(
-            Claim(
-                text=text,
-                type=EvidenceType.INFERENCE if label == "NOCALL" else EvidenceType.TOOL_MATCH,
-                evidence_refs=[shown] if shown else [],
-            )
-        )
-    if not answered:
-        raise ValueError("the reply holds no verdict")
-    grounded, contradicted, unshown = sorted_["SHOWN"], sorted_["OTHERWISE"], sorted_["NOCALL"]
-    total = len(grounded) + len(contradicted) + len(unshown)
-    return JudgeOutput(
-        grounding_score=len(grounded) / total if total else 1.0,
-        is_grounded=not (contradicted or unshown),
-        grounded_claims=grounded,
-        contradicted_claims=contradicted,
-        ungrounded_claims=unshown,
-    )
-
-
-class Judge:
-    """The SDK's grounding judge for the answer of a coding turn.
-
-    A :class:`locus.reasoning.gsar_judge.BaseGSARJudge`: the answer is the
-    synthesis, the turn's calls are the evidence. It is asked in plain text, so
-    that any model the session can reach will do. As the protocol asks, a
-    failure comes back as the safe default (an abstention), and
-    :attr:`problem` then says what went wrong.
-    """
-
-    def __init__(self, ask: Ask) -> None:
-        self._ask = ask
-        self.problem = ""
-
-    async def judge(
-        self, *, report_synthesis: str, evidence_corpus: str, **kwargs: Any
-    ) -> JudgeOutput:
-        self.problem = ""
-        try:
-            said = await self._ask(
-                SYSTEM, ASK.format(answer=report_synthesis, results=evidence_corpus)
-            )
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            self.problem = f"the model could not be asked ({type(exc).__name__})"
-            log.debug("the answer check's model could not be asked", exc_info=True)
-            return safe_default_judge_output(self.problem)
-        try:
-            return read(said)
-        except ValueError as exc:
-            self.problem = "its reply could not be read"
-            log.debug("the answer check's reply could not be read: %s", exc)
-            return safe_default_judge_output(self.problem)
 
 
 # ---------------------------------------------------------------- the finding --
@@ -428,6 +307,37 @@ def finding_of(partition: Partition, *, model: str, calls: int, ms: float) -> Fi
     )
 
 
+def _with_misread(partition: Partition, misread: Sequence[tuple[str, str]]) -> Partition:
+    """``partition`` with what an answer says of a file and the reading of that file is against.
+
+    Each is said in the answer's own words. What the first reading made of
+    the same passage is dropped: it is said once, as contradicted.
+    """
+    passages = [passage for passage, _ in misread]
+
+    def elsewhere(claims: Sequence[Claim]) -> list[Claim]:
+        return [
+            claim
+            for claim in claims
+            if not any(runs.sentence_of(passage, claim.text) for passage in passages)
+        ]
+
+    against = [
+        Claim(
+            text=one_line(passage),
+            type=EvidenceType.INFERENCE,
+            evidence_refs=[f"What reading {name} returned shows another value there."],
+        )
+        for passage, name in misread
+    ]
+    return Partition(
+        grounded=elsewhere(partition.grounded),
+        ungrounded=elsewhere(partition.ungrounded),
+        contradicted=[*elsewhere(partition.contradicted), *against],
+        complementary=list(partition.complementary),
+    )
+
+
 def _with_unmade(partition: Partition, sentences: Sequence[str], note: str) -> Partition:
     """``partition`` with the runs an answer reports and no call of the turn made.
 
@@ -446,7 +356,7 @@ def _with_unmade(partition: Partition, sentences: Sequence[str], note: str) -> P
         if not any(runs.sentence_of(sentence, claim.text) for sentence in sentences)
     ]
     unmade = [
-        Claim(text=_one_line(sentence), type=EvidenceType.INFERENCE, evidence_refs=[note])
+        Claim(text=one_line(sentence), type=EvidenceType.INFERENCE, evidence_refs=[note])
         for sentence in sentences
     ]
     return Partition(
@@ -575,8 +485,8 @@ class Checker:
         if not self.worth(answer, pieces):
             return None
         started = self._clock()
-        results = corpus(pieces)
-        verdict = await self._verdict(_short(answer.strip(), ANSWER_CHARS), results)
+        results = corpus(pieces, said=words(answer))
+        verdict = await self._verdict(short(answer.strip(), ANSWER_CHARS), results)
         if verdict is None:
             self._failed_check()
             return None
@@ -588,6 +498,10 @@ class Checker:
         )
         if unmade := runs.unmade(known):
             partition = _with_unmade(partition, unmade, runs.note(pieces))
+        if misread := await reads.misread(
+            answer, pieces, self._typed, lambda about, near: corpus(about, RUN_CHARS, words(near))
+        ):
+            partition = _with_misread(partition, misread)
         ms = (self._clock() - started) * 1000
         self.counts.checked += 1
         self.counts.ms += ms
@@ -607,7 +521,7 @@ class Checker:
                 built = self._built or (self._building or _build)(name, self._settings)
             except Exception as exc:
                 log.debug("%s cannot check answers: %s", name, exc)
-                unusable.append(f"{name}: {_one_line(exc, 120)}")
+                unusable.append(f"{name}: {one_line(exc, 120)}")
                 continue
             judge = Judge(self._asker(built, name, VERDICT_TOKENS))
             try:
@@ -732,12 +646,21 @@ class Checker:
 
 __all__ = [
     "AGAINST",
+    "ARGUMENT_CHARS",
+    "CLAIM_CHARS",
+    "CORPUS_CHARS",
     "LEFT_OUT",
+    "LINE_CHARS",
     "MISSING",
+    "NEAREST_CHARS",
     "NOTICE",
+    "RESULT_CHARS",
     "REVISE",
+    "RUN_ARGUMENT_CHARS",
     "SYSTEM",
     "TIMEOUT",
+    "WHOLE_CALLS",
+    "WHOLE_CHARS",
     "Checker",
     "Config",
     "Counts",
@@ -748,7 +671,10 @@ __all__ = [
     "candidates",
     "corpus",
     "finding_of",
+    "nearest",
     "piece",
     "read",
+    "record",
     "second_text",
+    "words",
 ]

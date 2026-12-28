@@ -33,6 +33,17 @@ policy.
   read back the ones its answer rests on. A page that is read back says
   which call it is a page of.
 
+- **The check of an answer in Locus Code sees an answer that gives one
+  file the content of another.** The check read a long result from both
+  ends. An error in the middle of a log was in the part left out, so the
+  check could not see such an answer, and it sometimes held a right answer
+  against a log it had only the ends of. Of the part left out it now reads
+  the lines nearest to what the answer says. Where an answer lists a value
+  for each of several files it read, each line is also put next to the
+  reading of that file alone and asked about twice: does the result show
+  another value there, and does it show the value the answer gives. A line
+  both go against gets the notice.
+
 ## [6.13.2] - 2026-12-28
 
 ### Added

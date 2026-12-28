@@ -75,6 +75,15 @@ class Piece:
     outcome: str
     #: The call and what it returned, as the judge reads them.
     text: str
+    #: The call alone, and the result it was shortened from: kept for a long
+    #: result, so that the lines an answer speaks of can be read out of it.
+    call: str = ""
+    whole: str = ""
+    #: What the call read, where it read one thing: the path of a file, or the
+    #: key of a kept result. And the key its own result is kept under when it
+    #: is held back or cleared.
+    subject: str = ""
+    key: str = ""
 
 
 #: Tools that change files.

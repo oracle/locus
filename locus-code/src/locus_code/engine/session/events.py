@@ -17,6 +17,7 @@ from locus.tools.structured_output import StructuredOutputTool
 
 from locus_code.engine import (
     answercheck,
+    dropped,
     models,
     pictures,
     render,
@@ -461,7 +462,10 @@ async def _on_tool_complete(self: Session, event: Any, turn: _Turn) -> None:
         if error or view.is_error
         else ""
     )
-    turn.evidence.append(answercheck.piece(view.tool, view.raw_input, result, outcome))
+    answercheck.record(
+        turn.evidence,
+        answercheck.piece(view.tool, view.raw_input, result, outcome, key=dropped.key_for(call_id)),
+    )
     if view.parent_id is None:
         # The agent's own call: its result joins the conversation the next call sends.
         # A subagent's stays in the subagent's own.
