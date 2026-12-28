@@ -31,6 +31,7 @@ KEY = re.compile(r'fetch_tool_result\(key="([^"]+)"\)')
 READ = "[This result was cleared when the conversation was compacted to make room: "
 UNREAD = "[This result was cleared before you could read it: "
 HELD = "[Held back, not read yet: "
+GONE = "[Before you answer: the conversation was just compacted to make room, and "
 
 
 @pytest.fixture
@@ -189,8 +190,12 @@ async def test_what_was_held_is_read_in_later_steps_a_few_at_a_time(
     model = Scripted(monkeypatch, steps)
     session = await run(project)
 
-    fetched = [r for r in model.requests[-1] if r.startswith("[fetch_tool_result")]
+    fetched = [r for r in model.requests[-1] if "\n[fetch_tool_result" in r[:120]]
     assert fetched, "the pages it asked for came back, as many as fit"
+    # Each says which file it is a page of: the page itself names only a key.
+    page = re.compile(r"\[A page of the result of read \(big\d+\.txt\):\]\n\[fetch_tool_result")
+    assert all(page.match(r) for r in fetched)
+    assert len({r[: r.index("\n")] for r in fetched}) == len(fetched), "each its own file"
     assert not model.notes(UNREAD), "and again none was cleared unread"
     # A page that did not fit is not kept a second time: it is asked for again.
     again = [r for r in model.requests[-1] if "Ask for it again in a later step" in r]
@@ -234,6 +239,87 @@ async def test_results_cleared_before_the_model_read_them_say_so_and_are_kept(
         assert key is not None
         kept = session.store.kept_result(key.group(1))
         assert kept is not None and " line 239: " in kept, "kept whole, though never read"
+    await session.close()
+
+
+def told(request: list[str]) -> list[tuple[int, str]]:
+    """Where a request says which results of the turn went, and what it says."""
+    return [(n, r[r.index(GONE) :]) for n, r in enumerate(request) if GONE in r]
+
+
+async def test_the_model_is_told_after_the_newest_result_which_results_of_the_turn_went(
+    project: Path, small_window: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = Scripted(monkeypatch, one_at_a_time)
+    host = RecordingHost()
+    session = await run(project, host)
+
+    assert compacted(host)
+    first = next(n for n, request in enumerate(model.requests) if told(request))
+    request = model.requests[first]
+    cleared = [r for r in request if r.startswith(READ)]
+    assert cleared, "the compaction cleared results of the turn that was reading them"
+    (where, said) = told(request)[0]
+    assert where == len(request) - 1, "it follows the newest result, where the model is looking"
+    assert request[where].startswith("     1\tfile "), "and that result is still whole before it"
+    count = (
+        "1 result of this turn is"
+        if len(cleared) == 1
+        else f"{len(cleared)} results of this turn are"
+    )
+    key = dropped.key_for("read_1")
+    assert said.startswith(
+        f"{GONE}{count} no longer in it. Each is read back with the call beside it:\n"
+        f'- read (big1.txt): fetch_tool_result(key="{key}")\n'
+    )
+    assert "Read back the ones your answer rests on, one at a time" in said
+    # It stays where it was said, word for word: nothing the model was sent changes later.
+    for later in model.requests[first + 1 :]:
+        assert (where, said) in told(later)
+        assert later[: len(request)] == request
+    # A result is named once, the step after it went.
+    named = [
+        name
+        for request in model.requests[-1:]
+        for _, said in told(request)
+        for name in re.findall(r"read \((big\d+\.txt)\)", said)
+    ]
+    assert len(named) == len(set(named))
+    assert set(named) == {f"big{n}.txt" for n in range(1, len(model.notes(READ)) + 1)}
+    await session.close()
+
+
+async def test_results_of_a_finished_turn_go_first_and_no_one_is_told(
+    project: Path, small_window: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = FILES // 3
+
+    def steps(call: int, results: list[str]) -> Any:
+        # The first turn reads a third of the files and answers; the second reads the rest,
+        # which is more than a compaction keeps for being new.
+        if call <= first:
+            return tool_call("read", call_id=f"read_{call}", path=f"big{call}.txt")
+        if call == first + 1:
+            return text("The first files are read.")
+        if call <= FILES + 1:
+            return tool_call("read", call_id=f"read_{call - 1}", path=f"big{call - 1}.txt")
+        return text("Done.")
+
+    model = Scripted(monkeypatch, steps)
+    host = RecordingHost()
+    session = await run(project, host)
+    assert not compacted(host), "the first turn fits"
+    await session.prompt(say("now the others"))
+
+    assert compacted(host), "the second turn filled the window"
+    # The request after the first compaction: room was made from the first turn alone.
+    after = next(request for request in model.requests if any(r.startswith(READ) for r in request))
+    cleared = [r for r in after if r.startswith(READ)]
+    assert len(cleared) == first, "the results of the first turn were cleared"
+    assert all(f"(big{n}.txt)" in r for n, r in enumerate(cleared, start=1))
+    whole = [r for r in after[first:] if r.startswith("     1\tfile ")]
+    assert len(whole) == len(after) - first > 3, "and more of the second than a clearing keeps"
+    assert not told(after), "nothing of the turn in progress went, so there is nothing to say"
     await session.close()
 
 

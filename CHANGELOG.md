@@ -23,6 +23,16 @@ policy.
   the turn keeps its results; the `ClearToolResults` tier passes its own
   trigger.
 
+- **Locus Code tells the agent which results of its turn were cleared.** The
+  note for a cleared result stands in the result's place, far up the
+  conversation. A small model about to answer did not read the results
+  back: it gave the files it could no longer see the content of the ones it
+  could, and the turn ended as a success. After a compaction that clears
+  results of the turn at work, the agent is now told after its newest
+  result which ones went, each with the call that reads it back, and to
+  read back the ones its answer rests on. A page that is read back says
+  which call it is a page of.
+
 ## [6.13.2] - 2026-12-28
 
 ### Added

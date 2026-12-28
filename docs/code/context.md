@@ -25,6 +25,13 @@ is, as `42% context`, beside the model, the effort level and the cost.
 - A result that was cleared is not lost. It is kept whole in the session's
   folder, and the agent is sent a note in its place that names the key
   `fetch_tool_result` reads it back by, a page at a time.
+- The results of earlier turns go first. Those of the turn at work stay
+  whole while clearing the earlier ones makes room enough.
+- When results of the turn at work do have to go, the agent is told so
+  after its newest result: which ones went, each with the call that reads it
+  back, and to read back the ones its answer rests on before it answers.
+- A page that is read back says which call it is a page of, so the lines of
+  one file are not taken for those of another.
 - `/compact` summarizes when you ask. The session's model writes the
   summary, the last two turns are kept word for word, and everything older
   becomes the summary.
