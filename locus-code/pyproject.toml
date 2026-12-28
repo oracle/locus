@@ -26,8 +26,10 @@ dependencies = [
   # The sign-in offers OCI Generative AI and Claude first, and MCP servers are
   # a settings key: all three work in a plain install, without naming an extra.
   "locus-sdk[oci,mcp,anthropic]>=6.13.1,<7",
-  # The wire to the terminal client and to editors.
-  "agent-client-protocol>=1.1,<2",
+  # The wire to the terminal client and to editors. Held under 1.2: from that
+  # release the answer to a prompt has no field for token usage, where the
+  # engine sends the tokens of a turn.
+  "agent-client-protocol>=1.1,<1.2",
   # Skills and agent files carry YAML frontmatter.
   "pyyaml>=6.0",
 ]

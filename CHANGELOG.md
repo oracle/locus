@@ -160,6 +160,12 @@ policy.
   result of a run with `-p`. Each is counted when it returns, at the price
   of the model the subagent runs on.
 
+- **Locus Code installs with the protocol package it was built on.** From
+  `agent-client-protocol` 1.2 the answer to a prompt has no field for token
+  usage. An install made after that release took 1.2, and the answer to each
+  prompt went out without the tokens of the turn. The package is held under
+  1.2.
+
 - **The prompt of Locus Code no longer flashes while the agent works.** Each
   frame erased every row under the transcript and wrote them back, the
   prompt among them, some thirty times a second. A terminal that shows a
