@@ -310,6 +310,119 @@ def test_twelve_files_read_in_one_step_of_a_128k_window() -> None:
     assert compactor.tokens(cleared) < compactor.threshold - compactor.usable_tokens // 10
 
 
+def _read(turn: str, count: int, chars: int) -> list[Message]:
+    """``count`` steps of one result each, every one sent to the model since."""
+    messages: list[Message] = []
+    for n in range(count):
+        call = ToolCall(id=f"{turn}{n}", name="read_file", arguments={"path": f"{turn}{n}.txt"})
+        messages += [
+            Message.assistant(content=None, tool_calls=[call]),
+            Message(
+                role=Role.TOOL,
+                tool_call_id=call.id,
+                name="read_file",
+                content=f"{turn}{n} " + "x" * chars,
+            ),
+        ]
+    return messages
+
+
+def _cleared(messages: list[Message]) -> list[str]:
+    return [m.tool_call_id or "" for m in messages if m.role == Role.TOOL and not _whole(m)]
+
+
+@pytest.mark.asyncio
+async def test_the_turn_in_progress_keeps_its_results_when_the_finished_turns_make_room() -> None:
+    compactor = _compactor(Summariser())
+    # A finished turn of four results, then a turn in progress: three the
+    # model was sent and has not answered from, and one it has not been sent.
+    # About 1,000 tokens each, 2k kept by a clearing, 6,400 to come under.
+    messages = [
+        Message.system("SYSTEM PROMPT"),
+        Message.user("FIRST: what do logs a0 to a3 say?"),
+        *_read("a", 4, 3_900),
+        Message.assistant(content="They say this and that."),
+        Message.user("SECOND: and logs b0 to b3?"),
+        *_read("b", 4, 3_900),
+    ]
+
+    outcome = await compactor.compact(messages, iteration=9, tracker=CompactionTracker())
+
+    assert outcome is not None
+    assert outcome.stage == "prune"
+    assert not outcome.exhausted
+    assert _cleared(outcome.messages) == ["a0", "a1", "a2", "a3"]
+    assert outcome.messages[-8:] == messages[-8:], "the turn in progress is untouched"
+    _assert_pairs(outcome.messages)
+
+
+def test_a_turn_larger_than_the_room_is_cleared_like_any_other() -> None:
+    compactor = _compactor()
+    messages = [
+        Message.user("FIRST"),
+        *_read("a", 1, 3_900),
+        Message.assistant(content="Done."),
+        Message.user("SECOND"),
+        *_read("b", 9, 3_900),  # 9k of results in a window that has 6,400 to come under
+    ]
+
+    cleared = compactor.clear_tool_outputs(messages)
+
+    assert _cleared(cleared) == ["a0", *(f"b{n}" for n in range(7))], "the newest 2k is kept"
+    # What a conversation of one turn has always come out as.
+    alone = compactor.clear_tool_outputs([Message.user("ONLY"), *_read("b", 9, 3_900)])
+    assert _cleared(alone) == [f"b{n}" for n in range(7)]
+
+
+@pytest.mark.parametrize("key", ["locus_automated_note", "locus_compaction_summary"])
+def test_a_message_the_loop_wrote_in_the_users_role_does_not_end_the_turn(key: str) -> None:
+    compactor = _compactor()
+    messages = [
+        Message.user("TASK"),
+        *_read("a", 3, 3_900),
+        Message(role=Role.USER, content="Continue from where you stopped.", metadata={key: True}),
+        *_read("b", 2, 3_900),
+    ]
+
+    cleared = compactor.clear_tool_outputs(messages)
+
+    # 5k of results against the 2k a clearing keeps, and 6,400 to come under:
+    # all of it is one turn's, and it fits.
+    assert _cleared(cleared) == []
+    # The same conversation with the note as the user's own second request.
+    asked = [m.model_copy(update={"metadata": {}}) for m in messages]
+    assert _cleared(compactor.clear_tool_outputs(asked)) == ["a0", "a1", "a2"]
+
+
+def test_a_second_turn_of_six_files_in_a_128k_window_keeps_the_two_it_read_first() -> None:
+    compactor = ContextCompactor(context_length=128_000)
+    held = ToolCall(id="c0", name="read", arguments={"path": "log04.txt"})
+    later = [
+        ToolCall(id=f"f{n}", name="fetch_tool_result", arguments={"key": f"k{n}"}) for n in range(4)
+    ]
+    messages = [
+        Message.system("You are a coding agent."),
+        Message.user("Find the ERROR line of logs 1 to 3."),
+        *_read("a", 3, 46_000),
+        Message.assistant(content="E-2491, E-2336 and E-7392."),
+        Message.user("Now the ERROR line of logs 4 to 9."),
+        Message.assistant(content=None, tool_calls=[held]),
+        Message(role=Role.TOOL, tool_call_id="c0", name="read", content="log04 " + "x" * 46_000),
+        *_read("b", 1, 46_000),
+        Message.assistant(content=None, tool_calls=later),
+        *[
+            Message(role=Role.TOOL, tool_call_id=f"f{n}", name="read", content="p" * 46_000)
+            for n in range(4)
+        ],
+    ]
+    assert compactor.tokens(messages) > compactor.threshold
+
+    cleared = compactor.clear_tool_outputs(messages)
+
+    assert _cleared(cleared) == ["a0", "a1", "a2"]
+    assert compactor.tokens(cleared) < compactor.threshold - compactor.usable_tokens // 10
+
+
 class _Archive:
     """An archive that keeps what is cleared and names it in the stub."""
 

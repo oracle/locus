@@ -8,6 +8,42 @@ policy.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A compaction keeps the results of the turn in progress when the finished
+  turns make room.** When a conversation reaches the threshold, tool results
+  older than the newest `tool_output_keep_tokens` are cleared. A result
+  counted as old once an assistant message followed it. In a turn of several
+  steps the results of its first step were cleared with those of earlier
+  turns, though the model had only asked for more tools since and had not
+  answered from them. The results since the user's latest message are now
+  cleared last: those of finished turns go first, and where that makes room
+  enough the turn's own stay whole. Where it does not, they are cleared as
+  before. `clear_tool_outputs` takes `turn_fit_tokens`, the size under which
+  the turn keeps its results; the `ClearToolResults` tier passes its own
+  trigger.
+
+- **Locus Code tells the agent which results of its turn were cleared.** The
+  note for a cleared result stands in the result's place, far up the
+  conversation. A small model about to answer did not read the results
+  back: it gave the files it could no longer see the content of the ones it
+  could, and the turn ended as a success. After a compaction that clears
+  results of the turn at work, the agent is now told after its newest
+  result which ones went, each with the call that reads it back, and to
+  read back the ones its answer rests on. A page that is read back says
+  which call it is a page of.
+
+- **The check of an answer in Locus Code sees an answer that gives one
+  file the content of another.** The check read a long result from both
+  ends. An error in the middle of a log was in the part left out, so the
+  check could not see such an answer, and it sometimes held a right answer
+  against a log it had only the ends of. Of the part left out it now reads
+  the lines nearest to what the answer says. Where an answer lists a value
+  for each of several files it read, each line is also put next to the
+  reading of that file alone and asked about twice: does the result show
+  another value there, and does it show the value the answer gives. A line
+  both go against gets the notice.
+
 ## [6.13.2] - 2026-12-28
 
 ### Added

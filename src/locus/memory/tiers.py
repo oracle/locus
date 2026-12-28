@@ -207,7 +207,9 @@ class ClearToolResults(CompactionTier):
     handle in the stub, and with an ObservationPack archive the stub names
     the archive id. The results of the latest step, which the model has not
     been sent yet, stay whole as far as the window holds them; one that does
-    not fit is cleared to a stub that says it was never shown. Below
+    not fit is cleared to a stub that says it was never shown. The results
+    of the turn in progress stay whole where clearing those of finished
+    turns brings the conversation back under this tier's ``trigger``. Below
     ``min_gain`` of the usable window the clearing is
     skipped unless a later tier is about to run anyway: changing one old
     message per request defeats the provider's prompt cache for a few
@@ -244,6 +246,9 @@ class ClearToolResults(CompactionTier):
             ctx.archive,
             keep_tokens=self.keep_tokens,
             fit_tokens=int(highest / ctx.scale) - ctx.tool_tokens,
+            # The turn in progress keeps its results where this tier is done
+            # without them: back under the line that set it off.
+            turn_fit_tokens=int(ctx.usable * self.trigger / ctx.scale) - ctx.tool_tokens,
         )
         if cleared == ctx.messages:
             return None

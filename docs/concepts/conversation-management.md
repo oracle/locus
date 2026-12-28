@@ -153,6 +153,12 @@ the model has already read is cleared to make the room. When one step
 returns more than the window holds, the largest results are cleared to a
 stub that says the model was never shown them, and the newest stays whole.
 
+The results of the turn in progress are not old output either: the model
+was sent them, and has not answered the user from them yet. The results of
+finished turns are cleared first. Where that makes room enough, the turn's
+own results stay whole, however many they are; where it does not, they are
+cleared as any other, the oldest first.
+
 The other cases:
 
 - With `compaction=False` it gets `LLMCompactor(context_length=<model window>)` with no summariser instead: stale tool output is pruned and a token-budgeted tail is kept, with no extra model calls.
@@ -209,7 +215,7 @@ has none, and wins when both are given.
 
 | Tier | Default trigger | What it does |
 |---|---|---|
-| `ClearToolResults` | 0.5 | Tool outputs older than the newest `keep_tokens` become one-line stubs. The newest output is kept whole; an offloaded one keeps its handle; a pinned one is never cleared. The results of the latest step, which the model has not read yet, stay whole as far as the window holds them. |
+| `ClearToolResults` | 0.5 | Tool outputs older than the newest `keep_tokens` become one-line stubs. The newest output is kept whole; an offloaded one keeps its handle; a pinned one is never cleared. The results of the latest step, which the model has not read yet, stay whole as far as the window holds them. The results of the turn in progress stay whole where clearing those of finished turns brings the context back under the trigger. |
 | `SlidingWindow` | 0.7 | Turns older than the newest `keep_turns` (30) are dropped; a note says how many. |
 | `Summarize` | 0.85 | Older history is folded into a model-written summary, by the agent's own model (`summary_model=AGENT_MODEL`) or the one you name; `None` drops it with a note instead. |
 | `Relevance` | 0.95 | Only the `keep_turns` (8) turns most relevant to the current task stay, scored by an `embedder=` when you pass one and by recency otherwise. |

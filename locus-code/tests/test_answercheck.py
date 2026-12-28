@@ -260,6 +260,100 @@ def test_a_long_result_keeps_its_start_and_its_end() -> None:
     assert "characters left out" in made
 
 
+def log(worker: int, error_at: int, code: str) -> str:
+    """What reading a log of 380 lines returns: numbered lines, one of them an error."""
+    lines = [
+        f"{n:6d}\t2026-12-27T10:0{worker}:{n % 60:02d}Z INFO worker-{worker} flushed batch "
+        f"{100 + n} in {n % 90} ms, queue depth {n % 40}"
+        for n in range(1, 381)
+    ]
+    lines[error_at - 1] = (
+        f"{error_at:6d}\t2026-12-27T10:0{worker}:22Z ERROR worker-{worker} stopped: "
+        f"code={code} while flushing batch 113"
+    )
+    return "\n".join(lines)
+
+
+#: An answer that gives one log the error of another.
+MISPLACED = "**log04.txt**: `ERROR worker-6 stopped: code=E-3560 while flushing batch 637`"
+ERROR_LINE = "   323\t2026-12-27T10:04:22Z ERROR worker-4 stopped: code=E-3266 while flushing"
+
+
+def test_a_long_result_is_read_for_the_lines_nearest_to_the_answer() -> None:
+    made = answercheck.piece("read", {"path": "logs/log04.txt"}, log(4, 323, "E-3266"))
+    assert "E-3266" not in made.text, "the error is in the middle, which is left out"
+
+    read = answercheck.nearest(made, answercheck.words(MISPLACED))
+
+    # The answer speaks of an error: the line of this log that does is read, whatever
+    # the answer says the error was.
+    assert ERROR_LINE in read
+    assert read.startswith('read({"path": "logs/log04.txt"})\n1\t2026-12-27T10:04:01Z INFO')
+    assert read.endswith("queue depth 20"), "and both ends, as ever"
+    assert "characters left out; of them, the lines nearest to the message:" in read
+    assert len(read) < answercheck.RESULT_CHARS + 300
+    # An answer that is right is shown the same line: it is not taken for one that
+    # no result shows.
+    right = answercheck.nearest(made, answercheck.words("log04.txt has code=E-3266"))
+    assert ERROR_LINE in right
+
+
+def test_a_result_is_read_as_ever_where_the_answer_points_at_nothing_in_it() -> None:
+    long = answercheck.piece("read", {"path": "logs/log04.txt"}, log(4, 323, "E-3266"))
+    short = answercheck.piece("bash", {"command": "pytest -q"}, "exit 0\n14 passed\n")
+
+    assert (short.call, short.whole) == ("", ""), "a short result is its own record"
+    assert answercheck.nearest(short, answercheck.words(MISPLACED)) == short.text
+    assert answercheck.nearest(long, frozenset()) == long.text
+    # Words that every line holds, or none does, single no line out.
+    assert answercheck.nearest(long, answercheck.words("the worker flushed a batch")) == long.text
+    assert answercheck.nearest(long, answercheck.words("nothing of the kind")) == long.text
+    assert answercheck.words("It is in The parser, and NOT here") == {"parser"}
+
+
+def test_a_long_line_is_read_around_the_word_the_answer_uses() -> None:
+    result = "start\n" + "a" * 3_000 + "\n" + "x " * 4_000 + "needle 42 " + "y " * 4_000 + "\nend"
+    made = answercheck.piece("bash", {"command": "cat data.json"}, result)
+
+    read = answercheck.nearest(made, answercheck.words("the needle is 42"))
+
+    line = next(part for part in read.split("\n") if "needle" in part)
+    assert line.startswith("…") and line.endswith("…") and "needle 42" in line
+    assert len(line) <= answercheck.LINE_CHARS + 2
+
+
+def test_only_the_latest_calls_of_a_turn_keep_the_result_they_were_shortened_from() -> None:
+    evidence: list[answercheck.Piece] = []
+    for number in range(1, 31):
+        made = answercheck.piece("read", {"path": f"log{number}.txt"}, log(4, 323, "E-3266"))
+        answercheck.record(evidence, made)
+
+    kept = [bool(made.whole) for made in evidence]
+    assert kept == [False] * 6 + [True] * answercheck.WHOLE_CALLS
+    assert all(made.text for made in evidence), "what the judge reads of each is still there"
+    # A result longer than what is kept is kept from both ends.
+    huge = answercheck.piece("bash", {"command": "make"}, "first\n" + "z" * 90_000 + "\nlast")
+    assert len(huge.whole) < answercheck.WHOLE_CHARS + 100
+    assert huge.whole.startswith("first") and huge.whole.endswith("last")
+
+
+async def test_the_judge_reads_the_line_the_answer_is_about() -> None:
+    small = Small(verdict(contradicted=(("log04.txt: code=E-3560", "It shows code=E-3266."),)))
+    made = one(small)
+    pieces = [
+        answercheck.piece("read", {"path": "logs/log04.txt"}, log(4, 323, "E-3266")),
+        answercheck.piece("read", {"path": "logs/log06.txt"}, log(6, 151, "E-3560")),
+    ]
+
+    finding = await made.checker.check(MISPLACED, pieces)
+
+    assert finding is not None and finding.contradicted[0].text == "log04.txt: code=E-3560"
+    user = small.asked[0][1]
+    assert ERROR_LINE in user, "what log04 shows is in front of the judge"
+    assert "ERROR worker-6 stopped: code=E-3560" in user, "and so is where the code came from"
+    assert all(ERROR_LINE in asked for asked in small.again), "the second reading has it too"
+
+
 def test_the_calls_of_a_turn_are_numbered_and_the_latest_are_the_ones_kept() -> None:
     pieces = [answercheck.Piece("bash", "", f"call {n}\n" + "y" * 900) for n in range(1, 41)]
 

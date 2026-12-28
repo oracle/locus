@@ -33,6 +33,19 @@ So every result is noted before a compaction (``on_before_compaction``), and
 one that comes out of it cleared is kept whole under a key, like a dropped
 one. The model is sent a note that names the key, says whether it had read
 the result, and, where it had not, asks for fewer results in a step.
+
+A result of the turn in progress is one the model was sent and has not
+answered the user from yet. When a compaction clears such results, the notes
+in their place are far up the conversation, and a model about to answer
+answers from what is left: it gives the files it can no longer see the
+content of the ones it can. So the model is told once more where it is
+looking, after the newest result: which results of this turn went, each with
+the call that reads it back, and to read back the ones its answer rests on.
+A page that was read back is named for the result it is a page of. A result
+that was a note already, one held back or dropped, is not among them.
+
+A page read back names the key it was read by, not the file. So each goes to
+the model with a line before it that says which call it is a page of.
 """
 
 from __future__ import annotations
@@ -40,23 +53,42 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from locus.agent.completion import AUTOMATED_NOTE_KEY
+from locus.agent.verification import EPHEMERAL_MESSAGE_KEY
 from locus.hooks.provider import HookPriority, HookProvider
-from locus.memory.compaction import CLEARED_OUTPUT_KEY
+from locus.memory.compaction import CLEARED_OUTPUT_KEY, SUMMARY_MESSAGE_KEY
+from locus.memory.manager import MEMORY_BLOCK_METADATA_KEY
 from locus.tools.decorator import Tool, tool
 
 log = logging.getLogger("locus_code.dropped")
 
 NAME = "drop_tool_result"
+#: The tool that reads a kept result back.
+FETCH = "fetch_tool_result"
 
 #: A result shorter than this is not worth a note in its place.
 MIN_CHARS = 1_500
 #: How many results a listing names.
 LISTED = 12
+#: How many cleared results of the turn in progress the model is told of by name.
+NAMED = 8
+#: How a cleared result that is not kept here is read back: its own stub says
+#: it, with the archive or the handle it names, or by calling the tool again.
+IN_ITS_PLACE = "as the note in its place says"
+
+#: What marks a message in the user's role that the user did not write: a note
+#: of the loop's, a summary, the memory block. A turn does not begin at one.
+_NOT_A_REQUEST = (
+    AUTOMATED_NOTE_KEY,
+    EPHEMERAL_MESSAGE_KEY,
+    SUMMARY_MESSAGE_KEY,
+    MEMORY_BLOCK_METADATA_KEY,
+)
 
 _UNSAFE = re.compile(r"[^A-Za-z0-9_.-]+")
 
@@ -85,14 +117,35 @@ class Seen:
     tool: str
     about: str
     content: str
+    #: What the call was made with.
+    arguments: Any = field(default=None, compare=False, repr=False)
 
     @property
     def size(self) -> int:
         return len(self.content)
 
+    @property
+    def label(self) -> str:
+        """The call in a few words: the tool, and what it was about."""
+        return f"{self.tool} ({self.about})" if self.about else self.tool
+
 
 def _role(message: Any) -> str:
     return str(getattr(getattr(message, "role", ""), "value", getattr(message, "role", "")))
+
+
+def _metadata(message: Any) -> dict[str, Any]:
+    found = getattr(message, "metadata", None)
+    return found if isinstance(found, dict) else {}
+
+
+def turn_start(messages: list[Any]) -> int:
+    """Where the turn in progress begins: the user's latest message, or -1."""
+    for index in range(len(messages) - 1, -1, -1):
+        message = messages[index]
+        if _role(message) == "user" and not any(_metadata(message).get(k) for k in _NOT_A_REQUEST):
+            return index
+    return -1
 
 
 def _about(arguments: Any) -> str:
@@ -127,6 +180,64 @@ def cleared_note(seen: Seen, *, read: bool) -> str:
     return (
         f"[{how}: {what}. It is kept whole: read it, a page at a time, with "
         f'fetch_tool_result(key="{key_for(seen.call_id)}").{advice}]'
+    )
+
+
+def fetched(item: Seen) -> str:
+    """The key ``item`` read a kept result back by; empty for any other call."""
+    if item.tool != FETCH or not isinstance(item.arguments, dict):
+        return ""
+    key = item.arguments.get("key") or item.arguments.get("handle")
+    return key if isinstance(key, str) else ""
+
+
+def page_of(label: str) -> str:
+    """What a page read back begins with on its way to the model: the call it is a page of.
+
+    The page names the key it was read by, which is the id of a call. A model
+    with several such pages before it gives one file the lines of another.
+    """
+    return f"[A page of the result of {label}:]"
+
+
+def way_back(item: Seen, kept: bool, known: Mapping[str, str]) -> tuple[str, str]:
+    """A cleared result in a few words, and the call that reads it back.
+
+    A page that was read back is named for the result it is a page of, and is
+    read from that result again: the model knows the file, not the page.
+    ``known`` has the results of the conversation by the key each is kept under.
+    """
+    key = fetched(item)
+    if key in known:
+        offset = item.arguments.get("offset")
+        start = offset if isinstance(offset, int) and offset > 0 else 0
+        return (
+            f"{known[key]}, from character {start:,}",
+            f'{FETCH}(key="{key}", offset={start})',
+        )
+    if kept:
+        return item.label, f'{FETCH}(key="{key_for(item.call_id)}")'
+    return item.label, IN_ITS_PLACE
+
+
+def gone_note(gone: Sequence[tuple[str, str]]) -> str:
+    """What the model is sent, after the newest result, when a compaction cleared results of
+    the turn in progress: each with the call that reads it back."""
+    count = (
+        "1 result of this turn is" if len(gone) == 1 else f"{len(gone)} results of this turn are"
+    )
+    more = len(gone) - NAMED
+    lines = [f"- {label}: {call}" for label, call in gone[:NAMED]]
+    if more > 0:
+        lines.append(f"- and {more} more, each named by the note in its place")
+    return (
+        f"[Before you answer: the conversation was just compacted to make room, and {count} "
+        "no longer in it. Each is read back with the call beside it:\n"
+        + "\n".join(lines)
+        + "\nA long result comes a page at a time: go on from the next_offset a page names "
+        "until it says end. Read back the ones your answer rests on, one at a time, and write "
+        "down what you need from each as you go: there is not room for all of them at once. "
+        "Do not answer for a result you cannot see, and do not give it the content of another.]"
     )
 
 
@@ -166,6 +277,10 @@ class Dropped(HookProvider):
         #: of them the model had been sent by then.
         self._before: dict[str, Seen] = {}
         self._read: frozenset[str] = frozenset()
+        #: The cleared results the model has been told of, and what it was told:
+        #: the call id of the result each note follows, to the note.
+        self._told: set[str] = set()
+        self._after: dict[str, str] = {}
         self._load()
 
     @property
@@ -208,7 +323,9 @@ class Dropped(HookProvider):
             if role != "tool" or not call_id or not isinstance(content, str):
                 continue
             name, arguments = calls.get(call_id, ("a tool", None))
-            found.append((index, message, Seen(call_id, name, _about(arguments), content)))
+            found.append(
+                (index, message, Seen(call_id, name, _about(arguments), content, arguments))
+            )
         return found
 
     async def on_before_compaction(self, event: Any) -> None:
@@ -232,21 +349,49 @@ class Dropped(HookProvider):
 
     async def on_before_model_call(self, event: Any) -> None:
         """Note what the model is about to be sent; put a note in place of what was dropped,
-        and of what a compaction cleared."""
+        and of what a compaction cleared; say after the newest result which results of the
+        turn in progress a compaction took, and of a page read back what it is a page of."""
         messages = list(event.messages)
+        results = self._results(messages)
+        begins = turn_start(messages)
         seen: dict[str, Seen] = {}
+        gone: list[tuple[str, str]] = []
+        known = {key_for(item.call_id): item.label for _, _, item in results if item.tool != FETCH}
         changed = kept = False
-        for index, message, item in self._results(messages):
+        for index, message, item in results:
             standing = self._notes.get(item.call_id)
+            # What a compaction cleared, and not a result that was a note already:
+            # one held back or dropped had nothing left to lose.
+            cleared = standing is None and bool(_metadata(message).get(CLEARED_OUTPUT_KEY))
             if standing is None and _lossy_stub(message, item.content):
                 standing = self._keep_cleared(item.call_id)
                 kept = kept or standing is not None
+            if cleared and index > begins and item.call_id not in self._told:
+                self._told.add(item.call_id)
+                gone.append(way_back(item, standing is not None, known))
             if standing is not None:
                 if item.content != standing:
                     messages[index] = message.model_copy(update={"content": standing})
                     changed = True
                 continue
             seen[item.call_id] = item
+            source = known.get(fetched(item))
+            if source and not cleared:
+                # The same line every time: nothing the model was sent changes later.
+                messages[index] = message.model_copy(
+                    update={"content": f"{page_of(source)}\n{item.content}"}
+                )
+                changed = True
+        if gone:
+            # It stays where it was said: a note that moved with every step would
+            # change an earlier message each time, and the provider's cache with it.
+            self._after[results[-1][2].call_id] = gone_note(gone)
+        for index, _, item in results:
+            after = self._after.get(item.call_id)
+            if after is not None:
+                sent = messages[index]
+                messages[index] = sent.model_copy(update={"content": f"{sent.content}\n\n{after}"})
+                changed = True
         self._seen = seen
         self._before = {}
         if kept:

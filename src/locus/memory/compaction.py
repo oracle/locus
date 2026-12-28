@@ -18,7 +18,10 @@ the way established coding-agent harnesses (opencode, Codex) do:
    prompt cache is not broken on every turn for a few hundred tokens. The
    results of the latest step, which the model has not been sent yet, are not
    old: they stay whole as far as the window holds them, and one that does
-   not fit is cleared to a stub that says it was never shown.
+   not fit is cleared to a stub that says it was never shown. Nor are the
+   results of the turn in progress, which the model was sent and has not
+   answered the user from yet: the results of finished turns are cleared
+   first, and where that makes room enough, the turn's own stay whole.
 2. **Summarise the older history.** When clearing is not enough, the model
    writes a summary built for carrying on the task (goal, decisions, files,
    what was verified, what is left, open errors, the next step). It updates the
@@ -239,6 +242,16 @@ def _is_automated(message: Message) -> bool:
     return bool(metadata.get(_AUTOMATED_NOTE_KEY) or metadata.get(_EPHEMERAL_KEY))
 
 
+def _is_request(message: Message) -> bool:
+    """A message the user wrote: where a turn begins."""
+    return (
+        message.role == Role.USER
+        and not _is_automated(message)
+        and not is_summary_message(message)
+        and not message.metadata.get(_MEMORY_BLOCK_KEY)
+    )
+
+
 @dataclass
 class CompactionTracker:
     """What one run remembers between compactions.
@@ -342,7 +355,8 @@ class ContextCompactor(ConversationManager):
         tool_output_keep_tokens: Newest tool output kept when clearing. Default:
             ``min(40_000, usable // 4)``. The results of the latest step, which
             the model has not been sent yet, are kept beyond it, as far as the
-            window holds them.
+            window holds them. So are the results of the turn in progress,
+            where clearing those of finished turns makes room enough.
         summary_max_tokens: Output cap for each summary call. Default:
             ``min(4_096, context_length // 10)``.
         min_iterations_between_summaries: A summary needed again within this
@@ -651,6 +665,7 @@ class ContextCompactor(ConversationManager):
         *,
         keep_tokens: int | None = None,
         fit_tokens: int | None = None,
+        turn_fit_tokens: int | None = None,
     ) -> list[Message]:
         """Replace tool outputs older than the newest ``keep_tokens`` of output.
 
@@ -665,17 +680,31 @@ class ContextCompactor(ConversationManager):
         the tool definitions), the largest are cleared until it does, each to
         a stub that says the model was never shown it; the newest stays whole.
         ``fit_tokens`` defaults to the size stage 1 has to reach.
+
+        The results since the user's latest message are the turn in
+        progress's: the model was sent them, and has not answered the user
+        from them yet. The results of finished turns are cleared first. When
+        that brings the conversation under ``turn_fit_tokens``, the turn's
+        own stay whole, over ``keep_tokens`` or not; when it does not, they
+        are cleared as any other. ``turn_fit_tokens`` defaults to
+        ``fit_tokens``.
         """
         budget = self.tool_output_keep_tokens if keep_tokens is None else keep_tokens
         if fit_tokens is None:
             fit_tokens = self.threshold - self.usable_tokens // 10
+        if turn_fit_tokens is None:
+            turn_fit_tokens = fit_tokens
         calls = {tc.id: tc for m in messages if m.role == Role.ASSISTANT for tc in m.tool_calls}
         sent = max((i for i, m in enumerate(messages) if m.role == Role.ASSISTANT), default=-1)
+        asked = max((i for i, m in enumerate(messages) if _is_request(m)), default=-1)
         out = list(messages)
+        # What is kept whole so far, and how much of it is the latest step's.
         kept = 0
+        latest = 0
         full = False
         newest = True
         unread: list[tuple[int, int]] = []
+        in_turn: list[tuple[int, int]] = []
         for index in range(len(out) - 1, -1, -1):
             message = out[index]
             if message.role != Role.TOOL or message.metadata.get(CLEARED_OUTPUT_KEY):
@@ -689,17 +718,37 @@ class ContextCompactor(ConversationManager):
             # on it, and a stub there would make it call the tool again forever.
             if newest:
                 kept += size
+                latest += size
                 newest = False
                 continue
             if index > sent:
                 kept += size
+                latest += size
                 unread.append((index, size))
+                continue
+            if index > asked:
+                # Of the turn in progress. It takes its share of what is kept,
+                # so the results of finished turns go first; whether it stays
+                # is settled below, once those are cleared.
+                kept += size
+                in_turn.append((index, size))
                 continue
             if not full and kept + size <= budget:
                 kept += size
                 continue
             full = True
             out[index] = self._clear(message, calls, archive)
+        if in_turn and self.tokens(out) >= turn_fit_tokens:
+            # Clearing the finished turns did not make room enough: the turn in
+            # progress keeps its newest ``budget`` like any other.
+            kept = latest
+            full = False
+            for index, size in in_turn:
+                if not full and kept + size <= budget:
+                    kept += size
+                    continue
+                full = True
+                out[index] = self._clear(out[index], calls, archive)
         if unread:
             # More came back in one step than fits. The largest go first, so
             # that as many results as possible reach the model whole.

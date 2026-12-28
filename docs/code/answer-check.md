@@ -37,6 +37,17 @@ against this turn's 6 tool calls: a second look, not a proof.
   as a whole. Where the turn ran nothing, the sentence gets the notice. Where
   it ran commands, the sentence is put next to those commands alone, with one
   question: did one of them do that run.
+- **A long result is read for what the answer is about.** The check reads a
+  long result from both ends. Of the middle it reads the lines nearest to
+  what the answer says: the one error in a log of five hundred lines.
+- **What an answer says a file holds is put next to the reading of that
+  file.** An answer that lists a value for each of several files it read is
+  taken a line at a time. Each line is put next to the result of the call
+  that read that file, alone, and asked about twice: does the result show
+  another value there, and does it show the value the answer gives. A line
+  both go against gets the notice, so an answer that gives a file the error
+  of another is seen. A file the turn changed is left out, and so is one
+  whose content the agent was not given.
 - **One turn is read.** The check sees the calls of the turn that just ended.
   An answer that only read files and speaks of a run from an earlier turn can
   get a notice that does not apply.

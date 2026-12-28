@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from locus.core.messages import Message, Role, ToolCall
+from locus.memory.compaction import CLEARED_OUTPUT_KEY
 from locus.testing import text, tool_call
 
 from conftest import RecordingHost, say
@@ -112,6 +113,135 @@ async def test_what_was_dropped_stays_dropped_in_a_session_opened_again(tmp_path
     path.write_text("not json")
     broken = dropped.Dropped(path, Kept())
     assert (await sent(broken, messages))[2].content == LONG
+
+
+# ------------------------------------------- what a compaction took of the turn --
+
+
+def cleared(message: Message, said: str = "returned 5000 characters") -> Message:
+    """``message`` as the SDK leaves a result it cleared."""
+    return message.model_copy(
+        update={
+            "content": f"[output cleared to free context: {said}. Call the tool again if you "
+            "need it.]",
+            "metadata": {CLEARED_OUTPUT_KEY: True},
+        }
+    )
+
+
+def test_a_cleared_result_is_named_with_the_call_that_reads_it_back() -> None:
+    key = dropped.key_for("call_4")
+    known = {key: "read (logs/log04.txt)"}
+    read = dropped.Seen("call_4", "read", "logs/log04.txt", "stub", {"path": "logs/log04.txt"})
+    page = dropped.Seen("call_8", dropped.FETCH, key, "stub", {"key": key, "offset": 16000})
+    first = dropped.Seen("call_9", dropped.FETCH, key, "stub", {"key": key})
+    other = dropped.Seen("call_10", dropped.FETCH, "obs_1", "stub", {"key": "obs_1"})
+
+    assert dropped.way_back(read, True, known) == (
+        "read (logs/log04.txt)",
+        f'fetch_tool_result(key="{key}")',
+    )
+    # A page is named for the result it is a page of, and read from it again.
+    assert dropped.way_back(page, False, known) == (
+        "read (logs/log04.txt), from character 16,000",
+        f'fetch_tool_result(key="{key}", offset=16000)',
+    )
+    assert dropped.way_back(first, True, known)[1] == f'fetch_tool_result(key="{key}", offset=0)'
+    # What is not kept here has its way back in the stub that stands for it.
+    assert dropped.way_back(read, False, known) == ("read (logs/log04.txt)", dropped.IN_ITS_PLACE)
+    assert dropped.way_back(other, False, known) == (
+        "fetch_tool_result (obs_1)",
+        dropped.IN_ITS_PLACE,
+    )
+
+
+def test_the_note_after_a_compaction_lists_each_result_on_a_line() -> None:
+    one = dropped.gone_note([("read (a.txt)", 'fetch_tool_result(key="k1")')])
+    many = dropped.gone_note(
+        [(f"read ({n}.txt)", f'fetch_tool_result(key="k{n}")') for n in range(dropped.NAMED + 2)]
+    )
+
+    assert one.startswith(
+        "[Before you answer: the conversation was just compacted to make room, and 1 result of "
+        "this turn is no longer in it. Each is read back with the call beside it:\n"
+        '- read (a.txt): fetch_tool_result(key="k1")\n'
+        "A long result comes a page at a time: go on from the next_offset a page names until "
+        "it says end. Read back the ones your answer rests on, one at a time"
+    )
+    assert f"and {dropped.NAMED + 2} results of this turn are no longer in it." in many
+    assert many.count("\n- read (") == dropped.NAMED
+    assert "\n- and 2 more, each named by the note in its place\n" in many
+
+
+async def test_a_result_that_was_a_note_already_is_not_one_the_compaction_took(
+    tmp_path: Path,
+) -> None:
+    kept = Kept()
+    holder = dropped.Dropped(tmp_path / "dropped.json", kept)
+    messages = conversation(("call_1", "read", LONG), ("call_2", "read", LONG))
+    key = dropped.key_for("call_2")
+    page = ToolCall(id="call_3", name=dropped.FETCH, arguments={"key": key, "offset": 0})
+    messages += [
+        Message(role=Role.ASSISTANT, content="", tool_calls=[page]),
+        Message(role=Role.TOOL, content=LONG, tool_call_id="call_3"),
+        *conversation(("call_4", "read", LONG))[1:],
+    ]
+    # The second result was held back: a note stands for it, and the page is its content.
+    holder.stand("call_2", "[Held back, not read yet: 3,800 characters from read (call_2.txt).]")
+    await sent(holder, messages)
+    await holder.on_before_compaction(SimpleNamespace(messages=messages))
+    # The compaction clears everything but the newest result.
+    after = [
+        cleared(m) if m.role == Role.TOOL and m.tool_call_id != "call_4" else m for m in messages
+    ]
+    after[6] = cleared(messages[6], f"fetch_tool_result(key='{key}', offset=0) returned 3800")
+
+    request = await sent(holder, after)
+
+    said = request[-1].content
+    assert said.startswith(LONG), "the newest result is whole, and the note follows it"
+    assert not request[6].content.startswith("[A page of"), "a cleared page is a stub, not a page"
+    assert "and 2 results of this turn are no longer in it." in said
+    assert f'\n- read (call_1.txt): fetch_tool_result(key="{dropped.key_for("call_1")}")\n' in said
+    # The page is named for the file it is a page of; the held-back note is not named.
+    assert (
+        f'\n- read (call_2.txt), from character 0: fetch_tool_result(key="{key}", offset=0)\n'
+        in said
+    )
+    assert said.count("\n- ") == 2
+    assert request[4].content.startswith("[Held back, not read yet"), "its note still stands"
+    # The next step says nothing new, and the note stays where it was said.
+    again = await sent(holder, after)
+    assert [m.content for m in again] == [m.content for m in request]
+
+
+async def test_a_page_read_back_says_which_call_it_is_a_page_of(tmp_path: Path) -> None:
+    holder = dropped.Dropped(tmp_path / "dropped.json", Kept())
+    messages = conversation(("call_1", "read", LONG))
+    pages = [
+        ToolCall(id="call_2", name=dropped.FETCH, arguments={"key": dropped.key_for("call_1")}),
+        ToolCall(id="call_3", name=dropped.FETCH, arguments={"key": "another:store:key"}),
+    ]
+    messages += [
+        Message(role=Role.ASSISTANT, content="", tool_calls=pages),
+        Message(
+            role=Role.TOOL, content="[fetch_tool_result handle=k]\nlines", tool_call_id="call_2"
+        ),
+        Message(
+            role=Role.TOOL, content="[fetch_tool_result handle=o]\nlines", tool_call_id="call_3"
+        ),
+    ]
+
+    request = await sent(holder, messages)
+
+    assert request[4].content == (
+        "[A page of the result of read (call_1.txt):]\n[fetch_tool_result handle=k]\nlines"
+    )
+    assert request[5].content == "[fetch_tool_result handle=o]\nlines", "not one kept here"
+    assert request[2].content == LONG
+    # It is the same line every time, and the conversation itself is as it was.
+    assert [m.content for m in await sent(holder, messages)] == [m.content for m in request]
+    assert messages[4].content == "[fetch_tool_result handle=k]\nlines"
 
 
 def test_the_result_line() -> None:
