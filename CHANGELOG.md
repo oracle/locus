@@ -8,6 +8,8 @@ policy.
 
 ## [Unreleased]
 
+## [6.13.3] - 2026-12-29
+
 ### Fixed
 
 - **A compaction keeps the results of the turn in progress when the finished
