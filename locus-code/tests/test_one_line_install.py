@@ -27,7 +27,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "install.sh"
-VERSION = "1.5.1"
+VERSION = "1.5.2"
 
 # The installer inside a made-up download: it says what it was started with.
 INNER = """#!/bin/sh
