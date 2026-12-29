@@ -13,6 +13,35 @@ line again.
 [Update, pin, uninstall](install.md#update-pin-uninstall) says how to stay on
 one version.
 
+## 1.5.4
+
+Released 29 December 2026.
+
+**The check of an answer looks up what the answer gives each file.** An
+answer that reports on many files has every one of them held against what
+reading it returned. A line or a value the answer gives for a file is
+looked up in that reading. Where no call of the turn returned it for that
+file, the notice says so, with the file the text is from or the nearest
+line the reading holds.
+
+Before, files past the eighth went unchecked, and a wrong line could pass
+once a page of the file had been read back.
+
+**"No errors" is held against the file.** An answer that says a file holds
+none of something is held against a reading that holds one. A plural finds
+the line that holds its singular, so "no errors" finds the line that says
+`ERROR`.
+
+**A review is not taken for a claim.** An answer that gives a line of a
+file and the line to write in its place no longer gets the notice that the
+reading shows another value.
+
+A small model can still answer wrongly for a turn much larger than its
+window. The check is there to tell you when it does.
+[The check of an answer](answer-check.md) has the details.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v1.5.4)
+
 ## 1.5.3
 
 Released 29 December 2026.

@@ -14,7 +14,7 @@ editor that speaks it can drive the same engine.
 import os
 import sys
 
-__version__ = "1.5.3"
+__version__ = "1.5.4"
 
 __all__ = ["__version__"]
 
