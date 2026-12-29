@@ -1,6 +1,6 @@
 {
   "name": "locus-code-cli",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "description": "Locus Code terminal client",
   "license": "UPL-1.0",
   "private": true,

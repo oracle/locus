@@ -13,6 +13,31 @@ line again.
 [Update, pin, uninstall](install.md#update-pin-uninstall) says how to stay on
 one version.
 
+## 1.5.3
+
+Released 29 December 2026.
+
+**The lines your request is about stay with the agent.** On a model with a
+small window, a turn larger than the window has results cleared, or held
+back, before the agent answers. The note that stands for such a result now
+ends with the lines of it nearest to your request. Asked for the error in
+each of a dozen logs, the agent still has each log's error line after the
+logs themselves have gone.
+
+A request that names nothing the results hold, such as "what went wrong in
+each?", leaves the notes as they were.
+[When the window fills](context.md#when-the-window-fills) has the details.
+
+**Built on `locus-sdk` 6.13.4.** A tool's parameters are described to the
+model as what they are: an optional number as a number, a list of objects
+as a list of objects. Among Locus Code's own tools this corrects `since`
+of `bash_output` and `index` of `notebook_edit`, which were described as
+text, and the items of `todo_write` and `multi_edit`.
+
+`locus upgrade` and the install line bring the SDK with them.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v1.5.3)
+
 ## 1.5.2
 
 Released 29 December 2026.
