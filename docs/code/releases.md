@@ -13,6 +13,35 @@ line again.
 [Update, pin, uninstall](install.md#update-pin-uninstall) says how to stay on
 one version.
 
+## 1.5.2
+
+Released 29 December 2026.
+
+**After a compaction in the middle of a turn.** On a model with a small
+window, a turn that reads many files can fill the window before the agent
+answers. The compaction then cleared results the agent had not answered
+from, and a small model gave the files it could no longer see the content
+of the ones it could. Three changes:
+
+- the results of the turn at work are cleared last, after those of
+  finished turns, and stay whole where that makes room enough;
+- where they are cleared, the agent is told after its newest result which
+  ones went, each with the call that reads it back;
+- the check of the answer reads, of a long result, the lines nearest to
+  what the answer says, and puts what an answer says a file holds next to
+  the reading of that file.
+
+A small model can still answer wrongly for a turn much larger than its
+window: it reads back only part of what was cleared. The check of the
+answer is made to flag such an answer.
+[When the window fills](context.md#when-the-window-fills) and
+[The check of an answer](answer-check.md) have the details.
+
+**Built on `locus-sdk` 6.13.3.** The first of the three changes is in the
+SDK. `locus upgrade` and the install line bring the SDK with them.
+
+[The release on GitHub](https://github.com/oracle/locus/releases/tag/locus-code-v1.5.2)
+
 ## 1.5.1
 
 Released 28 December 2026.
