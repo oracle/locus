@@ -8,6 +8,8 @@ policy.
 
 ## [Unreleased]
 
+## [6.13.4] - 2026-12-29
+
 ### Changed
 
 - **A note that stands for a result in Locus Code carries the lines the
