@@ -79,11 +79,20 @@ class Piece:
     #: result, so that the lines an answer speaks of can be read out of it.
     call: str = ""
     whole: str = ""
+    #: Whether :attr:`whole` is all of a long result: one longer than is kept
+    #: has its own middle left out.
+    complete: bool = True
     #: What the call read, where it read one thing: the path of a file, or the
     #: key of a kept result. And the key its own result is kept under when it
     #: is held back or cleared.
     subject: str = ""
     key: str = ""
+
+    def returned(self) -> str | None:
+        """The call and all it returned; ``None`` once only a shortened copy is kept."""
+        if not self.call:
+            return self.text
+        return f"{self.call}\n{self.whole}" if self.whole and self.complete else None
 
 
 #: Tools that change files.

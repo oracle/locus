@@ -306,13 +306,14 @@ def finding_of(partition: Partition, *, model: str, calls: int, ms: float) -> Fi
     )
 
 
-def _with_misread(partition: Partition, misread: Sequence[tuple[str, str]]) -> Partition:
+def _with_misread(partition: Partition, misread: Sequence[reads.Misread]) -> Partition:
     """``partition`` with what an answer says of a file and the reading of that file is against.
 
-    Each is said in the answer's own words. What the first reading made of
-    the same passage is dropped: it is said once, as contradicted.
+    Each is said in the answer's own words, with what the readings have on
+    it. What the first reading made of the same passage is dropped: it is
+    said once, as contradicted.
     """
-    passages = [passage for passage, _ in misread]
+    passages = [found.passage for found in misread]
 
     def elsewhere(claims: Sequence[Claim]) -> list[Claim]:
         return [
@@ -323,11 +324,9 @@ def _with_misread(partition: Partition, misread: Sequence[tuple[str, str]]) -> P
 
     against = [
         Claim(
-            text=one_line(passage),
-            type=EvidenceType.INFERENCE,
-            evidence_refs=[f"What reading {name} returned shows another value there."],
+            text=one_line(found.passage), type=EvidenceType.INFERENCE, evidence_refs=[found.shown]
         )
-        for passage, name in misread
+        for found in misread
     ]
     return Partition(
         grounded=elsewhere(partition.grounded),

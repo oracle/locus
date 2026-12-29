@@ -37,9 +37,12 @@ CORPUS_CHARS = 24_000
 #: the answer.
 NEAREST_CHARS = 900
 #: What is kept of a long result to read those lines out of, and for how many
-#: of a turn's latest calls: more than the judge is ever shown at once.
+#: of a turn's latest calls: more than the judge is ever shown at once. A turn
+#: that reads a few dozen files, and reads them back a page at a time, keeps
+#: every reading: what an answer gives a file is looked up in them
+#: (:mod:`~locus_code.engine.answercheck.looks`).
 WHOLE_CHARS = 40_000
-WHOLE_CALLS = 24
+WHOLE_CALLS = 128
 #: The most of one report that is kept.
 CLAIM_CHARS = 240
 
@@ -88,7 +91,9 @@ def piece(
     )
     if len(whole) <= RESULT_CHARS:
         return made
-    return replace(made, call=call, whole=short(whole, WHOLE_CHARS))
+    return replace(
+        made, call=call, whole=short(whole, WHOLE_CHARS), complete=len(whole) <= WHOLE_CHARS
+    )
 
 
 def record(evidence: list[Piece], made: Piece) -> None:

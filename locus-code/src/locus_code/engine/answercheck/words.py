@@ -87,7 +87,8 @@ MISSING = YesNo(
 
 #: Whether the reading of a file shows another value than a passage of the
 #: answer gives that file, asked next to the calls that read the file and no
-#: others.
+#: others. A passage that says the file holds none of something is against a
+#: reading that holds one.
 OTHER = YesNo(
     "other",
     "One sentence of an AI coding agent's last message is quoted. It says what a file the "
@@ -95,9 +96,10 @@ OTHER = YesNo(
     "order, each with what it returned; a long result is shortened to its ends and the lines "
     "nearest to the message. Does a result show another value there than the sentence gives? "
     "Answer yes when the sentence gives the file one value and the result of reading the file "
-    "shows a different one in its place. Answer no when a result shows what the sentence says, "
-    "when no result shows the value at all (the part that would hold it was left out), and "
-    "when the sentence gives no value.",
+    "shows a different one in its place. Answer yes as well when the sentence says the file "
+    "holds none of something (no error, no match) and a line of a result holds one. Answer no "
+    "when a result shows what the sentence says, when no result shows the value at all (the "
+    "part that would hold it was left out), and when the sentence gives no value.",
 )
 
 #: The same passage and readings, asked the other way round. A passage is held
@@ -107,9 +109,47 @@ SAME = YesNo(
     "One sentence of an AI coding agent's last message is quoted. It says what a file the "
     "agent read holds. It is followed by the calls of the agent's turn that read that file, in "
     "order, each with what it returned; a long result is shortened to its ends and the lines "
-    "nearest to the message. Does a result show what the sentence gives for the file? Answer "
-    "yes when a line of a result holds the value the sentence gives. Answer no when no line "
-    "that is shown holds it.",
+    "nearest to the message. Do the results show what the sentence says of the file? Answer "
+    "yes when a line of a result holds the value the sentence gives, and when the sentence "
+    "says the file holds none of something (no error, no match) and no result holds one. "
+    "Answer no when no line that is shown holds the value the sentence gives, and when the "
+    "sentence says the file holds none of something and a line of a result holds one.",
+)
+
+#: What a passage gives a text as, where no reading of the file holds the
+#: text. Whether one holds it is looked up
+#: (:mod:`~locus_code.engine.answercheck.looks`); what the sentence means by it
+#: is left to read.
+QUOTED = YesNo(
+    "quoted",
+    "One sentence of an AI coding agent's last message is quoted. It is about a file the agent "
+    "read. Under it is a piece of text taken from the sentence. Does the sentence say that text "
+    "is written in the file? Answer yes when it gives the text as part of what the file holds: a "
+    "line of the file, an error, a code or a value recorded in it, a setting it has, a statement "
+    "or a call it makes, a command it documents. The name of a file with a value next to it, in "
+    "a list or in a row of a table, gives the value as the file's. Answer no when the text is "
+    "something else: what would happen when the code in the file runs (an exception it would "
+    "end in, what it would print or return), a change the sentence proposes, a command it tells "
+    "the reader to run, a count or a size the agent worked out, a name the agent gives a thing, "
+    "or the agent's own words for what the file says. Answer no as well when the sentence says "
+    "the file does not hold the text.",
+)
+
+#: Whether a text a passage gives and the line of the reading nearest to it
+#: differ in what the passage reports. A small model now and then copies a
+#: line with the time of another: the error it reports is still the file's.
+#: The words in which the two differ are found by looking, and put in front
+#: of the model.
+APART = YesNo(
+    "apart",
+    "One sentence of an AI coding agent's last message is quoted. It is about a file the agent "
+    "read, and it gives a piece of text for that file, repeated under it. No line the file "
+    "returned holds that text. The line of the file nearest to it follows, and then the words "
+    "in which the two differ. Is what the sentence reports about the file among those words? "
+    "Answer yes when the words that differ are an error, a code, a name, a value or a setting "
+    "the sentence reports: the file holds another one. Answer no when the words that differ "
+    "are only the time or the number of a line that is quoted for its error, spacing or "
+    "punctuation, or words the text leaves out.",
 )
 
 #: The answer to :data:`KIND` that makes a sentence a report of a run.

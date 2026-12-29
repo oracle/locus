@@ -41,13 +41,39 @@ against this turn's 6 tool calls: a second look, not a proof.
   long result from both ends. Of the middle it reads the lines nearest to
   what the answer says: the one error in a log of five hundred lines.
 - **What an answer says a file holds is put next to the reading of that
-  file.** An answer that lists a value for each of several files it read is
-  taken a line at a time. Each line is put next to the result of the call
-  that read that file, alone, and asked about twice: does the result show
-  another value there, and does it show the value the answer gives. A line
-  both go against gets the notice, so an answer that gives a file the error
-  of another is seen. A file the turn changed is left out, and so is one
-  whose content the agent was not given.
+  file.** An answer that gives something for each of several files it read,
+  or says a file lacks something, is taken a file at a time, however many
+  there are. Each passage is put next to the results of the calls that read
+  that file, and no others. A file the turn changed is left out, and so is
+  one whose content the agent was not given.
+- **A quoted line is looked up, not asked about.** Locus Code keeps what
+  each call returned, so it looks. A passage whose quotes and values stand
+  in the reading of its file is shown, and the model is not asked. A passage
+  that gives a line or a value no call of the turn returned for that file
+  gets the notice. The notice names the file the text is from, or shows the
+  nearest line the reading holds.
+- **Advice is not held against the file.** A review says what a file should
+  hold: "`RETRIES = 0` is risky, set `RETRIES = 3`". A passage whose words
+  make it advice, or that gives a line of the file with another one next to
+  it, is not put next to the reading.
+- **The model says what a quote is meant as.** Text in backticks can also be
+  a command to run, or an error the code would end in. So the model is asked
+  one thing about a text the reading does not hold: does the sentence say it
+  is written in the file. Where the turn did not read the file from its
+  first line, the text may come from an earlier turn, and it is not held
+  against the answer.
+- **A line copied almost right is told from a wrong one.** A small model
+  now and then copies a line with the time of another line, and the error
+  it reports is still the file's. Where the reading holds a line much like
+  the quote, the model is shown the words in which the two differ, and
+  asked whether what the sentence reports is among them. A wrong error code
+  is. A slipped time is not.
+- **What looking does not settle is asked about twice.** "No errors in
+  `app.log`" quotes no line. Such a passage is put to the model twice: do
+  the results show something else there, and do they show what the answer
+  says. A passage both go against gets the notice. A file said to hold no
+  error is against a reading that holds one, and that is asked about even
+  where the passage quotes a line that stands.
 - **One turn is read.** The check sees the calls of the turn that just ended.
   An answer that only read files and speaks of a run from an earlier turn can
   get a notice that does not apply.
