@@ -44,6 +44,11 @@ The docstring becomes the tool description the model reads. Type
 hints (`str`, `bool`, `dict`) build the JSON schema. Defaults
 mark optional parameters.
 
+A container is described by what it is: `dict` is an object, `list[dict]`
+an array of objects, `dict[str, int]` an object whose values are integers.
+`X | None` is described as `X`. Where the model should know the keys of an
+object, annotate with a Pydantic model or a `TypedDict`.
+
 ### 2. Pass to the agent
 
 {{ locus_model_tabs }}

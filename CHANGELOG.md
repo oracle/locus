@@ -8,6 +8,24 @@ policy.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A `dict` or `list[dict]` tool parameter is described to the model as an
+  object.** `@tool` described a parameter annotated `dict` as a string, and
+  `list[dict]` as an array of strings, so a model that followed the schema
+  sent text where the tool takes objects. A container written bare is now
+  described by what it is: `dict` and `dict[str, Any]` are an object, `list`
+  an array, `list[dict]` an array of objects, and `Mapping`, `Sequence`,
+  `set` and `tuple[X, ...]` follow. A `TypedDict` is an object with its
+  keys. `X | None` is described as `X`, as `Optional[X]` was: an
+  `int | None` parameter had been described as a string, and a
+  `ToolContext | None` parameter under another name than `ctx` was shown to
+  the model. Among the built-in tools, `limit` of `fetch_tool_result`,
+  `since` of `bash_output` and `index` of `notebook_edit` are now integers,
+  `parameters` of `use_oci` is an object, and the items of `todo_write` and
+  `multi_edit` are objects with no limit on their values. `Any` is still
+  described as a string. (#823)
+
 ## [6.13.3] - 2026-12-29
 
 ### Fixed

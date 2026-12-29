@@ -7,7 +7,18 @@
 from __future__ import annotations
 
 import inspect
-from typing import TYPE_CHECKING, Any, Union, get_args, get_origin, get_type_hints
+import types
+from collections import abc
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    Union,
+    get_args,
+    get_origin,
+    get_type_hints,
+    is_typeddict,
+)
 
 from pydantic import BaseModel
 
@@ -16,47 +27,110 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-def python_type_to_json_type(py_type: type) -> dict[str, Any]:  # noqa: PLR0911
-    """Convert a Python type to JSON Schema type."""
+#: Annotations a model answers with a JSON array, written bare (``list``) or
+#: with an item type (``list[int]``, ``Sequence[str]``).
+_ARRAY_TYPES: tuple[Any, ...] = (
+    list,
+    set,
+    frozenset,
+    abc.Sequence,
+    abc.MutableSequence,
+    abc.Set,
+    abc.MutableSet,
+)
+
+#: Annotations a model answers with a JSON object, written bare (``dict``) or
+#: with key and value types (``dict[str, int]``, ``Mapping[str, Any]``).
+_OBJECT_TYPES: tuple[Any, ...] = (dict, abc.Mapping, abc.MutableMapping)
+
+#: The two spellings of a union: ``Union[X, Y]`` and ``X | Y``.
+_UNION_TYPES: tuple[Any, ...] = (Union, types.UnionType)
+
+
+def _is_one_of(kind: Any, known: tuple[Any, ...]) -> bool:
+    return any(kind is candidate for candidate in known)
+
+
+def _array_of(item: Any) -> dict[str, Any]:
+    """An array whose items are ``item``; ``Any`` puts no limit on them."""
+    if item is Any:
+        return {"type": "array"}
+    return {"type": "array", "items": python_type_to_json_type(item)}
+
+
+def _typed_dict_schema(py_type: Any) -> dict[str, Any]:
+    """An object with the keys a ``TypedDict`` declares."""
+    try:
+        hints = get_type_hints(py_type)
+    except (NameError, TypeError):
+        # A key typed with a name that cannot be looked up: still an object.
+        return {"type": "object"}
+    required = getattr(py_type, "__required_keys__", frozenset(hints))
+    return {
+        "type": "object",
+        "properties": {name: python_type_to_json_type(hint) for name, hint in hints.items()},
+        "required": [name for name in hints if name in required],
+    }
+
+
+def python_type_to_json_type(py_type: Any) -> dict[str, Any]:  # noqa: PLR0911, PLR0912
+    """Convert a Python type to JSON Schema type.
+
+    A container is described by what it is, written bare or with its types:
+    ``dict`` and ``dict[str, Any]`` are an object, ``list`` is an array,
+    ``list[dict]`` an array of objects, ``dict[str, int]`` an object whose
+    values are integers. ``X | None`` is described as ``X``, in either
+    spelling of the union. A type with no JSON form of its own is described
+    as a string.
+    """
     origin = get_origin(py_type)
     args = get_args(py_type)
+    # A bare container (``dict``, ``Mapping``) has no origin: it is its own.
+    kind = py_type if origin is None else origin
 
     # Handle None / NoneType
     if py_type is type(None):
         return {"type": "null"}
 
-    # Handle Optional[X] -> Union[X, None]
-    if origin is Union:
+    # Handle Annotated[X, ...] -> X
+    if origin is Annotated:
+        return python_type_to_json_type(args[0])
+
+    # Handle Optional[X] -> Union[X, None], and the same written X | None
+    if _is_one_of(origin, _UNION_TYPES):
         non_none_args = [a for a in args if a is not type(None)]
         if len(non_none_args) == 1:
             return python_type_to_json_type(non_none_args[0])
         # Union of multiple types
         return {"anyOf": [python_type_to_json_type(a) for a in args]}
 
-    # Handle list[X]
-    if origin is list:
-        if args:
-            return {"type": "array", "items": python_type_to_json_type(args[0])}
-        return {"type": "array"}
+    # Handle list, list[X] and the other sequences and sets
+    if _is_one_of(kind, _ARRAY_TYPES):
+        return _array_of(args[0] if args else Any)
 
-    # Handle dict[K, V]
-    if origin is dict:
-        if len(args) == 2:
-            return {
-                "type": "object",
-                "additionalProperties": python_type_to_json_type(args[1]),
-            }
-        return {"type": "object"}
+    # Handle dict, dict[K, V] and the other mappings
+    if _is_one_of(kind, _OBJECT_TYPES):
+        value = args[1] if len(args) == 2 else Any
+        if value is Any:
+            return {"type": "object"}
+        return {"type": "object", "additionalProperties": python_type_to_json_type(value)}
 
     # Handle tuple
-    if origin is tuple:
-        if args:
-            return {
-                "type": "array",
-                "prefixItems": [python_type_to_json_type(a) for a in args],
-                "items": False,
-            }
-        return {"type": "array"}
+    if kind is tuple:
+        if not args:
+            return {"type": "array"}
+        if len(args) == 2 and args[1] is Ellipsis:
+            # tuple[X, ...]: any number of X
+            return _array_of(args[0])
+        return {
+            "type": "array",
+            "prefixItems": [python_type_to_json_type(a) for a in args],
+            "items": False,
+        }
+
+    # Handle TypedDict
+    if is_typeddict(py_type):
+        return _typed_dict_schema(py_type)
 
     # Handle Pydantic models
     if isinstance(py_type, type) and issubclass(py_type, BaseModel):
@@ -154,7 +228,7 @@ def _is_tool_context(hint: type) -> bool:
     from locus.tools.context import ToolContext  # noqa: PLC0415
 
     origin = get_origin(hint)
-    if origin is Union:
+    if _is_one_of(origin, _UNION_TYPES):
         args = get_args(hint)
         return any(_is_tool_context(a) for a in args)
 
