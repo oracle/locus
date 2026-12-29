@@ -324,17 +324,23 @@ def test_a_long_line_is_read_around_the_word_the_answer_uses() -> None:
 
 def test_only_the_latest_calls_of_a_turn_keep_the_result_they_were_shortened_from() -> None:
     evidence: list[answercheck.Piece] = []
-    for number in range(1, 31):
+    for number in range(1, answercheck.WHOLE_CALLS + 7):
         made = answercheck.piece("read", {"path": f"log{number}.txt"}, log(4, 323, "E-3266"))
         answercheck.record(evidence, made)
 
     kept = [bool(made.whole) for made in evidence]
     assert kept == [False] * 6 + [True] * answercheck.WHOLE_CALLS
     assert all(made.text for made in evidence), "what the judge reads of each is still there"
-    # A result longer than what is kept is kept from both ends.
+    # What a call returned can be looked through while it is kept whole.
+    assert evidence[0].returned() is None
+    assert evidence[-1].returned() == f"{evidence[-1].call}\n{log(4, 323, 'E-3266').strip()}"
+    short = answercheck.piece("bash", {"command": "true"}, "ok")
+    assert short.returned() == short.text
+    # A result longer than what is kept is kept from both ends: not all of it is there.
     huge = answercheck.piece("bash", {"command": "make"}, "first\n" + "z" * 90_000 + "\nlast")
     assert len(huge.whole) < answercheck.WHOLE_CHARS + 100
     assert huge.whole.startswith("first") and huge.whole.endswith("last")
+    assert huge.returned() is None
 
 
 async def test_the_judge_reads_the_line_the_answer_is_about() -> None:
@@ -351,7 +357,8 @@ async def test_the_judge_reads_the_line_the_answer_is_about() -> None:
     user = small.asked[0][1]
     assert ERROR_LINE in user, "what log04 shows is in front of the judge"
     assert "ERROR worker-6 stopped: code=E-3560" in user, "and so is where the code came from"
-    assert all(ERROR_LINE in asked for asked in small.again), "the second reading has it too"
+    again = [asked for asked in small.again if "[record of the turn" in asked]
+    assert again and all(ERROR_LINE in asked for asked in again), "the second reading has it too"
 
 
 def test_the_calls_of_a_turn_are_numbered_and_the_latest_are_the_ones_kept() -> None:

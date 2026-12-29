@@ -33,16 +33,27 @@ _PLAIN = frozenset({
 # fmt: on
 
 
+def _base(word: str) -> str:
+    """``word`` in lower case, and a plural as its singular."""
+    word = word.lower()
+    plural = len(word) > 3 and word.endswith("s") and not word.endswith("ss")
+    return word[:-1] if plural else word
+
+
 def words(text: str) -> frozenset[str]:
-    """The words of ``text`` that may name what it is about, in lower case."""
-    return frozenset(word.lower() for word in _WORD.findall(text)) - _PLAIN
+    """The words of ``text`` that may name what it is about, in lower case.
+
+    A plural counts as its singular: an answer that says "no errors" is read
+    next to the line that says ERROR.
+    """
+    return frozenset(_base(word) for word in _WORD.findall(text) if word.lower() not in _PLAIN)
 
 
 def around(line: str, found: Set[str]) -> str:
     """``line``, or the part of a long one around the first of its words in ``found``."""
     if len(line) <= LINE_CHARS:
         return line
-    first = min((m.start() for m in _WORD.finditer(line) if m.group().lower() in found), default=0)
+    first = min((m.start() for m in _WORD.finditer(line) if _base(m.group()) in found), default=0)
     start = max(0, min(first - LINE_CHARS // 4, len(line) - LINE_CHARS))
     cut = line[start : start + LINE_CHARS]
     return ("…" if start else "") + cut + ("…" if start + LINE_CHARS < len(line) else "")

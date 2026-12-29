@@ -30,6 +30,16 @@ def test_the_one_line_that_holds_a_word_of_its_own_is_picked() -> None:
     assert found == [" 120\t10:00:00 ERROR worker stopped: code=E-4411"]
 
 
+def test_a_plural_finds_the_line_that_holds_the_singular() -> None:
+    said = nearlines.words("No errors reported; all batches were processed successfully")
+    assert "error" in said and "errors" not in said
+    assert nearlines.pick(log(120), said, 600) == [
+        " 120\t10:00:00 ERROR worker stopped: code=E-4411"
+    ]
+    # A word that ends in a doubled s is no plural, and a short one is left as it is.
+    assert nearlines.words("the class has a bus") == {"class", "bus"}
+
+
 def test_words_that_are_all_over_the_text_pick_nothing() -> None:
     assert nearlines.pick(log(120), nearlines.words("which worker flushed a batch"), 600) == []
 

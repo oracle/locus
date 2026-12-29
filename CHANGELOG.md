@@ -8,6 +8,37 @@ policy.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The check of an answer in Locus Code looks at every file an answer
+  speaks of, and sees a line or a value that no call returned for a file.**
+  An answer that gave something for more than eight files had the rest left
+  unchecked. What it gave for a file was held against the reading only where
+  a small model found another value there, and it found none once a page
+  read back followed the reading. Locus Code keeps what each call returned,
+  so it now looks. A passage whose quotes and values stand in the reading of
+  its file is shown without a question. One that gives a text no call of the
+  turn returned for that file gets the notice, with the file the text is
+  from or the nearest line the reading holds. The model is asked what the
+  sentence gives the text as. Where the reading holds a line much like it,
+  the model is also asked whether the two differ in what the sentence
+  reports, so a line copied with the time of another is not held against
+  the answer. A passage that says a file holds none of something, such as
+  no error, is asked about whether or not it gives a number or a quote, and
+  is held against a reading that holds one. The readings of a turn are kept
+  whole for more calls, so the first files of a long turn are no longer
+  doubted for a line that had been shortened away. (#826)
+- **The check of an answer in Locus Code no longer takes a line an answer
+  proposes for a claim about the file.** A review that gave a line of a file
+  and the line to write in its place could get the notice that the reading
+  shows another value. A passage whose words make it advice ("should",
+  "instead", "set the timeout to"), or that gives a line of the file with
+  another one next to it, is now left alone.
+- **A plural finds the line that holds its singular.** Locus Code picks the
+  lines of a long result nearest to the words of an answer, and of a
+  request. "No errors" did not find the line that says `ERROR`. It does now,
+  in the check of an answer and in the note that stands for a result.
+
 ## [6.13.4] - 2026-12-29
 
 ### Changed
