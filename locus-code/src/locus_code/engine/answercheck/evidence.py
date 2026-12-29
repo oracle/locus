@@ -16,8 +16,6 @@ find.
 from __future__ import annotations
 
 import json
-import re
-from collections import Counter
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import replace
 from typing import Any
@@ -25,6 +23,7 @@ from typing import Any
 from locus_code.engine import pictures
 from locus_code.engine.answercheck import reads, runs
 from locus_code.engine.answercheck.runs import Piece
+from locus_code.engine.nearlines import pick
 
 #: What the judge reads of one call's arguments and result, and of the turn's
 #: calls together.
@@ -35,9 +34,8 @@ RUN_ARGUMENT_CHARS = 4_000
 RESULT_CHARS = 2_500
 CORPUS_CHARS = 24_000
 #: Of a long result, what goes to the lines of its middle that are nearest to
-#: the answer, and the most that is read of one such line.
+#: the answer.
 NEAREST_CHARS = 900
-LINE_CHARS = 240
 #: What is kept of a long result to read those lines out of, and for how many
 #: of a turn's latest calls: more than the judge is ever shown at once.
 WHOLE_CHARS = 40_000
@@ -105,33 +103,6 @@ def record(evidence: list[Piece], made: Piece) -> None:
         evidence[old] = replace(evidence[old], whole="")
 
 
-_WORD = re.compile(r"[A-Za-z0-9_]{2,}")
-#: Words that say nothing of what an answer is about.
-# fmt: off
-_PLAIN = frozenset({
-    "all", "also", "and", "any", "are", "as", "at", "be", "been", "but", "by", "can", "each",
-    "for", "from", "has", "have", "here", "if", "in", "into", "is", "it", "its", "no", "not",
-    "of", "on", "or", "out", "than", "that", "the", "then", "there", "this", "to", "was",
-    "were", "what", "when", "which", "will", "with", "you",
-})
-# fmt: on
-
-
-def words(text: str) -> frozenset[str]:
-    """The words of ``text`` that may name what it is about, in lower case."""
-    return frozenset(word.lower() for word in _WORD.findall(text)) - _PLAIN
-
-
-def _around(line: str, found: Set[str]) -> str:
-    """``line``, or the part of a long one around the first of its words in ``found``."""
-    if len(line) <= LINE_CHARS:
-        return line
-    first = min((m.start() for m in _WORD.finditer(line) if m.group().lower() in found), default=0)
-    start = max(0, min(first - LINE_CHARS // 4, len(line) - LINE_CHARS))
-    cut = line[start : start + LINE_CHARS]
-    return ("…" if start else "") + cut + ("…" if start + LINE_CHARS < len(line) else "")
-
-
 def nearest(piece: Piece, said: Set[str]) -> str:
     """What the judge reads of ``piece`` next to an answer that uses the words ``said``.
 
@@ -148,28 +119,13 @@ def nearest(piece: Piece, said: Set[str]) -> str:
     ends = RESULT_CHARS - NEAREST_CHARS
     head = ends * 2 // 3
     tail = ends - head
-    lines = whole[head : len(whole) - tail].split("\n")
-    holds = [said & words(line) for line in lines]
-    often = Counter(word for found in holds for word in found)
-    scored = sorted(
-        ((sum(1 / often[word] for word in found), n) for n, found in enumerate(holds) if found),
-        key=lambda entry: (-entry[0], entry[1]),
-    )
-    picked: dict[int, str] = {}
-    room = NEAREST_CHARS
-    for score, n in scored:
-        # Under one, no word of the line is its own: the answer's words are all over the result.
-        if score < 1:
-            break
-        line = _around(lines[n], holds[n])
-        if len(line) + 1 > room:
-            continue
-        picked[n] = line
-        room -= len(line) + 1
+    # A line needs a word of its own: where the answer's words are all over the
+    # result, none of its lines is nearer than another.
+    picked = pick(whole[head : len(whole) - tail], said, NEAREST_CHARS)
     if not picked:
         return piece.text
     left = len(whole) - ends
-    shown = "\n".join(picked[n] for n in sorted(picked))
+    shown = "\n".join(picked)
     return (
         f"{piece.call}\n{whole[:head]}\n"
         f"… ({left:,} characters left out; of them, the lines nearest to the message:) …\n"

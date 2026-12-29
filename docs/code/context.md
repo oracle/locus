@@ -32,6 +32,11 @@ is, as `42% context`, beside the model, the effort level and the cost.
   back, and to read back the ones its answer rests on before it answers.
 - A page that is read back says which call it is a page of, so the lines of
   one file are not taken for those of another.
+- The note for a cleared result of the turn at work ends with the lines of
+  the result nearest to your request: the ones that hold words of the
+  request few other lines of the result hold. Asked for the error in each
+  of a dozen logs, the agent still has each log's error line after the
+  logs themselves have gone.
 - `/compact` summarizes when you ask. The session's model writes the
   summary, the last two turns are kept word for word, and everything older
   becomes the summary.
@@ -58,6 +63,7 @@ step are therefore held to what fits:
 - Once the step has brought back as much as fits, each further result is
   held back: kept whole in the session's folder, with a note in its place
   that says so and names the key `fetch_tool_result` reads it by.
+- The note for a result that was held back ends with those lines too.
 - The model reads what it was given and asks for the rest in later steps, a
   few at a time. Nothing is cleared before the model has read it.
 
@@ -69,9 +75,13 @@ is rarely held back at all.
 A long task on a small window still asks something of the model: results it
 has read are cleared as the window fills, so it has to write down what it
 found as it goes. The agent is told so. A model that does not will read the
-same results again, or answer from what it no longer has. For work on many
-large files, choose a model with a large window, or say in your prompt to
-search rather than read whole files.
+same results again, or answer from what it no longer has.
+
+The lines in the notes help where the request names what it is after: an
+error, a function, a setting. A request that names nothing the results
+hold, such as "what went wrong in each?", leaves the notes without lines.
+For work on many large files, choose a model with a large window, or say in
+your prompt what to look for, or to search rather than read whole files.
 
 ## What keeps a conversation small
 

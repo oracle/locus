@@ -8,6 +8,18 @@ policy.
 
 ## [Unreleased]
 
+### Changed
+
+- **A note that stands for a result in Locus Code carries the lines the
+  request is about.** On a small window, a turn larger than the window has
+  results cleared, or held back, before the agent answers. A small model
+  read back one page of each and answered for the rest. The note for a
+  result of the turn at work now ends with the lines of that result nearest
+  to the request: the ones that hold words of the request few other lines
+  of the result hold. The result is still kept whole and read back by its
+  key. A request that names nothing the results hold leaves the notes as
+  they were.
+
 ### Fixed
 
 - **A `dict` or `list[dict]` tool parameter is described to the model as an

@@ -44,6 +44,12 @@ the call that reads it back, and to read back the ones its answer rests on.
 A page that was read back is named for the result it is a page of. A result
 that was a note already, one held back or dropped, is not among them.
 
+A small model reads back one page of each and answers for the rest. So the
+note for a result of the turn in progress ends with the lines of the result
+nearest to the request (:mod:`~locus_code.engine.nearlines`): the lines that
+hold words of the request few other lines of the result hold. A request that
+names nothing the result holds leaves the note as it was.
+
 A page read back names the key it was read by, not the file. So each goes to
 the model with a line before it that says which call it is a page of.
 """
@@ -53,7 +59,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -64,6 +70,8 @@ from locus.hooks.provider import HookPriority, HookProvider
 from locus.memory.compaction import CLEARED_OUTPUT_KEY, SUMMARY_MESSAGE_KEY
 from locus.memory.manager import MEMORY_BLOCK_METADATA_KEY
 from locus.tools.decorator import Tool, tool
+
+from locus_code.engine import nearlines
 
 log = logging.getLogger("locus_code.dropped")
 
@@ -77,6 +85,11 @@ MIN_CHARS = 1_500
 LISTED = 12
 #: How many cleared results of the turn in progress the model is told of by name.
 NAMED = 8
+#: What a note carries of the result it stands for: its lines nearest to the
+#: request, and how near a line has to be. At a half, a line needs a word of the
+#: request that two lines of the result hold at most, or several that few do.
+NEAR_CHARS = 600
+NEAR_LEAST = 0.5
 #: How a cleared result that is not kept here is read back: its own stub says
 #: it, with the archive or the handle it names, or by calling the tool again.
 IN_ITS_PLACE = "as the note in its place says"
@@ -148,6 +161,29 @@ def turn_start(messages: list[Any]) -> int:
     return -1
 
 
+def asked(messages: list[Any], begins: int) -> frozenset[str]:
+    """The words of the request the turn in progress answers: the message at ``begins``."""
+    content = getattr(messages[begins], "content", None) if begins >= 0 else None
+    return nearlines.words(content) if isinstance(content, str) else frozenset()
+
+
+def near(content: str, said: Set[str]) -> str:
+    """The end of a note that stands for ``content``: its lines nearest to the request.
+
+    A model sent a note where a result was answers for the result all the
+    same. With the lines the request was about in the note, what it says of
+    them is what the result shows.
+    """
+    picked = nearlines.pick(content, said, NEAR_CHARS, least=NEAR_LEAST) if said else []
+    if not picked:
+        return ""
+    return (
+        " Of its lines, the nearest to the request:\n"
+        + "\n".join(picked)
+        + "\nThese are some of its lines, not the result: read it back for what they do not show."
+    )
+
+
 def _about(arguments: Any) -> str:
     """What a call was about, in a few words: its first short argument."""
     if not isinstance(arguments, dict):
@@ -162,8 +198,12 @@ def _about(arguments: Any) -> str:
     return ""
 
 
-def cleared_note(seen: Seen, *, read: bool) -> str:
-    """What the model is sent in place of a result that compaction cleared."""
+def cleared_note(seen: Seen, *, read: bool, said: Set[str] = frozenset()) -> str:
+    """What the model is sent in place of a result that compaction cleared.
+
+    With ``said``, the words of the request, it ends with the lines of the
+    result nearest to them.
+    """
     what = f"{seen.size:,} characters from {seen.tool}" + (f" ({seen.about})" if seen.about else "")
     if read:
         how = "This result was cleared when the conversation was compacted to make room"
@@ -179,7 +219,8 @@ def cleared_note(seen: Seen, *, read: bool) -> str:
         )
     return (
         f"[{how}: {what}. It is kept whole: read it, a page at a time, with "
-        f'fetch_tool_result(key="{key_for(seen.call_id)}").{advice}]'
+        f'fetch_tool_result(key="{key_for(seen.call_id)}").{advice}'
+        f"{near(seen.content, said)}]"
     )
 
 
@@ -234,10 +275,12 @@ def gone_note(gone: Sequence[tuple[str, str]]) -> str:
         f"[Before you answer: the conversation was just compacted to make room, and {count} "
         "no longer in it. Each is read back with the call beside it:\n"
         + "\n".join(lines)
-        + "\nA long result comes a page at a time: go on from the next_offset a page names "
-        "until it says end. Read back the ones your answer rests on, one at a time, and write "
-        "down what you need from each as you go: there is not room for all of them at once. "
-        "Do not answer for a result you cannot see, and do not give it the content of another.]"
+        + "\nThe note in the place of each has its lines nearest to the request, where it has "
+        "such lines: what those lines show, you have seen. For anything else read the result "
+        "back. A long result comes a page at a time: go on from the next_offset a page names "
+        "until it says end. Read back one at a time, and write down what you need from each "
+        "as you go: there is not room for all of them at once. Do not answer for a result you "
+        "cannot see, and do not give it the content of another.]"
     )
 
 
@@ -337,14 +380,15 @@ class Dropped(HookProvider):
         }
         self._read = frozenset(self._seen)
 
-    def _keep_cleared(self, call_id: str) -> str | None:
+    def _keep_cleared(self, call_id: str, said: Set[str]) -> str | None:
         """Keep whole a result compaction cleared; the note that goes in its place, if it was
-        noted before the compaction."""
+        noted before the compaction. ``said`` has the words of the request the result was
+        asked for, when the turn that asked is still at work."""
         item = self._before.pop(call_id, None)
         if item is None:
             return None
         self._save(key_for(call_id), item.content)
-        self._notes[call_id] = cleared_note(item, read=call_id in self._read)
+        self._notes[call_id] = cleared_note(item, read=call_id in self._read, said=said)
         return self._notes[call_id]
 
     async def on_before_model_call(self, event: Any) -> None:
@@ -354,6 +398,7 @@ class Dropped(HookProvider):
         messages = list(event.messages)
         results = self._results(messages)
         begins = turn_start(messages)
+        said = asked(messages, begins)
         seen: dict[str, Seen] = {}
         gone: list[tuple[str, str]] = []
         known = {key_for(item.call_id): item.label for _, _, item in results if item.tool != FETCH}
@@ -364,7 +409,7 @@ class Dropped(HookProvider):
             # one held back or dropped had nothing left to lose.
             cleared = standing is None and bool(_metadata(message).get(CLEARED_OUTPUT_KEY))
             if standing is None and _lossy_stub(message, item.content):
-                standing = self._keep_cleared(item.call_id)
+                standing = self._keep_cleared(item.call_id, said if index > begins else frozenset())
                 kept = kept or standing is not None
             if cleared and index > begins and item.call_id not in self._told:
                 self._told.add(item.call_id)

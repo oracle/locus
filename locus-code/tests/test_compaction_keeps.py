@@ -272,7 +272,8 @@ async def test_the_model_is_told_after_the_newest_result_which_results_of_the_tu
         f"{GONE}{count} no longer in it. Each is read back with the call beside it:\n"
         f'- read (big1.txt): fetch_tool_result(key="{key}")\n'
     )
-    assert "Read back the ones your answer rests on, one at a time" in said
+    assert "The note in the place of each has its lines nearest to the request" in said
+    assert "Read back one at a time, and write down what you need from each" in said
     # It stays where it was said, word for word: nothing the model was sent changes later.
     for later in model.requests[first + 1 :]:
         assert (where, said) in told(later)
@@ -387,6 +388,43 @@ def test_the_note_for_a_held_result_says_how_to_read_it() -> None:
     assert "write down what you need from each" in kept
     # A page that was read back is not kept a second time.
     assert "Ask for it again in a later step" in again and "key=" not in again
+
+
+def test_the_note_for_a_held_result_ends_with_its_lines_nearest_to_the_request() -> None:
+    near = dropped.near("one\nthe ERROR line\nthree", frozenset({"error"}))
+    kept = fitting.held_note("read", "big7.txt", 15_489, dropped.key_for("read_7"), near)
+    again = fitting.held_note("fetch_tool_result", "", 16_000, None, near)
+
+    for note in (kept, again):
+        assert note.endswith(
+            " Of its lines, the nearest to the request:\nthe ERROR line\n"
+            "These are some of its lines, not the result: read it back for what they do not show.]"
+        )
+    assert dropped.near("one\ntwo\nthree", frozenset({"error"})) == ""
+
+
+async def test_a_held_result_carries_the_line_the_request_names(
+    project: Path, small_window: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # One line of the last file says what the request asks about.
+    last = project / f"big{FILES}.txt"
+    last.write_text(
+        last.read_text(encoding="utf-8").replace(" line 120: ", " line 120 ERROR code=E-4411: "),
+        encoding="utf-8",
+    )
+    model = Scripted(monkeypatch, all_at_once)
+    session = await Session.create(
+        cwd=project, host=RecordingHost(), model="demo:coder", mode="auto"
+    )
+    await session.prompt(say("read every big file and list the code of the ERROR line"))
+
+    held = model.notes(HELD)
+    assert held and f"(big{FILES}.txt)" in held[-1]
+    assert "Of its lines, the nearest to the request:\n" in held[-1]
+    assert f"file {FILES} line 120 ERROR code=E-4411: " in held[-1]
+    # The files that hold no such line are held with the note alone.
+    assert all("nearest to the request" not in note for note in held[:-1])
+    await session.close()
 
 
 async def test_each_run_has_room_of_its_own(
