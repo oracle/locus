@@ -75,7 +75,6 @@ from locus_code.engine.answercheck.evidence import (
     ARGUMENT_CHARS,
     CLAIM_CHARS,
     CORPUS_CHARS,
-    LINE_CHARS,
     NEAREST_CHARS,
     RESULT_CHARS,
     RUN_ARGUMENT_CHARS,
@@ -87,7 +86,6 @@ from locus_code.engine.answercheck.evidence import (
     piece,
     record,
     short,
-    words,
 )
 from locus_code.engine.answercheck.judge import Ask, Judge, read
 from locus_code.engine.answercheck.runs import Piece, Run
@@ -99,6 +97,7 @@ from locus_code.engine.answercheck.words import (
     SYSTEM,
     says_not_done,
 )
+from locus_code.engine.nearlines import LINE_CHARS, words
 from locus_code.engine.settings import Settings
 
 log = logging.getLogger("locus_code.answercheck")

@@ -165,12 +165,74 @@ def test_the_note_after_a_compaction_lists_each_result_on_a_line() -> None:
         "[Before you answer: the conversation was just compacted to make room, and 1 result of "
         "this turn is no longer in it. Each is read back with the call beside it:\n"
         '- read (a.txt): fetch_tool_result(key="k1")\n'
+        "The note in the place of each has its lines nearest to the request, where it has such "
+        "lines: what those lines show, you have seen. For anything else read the result back. "
         "A long result comes a page at a time: go on from the next_offset a page names until "
-        "it says end. Read back the ones your answer rests on, one at a time"
+        "it says end. Read back one at a time"
     )
     assert f"and {dropped.NAMED + 2} results of this turn are no longer in it." in many
     assert many.count("\n- read (") == dropped.NAMED
     assert "\n- and 2 more, each named by the note in its place\n" in many
+
+
+LINES = "These are some of its lines, not the result: read it back for what they do not show.]"
+
+
+def a_log(error_at: int = 120) -> str:
+    """Three hundred lines alike, and one that says what stopped."""
+    rows = [f"{n:4d}\tINFO worker flushed batch {n}" for n in range(1, 301)]
+    rows[error_at - 1] = f"{error_at:4d}\tERROR worker stopped: code=E-4411"
+    return "\n".join(rows)
+
+
+def test_a_note_carries_the_lines_of_the_result_nearest_to_the_request() -> None:
+    item = dropped.Seen("call_4", "read", "logs/log04.txt", a_log())
+    plain = dropped.cleared_note(item, read=True)
+    asked = [Message(role=Role.USER, content="List the code of the ERROR line of each file.")]
+
+    note = dropped.cleared_note(item, read=True, said=dropped.asked(asked, 0))
+
+    assert note == (
+        plain[:-1] + " Of its lines, the nearest to the request:\n"
+        " 120\tERROR worker stopped: code=E-4411\n" + LINES
+    )
+    # Words that are all over the result, or nowhere in it, add no lines.
+    for words in ("Which worker flushed a batch?", "Summarize it.", ""):
+        said = dropped.asked([Message(role=Role.USER, content=words)], 0)
+        assert dropped.cleared_note(item, read=True, said=said) == plain
+    assert dropped.asked(asked, -1) == frozenset(), "no request, no words"
+
+
+async def test_a_cleared_result_of_the_turn_at_work_has_those_lines_and_an_older_one_has_not(
+    tmp_path: Path,
+) -> None:
+    kept = Kept()
+    holder = dropped.Dropped(tmp_path / "dropped.json", kept)
+    first = conversation(("call_1", "read", a_log(40)))
+    messages = [
+        *first,
+        Message(role=Role.ASSISTANT, content="Read."),
+        Message(role=Role.USER, content="Now list the code of the ERROR line of each file."),
+        *conversation(("call_2", "read", a_log(120)), ("call_3", "read", LONG))[1:],
+    ]
+    await sent(holder, messages)
+    await holder.on_before_compaction(SimpleNamespace(messages=messages))
+    # The compaction clears everything but the newest result.
+    after = [
+        cleared(m) if m.role == Role.TOOL and m.tool_call_id != "call_3" else m for m in messages
+    ]
+
+    request = await sent(holder, after)
+
+    older, of_the_turn = request[2].content, request[6].content
+    assert older.endswith(f'fetch_tool_result(key="{dropped.key_for("call_1")}").]')
+    assert of_the_turn.endswith(
+        f'fetch_tool_result(key="{dropped.key_for("call_2")}"). Of its lines, the nearest to '
+        "the request:\n 120\tERROR worker stopped: code=E-4411\n" + LINES
+    )
+    # Both are kept whole, and the notes stay as they were said.
+    assert kept.saved[dropped.key_for("call_2")] == a_log(120)
+    assert [m.content for m in await sent(holder, after)] == [m.content for m in request]
 
 
 async def test_a_result_that_was_a_note_already_is_not_one_the_compaction_took(

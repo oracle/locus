@@ -77,21 +77,27 @@ class Step:
     #: How many results of the step the model is sent whole, and how many were held back.
     through: int = 0
     held: int = 0
+    #: The words of the request the step works on.
+    said: frozenset[str] = frozenset()
 
 
-def held_note(tool: str, about: str, size: int, key: str | None) -> str:
-    """What the model is sent in place of a result that was held back."""
+def held_note(tool: str, about: str, size: int, key: str | None, near: str = "") -> str:
+    """What the model is sent in place of a result that was held back.
+
+    ``near`` has the lines of the result nearest to the request
+    (:func:`~locus_code.engine.dropped.near`).
+    """
     what = f"{size:,} characters from {tool}" + (f" ({about})" if about else "")
     lead = (
         f"[Held back, not read yet: {what}. This step had already brought back as much as "
         "fits in the context window beside the rest of the conversation."
     )
     if key is None:
-        return f"{lead} Ask for it again in a later step, and for fewer results in one step.]"
+        return f"{lead} Ask for it again in a later step, and for fewer results in one step.{near}]"
     return (
         f"{lead} It is kept whole: read it in a later step, a page at a time, with "
         f'fetch_tool_result(key="{key}"). Take a few such results in a step, and write down '
-        "what you need from each before you go on: older results are cleared to make room.]"
+        f"what you need from each before you go on: older results are cleared to make room.{near}]"
     )
 
 
@@ -138,7 +144,9 @@ class Fitting(HookProvider):
         if figures is None:
             return
         tools = figures.tool_tokens(getattr(event, "tools", None))
-        step.sent = figures.tokens(list(event.messages)) + tools
+        messages = list(event.messages)
+        step.sent = figures.tokens(messages) + tools
+        step.said = dropped.asked(messages, dropped.turn_start(messages))
 
     async def on_after_model_call(self, event: Any) -> None:
         """The model has answered: what its tool calls may bring back is what is left."""
@@ -180,11 +188,12 @@ class Fitting(HookProvider):
             return
         step.held += 1
         about = dropped._about(event.arguments)
+        near = dropped.near(result, step.said)
         if name in READS_BACK:
-            note = held_note(name, about, len(result), None)
+            note = held_note(name, about, len(result), None, near)
             self._kept.stand(call_id, note)
         else:
-            note = held_note(name, about, len(result), dropped.key_for(call_id))
+            note = held_note(name, about, len(result), dropped.key_for(call_id), near)
             self._kept.stand(call_id, note, content=result)
         event.result = note
 
